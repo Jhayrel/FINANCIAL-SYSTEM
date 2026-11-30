@@ -4087,14 +4087,36 @@ match Maya's own screens to the centavo, end to end on the emulator.
   chart drew that chart for the year 2000.
 - **"All revenue and also debt"** draws income by month beside what is owed;
   it drew only the debt (the owner's "//" note).
+- **The bar's Add above several cards, the owner's 30 November report
+  ("clicked add above it wouldn't register").**
+  - Debt cards were never in the bar, so a Maya Credit card beside entries
+    was not added and the bar could vanish.
+  - The button was disabled while an answer was being worked out, so a tap
+    did nothing.
+  - Cards already in the ledger were left without a word.
+  - Now debt cards are counted and added as their own Add does, the button
+    is never held, and one line says what was added, by record number, and
+    which cards were left and why.
 
 Screens checked against sums worked out from the raw backup, desktop and
 phone: Dashboard (each wallet, savings, owed, net worth, November spent and
 came in), Debt, Insights, Budget, Statements, Planner, Bin, Activity,
 Settings and the bell. All agree.
 
-Robots: the catch-up (`catch29.cjs`), the clearing race, chat bins, and the
-regression set as below.
+Robots:
+
+| Robot | Result |
+|---|---|
+| Catch-up (`catch29.cjs`), clearing race, chat bins, Add all (`addall.cjs`) | As above |
+| Scenarios (`scen24`, `scen24b`), budget (`budget18`), card edits (`edits1` to `edits4`) | Pass |
+| Money operations (`process`, plan dated today) | 19 of 19, to the centavo |
+| Debt (`debt16`), two devices (`sync16`) | Pass |
+| Chat battery | 40 of 40 |
+| What-ifs (`whatif`) | 14 of 14 |
+
+The long-running dev server once ran out of resources and the auth
+emulator crashed. Both were restarted, and the runs that hit them were
+done again.
 
 ## 6. What the owner has to do
 

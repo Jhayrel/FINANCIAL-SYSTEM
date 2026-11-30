@@ -13229,7 +13229,14 @@ export function AskPanel({
 
   /** Cards still waiting on a decision. */
   const open = turns.filter((t): t is Offered => isOffer(t) && t.state === "open" && !t.paper?.teach);
-  const openCount = open.length;
+  /*
+   * Debt cards are cards too: the bar counted only entry cards, so a Maya
+   * Credit borrowing beside two entries was never added by it, and the bar
+   * vanished with one entry card and one debt card on screen (owner, 30
+   * November 2026: "clicked add above it wouldn't register").
+   */
+  const openDebts = turns.filter((t): t is DebtChoice => isDebt(t) && t.state === "open");
+  const openCount = open.length + openDebts.length;
 
   /**
    * Have I got this one already.
@@ -13362,10 +13369,24 @@ export function AskPanel({
   const openIndexes: number[] = [];
   turns.forEach((t, i) => {
     // A training card is taught, never added: it stays out of the batch.
-    if (isOffer(t) && t.state === "open" && !t.paper?.teach) openIndexes.push(i);
+    if ((isOffer(t) && t.state === "open" && !t.paper?.teach) || (isDebt(t) && t.state === "open")) openIndexes.push(i);
   });
+  /** A debt card's standing, by the same tests its own Add button makes. */
+  const debtStanding = (t: DebtChoice): Standing => {
+    const d = t.draft;
+    if (!d.debtId || !d.debtEffect || !d.amount || d.amount <= 0 || t.newPerson) return "question";
+    const day = 86_400_000;
+    const twin = duplicatesOf(d, transactions).some(
+      (m) => m.certainty === "same" && m.row.debtId === d.debtId && m.row.debtEffect === d.debtEffect && Math.abs(Date.parse(`${m.row.date}T00:00:00Z`) - Date.parse(`${d.date}T00:00:00Z`)) <= day,
+    );
+    if (twin) return "ledger";
+    return sink.check(d).ok ? "ready" : "check";
+  };
   const standing = new Map<number, Standing>();
-  for (const i of openIndexes) standing.set(i, heldBack(turns[i] as Offered, i) ?? "ready");
+  for (const i of openIndexes) {
+    const t = turns[i];
+    standing.set(i, t && isDebt(t) ? debtStanding(t) : heldBack(t as Offered, i) ?? "ready");
+  }
   const placeOf = new Map(openIndexes.map((i, k) => [i, k + 1]));
   const groups = STANDING_ORDER.map((key) => ({ key, cards: openIndexes.filter((i) => standing.get(i) === key) })).filter((g) => g.cards.length > 0);
   const readyCount = groups.find((g) => g.key === "ready")?.cards.length ?? 0;
@@ -13401,11 +13422,21 @@ export function AskPanel({
   const skipCards = (indexes: readonly number[]): void => {
     const skipped = new Set(indexes);
     turns.forEach((t, i) => {
-      if (!skipped.has(i) || !isOffer(t) || t.state !== "open") return;
+      if (!skipped.has(i)) return;
+      // A debt card skipped is discarded, as its own Skip it does.
+      if (isDebt(t) && t.state === "open") {
+        recordCard({ ...t, state: "discarded" });
+        return;
+      }
+      if (!isOffer(t) || t.state !== "open") return;
       const closed = closedCard(t);
       if (closed) recordCard(closed);
     });
-    setTurns((prev) => prev.map((t, i) => (skipped.has(i) && isOffer(t) && t.state === "open" ? closedCard(t) ?? t : t)));
+    setTurns((prev) =>
+      prev.map((t, i) =>
+        !skipped.has(i) ? t : isDebt(t) && t.state === "open" ? { ...t, state: "discarded" as const } : isOffer(t) && t.state === "open" ? (closedCard(t) ?? t) : t,
+      ),
+    );
   };
 
   /**
@@ -13430,7 +13461,20 @@ export function AskPanel({
     // Each card keeps the number its own row was given. Reading the next one
     // afterwards showed every card in the batch the same figure.
     const given = new Map<number, Offered>();
+    const settledDebts = new Map<number, DebtChoice>();
+    const numbers: number[] = [];
     turns.forEach((t, i) => {
+      // A debt card, as its own Add to ledger saves it.
+      if (isDebt(t) && t.state === "open" && standing.get(i) === "ready") {
+        const rows = sink.addRows ? sink.addRows(t.draft, { actor: "ai", via: "ai_chat" }) : null;
+        if (!rows || rows.length === 0) return;
+        const done: DebtChoice = { ...t, state: "settled" };
+        recordCard(done);
+        settledDebts.set(i, done);
+        if (rows[0]) numbers.push(rows[0].recordNumber);
+        offerPlanLink(rows);
+        return;
+      }
       if (!isOffer(t) || t.state !== "open" || standing.get(i) !== "ready") return;
       const draft = t.live ?? t.proposal.draft;
       log(
@@ -13451,8 +13495,19 @@ export function AskPanel({
       };
       recordCard(added);
       given.set(i, added);
+      if (number !== null && number !== undefined) numbers.push(number);
     });
-    setTurns((prev) => prev.map((t, i) => (given.has(i) && isOffer(t) ? (given.get(i) ?? t) : t)));
+    setTurns((prev) => prev.map((t, i) => (given.has(i) && isOffer(t) ? (given.get(i) ?? t) : settledDebts.has(i) && isDebt(t) ? (settledDebts.get(i) ?? t) : t)));
+    /*
+     * Said, so the press is seen to have done something, and what it left
+     * is named with why: a card waiting on an answer or a fix, or already in
+     * the ledger, stays for its own buttons.
+     */
+    const left = groups.filter((g) => g.key !== "ready");
+    const no = (n: number): string => `#${String(n).padStart(4, "0")}`;
+    const done = numbers.length > 0 ? `Added ${numbers.length === 1 ? "1 entry" : `${numbers.length} entries`}: ${[...numbers].sort((a, b) => a - b).map(no).join(", ")}.` : "Nothing was added.";
+    const rest = left.map((g) => `${cardsWord(g.cards.map((i) => placeOf.get(i) ?? 0)).replace(/^c/, "C")}: ${STANDING_WORDS[g.key].toLowerCase()}.`);
+    say({ kind: "assistant", text: [done, ...(rest.length > 0 ? [`Left on screen for their own buttons. ${rest.join(" ")}`] : [])].join(" "), from: "this device" });
   };
 
   const discardOpen = (): void => {
@@ -13568,7 +13623,7 @@ export function AskPanel({
                 {`Discard all ${openCount}`}
               </Button>
             ) : readyCount > 0 ? (
-              <Button size="sm" variant="primary" disabled={busy} onClick={addReady}>
+              <Button size="sm" variant="primary" onClick={addReady}>
                 {readyCount > 1 ? `Add ${readyCount} ready` : "Add the ready one"}
               </Button>
             ) : null}
@@ -13591,7 +13646,8 @@ export function AskPanel({
                     <span className="t-caption fms-batchgroup-label">{STANDING_WORDS[g.key]}</span>
                     <span className="t-micro fms-batchgroup-cards">{cardsWord(places)}</span>
                   </button>
-                  <Button size="sm" {...(action.primary ? { variant: "primary" as const } : {})} disabled={busy} onClick={action.press}>
+                  {/* Never held while an answer is being worked out: adding a ready card does not wait on it, and a tap that did nothing read as broken. */}
+                  <Button size="sm" {...(action.primary ? { variant: "primary" as const } : {})} onClick={action.press}>
                     {action.label}
                   </Button>
                 </div>
@@ -13603,8 +13659,8 @@ export function AskPanel({
                 {wide && (
                   <ul className="fms-batchrows">
                     {g.cards.map((i) => {
-                      const t = turns[i] as Offered;
-                      const d = t.live ?? t.proposal.draft;
+                      const t = turns[i] as Offered | DebtChoice;
+                      const d = isDebt(t) ? t.draft : (t.live ?? t.proposal.draft);
                       const match = alreadyInLedger.get(i)?.[0];
                       const kind = d.flow || "Spending";
                       const tone = kind === "Revenue" ? "revenue" : kind === "Transfer" ? "transfer" : kind === "Debt" ? "debt" : "spending";
