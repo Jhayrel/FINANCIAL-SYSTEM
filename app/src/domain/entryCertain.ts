@@ -59,17 +59,32 @@ export function certainEntry(text: string, transactions: readonly Transaction[],
   if (splitEntries(t).length !== 1) return false;
   const all = words(t);
   if (all.length > 12) return false;
-  // One figure, the amount: "food 100", never "food 100 50" or "100 on the 3rd".
+  // One figure, the amount: "food 100", never "food 100 50" or "100 on the 3rd". A transfer's fee, said as one, is the second.
   const numbers = (t.match(/\d[\d,]*(?:\.\d+)?/g) ?? []).length;
-  if (numbers !== 1) return false;
+  if (numbers > 2) return false;
   const read = readEntry(t, transactions, reference, asOf);
   if (!read.worthOffering || read.readsAsDebt || read.passThrough || read.interestUnstated) return false;
   const d = read.draft;
   if (!d.amount || d.amount <= 0 || d.coversTo) return false;
-  // Money out or in only: a transfer often carries a fee the words leave out, which the model asks about.
-  if (d.flow === "Spending" ? !d.fromWallet.trim() || !d.item.trim() : d.flow === "Revenue" ? !d.toWallet.trim() || !d.item.trim() : true) return false;
-  // Every word accounted for.
-  const own = new Set([...words(d.item), ...words(d.fromWallet), ...words(d.toWallet), ...words(d.category)]);
+  if (numbers === 2 && !(d.flow === "Transfer" && d.fee > 0 && /\bfees?\b/i.test(t))) return false;
+  /*
+   * A transfer between two of their own accounts, both named, with its fee
+   * said, or with no fee to say: out of savings into a wallet, or between
+   * two of one bank's own. A GCash to Maya transfer with its fee said took 29
+   * seconds and one out of Maya savings 35, each waiting on
+   * the model for what the words said whole (owner's 26 November chat). A
+   * transfer with no fee said, between wallets that charge one, still goes
+   * to the model, which asks.
+   */
+  const accounts = [...reference.wallets, ...reference.savings];
+  const ownEnds = d.flow === "Transfer" && accounts.includes(d.fromWallet) && accounts.includes(d.toWallet) && d.fromWallet !== d.toWallet;
+  const noFee = ownEnds && (reference.savings.includes(d.fromWallet) || reference.savings.includes(d.toWallet));
+  const transferWhole = ownEnds && (d.fee > 0 || noFee);
+  // Money out or in, or a transfer said whole.
+  if (d.flow === "Spending" ? !d.fromWallet.trim() || !d.item.trim() : d.flow === "Revenue" ? !d.toWallet.trim() || !d.item.trim() : !transferWhole) return false;
+  // Every word accounted for: an account's name as one word too ("mayabank" for Maya Bank), and "fee".
+  const joined = accounts.flatMap((a) => [a.toLowerCase().replace(/\s*\([^)]*\)/g, "").replace(/[^a-z0-9]+/g, "")]);
+  const own = new Set([...words(d.item), ...words(d.fromWallet), ...words(d.toWallet), ...words(d.category), ...joined, ...(d.fee > 0 ? ["fee", "fees"] : [])]);
   const sameKind = transactions.filter((r) => r.item.trim().toLowerCase() === d.item.trim().toLowerCase()).map((r) => ` ${words(`${r.description} ${r.notes}`).join(" ")} `);
   const usedForIt = (w: string): boolean => w.length >= 3 && sameKind.filter((s) => s.includes(` ${w} `)).length >= 2;
   const left = all.filter((w) => !/^\d/.test(w) && !VERBS.has(w) && !FILLER.has(w) && !own.has(w) && !usedForIt(w));

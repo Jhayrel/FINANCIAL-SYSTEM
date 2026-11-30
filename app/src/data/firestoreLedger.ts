@@ -269,6 +269,14 @@ export interface LedgerStore {
   /** Soft delete. The row stays; `deletedAt` moves it to the Bin. */
   bin(id: string, at: string): Promise<void>;
   restore(id: string): Promise<void>;
+  /**
+   * Several rows binned, or brought back, in one write that lands whole or
+   * not at all. A borrowing and its fees were binned one after the other,
+   * each waiting for the server: closed in between, the borrowing went and
+   * its fee stayed, and what was owed came out wrong (29 November 2026).
+   */
+  binMany(ids: readonly string[], at: string): Promise<void>;
+  restoreMany(ids: readonly string[]): Promise<void>;
   /** One atomic write for a whole-ledger rewrite (a rename, a migration). */
   /** `onProgress` hears each chunk as the database takes it: the rows written so far, of all. */
   saveMany(transactions: readonly Transaction[], onProgress?: (done: number, total: number) => void): Promise<void>;
@@ -412,6 +420,34 @@ export function firestoreLedger(uid: string): LedgerStore {
       try {
         await setDoc(doc(txCollection(db, uid), id), stamped({ deletedAt: at }), { merge: true });
         countWrites(1);
+      } catch (e) {
+        noteError(e, "writes");
+        throw e;
+      }
+    },
+
+    async binMany(ids, at) {
+      try {
+        for (let i = 0; i < ids.length; i += 450) {
+          const batch = writeBatch(db);
+          for (const id of ids.slice(i, i + 450)) batch.set(doc(txCollection(db, uid), id), stamped({ deletedAt: at }), { merge: true });
+          await batch.commit();
+        }
+        countWrites(ids.length);
+      } catch (e) {
+        noteError(e, "writes");
+        throw e;
+      }
+    },
+
+    async restoreMany(ids) {
+      try {
+        for (let i = 0; i < ids.length; i += 450) {
+          const batch = writeBatch(db);
+          for (const id of ids.slice(i, i + 450)) batch.set(doc(txCollection(db, uid), id), stamped({ deletedAt: deleteField() }), { merge: true });
+          await batch.commit();
+        }
+        countWrites(ids.length);
       } catch (e) {
         noteError(e, "writes");
         throw e;

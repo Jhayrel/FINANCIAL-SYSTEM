@@ -57,8 +57,8 @@ import { classifyPaper, paperNote } from "../domain/paperKind";
 import { nearestTaught, taughtNote, trainingFrom, type PaperTraining } from "../domain/paperMemory";
 import { acceptableWording, onlyTheirFigures, type SpendNote } from "../domain/spendNote";
 import { readPicture } from "./ocr";
-import { pairBorrowings, readProposals, type Proposal, type ReadBalance, type Refused } from "../domain/proposal";
-import type { Attachment } from "./attachments";
+import { foldCharges, pairBorrowings, readProposals, sameTransferTwice, type Proposal, type ReadBalance, type Refused } from "../domain/proposal";
+import { LIMITS, type Attachment } from "./attachments";
 import { hintFrom, type ChartHint } from "../domain/chartAsk";
 import type { IsoDate } from "../domain/types";
 import { stopOf } from "../domain/bills";
@@ -1013,8 +1013,31 @@ async function extractRead(options: ExtractOptions): Promise<ExtractResult> {
     const day = dayInFileName(pictures[i]?.name ?? "") ?? options.asOf;
     return r ? [day, day] : [];
   });
+  /*
+   * Each request is checked against its own picture's reading only: with
+   * Maya's wallet list sent beside Maya Credit's, the dates under one list's
+   * headings were put on the other list's rows of the same amount (owner's
+   * catch-up, 29 November 2026). A list read in parts is checked against
+   * the whole list, so a row whose heading fell in the part before is still
+   * dated by it.
+   */
+  const ownReading = (attachments: readonly Attachment[]): { readonly readings: string[]; readonly readingDays: string[] } => {
+    const readingsOf: string[] = [];
+    const daysOf: string[] = [];
+    const seen = new Set<number>();
+    for (const a of attachments) {
+      const i = pictures.findIndex((p) => a.id === p.id || a.id.startsWith(`${p.id}-`));
+      const r = i >= 0 ? readings[i] : null;
+      if (i < 0 || !r || seen.has(i)) continue;
+      seen.add(i);
+      const day = dayInFileName(pictures[i]?.name ?? "") ?? options.asOf;
+      readingsOf.push(r.plain, r.raised);
+      daysOf.push(day, day);
+    }
+    return readingsOf.length > 0 ? { readings: readingsOf, readingDays: daysOf } : { readings: read, readingDays: readDays };
+  };
   const withChecks = (attachments: readonly Attachment[], seeWell = false): Promise<ExtractResult> =>
-    extractOnce({ ...options, readings: read, readingDays: readDays, receipts: found, interest, withdrawals, cardSlips, walletReceipts: receiptsFor(attachments), attachments, ...(seeWell ? { seeWell } : {}) });
+    extractOnce({ ...options, ...ownReading(attachments), receipts: found, interest, withdrawals, cardSlips, walletReceipts: receiptsFor(attachments), attachments, ...(seeWell ? { seeWell } : {}) });
 
   if ((await sees) && !options.signal?.aborted) {
     return lookFirst({ pictures, others, checks, isLong, ownJobs, read, repeated, signal: options.signal, ask: withChecks });
@@ -1037,7 +1060,7 @@ async function extractRead(options: ExtractOptions): Promise<ExtractResult> {
 
   if (jobs.length > 1) {
     const answers = await inTurn(jobs, LIST_PARTS_AT_ONCE, (attachments) =>
-      extractOnce({ ...options, readings: read, readingDays: readDays, receipts: found, interest, withdrawals, cardSlips, walletReceipts: receiptsFor(attachments), attachments }),
+      extractOnce({ ...options, ...ownReading(attachments), receipts: found, interest, withdrawals, cardSlips, walletReceipts: receiptsFor(attachments), attachments }),
     );
     const joined = joinAnswers(answers);
     // Nothing usable in any of them: the pictures go to a model that can see, as below.
@@ -1047,7 +1070,7 @@ async function extractRead(options: ExtractOptions): Promise<ExtractResult> {
   }
 
   const firstJob = jobs[0] ?? [...others, ...stillPictures];
-  const first = await extractOnce({ ...options, readings: read, readingDays: readDays, receipts: found, interest, withdrawals, cardSlips, walletReceipts: receiptsFor(firstJob), attachments: firstJob });
+  const first = await extractOnce({ ...options, ...ownReading(firstJob), receipts: found, interest, withdrawals, cardSlips, walletReceipts: receiptsFor(firstJob), attachments: firstJob });
   /*
    * Rows it could not use count for nothing here. On 26 September 2026 the
    * text route returned one refused row, "Nothing in that looked like a
@@ -1235,8 +1258,14 @@ async function inTurn<J, R>(jobs: readonly J[], at: number, work: (job: J) => Pr
 export function joinAnswers(answers: readonly ExtractResult[]): ExtractResult {
   const found = answers.filter((a) => a.source === "model");
   if (found.length === 0) return answers[0] ?? { proposals: [], refused: [], source: "offline", reason: "Nothing was read." };
-  // One borrowing on the credit line's screen and in the wallet's list, read in separate parts, is one (pairBorrowings).
-  const proposals = pairBorrowings(found.flatMap((a) => a.proposals));
+  /*
+   * One borrowing on the credit line's screen and in the wallet's list, read
+   * in separate parts, is one (pairBorrowings); so is one transfer on both
+   * its accounts' lists (sameTransferTwice). Each row carries which answer it
+   * came from, so two rows of one list are never taken for one movement.
+   */
+  // Fees in another part than their borrowing are folded once the parts are together (foldCharges).
+  const proposals = sameTransferTwice(foldCharges(pairBorrowings(found.flatMap((a, k) => a.proposals.map((p) => ({ ...p, answer: k }))))));
   const balances = found.flatMap((a) => a.balances ?? []);
   const anything = proposals.length + balances.length > 0;
   const refused = [
@@ -1251,8 +1280,47 @@ export function joinAnswers(answers: readonly ExtractResult[]): ExtractResult {
   return { proposals, refused, source: "model", ...(balances.length > 0 ? { balances } : {}), ...(model ? { model } : {}) };
 }
 
-/** One request, with whatever pictures and text it is given. */
+/**
+ * Pictures in one request, at most: what the free vision models accept, and
+ * the weight the endpoint takes (`LIMITS.totalBytes`).
+ */
+const PICTURES_PER_REQUEST = 5;
+
+/**
+ * One request, or one per handful of pictures when more were sent than one
+ * request takes.
+ *
+ * A message may carry up to ten pictures: a catch-up is a wallet's list, its
+ * credit line's list, its savings list and each one's balance, which is six
+ * (owner, 29 November 2026; the sixth was refused). Most paths read each
+ * picture on its own; the ones that send every picture together go through
+ * here and are cut to what one request takes.
+ */
 async function extractOnce(options: ExtractOptions): Promise<ExtractResult> {
+  const pictures = options.attachments.filter((a) => a.kind === "image" && a.dataUrl);
+  const weight = pictures.reduce((sum, a) => sum + a.bytes, 0);
+  if (pictures.length <= PICTURES_PER_REQUEST && weight <= LIMITS.totalBytes) return extractSingle(options);
+  const others = options.attachments.filter((a) => !(a.kind === "image" && a.dataUrl));
+  const chunks: Attachment[][] = [];
+  let now: Attachment[] = [];
+  let bytes = 0;
+  for (const picture of pictures) {
+    if (now.length > 0 && (now.length >= PICTURES_PER_REQUEST || bytes + picture.bytes > LIMITS.totalBytes)) {
+      chunks.push(now);
+      now = [];
+      bytes = 0;
+    }
+    now.push(picture);
+    bytes += picture.bytes;
+  }
+  if (now.length > 0) chunks.push(now);
+  if (chunks[0]) chunks[0] = [...others, ...chunks[0]];
+  const answers = await inTurn(chunks, 2, (attachments) => extractSingle({ ...options, attachments }));
+  return joinAnswers(answers);
+}
+
+/** One request, with whatever pictures and text it is given. */
+async function extractSingle(options: ExtractOptions): Promise<ExtractResult> {
   const doFetch = options.fetcher ?? fetch;
   const attempt = options.attempt ?? 0;
   const empty = (reason: string): ExtractResult => ({
@@ -1325,7 +1393,7 @@ async function extractOnce(options: ExtractOptions): Promise<ExtractResult> {
        */
       if (attempt + 1 < TRIES && !options.seeWell && worthRetrying(response.status, message)) {
         await wait(PAUSE_MS[attempt + 1] ?? 2000);
-        return extractOnce({ ...options, attempt: attempt + 1 });
+        return extractSingle({ ...options, attempt: attempt + 1 });
       }
       return empty(message);
     }

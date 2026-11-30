@@ -1517,7 +1517,8 @@ export default function App() {
     setTransactions((prev) => prev.filter((t) => !gone.has(t.id)));
     setDeleted((prev) => [...rows.map((t) => ({ ...t, deletedAt: at })), ...prev]);
     push(async (l) => {
-      for (const t of rows) await l.bin(t.id, at);
+      // One write: a borrowing never goes to the bin without its fees (`binMany`).
+      await l.binMany(rows.map((t) => t.id), at);
     });
     record(...rows.map((t) => binnedEvent(t, BY_OWNER, settings.credits)));
     /*
@@ -1567,7 +1568,7 @@ export default function App() {
     const restored = rows.map(({ deletedAt: _ignored, ...rest }) => rest);
     setTransactions((prev) => insertChronologically(prev, restored, { renumber: renumbers }));
     push(async (l) => {
-      for (const t of rows) await l.restore(t.id);
+      await l.restoreMany(rows.map((t) => t.id));
     });
     record(...restored.map((t) => restoredEvent(t, BY_OWNER, settings.credits)));
     flash(

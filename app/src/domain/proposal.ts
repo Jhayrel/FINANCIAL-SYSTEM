@@ -75,6 +75,16 @@ export interface Proposal {
   readonly typed?: boolean;
   /** What this module changed to make it fit, in the owner's words. */
   readonly adjustments: readonly string[];
+  /**
+   * The time printed beside the row, as read: for telling two rows of the
+   * same amount apart, never saved. "Received money from (their own name)"
+   * at one minute and "Received money from Maya Credit" at the next, the same
+   * amount into Maya, were taken for one borrowing and the transfer vanished
+   * (owner's catch-up, 29 November 2026).
+   */
+  readonly time?: string;
+  /** Which answer of a batch it came from, so two lists' views of one movement can be told from two movements on one list. */
+  readonly answer?: number;
 }
 
 export interface Refused {
@@ -89,6 +99,11 @@ export interface ReadBalance {
   readonly amount: Centavos;
   readonly date: IsoDate;
   readonly sourceRef: string;
+  /**
+   * What is owed on a credit line, not money held: Maya Credit's
+   * "Outstanding balance". Kept apart so nothing takes it for an account.
+   */
+  readonly owed?: boolean;
 }
 
 export interface ProposalRead {
@@ -813,18 +828,23 @@ export function readProposals(
     // A balance shown on screen: what the account holds, not a movement.
     if (/^balance$/i.test(str(value["flow"]))) {
       const amount = readMoney(value["amountText"]) ?? readMoney(value["amountPesos"]);
-      const account = matchExact(str(value["fromWallet"]) || str(value["toWallet"]), accounts);
+      const named = str(value["fromWallet"]) || str(value["toWallet"]) || str(value["debt"]);
+      const account = matchExact(named, accounts);
+      // A credit line's outstanding balance: what is owed on it, checked against the ledger after a catch-up.
+      const line = account ? "" : matchExact(named, reference.credits ?? []);
       const date = str(value["date"]);
-      if (amount !== null && account) {
-        balances.push({ account, amount, date: ISO.test(date) ? date : asOf, sourceRef: str(value["sourceRef"]) || "a screenshot" });
+      if (amount !== null && (account || line)) {
+        balances.push({ account: account || line, amount, date: ISO.test(date) ? date : asOf, sourceRef: str(value["sourceRef"]) || "a screenshot", ...(line ? { owed: true } : {}) });
       }
       continue;
     }
 
     const read = readOne(value, reference, asOf);
-    if (Array.isArray(read)) proposals.push(...read);
+    const time = /^\s*(\d{1,2}):(\d{2})/.exec(str(value["time"]));
+    const timed = (p: Proposal): Proposal => (time ? { ...p, time: `${time[1]}:${time[2]}` } : p);
+    if (Array.isArray(read)) proposals.push(...read.map(timed));
     else if (isRefused(read)) refused.push(read);
-    else proposals.push(read);
+    else proposals.push(timed(read));
   }
 
   /*
@@ -1484,16 +1504,47 @@ export function datesFromHeadings(
       byAmount.set(row.amount, [...(byAmount.get(row.amount) ?? []), row.date]);
     }
   }
-  const used = new Map<number, number>();
-  return proposals.map((p) => {
+  /*
+   * The same figure under several headings is taken one row each. With as
+   * many cards of that figure as the list has rows of it, in the order read.
+   * With fewer, as a list read in parts gives, a card read on a day that
+   * figure is under keeps its day: in order, Maya Credit's three borrowings of
+   * one amount (26, 19 and 16 November) were dated 26, 26 and 19 (owner's
+   * catch-up, 29 November 2026).
+   */
+  const keyOf = (p: Proposal): number | null => {
     const amount = p.draft.amount;
-    if (amount === null || disputed.has(amount)) return p;
-    // The same figure under several headings is taken in order, one row each.
-    const dates = byAmount.get(amount) ?? byAmount.get(amount + p.draft.fee) ?? [];
-    const key = byAmount.has(amount) ? amount : amount + p.draft.fee;
-    const k = used.get(key) ?? 0;
-    const date = dates[k];
-    used.set(key, k + 1);
+    if (amount === null || disputed.has(amount)) return null;
+    return byAmount.has(amount) ? amount : byAmount.has(amount + p.draft.fee) ? amount + p.draft.fee : null;
+  };
+  const cardsOf = new Map<number, number[]>();
+  proposals.forEach((p, i) => {
+    const key = keyOf(p);
+    if (key !== null) cardsOf.set(key, [...(cardsOf.get(key) ?? []), i]);
+  });
+  const dated = new Map<number, string>();
+  for (const [key, cards] of cardsOf) {
+    const pool = [...(byAmount.get(key) ?? [])];
+    if (cards.length >= pool.length) {
+      cards.forEach((i, k) => {
+        const date = pool[k];
+        if (date) dated.set(i, date);
+      });
+      continue;
+    }
+    const left: number[] = [];
+    for (const i of cards) {
+      const at = pool.indexOf(proposals[i]!.draft.date);
+      if (at >= 0) dated.set(i, pool.splice(at, 1)[0] ?? "");
+      else left.push(i);
+    }
+    for (const i of left) {
+      const date = pool.shift();
+      if (date) dated.set(i, date);
+    }
+  }
+  return proposals.map((p, i) => {
+    const date = dated.get(i);
     if (!date || date === p.draft.date || date > asOf) return p;
     return {
       ...p,
@@ -1519,26 +1570,100 @@ export function pairBorrowings(proposals: readonly Proposal[]): Proposal[] {
   const out = [...proposals];
   const days = (a: string, b: string): number => Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86_400_000;
   for (const draw of proposals) {
+    if (!out.includes(draw)) continue;
     const d = draw.draft;
     if (d.flow !== "Debt" || d.debtEffect !== "draw" || d.amount === null || !d.toWallet) continue;
     const twins = out
       .filter((p) => {
         const t = p.draft;
-        const intoSame = t.toWallet === d.toWallet;
+        if (p === draw || t.toWallet !== d.toWallet || t.amount !== d.amount || days(t.date, d.date) > 1) return false;
+        // Two rows of one list at different minutes are two movements, whatever they share.
+        if (!sameMinute(draw, p)) return false;
         const moneyIn = t.flow === "Revenue" || (t.flow === "Transfer" && !t.fromWallet);
-        return p !== draw && moneyIn && intoSame && t.amount === d.amount && days(t.date, d.date) <= 1;
+        /*
+         * The same borrowing read on two lists, each as borrowing: the credit
+         * line's "Transferred money to My Wallet" with its fees, and the
+         * wallet's "Received money from Maya Credit" without. Only across two
+         * lists (owner's catch-up, 29 November 2026).
+         */
+        const alsoDrawn =
+          t.flow === "Debt" && t.debtEffect === "draw" && t.debtId === d.debtId && draw.answer !== undefined && p.answer !== undefined && draw.answer !== p.answer;
+        return moneyIn || alsoDrawn;
       })
       .sort((a, b) => days(a.draft.date, d.date) - days(b.draft.date, d.date));
     const twin = twins[0];
     if (!twin) continue;
-    out.splice(out.indexOf(twin), 1);
-    const at = out.indexOf(draw);
+    // The one with the lender's fees is kept: they are on the credit line's own list only.
+    const drawn = twin.draft.flow === "Debt";
+    const keep = drawn && (twin.draft.charges ?? 0) > (d.charges ?? 0) ? twin : draw;
+    const drop = keep === draw ? twin : draw;
+    out.splice(out.indexOf(drop), 1);
+    const at = out.indexOf(keep);
     out[at] = {
-      ...draw,
+      ...keep,
       adjustments: [
-        ...draw.adjustments,
-        `Also in ${d.toWallet}'s own history as money received (${twin.draft.description || "no name read"}): the same ${pesos(d.amount)}, booked once, as borrowing.`,
+        ...keep.adjustments,
+        drawn
+          ? `Also in ${d.toWallet}'s own history (${drop.draft.description || "no name read"}): the same ${pesos(d.amount)} borrowing, booked once.`
+          : `Also in ${d.toWallet}'s own history as money received (${twin.draft.description || "no name read"}): the same ${pesos(d.amount)}, booked once, as borrowing.`,
       ],
+    };
+  }
+  return out;
+}
+
+/**
+ * The time on the clock face, when both rows have one: a model writes 07:57
+ * PM as 19:57 on one row and 07:57 on the next, and those are the same
+ * minute. A row with no time read agrees with any.
+ */
+function sameMinute(a: Proposal, b: Proposal): boolean {
+  const clock = (p: Proposal): string => {
+    const t = /(\d{1,2}):(\d{2})/.exec(p.time ?? p.draft.notes);
+    return t ? `${Number(t[1]) % 12}:${t[2]}` : "";
+  };
+  const x = clock(a);
+  const y = clock(b);
+  return !x || !y || x === y;
+}
+
+/**
+ * One transfer between two of their own accounts, read off both accounts'
+ * lists: Maya Savings' "Transferred to My Wallet" and Maya's "Received money
+ * from Maya Savings", the same amount, were two rows to add (owner's
+ * catch-up, 29 November 2026). The same two ends, the same amount, a day
+ * apart at most and the same minute when both show one, from two different
+ * lists: one transfer. Pairwise, so two real transfers of the same amount,
+ * shown on both lists, stay two.
+ */
+export function sameTransferTwice(proposals: readonly Proposal[]): Proposal[] {
+  const out = [...proposals];
+  const days = (a: string, b: string): number => Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86_400_000;
+  const ends = (p: Proposal): string => `${p.draft.fromWallet.trim().toLowerCase()}>${p.draft.toWallet.trim().toLowerCase()}`;
+  for (const one of proposals) {
+    if (!out.includes(one)) continue;
+    const d = one.draft;
+    if (d.flow !== "Transfer" || !d.fromWallet.trim() || !d.toWallet.trim() || d.amount === null || one.answer === undefined) continue;
+    const other = out.find(
+      (p) =>
+        p !== one &&
+        p.draft.flow === "Transfer" &&
+        p.answer !== undefined &&
+        p.answer !== one.answer &&
+        ends(p) === ends(one) &&
+        p.draft.amount === d.amount &&
+        days(p.draft.date, d.date) <= 1 &&
+        sameMinute(one, p),
+    );
+    if (!other) continue;
+    // The one with the fee shown is kept: the sending side shows it.
+    const keep = (other.draft.fee ?? 0) > (d.fee ?? 0) ? other : one;
+    const drop = keep === one ? other : one;
+    out.splice(out.indexOf(drop), 1);
+    const at = out.indexOf(keep);
+    out[at] = {
+      ...keep,
+      adjustments: [...keep.adjustments, `Also on the other account's list (${drop.draft.description || "no name read"}): the same ${pesos(d.amount)} transfer, booked once.`],
     };
   }
   return out;

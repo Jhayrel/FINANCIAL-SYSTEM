@@ -24,8 +24,12 @@ import { redact } from "../domain/aiRedact";
 import { pdfText } from "./pdfRead";
 
 export const LIMITS = {
-  /** Matches what the free vision models accept in one request. */
-  maxCount: 5,
+  /**
+   * Pictures in one message. A request takes five (`PICTURES_PER_REQUEST` in
+   * aiClient.ts), and more are read five at a time: a catch-up is six
+   * screenshots or more (owner, 29 November 2026).
+   */
+  maxCount: 10,
   /** The most one picture may weigh once shrunk, which is what is sent. Settings can lower it. */
   maxBytes: 4 * 1024 * 1024,
   /** Compressed down to about this. Receipts stay legible well below it. */
@@ -39,6 +43,8 @@ export const LIMITS = {
    * headers. Five photos at 1.5 MB each were 7.5 MB and refused there.
    */
   totalBytes: 4_200_000,
+  /** What one message's pictures may weigh together: two requests' worth, since more than five go in two. */
+  messageBytes: 8_400_000,
   /** Longest edge after downscaling, then smaller steps if a picture still does not fit. */
   maxEdge: 1568,
   edges: [1568, 1280, 1024, 800],
@@ -283,7 +289,7 @@ export async function readFiles(
    * what the endpoint takes.
    */
   const perPicture = Math.min(LIMITS.targetBytes, (limits.maxSizeMB ?? LIMITS.maxBytes / (1024 * 1024)) * 1024 * 1024);
-  let budget = LIMITS.totalBytes - existing.filter((a) => a.kind === "image").reduce((sum, a) => sum + a.bytes, 0);
+  let budget = LIMITS.messageBytes - existing.filter((a) => a.kind === "image").reduce((sum, a) => sum + a.bytes, 0);
   let picturesLeft = files.filter((f) => isImageType(f.type)).length;
 
   for (const file of files) {

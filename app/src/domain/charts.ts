@@ -898,11 +898,25 @@ export function drawsBack(said: string): "pie" | "bars" | "trend" | "chart" | nu
  * the message is short and names a period and nothing else: anything longer
  * is a new question that happens to mention a month.
  */
+/**
+ * Money said to have moved, with its figure: an entry, never a period or a
+ * kind for the chart on screen. "I transfer from mayabank to maya 2000" (a robot's figure), typed under
+ * a chart of what is owed, drew that chart for the year 2000
+ * (29 November 2026 robot).
+ */
+export function movesMoney(text: string): boolean {
+  return (
+    /\d/.test(text) &&
+    /(?:^|\b(?:i|we|ako)\s+)(?:transfer\w*|sent|send|paid|pay|spent|spend|bought|buy|withdr[ae]w\w*|received|recieved|got|deposit\w*|cash(?:ed)?\s*(?:in|out))\b/i.test(text.trim())
+  );
+}
+
 export function isChartFollowUp(question: string, chartOnScreen: boolean): boolean {
   if (!chartOnScreen) return false;
   const trimmed = question.trim();
   if (!trimmed || trimmed.length > 48) return false;
   if (WANTS_CHART.test(trimmed)) return false;
+  if (movesMoney(trimmed)) return false;
 
   const namesPeriod =
     // Doubled on purpose: inside a template literal `\b` is the backspace

@@ -202,7 +202,7 @@ import { notPaidIn, notPaidWords, paidAlready, paidDraftFor, paperDueDay, pastDu
 import { classifyPaper, PAPER_KINDS, PAPER_WORDS, UNPAID, type PaperKind } from "../domain/paperKind";
 import { maskNumbers, nearestTaught, paperEvent, papersFrom, printedIn, taughtFromCard, trainingFrom, wantsTraining, type TaughtPaper } from "../domain/paperMemory";
 import { addressesEveryCard, asksToReadAgain, asksToRename, saysAllOfIt, saysOneWasMissed, POINTS_ELSEWHERE, startsNewEntry, titleFrom, walletInside, WORDED_AS_CORRECTION } from "../domain/capture";
-import { asksWhetherAdded, inLedgerOrNot } from "../domain/checkPicture";
+import { asksCatchUp, asksWhetherAdded, balancesChecked, inLedgerOrNot } from "../domain/checkPicture";
 import { kindSaidForAll } from "../domain/saidForAll";
 import { modelLabel } from "../domain/modelName";
 import { formatMoney, type Centavos } from "../domain/money";
@@ -289,7 +289,7 @@ import { spreadCovered } from "../domain/covers";
 import { rowSavedFor } from "../domain/formSaved";
 import type { Draft } from "../domain/entry";
 import type { Proposal } from "../domain/proposal";
-import { choicesFor, effectsFor, interestOnTop, netWorth, outstandingOf, owedChange, asAmountAndFees, owedParts, positionsOf, type Debt, type DebtEffect } from "../domain/debt";
+import { choicesFor, effectsFor, interestOnTop, netWorth, outstandingOf, owedChange, asAmountAndFees, owedParts, parentOf, positionsOf, type Debt, type DebtEffect } from "../domain/debt";
 import { planDebtLines } from "../domain/planDebt";
 import { BEHALF_EFFECTS, BEHALF_SIDE_LABEL, ON_BEHALF, effectInline, effectLabel, effectMeaning, type BehalfSide } from "../domain/debtWords";
 import { debtCardIntro } from "../domain/debtSentence";
@@ -1484,6 +1484,8 @@ export function AskPanel({
    * not done again.
    */
   const sending = useRef(0);
+  /** The words of each message still being read, so the same message sent again waits for the first. */
+  const reading = useRef(new Set<string>());
   const setDraft = (text: string): void => {
     if (text === "" && sending.current > 0) return;
     setDraftState(text);
@@ -2337,9 +2339,13 @@ export function AskPanel({
   }, [busy, pending, asking]);
   useEffect(() => {
     let live = true;
-    const since = clearedAt();
-
-    const rebuild = (all: readonly ChatMessage[]): Turn[] => rebuildThread(all, since);
+    /*
+     * The mark read as each answer comes, not once when the chat opens: a
+     * conversation that finished loading after "Clear this view" was put
+     * back on screen with everything that had just been cleared (29
+     * November 2026 robot, clearing within two seconds of opening).
+     */
+    const rebuild = (all: readonly ChatMessage[]): Turn[] => rebuildThread(all, clearedAt());
 
     // Worked out once, outside the updater: React may call an updater twice.
     const show = (all: readonly ChatMessage[]): void => {
@@ -4631,7 +4637,13 @@ export function AskPanel({
      * screen less the ledger's, one card, never the month's interest total
      * the screen also shows (`interestFromPicture.ts`).
      */
-    const fromBalance = sent.length > 0 ? interestFromPicture(note, checked, read.balances ?? [], [...reference.savings, ...reference.wallets], (a) => walletBalance(transactions, a)) : null;
+    /*
+     * What accounts hold, apart from what a credit line is owed ("Outstanding
+     * balance" on Maya Credit), which only the catch-up check reads.
+     */
+    const held = (read.balances ?? []).filter((b) => !b.owed);
+    const owedShown = (read.balances ?? []).filter((b) => b.owed);
+    const fromBalance = sent.length > 0 ? interestFromPicture(note, checked, held, [...reference.savings, ...reference.wallets], (a) => walletBalance(transactions, a)) : null;
     let cards: readonly Proposal[] = checked;
     if (fromBalance) {
       const cap = Math.max(10_000, Math.floor(fromBalance.told / 20));
@@ -4677,7 +4689,7 @@ export function AskPanel({
      */
     const shownOnly =
       sent.length > 0 && !fromBalance && cards.length === 0 && extras.length === 0 && foldedWith.notes.length === 0
-        ? balanceFromPicture(note, [], read.balances ?? [], [...reference.savings, ...reference.wallets], (a) => walletBalance(transactions, a))
+        ? balanceFromPicture(note, [], held, [...reference.savings, ...reference.wallets], (a) => walletBalance(transactions, a))
         : null;
     if (shownOnly) {
       const interestItem = reference.revenueCategories.find((c) => /interest/i.test(c)) ?? "";
@@ -4712,8 +4724,15 @@ export function AskPanel({
           },
         ];
       }
-    } else if (sent.length > 0 && cards.length === 0 && extras.length === 0 && !fromBalance && (read.balances?.length ?? 0) > 0) {
-      const b = read.balances![0]!;
+    } else if (sent.length > 0 && cards.length === 0 && extras.length === 0 && !fromBalance && held.length === 0 && owedShown.length > 0) {
+      // A credit line's own screen alone: what it says is owed, against the ledger.
+      const words = balancesChecked(owedShown, transactions);
+      if (words) {
+        say({ kind: "assistant", text: words, from: "this device" });
+        log(aiEvent("answered", "add", { text: words, model: "this device" }));
+      }
+    } else if (sent.length > 0 && cards.length === 0 && extras.length === 0 && !fromBalance && held.length > 0) {
+      const b = held[0]!;
       const words = `The picture shows a balance of ${formatMoney(b.amount)}${b.account ? ` on ${b.account}` : ""}, and none of your accounts matches that name. Say which account it is (it is my Maya savings) and I will compare it with the ledger.`;
       say({ kind: "assistant", text: words, from: "this device" });
       log(aiEvent("answered", "add", { text: words, model: "this device" }));
@@ -4721,9 +4740,9 @@ export function AskPanel({
 
     if (sent.length > 0) {
       const drafts = cards.map((p) => p.draft);
-      const moved = account || shownOnly?.account || fromBalance?.account || read.balances?.[0]?.account || mostMoved(drafts);
+      const moved = account || shownOnly?.account || fromBalance?.account || held[0]?.account || mostMoved(drafts);
       // The balance on screen too, for "compared to the screenshot" next (13 October 2026: it was asked for again).
-      const shown = read.balances?.find((b) => b.account === moved) ?? ((shownOnly ?? fromBalance)?.account === moved ? { amount: (shownOnly ?? fromBalance)!.told } : undefined);
+      const shown = held.find((b) => b.account === moved) ?? ((shownOnly ?? fromBalance)?.account === moved ? { amount: (shownOnly ?? fromBalance)!.told } : undefined);
       lastRead.current = moved ? { account: moved, drafts, at: Date.now(), ...(shown ? { balance: shown.amount } : {}) } : null;
     }
 
@@ -4732,8 +4751,16 @@ export function AskPanel({
      * answered from the ledger, with cards for the missing rows only
      * (domain/checkPicture.ts).
      */
-    if (sent.length > 0 && asksWhetherAdded(note)) {
-      const verdict = inLedgerOrNot(cards.map((p) => p.draft), transactions);
+    /*
+     * Or a catch-up: said as one, or a list long enough that most of it is
+     * likely in already. Six screenshots of Maya's wallet, credit line and
+     * savings made 28 cards, 17 of them rows already saved (owner, 29
+     * November 2026: "know what only to leave and add"). The balances on the
+     * screenshots are checked once the missing rows are added.
+     */
+    const catchingUp = sent.length > 0 && (asksWhetherAdded(note) || asksCatchUp(note) || cards.length >= 6);
+    if (catchingUp) {
+      const verdict = inLedgerOrNot(cards.map((p) => p.draft), transactions, read.balances ?? []);
       say({ kind: "assistant", text: verdict.words, from: "this device" });
       log(aiEvent("answered", "add", { text: verdict.words, model: "this device" }));
       const missing = verdict.missing.map((i) => cards[i]).filter((p): p is Proposal => p !== undefined);
@@ -4899,10 +4926,10 @@ export function AskPanel({
       if (!account) {
         account =
           (sent.length === 1 && sent[0] ? statementAccount(sent[0].name, drafts, accounts) : "") ||
-          read.balances?.[0]?.account ||
+          read.balances?.find((b) => !b.owed)?.account ||
           "";
       }
-      const balance = read.balances?.find((b) => b.account === account);
+      const balance = read.balances?.find((b) => b.account === account && !b.owed);
       if (balance && actual === null) {
         actual = balance.amount;
         readOn = balance.date > asOf ? asOf : balance.date;
@@ -5899,6 +5926,19 @@ export function AskPanel({
    * Coder view can find it.
    */
   const send = async (typed?: string, as?: Intent): Promise<void> => {
+    /*
+     * The same words again while the first are still being read: "I recieved
+     * (an amount) gcash allowance and (an amount) cash as allowance" was sent twice, 13
+     * seconds apart, while the first was read, and made two sets of cards to
+     * add (owner's 26 November chat). The first answer is on its way.
+     */
+    const words = (typed ?? draft).trim().toLowerCase().replace(/\s+/g, " ");
+    if (words && files.length === 0 && reading.current.has(words)) {
+      if (typed === undefined) setDraft("");
+      say({ kind: "assistant", text: "Still reading that one: its cards come as soon as it is read, so it is not sent twice.", from: "this device", ephemeral: true });
+      return;
+    }
+    if (words) reading.current.add(words);
     sending.current += 1;
     setAnswering((n) => n + 1);
     queuedPlans.current = [];
@@ -5919,6 +5959,7 @@ export function AskPanel({
       });
       log(aiEvent("answered", "add", { text: `Fault: ${what}`.slice(0, 400), model: "this device" }));
     } finally {
+      if (words) reading.current.delete(words);
       sending.current = Math.max(0, sending.current - 1);
       setAnswering((n) => Math.max(0, n - 1));
       setInFlight(null);
@@ -9262,8 +9303,16 @@ export function AskPanel({
       !turns.slice(-4).some(isChart) &&
       !/\b(?:add|record|log|save|delete|remove|bin|restore|recover|put\s+back|undo|edit|change|move|switch|set|make|raise|lower|plan|allocate|export|pdf|download|print|paid|bought|spent\s+\d|received\s+\d)\b/i.test(note);
     // Read whole on this device: no sorting call, and no model read either, further down (`certainEntry`).
-    const certain = !waiting && files.length === 0 && !as && certainEntry(note, transactions, reference, asOf);
-    const sortedAlready = !waiting && (isPlan(note) || plainlyDone(note) || todayPlan !== null || askedPlainly || certain);
+    /*
+     * With a card still open too, when the words are a whole new entry of
+     * their own: begun with the money's verb, every word read, and no
+     * question waiting on an answer. "I transfer from mayabank to maya" with
+     * its figure, typed under an open card waited on the model, which is what the open
+     * card was for (29 November 2026 robot).
+     */
+    const newOfItsOwn = pending === null && asking === null && /^\s*(?:i\s+|we\s+)?(?:transfer\w*|sent|paid|spent|bought|withdr[ae]w\w*|received|recieved|got|deposit\w*)\b/i.test(note);
+    const certain = (!waiting || newOfItsOwn) && files.length === 0 && !as && certainEntry(note, transactions, reference, asOf);
+    const sortedAlready = (!waiting && (isPlan(note) || plainlyDone(note) || todayPlan !== null || askedPlainly)) || certain;
     // A "//" line is a note to the developer: nothing to route, and nothing to wait on a model for.
     if (files.length === 0 && !as && !ai.disabled && !/^\s*\/\//.test(note) && !sortedAlready) {
       setBusy(true);
@@ -9329,6 +9378,18 @@ export function AskPanel({
           : [buildChart(question, reportRows, asOf, undefined, pair)].filter((c): c is Chart => c !== null).map((c) => ({ ...c, asked: question }))
         : (() => {
             const hint = mergeHint(localHint(question, credits), routed?.draw ?? null, question, credits);
+            /*
+             * Income and debt asked for together are two pictures: what came
+             * in by month, and what is owed by month. "Can you show me all
+             * revenue and also debt" drew only what was owed (owner's "//it
+             * shows me a trend chart but only", 24 November 2026).
+             */
+            if (measureOf(hint) === "owed" && /\b(?:revenue|income|earn\w*|came\s+in|received)\b/i.test(question) && !justShown && !noPicture(question)) {
+              const rest = question.replace(/\b(?:debts?|owed|owe|borrow\w*|loans?|credit|utang|revenue|income|earn\w*|all|also|and|show|me|my|can|you)\b/gi, " ").replace(/\s+/g, " ").trim();
+              const asked = `income by month ${rest}${namesWindow(question) ? "" : " this year"}`;
+              const income = chartsFor(asked, { by: "month", money: "income" } as ChartHint, null).filter((c) => !oneBar(c));
+              return [...income, ...chartsFor(question, hint, null)];
+            }
             /*
              * Drawn beside the words when a picture helps, without waiting to
              * be asked (owner, 9 November 2026). A question about cooking with
@@ -12305,7 +12366,16 @@ export function AskPanel({
             .sort((a, b) => b.recordNumber - a.recordNumber)
             .slice(0, 1)
             .map((row) => ({ row, score: 100, why: ["the most recent one"] }))
-        : findRows(recall.phrase, pool, asOf);
+        : findRows(recall.phrase, pool, asOf).filter((c, _, all) => {
+            /*
+             * A borrowing's fees, or a payment's interest, listed beside it is
+             * one entry: binning or restoring either moves both. "delete
+             * #(a number)" listed a borrowing and its fees as two,
+             * each with its own button (29 November 2026).
+             */
+            const parent = parentOf(c.row, pool);
+            return !parent || !all.some((o) => o.row.id === parent.id);
+          });
 
       setDraft("");
       say({ kind: "you", text: note });
@@ -16904,9 +16974,19 @@ function DebtCard({
    * looked for their twin in the ledger. The same debt and movement, amount
    * and nearby date is the same row.
    */
+  /*
+   * Within a day: a borrowing on the 26th is not one of the same amount on
+   * the 19th, though a picture's wider window would pair them. Maya Credit
+   * lends in round amounts week after week (owner's catch-up, 29 November
+   * 2026, where the missing borrowing was called "already in the ledger").
+   */
   const twins = ready.debtId
-    ? duplicatesOf(ready, transactions).filter((m) => m.row.debtId === ready.debtId && m.row.debtEffect === ready.debtEffect)
+    ? duplicatesOf(ready, transactions).filter(
+        (m) => m.row.debtId === ready.debtId && m.row.debtEffect === ready.debtEffect && Math.abs(Date.parse(`${m.row.date}T00:00:00Z`) - Date.parse(`${ready.date}T00:00:00Z`)) <= 86_400_000,
+      )
     : [];
+  // The same row exactly: day, amount, line and what it does.
+  const copy = state === "open" && twins[0]?.certainty === "same";
   const borrowing = !behalf && draft.debtEffect === "draw" && chosen?.form !== "pass-through";
   const paying = !behalf && draft.debtEffect === "repay" && chosen?.form !== "pass-through";
   const parts = paying && draft.debtId ? owedParts(transactions, draft.debtId, draft.date) : null;
@@ -17284,7 +17364,8 @@ function DebtCard({
       ))}
       {state === "open" && twins[0] && (
         <p className="t-micro fms-proposalnote fms-proposalnote--warn">
-          {duplicateHeadline(twins[0])} Add it only if it is a second, separate one.
+          {copy ? "Already in your ledger. " : ""}
+          {duplicateHeadline(twins[0])} {copy ? `${twins[0].evidence.slice(0, 2).join(" ")} ` : ""}Add it only if it is a second, separate one.
         </p>
       )}
 
@@ -17295,9 +17376,22 @@ function DebtCard({
       ))}
 
       <div className="fms-proposalactions">
+        {/*
+          The same borrowing as one saved, on the same day, for the same
+          amount: skipping it is the first button, as on every other card
+          already in the ledger. The Maya Credit purchase of 21 November was
+          read again from a picture on the 26th and added again over a
+          warning line, under an "Add to ledger" that was still the main
+          button (owner's 29 November backup).
+        */}
+        {copy && (
+          <Button size="sm" variant="primary" onClick={() => onSettle()}>
+            Skip it
+          </Button>
+        )}
         <Button
           size="sm"
-          variant="primary"
+          variant={copy ? "secondary" : "primary"}
           disabled={!check.ok}
           onClick={() => {
             // Someone new first, then the row that names them.
@@ -17307,7 +17401,7 @@ function DebtCard({
             if (rows && rows.length > 0) onAdded?.(rows);
           }}
         >
-          Add to ledger
+          {copy ? "Add anyway" : "Add to ledger"}
         </Button>
         <Button size="sm" onClick={() => sink.use(draft)}>
           Open in the form

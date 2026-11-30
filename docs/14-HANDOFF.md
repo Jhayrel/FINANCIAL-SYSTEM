@@ -3999,6 +3999,103 @@ Robot results:
 The process robot's plan step was dated 20 November, which is now in the
 past, so it was run dated 28 November.
 
+### 2026-11-29: catching up from screenshots, and the 29 November backup
+
+The owner sent six Maya screenshots: the wallet's history, the credit line's
+history, the savings history, and each one's balance. They asked for the app
+to see what is already recorded and add only what is missing, savings
+included.
+
+The catch-up was replayed on the emulator with their own 29 November data.
+A stand-in model gave back each picture's rows exactly as the reading rules
+in `functions/api/ai.ts` say to read them. Before the fixes it got most rows
+wrong.
+
+**Catch-up** (`checkPicture.ts`, `proposal.ts`, `aiClient.ts`, `AskPanel.tsx`):
+
+- **Ten pictures a message, five to a request.** The sixth screenshot was
+  refused at five. Requests that send every picture together are cut to
+  five, and to the weight one request takes (`extractOnce`).
+- **Chosen by words or size.** Saying "catch up", "behind", "back track" or
+  "only what is missing" (`asksCatchUp`), or sending six rows or more, gives
+  the already, missing and differs answer. Only the missing rows are offered
+  as cards.
+- **Best match first, one ledger row per picture row.** In reading order,
+  "Received money from Maya Credit" took the owner's own GCash transfer of
+  the same amount, a minute apart. The transfer was then called new and the
+  missing borrowing called recorded.
+- **Each row keeps the time printed beside it** (`Proposal.time`). Two rows
+  of one list at different minutes are never one movement.
+- **One movement on two lists is booked once.**
+  - A borrowing on both the credit line's list and the wallet's
+    (`pairBorrowings`, now across answers, keeping the one with the fees).
+  - A transfer on both of its accounts' lists (`sameTransferTwice`).
+  - Fees in another part of the list than their borrowing are folded after
+    the parts are joined.
+- **Dates come from each picture's own headings.** Every picture's reading
+  used to be pooled, so the wallet list's dates were put on the credit
+  list's rows of the same amount. With as many cards as rows of an amount,
+  they are dated in reading order. With fewer (a list read in parts), a card
+  read on one of that amount's own days keeps it.
+- **Rows the ledger has but the screenshots do not show**, for every account
+  with a list. A borrowing's fees count with it, and daily savings interest
+  is left out. A copy of a row the pictures do show is named as one.
+- **Balances checked once the cards are added.** Maya, the savings account
+  and what Maya Credit is owed ("Outstanding balance", read as `owed`). When
+  one differs, up to three of the unshown rows that add up to exactly the
+  difference are named. Reported, never changed.
+- **Shorter answer.** A long list's rows that match as they are become one
+  line of record numbers. A one-day posting difference is shown but not
+  counted as an entry to edit.
+- **A savings screen's daily interest** was already one entry by the balance
+  (`foldInterestWith`); nothing changed there.
+
+On the owner's data the answer is:
+
+- 17 rows already recorded, 5 missing, offered as cards.
+- #4064 is a copy of #4073, and #4074 is an extra charge. Each balance gap is
+  exactly those rows.
+
+With the 5 added and those 2 binned, Maya, Maya Savings and Maya Credit
+match Maya's own screens to the centavo, end to end on the emulator.
+
+**Other problems the catch-up surfaced, fixed:**
+
+- **Record numbers were reused.** Two cards added in quick succession were
+  both saved as one number when the database's answer to the first arrived
+  late. `useProposalSink` now never hands out a number twice.
+- **A borrowing binned from the chat left its fees live.** The rows were
+  binned one at a time, each waiting for the server, so leaving in between
+  left a half-binned record. `binMany` and `restoreMany` are one write that
+  lands whole or not at all. "delete #N" lists a borrowing and its fees as
+  one entry.
+- **The duplicate debt card is now skipped first.** A debt card identical to
+  a saved row leads with Skip it; Add anyway is secondary. The 26 November
+  re-read of the 21 November purchase went in as a copy under an Add button
+  with only a warning line. A debt card is compared within a day only.
+- **Clear this view stays cleared.** A conversation that finished loading
+  after it was cleared came back.
+- **A transfer's fee read the right way round.** "1000 fee 10" read as
+  ₱10.00 with a ₱1,000.00 fee on the device; the smaller figure is the fee.
+- **Transfers said whole are read at once**, with no model call. Both of the
+  owner's accounts are named, and the fee is either said or does not apply
+  (out of savings). Twenty to thirty-five seconds became instant, including
+  with another card still open.
+- **The same message sent twice** while the first is being read is held
+  back. It made two sets of cards.
+- **Money moved is never a chart follow-up.** "I transfer ... 2000" under a
+  chart drew that chart for the year 2000.
+- **"All revenue and also debt"** draws income by month beside what is owed;
+  it drew only the debt (the owner's "//" note).
+
+Screens checked against sums worked out from the raw backup, desktop and
+phone: Dashboard (each wallet, savings, owed, net worth, November spent and
+came in), Debt, Insights, Budget, Statements, Planner, Bin, Activity,
+Settings and the bell. All agree.
+
+Robots: the catch-up (`catch29.cjs`), the clearing race, chat bins, and the
+regression set as below.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner
@@ -4064,6 +4161,18 @@ past, so it was run dated 28 November.
 11. **#4049, the BDO ATM withdrawal of 18 November: done by the owner.**
     Saved with a fee of ₱0.00 when the slip showed an ₱18.00 fee. The 24
     November backup has the fee.
+
+12. **Maya, from the 29 November screenshots.** Send the six screenshots
+    again with "catch up". Or do it by hand:
+    - Add what is missing: the 26 November and 28 November Maya Credit
+      borrowings with their fees, the 27 November and 28 November Maya
+      withdrawals with their ₱18.00 fees, and the savings interest since 26
+      November.
+    - Bin #4064 (a second copy of #4073, the same 21 November purchase) and
+      #4074 (a charge the screenshots do not show).
+
+    With these, Maya, Maya Savings and Maya Credit match Maya's own screens
+    to the centavo. Then count Cash and GCash: no screenshot showed them.
 
 ---
 

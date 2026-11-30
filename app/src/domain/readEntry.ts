@@ -1376,15 +1376,21 @@ function feeIn(text: string): { fee: number; rest: string } {
     /\b(?:(?:transaction|transfer|sending|send|bank|atm|withdrawal|cash[\s-]?out|cash[\s-]?in|convenience|service|processing)\s+)?(?:fees?|charges?)\s*(?:of|is|are|:)?\s*(?:₱|php\s*)?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d{1,2})?)/i,
   ];
 
-  for (const pattern of patterns) {
-    const match = pattern.exec(text);
-    if (!match?.[1]) continue;
-    const fee = readMoney(match[1]);
-    if (fee === null || fee <= 0) continue;
-    return { fee, rest: text.replace(match[0], " ") };
-  }
-
-  return { fee: 0, rest: text };
+  /*
+   * Both shapes can fit one sentence: "transfer gcash to maya 900 fee 15"
+   * reads as "900 fee" and as "fee 15". The first shape won, and the card
+   * was the fee sent with the amount as its fee (29 November 2026). A fee is the
+   * smaller of the two, so that is the one taken.
+   */
+  const found = patterns
+    .map((pattern) => {
+      const match = pattern.exec(text);
+      const fee = match?.[1] ? readMoney(match[1]) : null;
+      return match && fee !== null && fee > 0 ? { fee, rest: text.replace(match[0], " ") } : null;
+    })
+    .filter((f): f is { fee: number; rest: string } => f !== null);
+  if (found.length === 0) return { fee: 0, rest: text };
+  return found.reduce((a, b) => (b.fee < a.fee ? b : a));
 }
 
 /**

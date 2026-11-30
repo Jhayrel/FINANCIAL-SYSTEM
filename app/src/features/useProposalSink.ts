@@ -109,6 +109,14 @@ export function useProposalSink(input: SinkInput): ProposalSink {
    * between each one and the offset would be pointless.
    */
   const taken = useRef(0);
+  /*
+   * The highest number handed out this session. The ledger can briefly come
+   * back without the newest rows (the database's answer to an earlier save
+   * arriving after a later one), which moved `nextRecordNumber` back and
+   * reset the offset: two cards added in a row were saved under one number
+   * (29 November 2026 catch-up robot). A number is never handed out twice.
+   */
+  const given = useRef(0);
 
   /**
    * Reset the within-batch offset once the saved rows are actually here.
@@ -127,7 +135,8 @@ export function useProposalSink(input: SinkInput): ProposalSink {
     // Belt and braces: the button is already disabled when this fails.
     if (!c.ok) return null;
     proposed += 1;
-    const number = nextRecordNumber + taken.current;
+    const number = Math.max(nextRecordNumber + taken.current, given.current + 1);
+    given.current = number;
     taken.current += 1;
     const rows = draftToTransactions(withFeesPaid(d, transactions), number, `t-${Date.now()}-${proposed}`, c.repaymentSplit);
     handlers.current.onSave(

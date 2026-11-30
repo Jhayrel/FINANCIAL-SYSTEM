@@ -62,7 +62,7 @@ describe("imageLimits", () => {
   /** A typo must not ask for a hundred images of a hundred megabytes. */
   it("clamps anything out of range", () => {
     expect(imageLimits({ ...DEFAULT_AI, image: { maxCount: 100, maxSizeMB: 500 } })).toEqual({
-      maxCount: 5,
+      maxCount: 10,
       maxSizeMB: 8,
     });
     expect(imageLimits({ ...DEFAULT_AI, image: { maxCount: 0, maxSizeMB: 0 } })).toEqual({

@@ -118,11 +118,11 @@ export interface AiSettings {
 }
 
 /** What a message may carry, when settings say nothing. */
-export const DEFAULT_IMAGE = { maxCount: 5, maxSizeMB: 4 } as const;
+export const DEFAULT_IMAGE = { maxCount: 10, maxSizeMB: 4 } as const;
 
 /** Bounds, so a typo cannot ask for a hundred images of a hundred megabytes. */
 export const IMAGE_BOUNDS = {
-  maxCount: { min: 1, max: 5 },
+  maxCount: { min: 1, max: 10 },
   maxSizeMB: { min: 1, max: 8 },
 } as const;
 
