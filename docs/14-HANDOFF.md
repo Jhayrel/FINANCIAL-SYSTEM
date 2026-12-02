@@ -4118,6 +4118,67 @@ The long-running dev server once ran out of resources and the auth
 emulator crashed. Both were restarted, and the runs that hit them were
 done again.
 
+### 2026-12-02: a friend paid back, a cash difference spread, and the 2 December backup
+
+The owner asked how to enter money sent from Maya to a friend's GCash, with
+a fee, that the friend then paid back in cash. Their screenshot showed the
+live app reading it, with a lunch on a third line, as a transfer to nobody,
+an income, and a transfer of the lunch. Their AI provider was also failing
+("The AI model is not working"), so every fix below works on the device
+path, and the model's reading rules were brought into line too.
+
+**On behalf, said in one message** (`payback.ts`, `readEntry.ts`,
+`AskPanel.tsx`, `functions/api/ai.ts`):
+
+- Money sent for someone who gave it straight back, in the same message,
+  becomes the On behalf pair: Paid for them (from the owner's account, with
+  the fee on it) and Paid you back. Neither is spending or income; only the
+  fee counts as spending (spec 5.6.1). Only when the words say it came back
+  and only for the same amount (`pairPayback`), on both the typed and the
+  offline line-by-line paths.
+- The account money left is the owner's own: "to my friend's gcash from
+  maya" left Maya, not GCash (`sourceOf`).
+- A line that starts with its own subject ("I have lunch ...") is its own
+  entry; it borrowed the words of the line before.
+- The Paid for them card said to add the fee "on its own", which would have
+  counted it twice. It now says to put it in Fee on the same entry.
+
+**A told balance, and the difference spread** (`investigateAsk.ts`,
+`spendAsk.ts`, `differenceFollowUp.ts`, `AskPanel.tsx`):
+
+- "My cash is (a figure) how much I spent" was answered with December's
+  spending from Cash. A balance told for an account now goes to the
+  difference finder.
+- "add that as span spending to the last cash entry to before December"
+  was taken as a budget change ("Nothing to change"). It now makes one
+  covering Spending card for the difference: from the account's last entry
+  on or before the last day, to the day before the month named ("before
+  December" is 30 November). Said days ("from nov 20 to nov 30") are used
+  as said; money that came in, or a stretch over 92 days, is said, not
+  made. Messages about an entry, an account, spreading or a difference no
+  longer re-plan an open budget card.
+- "my maya balance is" a figure, straight after a Maya Bank balance, stays
+  with Maya Bank unless the figure is under half as far from Maya. The 7
+  October rule (the account talked about wins) still holds for a figure far
+  from both.
+
+**Catch-up** (`checkPicture.ts`): a borrowing on a screenshot matches only a
+borrowing on the same line with the same effect within a day. The live
+catch-up had matched the 26 November borrowing to one ten days earlier and
+offered that one instead.
+
+**Budget** (`incomeBudget.ts`, `AskPanel.tsx`):
+
+- On the month's second day, a budget was checked against the money in
+  hand only, before any allowance had come in, and was "more than your
+  money covers". The ceiling now adds the income a usual month still brings
+  (`incomeStillToCome`: the middle of the last six months, less what came
+  in already).
+- "set it" after a recommendation made a second card identical to the one
+  open above. It now points at that card. The same for a budget line card.
+
+Tests: `backup02.test.ts`, invented figures.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

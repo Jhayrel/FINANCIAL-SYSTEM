@@ -587,11 +587,34 @@ export function overWords(over: Centavos, most: Centavos, come: { readonly usual
  * as proposed. The note says which, and every figure can still be changed
  * on the card before Apply.
  */
+/**
+ * The income a month usually brings that has not come in yet: the middle of
+ * the six months before it, less what has arrived so far. A month just begun
+ * has its money still to come. "make ma budghet this month" on 1 December
+ * was held to the money in hand, all of it set aside for a credit line due on
+ * the 6th, and the card said ₱0.00 for spending (owner, 30 November 2026).
+ */
+export function incomeStillToCome(transactions: readonly Transaction[], year: number, month: number, cameIn: Centavos): Centavos {
+  const totals: number[] = [];
+  for (let back = 1; back <= 6; back += 1) {
+    const i = year * 12 + (month - 1) - back;
+    const key = `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}`;
+    totals.push(transactions.filter((t) => t.date.startsWith(key)).reduce((sum, t) => sum + incomeOf(t), 0));
+  }
+  totals.sort((a, b) => a - b);
+  const usual = Math.round(((totals[2] ?? 0) + (totals[3] ?? 0)) / 2);
+  return Math.max(0, usual - cameIn);
+}
+
 export function holdToMoney(
   ask: BudgetAsk,
   ib: Pick<IncomeBudget, "most" | "spent" | "safe" | "plans" | "billsBudget">,
+  /** Income the month usually brings that has not come in yet (`incomeStillToCome`). */
+  toCome: Centavos = 0,
 ): { readonly ask: BudgetAsk; readonly note: string } {
   if (ask.kind !== "tracks" || ask.by) return { ask, note: "" };
+  // With income still to come, the ceiling is the money in hand and that income.
+  if (toCome > 0) ib = { ...ib, most: ib.most + toCome };
   const said = ask.billsSubs ?? ask.billsHint ?? 0;
   const bills = ib.billsBudget > 0 ? ib.billsBudget : said;
   const spending = ask.spending ?? (ask.total !== undefined ? ask.total - said : undefined);

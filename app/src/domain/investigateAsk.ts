@@ -129,7 +129,16 @@ export function sharedWord(
   const word = ` ${named.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()} `;
   const rivals = accounts.filter((a) => a !== named && ` ${a.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()} `.includes(word));
   if (rivals.length === 0) return named;
-  if (inContext && rivals.includes(inContext)) return inContext;
+  /*
+   * The account talked about just before, unless the figure plainly says
+   * otherwise: "My real maya balance is" a figure a little off what the Maya
+   * wallet holds, straight after a balance told for Maya Bank, was checked
+   * against Maya Bank, thousands away (owner, 30 November 2026). Plainly:
+   * under half as far from the account named. A figure far from both stays
+   * with the account talked about (7 October 2026).
+   */
+  const near = (a: string): number => (figure === null ? 0 : Math.abs(recorded(a) - figure));
+  if (inContext && rivals.includes(inContext) && (figure === null || near(named) * 2 >= near(inContext))) return inContext;
   if (figure === null) return named;
   const off = (a: string): number => Math.abs(recorded(a) - figure);
   const nearest = rivals.reduce((best, a) => (off(a) < off(best) ? a : best), rivals[0] as string);
@@ -208,7 +217,13 @@ export function readInvestigateAsk(
    * is a request to compare it, with no word of a mismatch needed. It was
    * read as a debt movement of ₱1,533.83 on Maya Credit instead.
    */
-  const claimed = account !== "" && figures.length === 1 && BALANCE_SAID.test(text);
+  /*
+   * "My cash is (a figure) how much I spent minus to the current balance" (owner, 1
+   * December 2026): an account said to hold a figure, with no word for a
+   * balance, went to the model, which said Cash matched the ledger.
+   */
+  const heldSaid = /\b(?:my|the|ang)\s+[a-z][a-z ()]{1,30}?\s+(?:is|are|has|holds?|=)\s+(?:now\s+|only\s+|just\s+|really\s+|actually\s+)?(?:₱|php\s*)?\d/i.test(text);
+  const claimed = account !== "" && figures.length === 1 && (BALANCE_SAID.test(text) || heldSaid);
 
   // "my wallet is 1500 only": a balance told for an account not named; which one is asked next.
   const unnamed = account === "" && figures.length === 1 && /\b(?:my|the|ang)\s+(?:wallet|e-?wallet|account|bank|pera)\b/i.test(text) && BALANCE_SAID.test(text);

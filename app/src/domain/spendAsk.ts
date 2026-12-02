@@ -108,6 +108,13 @@ const NOT_THIS = /\b(afford|should|would|will|could|budget|save|saving|left|rema
 export function readSpendAsk(said: string, items: readonly string[], asOf: IsoDate, wallets: readonly string[] = []): SpendAsk | null {
   const read = readSpendAskOf(said, items, asOf);
   const wallet = read ? walletIn(said, wallets) : undefined;
+  /*
+   * "My cash is (a figure) how much I spent minus to the current balance": an
+   * account said to hold a figure asks where the difference went
+   * (`investigateAsk.ts`), not for a month's spending from it, which is what
+   * it was answered with (owner, 2 December 2026).
+   */
+  if (wallet && /\b(?:my|the|ang)\s+[a-z][a-z ()]{1,30}?\s+(?:balance\s+)?(?:is|are|has|holds?|=)\s+(?:now\s+|only\s+|just\s+|really\s+|actually\s+)?(?:₱|php\s*)?\d/i.test(said)) return null;
   const group = read && read.item === null && !read.word ? groupOf(said) : "";
   return read ? { ...read, ...(wallet ? { wallet } : {}), ...(group ? { group } : {}) } : read;
 }

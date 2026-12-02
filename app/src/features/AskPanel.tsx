@@ -173,7 +173,7 @@ import { spentFromLeft } from "../domain/leftOver";
 import { readSettleAsk, settleLine } from "../domain/settleLine";
 import { wholeRows } from "../domain/covers";
 import { costOf, incomeOf } from "../domain/totals";
-import { asksIncomeBudget, budgetFromIncome, checkSplit, holdToMoney, incomeBudget, incomeBudgetWords, mostWords, overWords, readBudgetMove, readIncomePlan, answerMoveIn, type BudgetMove } from "../domain/incomeBudget";
+import { asksIncomeBudget, budgetFromIncome, checkSplit, holdToMoney, incomeBudget, incomeStillToCome, incomeBudgetWords, mostWords, overWords, readBudgetMove, readIncomePlan, answerMoveIn, type BudgetMove } from "../domain/incomeBudget";
 import { asksCarryOver, asksNextMonth, asksSafeToSpend, nextMonthWords, rateIn, safeWords } from "../domain/safeAsk";
 import { challengedAnswer, challengesAnswer, everydayPrices } from "../domain/dayFit";
 import { eatOutAnswer, mealPrice, readEatOutAsk } from "../domain/eatOutAsk";
@@ -224,7 +224,7 @@ import {
   type StatementLine,
 } from "../domain/investigate";
 import { buildSheet } from "../domain/statementSheet";
-import { asksToAddTheDifference, differenceNextStep, namedForTheDifference } from "../domain/differenceFollowUp";
+import { asksToAddTheDifference, differenceNextStep, namedForTheDifference, spreadForTheDifference } from "../domain/differenceFollowUp";
 import { withoutFalseDenial } from "../domain/aiText";
 import { ownFile, ownFileWords } from "../domain/ownFile";
 import { planSheetForAsk } from "../domain/planSheet";
@@ -260,6 +260,7 @@ import { clauseFor, followNamedKind, verifyReading } from "../domain/verify";
 import { interestIfWords, readInterestIf } from "../domain/interestIf";
 import { applyCreditConfirms, creditConfirmsIn } from "../domain/creditConfirm";
 import { pairCreditPurchases } from "../domain/creditPurchase";
+import { pairPayback } from "../domain/payback";
 import { fitItem, itemOnList } from "../domain/onList";
 import { carded, cardsIn, drawn, drew, proposed, said, workingIn, type ChatMessage, type StoredCard } from "../domain/chat";
 import { formatBytes, readFiles, totalBytes, type Attachment } from "../data/attachments";
@@ -2721,7 +2722,7 @@ export function AskPanel({
     if (ask.kind !== "tracks" || ask.by) return { ask, note: "" };
     if (ask.year !== Number(asOf.slice(0, 4)) || ask.month !== Number(asOf.slice(5, 7))) return { ask, note: "" };
     const ib = moneyThisMonth();
-    return ib ? holdToMoney(ask, ib) : { ask, note: "" };
+    return ib ? holdToMoney(ask, ib, incomeStillToCome(reportRows, ask.year, ask.month, ib.cameIn)) : { ask, note: "" };
   };
 
   /**
@@ -4098,9 +4099,11 @@ export function AskPanel({
      * files each one as School.
      */
     const typed = sent.length === 0 && note.trim() !== "" ? totalsIn(note) : null;
+    // Money sent for someone who gave it straight back is On behalf, not spending and income (`payback.ts`).
+    const backed = sent.length === 0 && note.trim() !== "" ? pairPayback(notedCards, note) : notedCards;
     const typedRead = {
       ...read,
-      proposals: (typed ? withoutTheTotal(notedCards, typed.totals).cards : notedCards).map((p) => {
+      proposals: (typed ? withoutTheTotal(backed, typed.totals).cards : backed).map((p) => {
         if (!typed) return p;
         const filed = withSaidItem(p, typed.item);
         return filed === p ? { ...p, typed: true } : { ...filed, typed: true, adjustments: [...p.adjustments.filter((a) => !/^Booked as /.test(a)), saidItemWords(typed.item ?? "", typed.aside)] };
@@ -5603,7 +5606,11 @@ export function AskPanel({
       if (read) {
         const held = heldToMoney(read);
         const plan = planBudget(held.ask, budgets, asOf, new Date().toISOString());
-        if (!plan.outcome.refused && plan.outcome.written.length > 0) {
+        // The same change already on an open card is not offered twice (owner, 30 November 2026: two cards for one ask).
+        const shownAlready = turns.some((t) => t.kind === "budget" && t.state === "open" && t.plan.words === plan.words);
+        if (shownAlready) {
+          // Nothing more to say: the card above is this change.
+        } else if (!plan.outcome.refused && plan.outcome.written.length > 0) {
           say({ kind: "budget", plan, state: "open", ask: held.ask, ...(held.note ? { note: held.note } : {}) });
           log(aiEvent("proposed", "add", { entry: plan.words, text: proposedLine.line }));
         } else if (plan.outcome.written.length === 0 && !plan.outcome.refused) {
@@ -6709,6 +6716,31 @@ export function AskPanel({
     const heldGuess = heldDifference.current && Date.now() - heldDifference.current.at < 30 * 60_000 ? heldDifference.current.draft : null;
     heldDifference.current = null;
     if (heldGuess && files.length === 0 && !as) {
+      /*
+       * "add that as span spending to the last cash entry to before
+       * December" (owner, 2 December 2026): the difference over the days it
+       * went missing in, as one covering entry.
+       */
+      const spread = spreadForTheDifference(note, heldGuess, transactions);
+      if (spread && "problem" in spread) {
+        heldDifference.current = { draft: heldGuess, at: Date.now() };
+        setDraft("");
+        say({ kind: "you", text: note });
+        say({ kind: "assistant", text: spread.problem, from: "this device" });
+        log(aiEvent("answered", "add", { text: spread.problem, model: "this device" }));
+        return;
+      }
+      if (spread) {
+        setDraft("");
+        say({ kind: "you", text: note });
+        log(aiEvent("asked", "add", { text: note }));
+        await offer(
+          { draft: spread.draft, confidence: "medium", sourceRef: "the difference", adjustments: ["The difference found above, added because you asked.", spread.words] },
+          spread.draft.description || note,
+          true,
+        );
+        return;
+      }
       const named = namedForTheDifference(note, heldGuess, reference);
       if (named || asksToAddTheDifference(note)) {
         setDraft("");
@@ -10279,7 +10311,16 @@ export function AskPanel({
      * asked for a proposal, and a proposal is the model's to give.
      */
     const doesSomething = /\b(add|apply|set|make|use|put|copy|extend|move|change|carry|long[- ]?term|from now on)\b/i.test(ruled) && !asksBudgetAdvice(ruled);
-    if (!budgetAsk && couldBudget && noCardWaiting && lastBudget?.ask && span && doesSomething && !namesFigure && !movesMoney && ruled.split(/\s+/).length <= 16) {
+    /*
+     * About an entry, not the budget: "Can you add that as span spending to
+     * the last cash entry to before December" re-planned the open budget card
+     * over December and answered "Nothing to change: the budget already
+     * reads that way" (owner, 2 December 2026).
+     */
+    const aboutAnEntry =
+      /\b(?:entry|entries|transaction|transactions|record(?:ed)?|spa[nm]{1,2}(?:ed|ing)?|spread(?:ing)?|covering|difference|gap)\b/i.test(ruled) ||
+      [...reference.wallets, ...reference.savings].some((w) => w.trim() !== "" && new RegExp(`(?:^|\\W)${w.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=\\W|$)`, "i").test(ruled));
+    if (!budgetAsk && couldBudget && noCardWaiting && lastBudget?.ask && span && doesSomething && !namesFigure && !movesMoney && !aboutAnEntry && ruled.split(/\s+/).length <= 16) {
       budgetAsk = over(lastBudget.ask, span);
       if (lastBudget.state === "open") decide(lastBudgetAt, "discarded");
     }
@@ -10298,6 +10339,8 @@ export function AskPanel({
       advisedHere &&
       recentProposal !== null &&
       !namesFigure &&
+      // "add that as span spending to the last cash entry" is about the difference, not the budget (2 December 2026).
+      !(aboutAnEntry && !/\bbudget\b/i.test(ruled)) &&
       // The answer above is about the month the recommendation was for, never another month's (19 October 2026).
       (() => {
         const named = proposedMonthIn(recentProposal.text, asOf);
@@ -10425,9 +10468,15 @@ export function AskPanel({
         budgetNote = [budgetNote, `${formatMoney(spentSoFar)} is already spent this month, so a spending budget of ${formatMoney(Math.max(0, spending))} leaves nothing to spend. Change the figures before you apply.`].filter(Boolean).join(" ");
       }
       // A figure you typed above what the money covers is yours to set, and said (a proposal was already brought down to it).
-      const covers = spending !== null ? moneyThisMonth() : null;
-      if (spending !== null && covers && spending > covers.most + 100) {
-        budgetNote = [budgetNote, `${formatMoney(spending)} is more than your money covers for spending this month, ${formatMoney(covers.most)}. Apply sets it anyway; change it first if you want it to match.`].filter(Boolean).join(" ");
+      /*
+       * With the income a usual month still brings in: on 2 December "set it"
+       * was told the usual month's budget was more than the money covered, a
+       * few hundred pesos on the month's second day, before any allowance.
+       */
+      const ib = spending !== null ? moneyThisMonth() : null;
+      const most = ib ? ib.most + incomeStillToCome(reportRows, budgetAsk.year, budgetAsk.month, ib.cameIn) : 0;
+      if (spending !== null && ib && spending > most + 100) {
+        budgetNote = [budgetNote, `${formatMoney(spending)} is more than your money covers for spending this month, ${formatMoney(most)}. Apply sets it anyway; change it first if you want it to match.`].filter(Boolean).join(" ");
       }
     }
     if (budgetAsk || saysBudget || yesAfterBudgetTalk || (files.length === 0 && !as && modelSawEntry && isBudgetCommand(ruled))) {
@@ -10539,6 +10588,13 @@ export function AskPanel({
       if (plan.outcome.written.length === 0) {
         say({ kind: "assistant", text: "Nothing to change: the budget already reads that way.", from: "this device" });
         log(aiEvent("answered", "add", { text: "Budget already set.", model: "this device" }));
+        return;
+      }
+      // The same change already open above is that card, not a second one ("set it" after the recommendation, 2 December 2026).
+      if (turns.some((t) => t.kind === "budget" && t.state === "open" && t.plan.words === plan.words)) {
+        setDraft("");
+        say({ kind: "assistant", text: "That is the card above: check its figures, then press Apply on it.", from: "this device", ephemeral: true });
+        log(aiEvent("answered", "add", { text: "Same as the open budget card.", model: "this device" }));
         return;
       }
       // The figures are on the card, as a table; said once is enough.
@@ -13103,6 +13159,19 @@ export function AskPanel({
         };
         each.forEach((r, i) => {
           if (fragment(i)) each[i] = { ...r, worthOffering: false, readsAsDebt: false };
+        });
+        /*
+         * Sent to someone and given straight back, read part by part: the pair
+         * is On behalf, never the sum given away and the payback as income
+         * (owner's screenshot, 2 December 2026; `payback.ts`).
+         */
+        const backed = pairPayback(
+          each.map((r, i) => ({ draft: r.draft, confidence: "high" as const, sourceRef: `part ${i + 1}`, adjustments: r.because })),
+          note,
+        );
+        backed.forEach((b, i) => {
+          const r = each[i];
+          if (r && b.draft.flow === "Debt" && r.draft.flow !== "Debt") each[i] = { ...r, draft: b.draft, readsAsDebt: true, worthOffering: false, because: b.adjustments };
         });
         const usable = each.filter((r) => r.readsAsDebt || r.worthOffering);
 

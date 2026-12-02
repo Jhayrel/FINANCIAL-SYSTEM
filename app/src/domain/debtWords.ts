@@ -103,7 +103,7 @@ export function effectMeaning(effect: DebtEffect, debt?: Shape, owedBefore?: num
         return "Paid for them out of the money they left with you. It is not spending: it was theirs.";
       }
       if (effect === "lend") {
-        return "Paid or sent on their behalf, such as a friend's meal they will pay back. It is not spending while they owe it. A transfer fee you pay yourself is spending, so add it on its own.";
+        return "Paid or sent on their behalf, such as a friend's meal they will pay back. It is not spending while they owe it. A fee you pay to send it is yours: put it in Fee on this entry and it counts as spending.";
       }
       if (effect === "collect" && owedBefore !== undefined && owedBefore <= 0) {
         return "They owe you nothing on this line, so this is their money, held for something of theirs such as their bill. It is not income: pay it from this and the line comes back to zero.";

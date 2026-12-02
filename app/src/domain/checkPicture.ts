@@ -149,11 +149,21 @@ export function inLedgerOrNot(
    */
   const sameKind = (d: Draft, t: Transaction): boolean => t.type === d.flow || (d.flow === "Spending" && t.type === "Transfer" && !t.toWallet.trim());
   const candidates: { index: number; match: Duplicate; rank: readonly number[] }[] = [];
+  /*
+   * A credit line's movement is the same movement only on that line, doing
+   * the same thing, within a day. The owner's live catch-up of 30 November
+   * matched Maya Credit's 26 November borrowing to their own GCash transfer
+   * into Maya that day, and a borrowing ten days away by its wording alone,
+   * so the borrowing that was missing was never offered.
+   */
+  const debtMatch = (d: Draft, t: Transaction): boolean =>
+    d.flow !== "Debt" || (t.type === "Debt" && (!d.debtId || t.debtId === d.debtId) && (!d.debtEffect || t.debtEffect === d.debtEffect) && daysApart(t.date, d.date) <= 1);
   drafts.forEach((d, index) => {
     if (d.amount === null || d.amount === 0) return;
-    duplicatesOf(d, transactions).forEach((match, order) =>
-      candidates.push({ index, match, rank: [sameKind(d, match.row) ? 0 : 1, -match.score, daysApart(match.row.date, d.date), order] }),
-    );
+    duplicatesOf(d, transactions).forEach((match, order) => {
+      if (!debtMatch(d, match.row)) return;
+      candidates.push({ index, match, rank: [sameKind(d, match.row) ? 0 : 1, -match.score, daysApart(match.row.date, d.date), order] });
+    });
   });
   candidates.sort((a, b) => {
     for (let k = 0; k < a.rank.length; k += 1) if ((a.rank[k] ?? 0) !== (b.rank[k] ?? 0)) return (a.rank[k] ?? 0) - (b.rank[k] ?? 0);
@@ -212,7 +222,7 @@ export function inLedgerOrNot(
     const index = missing[k] as number;
     const d = drafts[index] as Draft;
     const side = d.flow === "Revenue" || (!d.fromWallet.trim() && d.toWallet.trim()) ? "in" : "out";
-    const miss = nearMiss(d, side, transactions, takenIds);
+    const miss = d.flow === "Debt" ? null : nearMiss(d, side, transactions, takenIds);
     if (!miss) continue;
     takenIds.add(miss.row.id);
     near.push({ index, record: miss.row.recordNumber, why: miss.why });

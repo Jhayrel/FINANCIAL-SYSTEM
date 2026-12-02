@@ -752,6 +752,23 @@ const firstClause = (text: string, words: readonly string[]): string => {
 const BOUNDARY =
   /\b(?:to|into|from|using|via|thru|through|out of|for|because|since|para)\b/i;
 
+/**
+ * The owner's own account the money left: the one after "from", "using" or
+ * "I used my", else any named that is not someone else's. "I sent (an amount)
+ * to my friend's gcash from maya with (a) fee, he will pay me back" was read as
+ * leaving Gcash: the friend's account, found first because names are tried
+ * longest first (owner, 2 December 2026).
+ */
+function sourceOf(text: string, accounts: readonly string[]): string {
+  const said = walletAfter(text, FROM_WORDS, accounts);
+  if (said) return said;
+  const names = accounts.map((a) => a.toLowerCase().replace(/\s*\([^)]*\)/g, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).filter(Boolean);
+  if (names.length === 0) return walletIn(text, accounts);
+  // "to my friend's gcash", "his gcash", "to my mom gcash": theirs, not one of the owner's.
+  const theirs = new RegExp(`\\b(?:(?:my\\s+)?[a-z]+'s|his|her|their|(?:my\\s+)?(?:friend|mom|mother|dad|father|tita|tito|kuya|ate|sister|brother|cousin|classmate|boss))\\s+(?:${names.join("|")})\\b`, "gi");
+  return walletIn(text.replace(theirs, " "), accounts);
+}
+
 /** Words that mark where money came from, and where it went. */
 /**
  * "galing" is Filipino for "from". "nagpadala ako 300 sa nanay ko galing
@@ -943,7 +960,7 @@ export function readEntry(
            * left from: "send 1000 from maya, she will pay me back in cash"
            * left Maya. The pay-back clause is set aside before the wallet is read.
            */
-          fromWallet: walletIn(
+          fromWallet: sourceOf(
             behalf?.effect === "lend"
               ? text.slice(0, payBackClauseAt(text)).replace(/[\s,;]*(?:and|but|so)?\s*(?:he|she|they)?\s*$/i, " ")
               : text,
@@ -1619,6 +1636,12 @@ export function splitEntries(text: string): string[] {
     }
     if (i === 0 || flowOf(part) !== null) return part;
     if (startsWithFigure(part) && lead) return `${lead} ${part}`;
+    /*
+     * A clause with its own subject is a sentence of its own: "Then he gave
+     * me (an amount)" and then "I have lunch (an amount)" was read as "gave I
+     * have lunch", a transfer to nobody (owner's screenshot, 2 December 2026).
+     */
+    if (/^(?:i|we|ako|kami|tayo)\b/i.test(part)) return part;
     return nearest ? `${nearest} ${part}` : part;
   });
 
