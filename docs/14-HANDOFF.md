@@ -4411,6 +4411,8 @@ affected.
 | T: asked on Add, another browser tab for 10 s, back | The answer | The answer |
 | R: asked on Add, the page reloaded | Try again | Try again, unchanged |
 | `away` A, B, C on a phone, again | Answered, sent again, Try again | The same |
+| D with the answer taking 20 s, looked at after 3 s | | "Still answering your last question" with the dots, no Try again; the answer when it came |
+| Chat battery, card edits (`edits1`), again | | 40 of 40; no errors |
 
 ## 6. What the owner has to do
 
