@@ -10118,17 +10118,28 @@ export function AskPanel({
       }
       const worked = budgetFromIncome({ income, keep, bills, most });
       const name = `${MONTH_NAMES[target.month - 1] ?? ""} ${target.year}`;
+      /*
+       * Early in the month, what came in so far is not what the month brings:
+       * "redo my budget using what I earned" on 2 December had only a first
+       * allowance to go on, and left nothing to spend. The usual month is said
+       * beside it, with the words to plan from that instead.
+       */
+      const usual = running && incomePlan.income === null ? incomeStillToCome(reportRows, target.year, target.month, 0) : 0;
+      const soFar =
+        usual > cameIn && cameIn > 0
+          ? ` Only ${formatMoney(cameIn)} has come in for ${name} so far; a usual month brings ${formatMoney(usual)}. To plan from that, say "base my budget on my ${usual / 100} income".`
+          : "";
       if (!worked.ok) {
         setDraft("");
         say({ kind: "you", text: note });
         log(aiEvent("asked", "add", { text: note }));
-        const words = `${worked.errors.join(" ")}${incomePlan.income === null && cameIn === 0 ? ` Nothing has come in for ${name} yet: say the income you expect, like "base my budget on my 10k income, save 20%".` : ""}`;
+        const words = `${worked.errors.join(" ")}${incomePlan.income === null && cameIn === 0 ? ` Nothing has come in for ${name} yet: say the income you expect, like "base my budget on my 10k income, save 20%".` : soFar}`;
         say({ kind: "assistant", text: words, from: "this device" });
         log(aiEvent("answered", "add", { text: words, model: "this device" }));
         return;
       }
       budgetAsk = { kind: "tracks", year: target.year, month: target.month, spending: worked.spending, billsSubs: bills, scope: "month" };
-      budgetNote = `${formatMoney(income)} income${incomePlan.income === null ? ` (what came in for ${name} so far)` : ""}, less ${formatMoney(keep)} for savings and ${formatMoney(bills)} for bills and subscriptions, leaves ${formatMoney(worked.uncapped)} to spend.${worked.capped ? ` Your money keeps ${formatMoney(worked.spending)} at most this month, so spending is held to that.` : ""}${spentNow > worked.spending ? ` ${name} has already spent ${formatMoney(spentNow)} on spending, so this budget starts ${formatMoney(spentNow - worked.spending)} over.` : ""}`;
+      budgetNote = `${formatMoney(income)} income${incomePlan.income === null ? ` (what came in for ${name} so far)` : ""}, less ${formatMoney(keep)} for savings and ${formatMoney(bills)} for bills and subscriptions, leaves ${formatMoney(worked.uncapped)} to spend.${worked.capped ? ` Your money keeps ${formatMoney(worked.spending)} at most this month, so spending is held to that.` : ""}${spentNow > worked.spending ? ` ${name} has already spent ${formatMoney(spentNow)} on spending, so this budget starts ${formatMoney(spentNow - worked.spending)} over.` : ""}${soFar}`;
     }
     /*
      * "thats budget", straight after a message that was read as an entry:

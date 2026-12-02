@@ -4176,6 +4176,10 @@ offered that one instead.
   in already).
 - "set it" after a recommendation made a second card identical to the one
   open above. It now points at that card. The same for a budget line card.
+- "redo my budget using what I earned" on the 2nd had only the first
+  allowance to go on and left nothing to spend. The answer now says what
+  came in so far beside what a usual month brings, and how to plan from
+  that.
 
 Tests: `backup02.test.ts`, invented figures.
 
