@@ -4144,6 +4144,20 @@ path, and the model's reading rules were brought into line too.
   later stays On behalf. It works on the typed, model and offline
   line-by-line paths; the payback's own line is dropped there, as its
   money is in the transfer.
+- The owner then said it in their own words ("I give (an amount) to my
+  friend +(a fee) fee maya to gcash / He gave me (the amount) cash. This
+  transaction like withdrawal"). Three more fixes came from that:
+  - "maya to gcash" after "to my friend" left Maya: when money goes to
+    someone else, an account right after "to" is theirs, never the source.
+    Only there; a borrowing "into gcash" still names the owner's wallet.
+  - With the model up, its one correct withdrawal was turned into Revenue
+    by the device's reading of the whole message ("he gave me"). That
+    check is skipped when the message holds a sent and handed back pair.
+  - The card says Withdrawal, not Transfer, for cash taken out (status
+    Withdrawn); still grey, as a transfer. The model's transfer into Cash
+    described as cash out or withdrawal gets Withdrawn as the device's
+    does. The description and the card's note say "withdrawal through a
+    friend".
 - "cash out", "cashed out", "cash-out" and "cashout" now read as a
   withdrawal into Cash, and "cash out" no longer names the Cash account as
   where the money came from.

@@ -879,7 +879,17 @@ export function readProposals(
  */
 function withMachineFee(proposals: readonly Proposal[], reference: ReferenceLists): Proposal[] {
   const cash = cashWallet(reference.wallets);
-  return proposals.map((p) => {
+  return proposals.map((given) => {
+    /*
+     * Cash taken out is Withdrawn, as the device reads it: the verb decides.
+     * The model's "cash out through a friend" into Cash came back without
+     * it, and the owner said "this transaction like withdrawal" (2 December
+     * 2026).
+     */
+    const taken =
+      given.draft.flow === "Transfer" && cash !== "" && given.draft.toWallet === cash && given.draft.fromWallet !== cash && given.draft.status !== "Withdrawn" &&
+      /\b(?:withdr[ae]w\w*|atm|cash(?:ed)?[- ]?out)\b/i.test(`${given.draft.description} ${given.draft.notes}`);
+    const p = taken ? { ...given, draft: { ...given.draft, status: "Withdrawn" as const } } : given;
     const d = p.draft;
     // Cash a person handed over is any amount: only a machine gives whole hundreds (owner, 2 December 2026).
     const throughSomeone = /\bthrough\s+(?:a\s+|my\s+)?(?:friend|someone|kaibigan|\w+)\b/i.test(d.description);

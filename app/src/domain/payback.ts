@@ -72,14 +72,14 @@ export function cashedOut(proposals: readonly Proposal[], note: string, cashAcco
     toWallet: to,
     amount,
     fee,
-    description: `cash out through ${someone}`,
+    description: `withdrawal through ${someone}`,
     status: to === cashAccount ? "Withdrawn" : "Transferred",
   };
   const joined: Proposal = {
     ...sent,
     draft: transfer,
     adjustments: [
-      `Sent to ${someone} who handed the same ${formatMoney(amount)} straight back: a cash out, so it is one transfer, not money given away and income.${fee > 0 ? ` Only the ${formatMoney(fee)} fee is spending.` : ""}`,
+      `Sent to ${someone} who handed the same ${formatMoney(amount)} straight back: a withdrawal through them, like one from a machine, so it is one entry, not money given away and income.${fee > 0 ? ` Only the ${formatMoney(fee)} fee is spending.` : ""}`,
       ...(handed ? [`Into ${to}: it was handed to you. Change it if it went to an account.`] : []),
     ],
   };

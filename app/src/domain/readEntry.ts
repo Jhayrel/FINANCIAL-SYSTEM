@@ -759,14 +759,23 @@ const BOUNDARY =
  * leaving Gcash: the friend's account, found first because names are tried
  * longest first (owner, 2 December 2026).
  */
-function sourceOf(text: string, accounts: readonly string[]): string {
+function sourceOf(text: string, accounts: readonly string[], sentToSomeone = false): string {
   const said = walletAfter(text, FROM_WORDS, accounts);
   if (said) return said;
   const names = accounts.map((a) => a.toLowerCase().replace(/\s*\([^)]*\)/g, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).filter(Boolean);
   if (names.length === 0) return walletIn(text, accounts);
   // "to my friend's gcash", "his gcash", "to my mom gcash", "to my friends gcash" (no apostrophe): theirs, not one of the owner's.
   const theirs = new RegExp(`\\b(?:(?:my\\s+)?[a-z]+'s|his|her|their|(?:my\\s+)?(?:friend|mom|mother|dad|father|tita|tito|kuya|ate|sister|brother|cousin|classmate|boss)s?)\\s+(?:${names.join("|")})\\b`, "gi");
-  return walletIn(text.replace(theirs, " "), accounts);
+  /*
+   * Sent to someone else, an account right after "to" is theirs, never where
+   * it came from: "I give (an amount) to my friend +(a fee) fee maya to
+   * gcash" left Maya for the friend's GCash, and read as leaving GCash
+   * (owner, 2 December 2026). Only then: a borrowing "into gcash" names the
+   * owner's own wallet.
+   */
+  const went = sentToSomeone ? new RegExp(`\\b(?:to|into)\\s+(?:the\\s+)?(?:${names.join("|")})\\b`, "gi") : null;
+  const left = text.replace(theirs, " ");
+  return walletIn(went ? left.replace(went, " ") : left, accounts);
 }
 
 /** Words that mark where money came from, and where it went. */
@@ -1104,7 +1113,7 @@ export function readEntry(
   // "cash out" says what was done, not which account: "nag cash out ako 300 sa maya" left Maya, not Cash.
   const plain = text.replace(/\bcash(?:ed)?[- ]?out\b/gi, " ");
   // "300 maya to my friends gcash": the friend's account is not where it came from (owner, 2 December 2026).
-  const loose = theirs ? sourceOf(plain, accounts) : walletIn(plain, accounts);
+  const loose = theirs ? sourceOf(plain, accounts, true) : walletIn(plain, accounts);
   /*
    * "I spend 350 today to my maya food" paid from Maya. A purchase has no
    * destination wallet, so a wallet named after "to" is where it was paid

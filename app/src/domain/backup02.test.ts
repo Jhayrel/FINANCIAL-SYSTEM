@@ -120,6 +120,23 @@ describe("cash got through a friend", () => {
     }
   });
 
+  it("\"to my friend ... pocket to wallet\": the wallet is the friend's, the money left Pocket, and it is a withdrawal", () => {
+    for (const note of ["I give 120 to my friend  +5 fee pocket to wallet\nHe gave me 120 cash", "I gave 120 to my friend 5 fee pocket to wallet then he gave me 120 cash"]) {
+      const reads = splitEntries(note).map((line, i) => ({ draft: readEntry(line, [], reference, "2026-12-02").draft, confidence: "high" as const, sourceRef: `part ${i + 1}`, adjustments: [] }));
+      const r = cashedOut(reads, note, "Cash");
+      expect(r.proposals.map((p) => p.draft), note).toMatchObject([{ flow: "Transfer", fromWallet: "Pocket", toWallet: "Cash", amount: 12000, fee: 500, status: "Withdrawn", description: "withdrawal through a friend" }]);
+      expect(r.proposals[0]?.adjustments.join(" ")).toMatch(/a withdrawal through them/);
+    }
+  });
+
+  it("the model's cash taken out into Cash is Withdrawn; a plain move into Cash is not", () => {
+    const model = (description: string, status = "") =>
+      readProposals({ proposals: [{ flow: "Transfer", date: "2026-12-02", fromWallet: "Pocket", toWallet: "Cash", category: "Transfer", amountPesos: 120, feePesos: 5, status, description, confidence: "high" }] }, reference, "2026-12-02").proposals[0]?.draft;
+    expect(model("withdrawal through a friend")?.status).toBe("Withdrawn");
+    expect(model("cash out through a friend", "Transferred")?.status).toBe("Withdrawn");
+    expect(model("moved to cash")?.status).toBe("Transferred");
+  });
+
   it("one message: the cash out, then two spends that share one verb", () => {
     const note = "I sent 120 + 5 fee pocket to my friends wallet and he gave me 120 cash then i spent 70 on lunch and 15 on water cash";
     const parts = splitEntries(note);

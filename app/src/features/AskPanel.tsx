@@ -4519,8 +4519,13 @@ export function AskPanel({
      * Only for a single typed sentence. A batch off a photo is several rows
      * against one message and there is nothing to compare them with.
      */
+    /*
+     * Nor when the message is money sent and handed straight back: the
+     * model's one withdrawal was turned into Revenue by "he gave me" (owner,
+     * 2 December 2026, "this transaction like withdrawal").
+     */
     const oneSentence =
-      sent.length === 0 && note && result.proposals.length === 1 && !joinedThrough
+      sent.length === 0 && note && result.proposals.length === 1 && !joinedThrough && !partThrough
         ? readEntry(note, transactions, reference, asOf)
         : null;
 
@@ -13780,7 +13785,7 @@ export function AskPanel({
                               {d.description || d.item || kind}
                               {match && <span className="fms-batchrow-match"> = #{String(match.row.recordNumber).padStart(4, "0")}</span>}
                             </span>
-                            <span className={`fms-proposalkind fms-proposalkind--${tone} fms-batchrow-kind`}>{d.behalf ? "On behalf" : kind}</span>
+                            <span className={`fms-proposalkind fms-proposalkind--${tone} fms-batchrow-kind`}>{d.behalf ? "On behalf" : kind === "Transfer" && d.status === "Withdrawn" ? "Withdrawal" : kind}</span>
                             {d.amount === null ? (
                               <span className="t-caption" style={{ color: "var(--over)" }}>
                                 No amount
@@ -15147,7 +15152,8 @@ function ProposalCard({
 
   /** The summary's words: which kind, what it was, and the facts worth a glance. */
   const flowTone = flow === "Revenue" ? "revenue" : flow === "Transfer" ? "transfer" : flow === "Debt" ? "debt" : "spending";
-  const kindWord = draft.behalf ? "On behalf" : flow;
+  // Cash taken out says so: a transfer, grey as one, named as the owner names it (2 December 2026).
+  const kindWord = draft.behalf ? "On behalf" : flow === "Transfer" && draft.status === "Withdrawn" ? "Withdrawal" : flow;
   const listed = draft.category === "Bills" || draft.category === "Subscriptions" ? `${draft.category === "Bills" ? "Bill" : "Subscription"}: ` : "";
   const what =
     flow === "Transfer"
