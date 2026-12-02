@@ -211,7 +211,7 @@ export function Notifications({
       ? "Notifications: nothing needs attention"
       : `Notifications: ${shown.length}${count > 0 ? `, ${count} new` : ""}`;
   const goWords = (a: Finding): string =>
-    a.id.startsWith("bills-lapsed") || a.id.startsWith("bills-overdue") ? "Open Settings" : a.id.startsWith("debt-below-zero") ? "Open the Dashboard" : a.query ? "Open the entries" : GO[a.area];
+    a.actionLabel ? a.actionLabel : a.id.startsWith("bills-lapsed") || a.id.startsWith("bills-overdue") ? "Open Settings" : a.id.startsWith("debt-below-zero") ? "Open the Dashboard" : a.query ? "Open the entries" : GO[a.area];
 
   return (
     <div className="fms-notify" ref={box}>

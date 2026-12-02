@@ -4291,9 +4291,82 @@ Robots, on the owner's 2 December data:
 
 Tests: `onScreen.test.ts`, `feeAsFee.test.ts`, invented figures.
 
-**For the owner**: open Debt, press Edit on the payment it names, press
-Count it in the payment, and save. Maya Credit then owes nothing and the
-plan is paid.
+**For the owner**: press Edit on the payment the Dashboard names, check it,
+and press Save. Maya Credit then owes nothing and the plan is paid.
+
+### 2026-12-02, later still: the finding where the figure is
+
+The owner, after the push, on a computer: "i dont wsee it", then a
+Dashboard screenshot and "nothing is change". The payment was found, but only
+far down the Debt screen, a screen below the fold on a phone. Everywhere the
+owner looks, the fee still showed as due: "Still to pay" with Record
+payment, "Needs attention" and the bell with "(the fee) to pay", the Debt
+screen's own reminder with "Already paid? Record it". Each asked for the
+money again.
+
+Nothing is changed for the owner still; the finding is now where the figure is.
+
+- `feeFixesFor`, `dueIsFeeAsFee`, `feeFixWords` (`debt.ts`): the finding for
+  a debt the owner owes, whether a payment due is only that fee, and the
+  words, the same in every place.
+- `financeAlerts` says it under the bell and in Needs attention (weight 92),
+  with **Edit #N** (`actionLabel`), and leaves out the debt reminder when
+  the fee is all that is due. A real fee for sending, with the same balance
+  left, keeps its reminder (`feeAsFee.test.ts`).
+- The Dashboard's Still to pay row says "Paid in #N, typed as its fee" with
+  Edit #N instead of Record payment.
+- The Debt screen says it first, under the figures, instead of inside the
+  line's card.
+- Edit #N, from any of these and the Planner's sheet, opens the payment with
+  the fee already counted in the payment (`countFeeOnOpen`), and says so
+  above the form: nothing is saved until Save, and Stop editing leaves it as
+  it was. Opened from the Database, a row is as saved, with the offer.
+- The assistant is told, so "why do I still owe" gets the same answer.
+
+| Robot | Result |
+|---|---|
+| `debtfix2`: saved the owner's way, then the Dashboard, Edit, Stop editing, the phone's Debt screen and bell, Edit, Save | All 24 checks pass: the finding on the phone's first screen; no reminder asking for the fee; one Save clears the line with the wallet unchanged |
+| `debtfee`, again | All 16 checks pass |
+| REGRESS_RESULT |  |
+
+### 2026-12-02, the same day: a plan paid by an edit stayed open
+
+The owner put the payment right by hand (amount up to the whole, fee
+blank) and then asked "does fee included in real scenario or I just added
+it wrong?". They had typed it wrong: the lender's interest and fees were
+already in the balance, so the whole of it was the payment. Fee is only a
+charge for sending the money that the lender never receives.
+
+Then, with Planner screenshots: "error pay 0 instead of done". The plan to
+pay the line, linked to that payment while it was still short, said "₱0.00
+left", "Part paid" and "Pay the remaining ₱0.00", and that button opened
+the pay dialog with the whole amount again. Paying it would have paid the
+line twice.
+
+The cause: a plan is marked paid when it is linked (`linkPayments`) and
+reopened when its payments are edited down (`statusNow`), but nothing
+marked it paid when a payment already linked to it was edited up.
+
+- `coveredByEdit` (`planner.ts`): after an edit, an open plan whose
+  payments now cover it is marked paid, exactly as linking it would have
+  done (same `closedOn`, no `settled`). Activity says which entry did it:
+  "Marked "…" paid: #N, as edited, now covers it."
+- `paidInFull`: a plan left in that state (the owner's, edited before this
+  fix) says "Paid ₱X, all of it: mark it paid", its pill reads "All paid",
+  and its sheet offers **Mark it paid** in place of Pay the remaining. A
+  link that opens a plan to pay it opens this one's sheet instead of the pay
+  dialog. Still to pay already left it out, having nothing left.
+- Edited back down, the plan opens again by itself, as before.
+
+| Robot | Result |
+|---|---|
+| `planfix`: plan, payment the owner's way, link, Edit from the plan's sheet, Save; then opened again by hand to make the owner's state, Mark it paid | All 12 checks pass: the edit marks it paid and Activity says so; the stuck plan offers Mark it paid and no "Pay the remaining ₱0.00"; one record added in all |
+
+Tests: `planEditedUp.test.ts`, invented figures.
+
+**For the owner**: the plan is still open on the phone, since it was edited
+before this. Open it in the Planner and press **Mark it paid**. Do not pay
+it again.
 
 ## 6. What the owner has to do
 

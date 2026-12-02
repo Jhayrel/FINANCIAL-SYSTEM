@@ -836,6 +836,50 @@ export function feesLeftOwed(transactions: readonly Transaction[], debtId: strin
   return found;
 }
 
+/**
+ * `feesLeftOwed` for a debt the owner owes. None for a line kept on someone's
+ * behalf or a debt owed to the owner: their payments are not the owner's to
+ * a lender.
+ */
+export function feeFixesFor(debt: Debt, transactions: readonly Transaction[]): FeeLeftOwed[] {
+  if (debt.kind !== "payable" || (debt.form ?? "credit-line") === "pass-through") return [];
+  return feesLeftOwed(transactions, debt.id);
+}
+
+/**
+ * Whether all of a payment due is a fee that only looks owed (`feeFixesFor`),
+ * so a reminder of it would ask for money already paid. The owner, 2 December
+ * 2026, with the Dashboard and the bell still saying the fee was to pay:
+ * "nothing is change".
+ */
+export function dueIsFeeAsFee(amountDue: Centavos, found: readonly FeeLeftOwed[]): boolean {
+  const shown = found.reduce((s, f) => s + (f.followUp ? 0 : f.leftShown), 0);
+  return amountDue > 0 && shown > 0 && amountDue <= shown;
+}
+
+/** The record number as the app writes it, "#0042". */
+function recordNo(row: Transaction): string {
+  return `#${String(row.recordNumber).padStart(4, "0")}`;
+}
+
+/**
+ * What to say about one payment found by `feeFixesFor`, in the same words on
+ * the Dashboard, under the bell and on the Debt screen.
+ */
+export function feeFixWords(debt: Debt, found: FeeLeftOwed): { readonly title: string; readonly detail: string; readonly button: string } {
+  const no = recordNo(found.payment);
+  const lender = debt.counterparty || debt.name;
+  const sum = `With the ${fmt(found.payment.amount)} it is exactly the ${fmt(found.paid)} you owed: ${lender}'s interest and fees, counted when they were added.`;
+  const open = `Edit ${no} opens it with the fee counted in the payment. Check it and press Save: ${debt.name} then owes nothing for it.`;
+  return {
+    title: `${debt.name}: ${fmt(found.leftShown)} looks owed, but you paid it`,
+    detail: found.followUp
+      ? `${no} has it as the fee for sending the payment, so it did not come off, and ${recordNo(found.followUp)} paid ${fmt(found.followUp.amount)} on it again. ${sum} If ${recordNo(found.followUp)} did not really happen, bin it first. ${open}`
+      : `${no} has it as the fee for sending the payment, so it did not come off, and it counts as spending a second time. ${sum} ${open}`,
+    button: `Edit ${no}`,
+  };
+}
+
 // ── One movement, two rows ────────────────────────────────────────────────
 
 /**

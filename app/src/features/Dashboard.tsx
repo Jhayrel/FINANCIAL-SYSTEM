@@ -45,7 +45,7 @@ import type { Alert as Finding } from "../domain/alerts";
 import { totalSavingsBalance, totalWalletBalance } from "../domain/balances";
 import { budgetSummary } from "../domain/budget";
 import type { MonthBill } from "../domain/budgetView";
-import { incomeQuality, netWorth, outstandingOf, positionsOf, type Debt, type DebtEffect } from "../domain/debt";
+import { dueIsFeeAsFee, feeFixesFor, incomeQuality, netWorth, outstandingOf, positionsOf, type Debt, type DebtEffect } from "../domain/debt";
 import type { Settlement } from "../domain/settleLine";
 import { borrowedMoney, lenderNames } from "../domain/borrowed";
 import { ON_BEHALF } from "../domain/debtWords";
@@ -94,6 +94,7 @@ export function Dashboard({
   onGo,
   onOpenInsights,
   onOpenPlan,
+  onFixFee,
   settlementFor,
   onSettle,
 }: {
@@ -119,6 +120,8 @@ export function Dashboard({
   onOpenInsights?: ((at: InsightsAt) => void) | undefined;
   /** A plan on the Planner, opened to record its payment. */
   onOpenPlan?: ((planId: string, pay: boolean) => void) | undefined;
+  /** A debt payment into the Add form with its fee counted in the payment (`feeFixesFor`), to check and save. */
+  onFixFee?: ((row: Transaction) => void) | undefined;
 }) {
   const year = getYear(asOf);
   const month = getMonth(asOf);
@@ -218,16 +221,31 @@ export function Dashboard({
   );
   const dueLines = new Set(brief.debts.map((d) => d.debtId));
   const upcoming = [
-    ...brief.debts.map((d) => ({
-      key: `debt-${d.debtId}`,
-      name: d.name,
-      what: d.kind === "payable" ? `Debt payment${duePlanned.has(d.debtId) ? ", planned" : ""}` : "Owed to you",
-      amount: d.amount,
-      days: d.daysToDue as number | undefined,
-      on: d.dueOn as IsoDate | undefined,
-      action: d.kind === "payable" ? "Record payment" : "Record it",
-      record: () => onRecordDebt(d.debtId, d.kind === "payable" ? "repay" : "collect", d.amount),
-    })),
+    ...brief.debts.map((d) => {
+      /*
+       * What is due is a fee typed in a payment that paid it (`feeFixesFor`):
+       * Record payment here asked for the same money again (owner, 2 December
+       * 2026: "nothing is change"). The row says so and opens the payment.
+       */
+      const line = debts.find((x) => x.id === d.debtId);
+      const found = line && onFixFee ? feeFixesFor(line, transactions).filter((f) => !f.followUp) : [];
+      const paidIn = found.length > 0 && dueIsFeeAsFee(d.amount, found) ? found[0] : undefined;
+      const no = paidIn ? `#${String(paidIn.payment.recordNumber).padStart(4, "0")}` : "";
+      return {
+        key: `debt-${d.debtId}`,
+        name: d.name,
+        what: paidIn
+          ? `Paid in ${no}, typed as its fee`
+          : d.kind === "payable"
+            ? `Debt payment${duePlanned.has(d.debtId) ? ", planned" : ""}`
+            : "Owed to you",
+        amount: d.amount,
+        days: d.daysToDue as number | undefined,
+        on: d.dueOn as IsoDate | undefined,
+        action: paidIn ? `Edit ${no}` : d.kind === "payable" ? "Record payment" : "Record it",
+        record: paidIn && onFixFee ? () => onFixFee(paidIn.payment) : () => onRecordDebt(d.debtId, d.kind === "payable" ? "repay" : "collect", d.amount),
+      };
+    }),
     ...brief.bills.bills.filter(isOpenBill).map((b) => ({
       key: `bill-${b.item}`,
       name: b.item,

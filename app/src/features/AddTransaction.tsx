@@ -25,7 +25,7 @@ import { AmountInput, Select, Switch, TextInput } from "../components/forms";
 import { byWhen, isSave, paidSoFar, paysDebt, planPaidBy, type Plan } from "../domain/planner";
 import { suggest } from "../domain/autofill";
 import { categoryOf, formSuggest, type SuggestedItem } from "../domain/formSuggest";
-import type { Debt, DebtEffect } from "../domain/debt";
+import type { Debt, DebtEffect, FeeWasOwed } from "../domain/debt";
 import { billClosingFor, choicesFor, debtDue, effectsFor, feeWasOwed, interestOnTop, makeDebtId, movementsOf, outstandingOf, owedChange, parentOf, partOf, positionOf, positionsOf, unpaidCharges, withFeeCounted, withFeesPaid } from "../domain/debt";
 import { archivedNamed } from "../domain/debtFill";
 import { creditRoom, limitOn, takesLimit, usedAfterOne, usedOn } from "../domain/creditLimit";
@@ -135,6 +135,7 @@ export function AddTransaction({
   deleted,
   reserved,
   editing: editingProp,
+  countFeeOnOpen = false,
   onCancelEdit,
   ai,
   uid,
@@ -176,6 +177,12 @@ export function AddTransaction({
   reserved?: readonly Transaction[] | undefined;
   /** A saved row being corrected, rather than a new entry. */
   editing: Transaction | null;
+  /**
+   * Open the debt payment being edited with the fee typed in it counted in
+   * the payment (`feeWasOwed`), from the finding that says it looks owed but
+   * was paid. Nothing is saved until Save.
+   */
+  countFeeOnOpen?: boolean | undefined;
   onCancelEdit: () => void;
   ai: AiSettings;
   /** Signed in, so the conversation has somewhere to live. */
@@ -320,6 +327,8 @@ export function AddTransaction({
   const [suggested, setSuggested] = useState<Set<string>>(new Set());
   /** A description the history or the model offers, shown in the empty field and never typed in for you. */
   const [descriptionIdea, setDescriptionIdea] = useState("");
+  /** The fee counted in the payment as the row was opened (`countFeeOnOpen`), said above the form until it is saved or left. */
+  const [feeCountedOnOpen, setFeeCountedOnOpen] = useState<FeeWasOwed | null>(null);
   /** The kind the model read in a description history does not recognise, kept with the words it was read from. */
   const [aiItem, setAiItem] = useState<{ readonly for: string; readonly idea: SuggestedItem } | null>(null);
 
@@ -344,11 +353,14 @@ export function AddTransaction({
     if (!editingProp) return;
     // `transactionToDraft` reads a blank destination back as Money Send, so
     // there is nothing to set separately any more.
-    setDraft(withBehalf(draftForEditing(editingProp, transactions), debts));
+    const loaded = withBehalf(draftForEditing(editingProp, transactions), debts);
+    const owedFee = countFeeOnOpen ? feeWasOwed(loaded, transactions) : null;
+    setDraft(owedFee ? withFeeCounted(loaded, owedFee) : loaded);
+    setFeeCountedOnOpen(owedFee);
     setSuggested(new Set());
     setSubmitted(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editingProp?.id]);
+  }, [editingProp?.id, countFeeOnOpen]);
 
   const set = <K extends keyof Draft>(key: K, value: Draft[K]): void =>
     setDraft((d) => ({ ...d, [key]: value }));
@@ -2020,6 +2032,13 @@ export function AddTransaction({
             )}
           </div>
         </div>
+
+        {countFeeOnOpen && editingProp && feeCountedOnOpen && draft.fee === 0 && (
+          <p className="t-caption fms-proposalnote" role="status" style={{ margin: 0 }}>
+            Opened with the {formatMoney(feeCountedOnOpen.fee)} fee counted in the payment: it was the interest and fees already owed, not a fee for sending it. Nothing is
+            saved yet. Press Save to keep it, or Stop editing to leave #{String(editingNumber).padStart(4, "0")} as it was.
+          </p>
+        )}
 
         {/* Not while correcting a saved row: a tap here would turn that row into the bill. */}
         {!editing && chips.length > 0 && (

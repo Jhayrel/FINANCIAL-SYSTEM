@@ -39,7 +39,9 @@ import {
   debtPace,
   duesWithin,
   feesCountedTwice,
-  feesLeftOwed,
+  dueIsFeeAsFee,
+  feeFixesFor,
+  feeFixWords,
   owedParts,
   movementsOf,
   owedChange,
@@ -107,6 +109,7 @@ export function DebtScreen({
   asOf,
   onRecord,
   onEditRow,
+  onFixFee,
   onUpdateDebt,
   onManage,
   onShowRows,
@@ -120,6 +123,8 @@ export function DebtScreen({
   onRecord: (debt: Debt, effect: DebtEffect, amount: Centavos | null) => void;
   /** A saved row back into the Add form, to correct it. */
   onEditRow: (row: Transaction) => void;
+  /** A debt payment into the Add form with its fee counted in the payment (`feeFixesFor`), to check and save. */
+  onFixFee?: ((row: Transaction) => void) | undefined;
   /** The due day, limit or term, changed here. */
   onUpdateDebt: (debt: Debt) => void;
   /** Settings, where debts are added, archived and removed. */
@@ -153,7 +158,14 @@ export function DebtScreen({
     .reduce((s, t) => s + t.total, 0);
 
   const lending = dues;
-  const soon = duesWithin(lending, 7);
+  /*
+   * Payments with the lender's fees typed in Fee, said first: below the
+   * figures they were a screen down on a phone, under a reminder asking for
+   * the same money again (owner, 2 December 2026: "i dont wsee it").
+   */
+  const feeFixes = lending.flatMap((d) => feeFixesFor(d.position.debt, transactions).map((f) => ({ d, f })));
+  const paidAsFee = (d: DebtDue): boolean => dueIsFeeAsFee(d.amountDue, feeFixesFor(d.position.debt, transactions));
+  const soon = duesWithin(lending, 7).filter((d) => !paidAsFee(d));
 
   // Room left under each line's limit, for the lines whose lender sets one.
   const rooms = live
@@ -269,6 +281,26 @@ export function DebtScreen({
         {owedToYou > 0 && <Figure label="Owed to you" value={owedToYou} />}
         {owedToYou > 0 && <Figure label="Net" value={owedToYou - owe} signed />}
       </div>
+
+      {feeFixes.map(({ d, f }) => {
+        const words = feeFixWords(d.position.debt, f);
+        const still = paidAsFee(d) && d.nextDue ? ` If it really was a fee for sending it, ${formatMoney(d.amountDue)} is still due ${formatMedium(d.nextDue)}.` : "";
+        return (
+          <Alert
+            key={`feeowed-${f.payment.id}`}
+            status="warn"
+            title={words.title}
+            action={
+              <Button size="sm" variant="primary" onClick={() => (onFixFee ?? onEditRow)(f.payment)}>
+                {words.button}
+              </Button>
+            }
+          >
+            {words.detail}
+            {still}
+          </Alert>
+        );
+      })}
 
       {soon.map((d) => {
         const { debt } = d.position;
@@ -526,8 +558,6 @@ function DebtCard({
   const split = owedParts(transactions, debt.id, asOf);
   /** Payments saved with the lender's fees counted again as interest (`feesCountedTwice`). */
   const twice = through || debt.kind !== "payable" ? [] : feesCountedTwice(transactions, debt.id);
-  /** Payments saved with the lender's fees typed as the fee for sending them (`feesLeftOwed`). */
-  const asFee = through || debt.kind !== "payable" ? [] : feesLeftOwed(transactions, debt.id);
 
   const state = debtState(due);
 
@@ -778,45 +808,6 @@ function DebtCard({
                 ) : null}{" "}
                 open {n(t.payment)} and save it again: {formatMoney(meant - t.interest.amount)} with {formatMoney(t.interest.amount)} of interest and fees now reads as one payment of{" "}
                 {formatMoney(meant)}.
-              </p>
-              <div className="fms-debttwice-actions">
-                {t.followUp && (
-                  <Button size="sm" onClick={() => onFind(n(t.followUp!))}>
-                    Show {n(t.followUp)}
-                  </Button>
-                )}
-                <Button size="sm" onClick={() => onOpenRow(t.payment)}>
-                  Edit {n(t.payment)}
-                </Button>
-              </div>
-            </div>
-          );
-        })}
-
-        {/*
-          The same fees typed in Fee instead: the payment's amount and its fee
-          made up exactly what was owed, and the fee, read as the charge for
-          sending it, stayed owed (owner, 2 December 2026: "look why theres
-          owe but I allready paid etc fix this fix the debt"). Reported with
-          the row to open, where one tap counts it in the payment.
-        */}
-        {asFee.map((t) => {
-          const n = (row: Transaction): string => `#${String(row.recordNumber).padStart(4, "0")}`;
-          return (
-            <div key={t.payment.id} className="fms-debttwice" role="note">
-              <p className="t-caption" style={{ margin: 0 }}>
-                <span className="t-body-strong">{formatMoney(t.leftShown)} looks owed, but you paid it</span> on {formatMedium(t.payment.date)}. {n(t.payment)} has it as
-                the fee for sending the payment, so it did not come off. With the {formatMoney(t.payment.amount)} it is exactly the {formatMoney(t.paid)} you owed: it is
-                the interest and fees {debt.counterparty || debt.name} added, already counted when they were added.
-              </p>
-              <p className="t-caption" style={{ margin: 0, color: "var(--ink-2)" }}>
-                To put it right{t.followUp ? ", first bin " : ": "}
-                {t.followUp ? (
-                  <>
-                    {n(t.followUp)} ({formatMoney(t.followUp.amount)}, paid on that figure) if that payment did not really happen. Then
-                  </>
-                ) : null}{" "}
-                open {n(t.payment)}, press Count it in the payment, and save. It becomes one payment of {formatMoney(t.paid)} with no fee, and the {formatMoney(t.leftShown)} no longer looks owed.
               </p>
               <div className="fms-debttwice-actions">
                 {t.followUp && (

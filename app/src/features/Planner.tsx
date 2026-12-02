@@ -36,7 +36,7 @@ import { addDays, formatMedium, lastOfMonth, MONTH_NAMES } from "../domain/dates
 import { emptyDraft, type Draft } from "../domain/entry";
 import { formatMoney, type Centavos } from "../domain/money";
 import { monthBrief } from "../domain/monthPlan";
-import { asSaving, asSavingWords, misfiledSaving, paidSoFar, paysPlan, checkPlan, closedViews, coverage, editPlan, groupOpen, isRecurringKind, kindFromHistory, likelyPayments, linkPayments, makePlan, movePlan, movesWords, byWhen, countedWords, dueFor, dueKindOf, NO_DATE, nextMonthEnd, whenOf, type DueKind, planAgain, planKinds, plannedForBudget, planWallets, planInto, isSave, savesOutOfSpending, removePlan, reopenPlan, skipPlan, smallRest, unlinkPayment, viewOf, walletToPayFrom, type Plan, type PlanGroup, type PlanInput, type PlanView, paysDebt } from "../domain/planner";
+import { asSaving, asSavingWords, misfiledSaving, paidInFull, paidSoFar, paysPlan, checkPlan, closedViews, coverage, editPlan, groupOpen, isRecurringKind, kindFromHistory, likelyPayments, linkPayments, makePlan, movePlan, movesWords, byWhen, countedWords, dueFor, dueKindOf, NO_DATE, nextMonthEnd, whenOf, type DueKind, planAgain, planKinds, plannedForBudget, planWallets, planInto, isSave, savesOutOfSpending, removePlan, reopenPlan, skipPlan, smallRest, unlinkPayment, viewOf, walletToPayFrom, type Plan, type PlanGroup, type PlanInput, type PlanView, paysDebt } from "../domain/planner";
 import { dueDayIn, planDebtLines } from "../domain/planDebt";
 import { ordinalDay } from "../domain/debtWords";
 import { asAmountAndFees, feesLeftOwed } from "../domain/debt";
@@ -65,6 +65,8 @@ export interface PlannerProps {
   readonly onShowEntry?: ((recordNumber: number) => void) | undefined;
   /** Open an entry in the form to edit it. */
   readonly onEditEntry?: ((row: Transaction) => void) | undefined;
+  /** A debt payment into the Add form with its fee counted in the payment (`feeFixesFor`), to check and save. */
+  readonly onFixFee?: ((row: Transaction) => void) | undefined;
   /** A plan another screen sent here: opened, or opened to record its payment (the Dashboard's and Insights' Pay). */
   readonly focus?: { readonly id: string; readonly pay: boolean; readonly at: number } | null | undefined;
 }
@@ -85,6 +87,8 @@ const PILL: Record<PlanView["state"], { word: string; status: "ok" | "warn" | "o
 
 /** The badge, in a plan to save's own words: money is moved, not paid (P11). */
 const pillOf = (v: PlanView): (typeof PILL)[PlanView["state"]] => {
+  // Covered by what is linked and still open: nothing is left, only the marking (`paidInFull`).
+  if (paidInFull(v)) return { word: isSave(v.plan) ? "All moved" : "All paid", status: "info" };
   const pill = PILL[v.state];
   if (!pill || !isSave(v.plan)) return pill;
   return v.state === "partly" ? { ...pill, word: "Part moved" } : v.state === "paid" ? { ...pill, word: "Done" } : pill;
@@ -280,7 +284,8 @@ export function Planner(props: PlannerProps) {
     if (!plan) return;
     setTab(plan.status === "removed" ? "removed" : plan.status === "open" ? "open" : "done");
     setOpenId(plan.id);
-    if (f.pay && plan.status === "open") setPaying(plan);
+    // Covered already by what is linked: marked paid in the sheet, never paid again (`paidInFull`).
+    if (f.pay && plan.status === "open" && !paidInFull({ plan, paid: paidSoFar(plan, transactions).amount })) setPaying(plan);
     // Once per press: the plans changing after it must not open it again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusAt]);
@@ -387,6 +392,13 @@ export function Planner(props: PlannerProps) {
           onClose={() => setOpenId(null)}
           onEdit={() => setForm({ editing: current.plan })}
           onPay={() => setPaying(current.plan)}
+          onMarkPaid={() =>
+            props.onChange(
+              linkPayments(current.plan, [], transactions, asOf),
+              "plan.paid",
+              `Marked "${current.plan.title}" ${isSave(current.plan) ? "done" : "paid"}: what is linked to it covers it.`,
+            )
+          }
           onMove={() => setMoving(current.plan)}
           onLink={() => setLinking(current.plan)}
           onSkip={() => setClosing({ plan: current.plan, how: "skip" })}
@@ -417,6 +429,7 @@ export function Planner(props: PlannerProps) {
           }}
           onShowEntry={props.onShowEntry}
           onEditEntry={props.onEditEntry}
+          onFixFee={props.onFixFee}
         />
       )}
 
@@ -561,7 +574,9 @@ function PlanRow({ view: v, asOf, short, onOpen }: { view: PlanView; asOf: IsoDa
       ? { status: "over" as const, words: `${formatMoney(short)} more than safe to spend` }
       : v.goneNote && open
         ? { status: "warn" as const, words: "A payment linked to it is in the bin" }
-        : v.paid > 0 && open
+        : paidInFull(v)
+          ? { status: null, words: `${v.words}. Open it to do that.` }
+          : v.paid > 0 && open
           ? { status: null, words: `${formatMoney(v.paid)} paid of ${formatMoney(p.amount)}` }
           : v.goal && !v.goal.missing && open
             ? { status: null, words: `${v.goal.name} holds ${formatMoney(v.goal.holds)}${v.goal.perMonth > 0 ? `, ${formatMoney(v.goal.perMonth)} a month to go` : ""}` }
@@ -677,6 +692,8 @@ function PlanSheet(props: {
   onClose: () => void;
   onEdit: () => void;
   onPay: () => void;
+  /** Covered in full by what is linked (`paidInFull`): closed as paid, nothing more to pay. */
+  onMarkPaid: () => void;
   onMove: () => void;
   onLink: () => void;
   onSkip: () => void;
@@ -693,6 +710,7 @@ function PlanSheet(props: {
   onMakeSaving: (into: string, link: Transaction | null) => void;
   onShowEntry?: ((recordNumber: number) => void) | undefined;
   onEditEntry?: ((row: Transaction) => void) | undefined;
+  onFixFee?: ((row: Transaction) => void) | undefined;
 }) {
   const { view: v, transactions } = props;
   const p = v.plan;
@@ -714,7 +732,11 @@ function PlanSheet(props: {
    * ugly ang messy even in pc").
    */
   const primary =
-    open ? (
+    open && paidInFull(v) ? (
+      <Button variant="primary" onClick={props.onMarkPaid}>
+        {isSave(p) ? "Mark it done" : "Mark it paid"}
+      </Button>
+    ) : open ? (
       <Button variant="primary" onClick={props.onPay}>
         {isSave(p) || misfiled?.into ? (v.paid > 0 ? `Move the remaining ${formatMoney(v.left)}` : "Record the transfer") : v.paid > 0 ? `Pay the remaining ${formatMoney(v.left)}` : "Record payment"}
       </Button>
@@ -950,11 +972,11 @@ function PlanSheet(props: {
               <div key={f.payment.id} className="fms-plansheet-part fms-planfeeowed" role="note">
                 <p className="t-caption" style={{ margin: 0 }}>
                   {no(f.payment.recordNumber)} has {formatMoney(f.leftShown)} as the fee for sending it, so the plan counts {formatMoney(f.payment.amount)} of it. With the
-                  amount it is exactly the {formatMoney(f.paid)} owed: the lender&apos;s interest and fees. Edit {no(f.payment.recordNumber)}, press Count it in the payment, and
-                  save: the plan is then paid.
+                  amount it is exactly the {formatMoney(f.paid)} owed: the lender&apos;s interest and fees. Edit {no(f.payment.recordNumber)} opens it with the fee counted in the
+                  payment. Check it and press Save: the plan is then paid.
                 </p>
-                {props.onEditEntry && (
-                  <Button size="sm" onClick={() => props.onEditEntry?.(f.payment)}>
+                {(props.onFixFee ?? props.onEditEntry) && (
+                  <Button size="sm" variant="primary" onClick={() => (props.onFixFee ?? props.onEditEntry)?.(f.payment)}>
                     Edit {no(f.payment.recordNumber)}
                   </Button>
                 )}

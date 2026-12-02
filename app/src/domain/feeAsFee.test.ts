@@ -11,7 +11,8 @@
 
 import { describe, expect, it } from "vitest";
 
-import { feeReadTwice, feeWasOwed, feesLeftOwed, lenderFeeAsFee, outstandingOf, withFeeCounted, withFeesPaid, type Debt } from "./debt";
+import { financeAlerts } from "./alerts";
+import { debtDue, dueIsFeeAsFee, feeFixesFor, feeFixWords, feeReadTwice, feeWasOwed, feesLeftOwed, lenderFeeAsFee, outstandingOf, positionOf, withFeeCounted, withFeesPaid, type Debt } from "./debt";
 import { checkDraft, draftToTransactions, emptyDraft, type Draft } from "./entry";
 import { REFERENCE } from "./eval/corpus";
 import { totalsFor } from "./totals";
@@ -181,5 +182,77 @@ describe("one figure read as both the lender's fees and the fee", () => {
   it("leaves two different figures alone", () => {
     const read = payment({ amount: 310000, interest: 17600, fee: 1500 });
     expect(feeReadTwice(read, owed)).toBe(read);
+  });
+});
+
+/*
+ * Said where the fee shows as still to pay. The owner, 2 December 2026, on the
+ * Dashboard with the fee under "Still to pay" and "Needs attention" asking
+ * for it again: "nothing is change". The finding has to be where the figure
+ * is, with the payment to open, and the reminder of it as due has to go.
+ */
+describe("said where the fee shows as still to pay", () => {
+  // The bill closes on the 6th and is due that day: on the 2nd, a payment due in 4 days.
+  const withDue: Debt = { ...line, billingDay: 6, dueDay: 6 };
+  const saved: Transaction[] = [
+    ...owed,
+    row({ id: "pay", recordNumber: 50, date: "2026-12-01", fromWallet: "Maya", amount: 310000, fee: 17600, total: 327600, debtEffect: "repay" }),
+  ];
+  const alertsOn = (debt: Debt, rows: Transaction[]) =>
+    financeAlerts({ transactions: rows, accounts: [], budgets: {}, debts: [debt], bills: [], lowBalanceThreshold: 0, asOf: "2026-12-02" });
+
+  it("is found for a line the owner owes, and not for one kept on someone's behalf or owed to them", () => {
+    expect(feeFixesFor(withDue, saved)).toHaveLength(1);
+    expect(feeFixesFor({ ...withDue, form: "pass-through" }, saved)).toEqual([]);
+    expect(feeFixesFor({ ...withDue, kind: "receivable" }, saved)).toEqual([]);
+  });
+
+  it("covers the payment due when the fee is all that is due", () => {
+    const found = feeFixesFor(withDue, saved);
+    const due = debtDue(positionOf(withDue, saved, "2026-12-02"), saved, "2026-12-02");
+    expect(due).toMatchObject({ nextDue: "2026-12-06", daysToDue: 4, amountDue: 17600 });
+    expect(dueIsFeeAsFee(due.amountDue, found)).toBe(true);
+    // Something borrowed since is really due, so the reminder stays.
+    expect(dueIsFeeAsFee(17600 + 5000, found)).toBe(false);
+    expect(dueIsFeeAsFee(0, found)).toBe(false);
+  });
+
+  it("goes under the bell with the payment to open, and the reminder asking for the fee again goes", () => {
+    const alerts = alertsOn(withDue, saved);
+    const fee = alerts.find((a) => a.id === "feeowed-pay");
+    expect(fee).toMatchObject({ level: "warn", area: "debt", feeFixId: "pay", actionLabel: "Edit #0050" });
+    expect(fee?.title).toBe("Pay Later: ₱176.00 looks owed, but you paid it");
+    expect(fee?.detail).toContain("#0050 has it as the fee for sending the payment");
+    expect(fee?.detail).toContain("exactly the ₱3,276.00 you owed");
+    expect(alerts.some((a) => a.id === "debt-line")).toBe(false);
+  });
+
+  it("leaves the reminder of a real payment due", () => {
+    // ₱3,100.00 paid with a ₱15.00 transfer fee: the same ₱176.00 is left, really owed, and due.
+    const real = [...owed, row({ id: "pay3", recordNumber: 53, date: "2026-12-01", fromWallet: "Maya", amount: 310000, fee: 1500, total: 311500, debtEffect: "repay" })];
+    const alerts = alertsOn(withDue, real);
+    expect(alerts.some((a) => a.id.startsWith("feeowed-"))).toBe(false);
+    expect(alerts.find((a) => a.id === "debt-line")?.detail).toContain("₱176.00 to pay");
+  });
+
+  it("is gone once the payment is saved with the fee counted in it", () => {
+    const opened = { ...payment({ amount: 310000, fee: 17600 }), id: "pay" };
+    const found = feeWasOwed(opened, saved);
+    expect(found).not.toBeNull();
+    const fixed = withFeesPaid(withFeeCounted(opened, found!), owed);
+    const rows = [...owed, ...draftToTransactions(fixed, 50, "pay")];
+    expect(outstandingOf(rows, "line")).toBe(0);
+    expect(feeFixesFor(withDue, rows)).toEqual([]);
+    expect(alertsOn(withDue, rows).some((a) => a.id.startsWith("feeowed-") || a.id === "debt-line")).toBe(false);
+  });
+
+  it("names a second payment of the same figure, to bin first if it did not happen", () => {
+    const topped = [...saved, row({ id: "topup", recordNumber: 51, date: "2026-12-02", fromWallet: "Maya", amount: 17600, total: 17600, debtEffect: "repay" })];
+    const [found] = feeFixesFor(withDue, topped);
+    expect(found).toBeDefined();
+    const words = feeFixWords(withDue, found!);
+    expect(words.detail).toContain("#0051 paid ₱176.00 on it again");
+    expect(words.detail).toContain("If #0051 did not really happen, bin it first.");
+    expect(words.button).toBe("Edit #0050");
   });
 });

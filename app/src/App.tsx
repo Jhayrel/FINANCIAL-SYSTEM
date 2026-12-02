@@ -66,7 +66,7 @@ import { costOf } from "./domain/totals";
 import { totalSavingsBalance, totalWalletBalance, walletBalance, walletBalances } from "./domain/balances";
 import { checkDraft, debtWalletDirection, draftToTransactions, emptyDraft, insertChronologically, notEditable } from "./domain/entry";
 import { Planner } from "./features/Planner";
-import { asSaving, isSave, linkPayments, misfiledSaving, paidSoFar, paysDebt, paysPlan, renamePlans, reopenPlan, type Plan } from "./domain/planner";
+import { asSaving, coveredByEdit, isSave, linkPayments, misfiledSaving, paidSoFar, paysDebt, paysPlan, renamePlans, reopenPlan, type Plan } from "./domain/planner";
 import { goalInStep, type GoalForPlan } from "./domain/planGoal";
 import { planSheetCsv, planSheetFilename, planSheetForAsk } from "./domain/planSheet";
 import { NO_OWNER, ownerChanges, ownerName as nameOfOwner } from "./domain/owner";
@@ -255,6 +255,8 @@ export default function App() {
    * form goes back to being a new entry.
    */
   const [editing, setEditing] = useState<Transaction | null>(null);
+  /** The debt payment opened with its fee counted in the payment, from a finding that says so (`feeFixesFor`). */
+  const [feeCountedFor, setFeeCountedFor] = useState<string | null>(null);
   /**
    * Short confirmations, each with at most one thing to do next (style guide §3.7).
    *
@@ -1353,6 +1355,21 @@ export default function App() {
     });
     push((l, progress) => l.saveMany(rows, progress), rows.length, { rows });
     setEditing(null);
+    /*
+     * A payment linked to a plan, edited up to cover it: the plan is paid, as
+     * linking it would have made it (`coveredByEdit`). Left open it read "Part
+     * paid" with nothing left and offered to pay the whole again (owner, 2
+     * December 2026: "error pay 0 instead of done"). Edited back down, or
+     * undone, it opens again by itself (`statusNow`).
+     */
+    {
+      const edited = new Map(rows.map((r) => [r.id, r]));
+      const after = [...transactions.map((t) => edited.get(t.id) ?? t), ...rows.filter((r) => !previous.has(r.id))];
+      for (const plan of coveredByEdit(settings.plans ?? [], rows.map((r) => r.id), after, asOf)) {
+        const which = rows.filter((r) => plan.entryIds.includes(r.id)).map((r) => `#${String(r.recordNumber).padStart(4, "0")}`).join(", ");
+        changePlan(plan, "plan.paid", `Marked "${plan.title}" ${isSave(plan) ? "done" : "paid"}: ${which}, as edited, now covers it.`, by);
+      }
+    }
     // Says what changed, and takes it back in one tap when every row was already there.
     const first = rows[0];
     const was = first ? previous.get(first.id) : undefined;
@@ -1431,9 +1448,21 @@ export default function App() {
       return;
     }
     const from = screen;
+    setFeeCountedFor(null);
     setEditing(row);
     go("add");
     if (from !== "add" && from !== "ai") setReturnTo(from);
+  };
+
+  /**
+   * A debt payment opened with the fee typed in it counted in the payment,
+   * from the finding that says it looks owed but was paid. Nothing is saved:
+   * the form shows it put right and the owner presses Save. The owner, 2
+   * December 2026, on that finding only being reported: "nothing is change".
+   */
+  const startEditingFeeCounted = (row: Transaction): void => {
+    startEditing(row);
+    if (!notEditable(row)) setFeeCountedFor(row.id);
   };
 
   /**
@@ -2641,6 +2670,11 @@ export default function App() {
     setBellNote({ id: finding.id, title: finding.title, detail: finding.detail, at: Date.now(), rows: Boolean(finding.query) && !finding.id.startsWith("bills-") && !finding.id.startsWith("debt-below-zero") && !finding.id.startsWith("firestore-usage") });
   };
   const openAlertScreen = (finding: Finding): void => {
+    const feeRow = finding.feeFixId ? transactions.find((t) => t.id === finding.feeFixId) : undefined;
+    if (feeRow) {
+      startEditingFeeCounted(feeRow);
+      return;
+    }
     if (finding.id.startsWith("firestore-usage")) {
       go("settings");
       setSettingsOpenTab({ tab: "data", at: Date.now() });
@@ -2915,6 +2949,7 @@ export default function App() {
               alerts={alerts}
               onOpenAlert={openAlert}
               onRecordBill={(bill) => recordBill(bill, "dashboard")}
+              onFixFee={startEditingFeeCounted}
               onRecordDebt={(debtId, effect, amount) =>
                 recordDebt(settings.credits.find((d) => d.id === debtId), effect, amount, "dashboard")
               }
@@ -2971,6 +3006,7 @@ export default function App() {
               onSettle={settleAsked}
               assist={assist}
               editing={editing}
+              countFeeOnOpen={editing !== null && editing.id === feeCountedFor}
               onCancelEdit={() => {
                 setEditing(null);
                 if (returnTo) go(returnTo);
@@ -3024,6 +3060,7 @@ export default function App() {
               asOf={asOf}
               onRecord={(debt, effect, amount) => recordDebt(debt, effect, amount, "debt")}
               onEditRow={startEditing}
+              onFixFee={startEditingFeeCounted}
               onUpdateDebt={(next) => changeSettingsFrom("on the Debt screen", (s) => ({ ...s, credits: s.credits.map((c) => (c.id === next.id ? next : c)) }))}
               onManage={() => go("settings")}
               onShowRows={(query) => {
@@ -3138,6 +3175,7 @@ export default function App() {
                 setDbQuery({ query: `#${n}`, at: Date.now() });
               }}
               onEditEntry={startEditing}
+              onFixFee={startEditingFeeCounted}
             />
           )}
           {screen === "statements" && (

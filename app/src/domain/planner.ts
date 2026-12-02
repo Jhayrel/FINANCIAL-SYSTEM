@@ -607,6 +607,26 @@ export function linkPayments(plan: Plan, ids: readonly string[], transactions: r
   return tidy(covers || settles ? { ...next, status: "done", closedOn: paid.lastOn ?? asOf, settled: covers ? undefined : true } : { ...next, status: "open", closedOn: undefined, settled: undefined });
 }
 
+/**
+ * Open plans that the payments linked to them now cover, after those payments
+ * were edited: done, as linking them would have made them (`linkPayments`).
+ * A payment linked for less and then edited up to the whole left its plan
+ * "Part paid" with nothing left and "Pay the remaining ₱0.00", which offered
+ * the whole amount again (owner, 2 December 2026: "error pay 0 instead of
+ * done").
+ */
+export function coveredByEdit(plans: readonly Plan[], editedIds: readonly string[], transactions: readonly Transaction[], asOf: IsoDate): Plan[] {
+  const edited = new Set(editedIds);
+  return plans
+    .filter((p) => p.status === "open" && p.entryIds.some((id) => edited.has(id)) && paidSoFar(p, transactions).amount >= p.amount)
+    .map((p) => linkPayments(p, [], transactions, asOf));
+}
+
+/** An open plan its linked payments already cover in full: only to be marked paid, never paid again. */
+export function paidInFull(view: Pick<PlanView, "plan" | "paid">): boolean {
+  return view.plan.status === "open" && view.plan.entryIds.length > 0 && view.paid > 0 && view.paid >= view.plan.amount;
+}
+
 export const unlinkPayment = (plan: Plan, id: string, transactions: readonly Transaction[]): Plan => {
   const next = { ...plan, entryIds: plan.entryIds.filter((x) => x !== id) };
   return tidy(paidSoFar(next, transactions).amount >= plan.amount ? next : { ...next, status: next.status === "done" ? "open" : next.status, closedOn: next.status === "done" ? undefined : next.closedOn });
@@ -778,6 +798,10 @@ export function viewOf(
     const when = plan.due === NO_DATE ? "" : late > 0 ? `${plural(late, "day")} late` : late < 0 ? (dueKindOf(plan) === "day" ? "early" : "in time") : "on the day";
     const diff = paid.amount - plan.amount;
     words = `${Did}${when ? ` ${when}` : ""}, ${shortDay(on)}${paid.amount > 0 && diff > 0 ? `, ${formatMoney(diff)} more than planned` : paid.amount > 0 && diff < 0 ? `, ${formatMoney(-diff)} less than planned` : ""}`;
+  } else if (paid.amount > 0 && paid.amount >= plan.amount) {
+    // Covered by what is linked, and still open (`paidInFull`): nothing is left, so nothing is due or late.
+    state = "partly";
+    words = `${Did} ${formatMoney(paid.amount)}, all of it: mark it ${isSave(plan) ? "done" : "paid"}`;
   } else if (plan.due === NO_DATE) {
     // No date: never due, never late, counted nowhere (DueKind).
     state = paid.amount > 0 ? "partly" : "later";

@@ -49,7 +49,7 @@ import { addDays, calendarLines, dayInWords, dayOfWeek, formatMedium } from "./d
 import { redact } from "./aiRedact";
 import { toCentavos, toPesos } from "./money";
 import { costOf, incomeOf } from "./totals";
-import { debtDue, positionsOf, rowsFor, type Debt } from "./debt";
+import { debtDue, feeFixesFor, positionsOf, rowsFor, type Debt } from "./debt";
 import { effectLabel } from "./debtWords";
 import { creditRoom, limitSteps } from "./creditLimit";
 import { assessMonthFor, budgetForMonth } from "./budget";
@@ -1206,6 +1206,13 @@ export function buildChatContext(input: ChatContextInput): ChatContext {
           `Next payment ${php(due.amountDue || p.outstanding)} due ${due.nextDue}: ${
             due.daysToDue < 0 ? `${Math.abs(due.daysToDue)} days late` : due.daysToDue === 0 ? "today" : `in ${due.daysToDue} days`
           }.`,
+        );
+      }
+      // A payment with the lender's fees typed in Fee: what is left looks owed and was paid (`feeFixesFor`, 2 December 2026).
+      for (const f of feeFixesFor(p.debt, rows)) {
+        const no = `#${String(f.payment.recordNumber).padStart(4, "0")}`;
+        out.push(
+          `${php(f.leftShown)} of this only looks owed: ${no} (${f.payment.date}) paid all ${php(f.paid)} that was owed, with ${php(f.leftShown)} of it typed as the fee for sending it, when it was the lender's interest and fees. Nothing changes until the owner presses Edit ${no} on the Dashboard, the Debt screen or the bell, which opens it with the fee counted in the payment, and saves.`,
         );
       }
       // Its limit, for a credit line whose lender sets one (domain/creditLimit.ts).

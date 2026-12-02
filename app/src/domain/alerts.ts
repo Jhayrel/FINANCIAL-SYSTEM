@@ -32,7 +32,7 @@ import { allocationAlerts, monthAllocations, monthOfDay, type AllocationLine } f
 import { allWalletBalances, walletBalance, walletDelta } from "./balances";
 import { assessMonthFor } from "./budget";
 import { overdue, STOPPED_AFTER_DAYS, upcoming, type BillStatus } from "./bills";
-import { basisWords, billWords, debtDue, debtNamedBy, paymentsFiledAsSpending, positionsOf, type Debt } from "./debt";
+import { basisWords, billWords, debtDue, debtNamedBy, dueIsFeeAsFee, feeFixesFor, feeFixWords, paymentsFiledAsSpending, positionsOf, type Debt } from "./debt";
 import { creditRoom, roomWords } from "./creditLimit";
 import { addDays, daysBetween, daysLeftInMonth, firstOfMonth, formatMedium, getMonth, getYear, lastOfMonth, monthName } from "./dates";
 import { categoryLimits } from "./budgetView";
@@ -81,6 +81,13 @@ export interface Alert {
   readonly weight: number;
   /** Words to search the Database for, when the finding is about particular rows. */
   readonly query?: string | undefined;
+  /**
+   * A debt payment to open in the Add form with its fee counted in the
+   * payment (`feeFixesFor`): the finding is put right there, by the owner.
+   */
+  readonly feeFixId?: string | undefined;
+  /** The button's words when they are not the area's, "Edit #0042". */
+  readonly actionLabel?: string | undefined;
 }
 
 /**
@@ -699,9 +706,23 @@ export function financeAlerts(input: AlertInput): Alert[] {
    * `debtDue` works the date out the way the card does.
    */
   const live = debts.filter((d) => !d.archived);
+  /*
+   * A payment with the lender's fees typed in Fee: what is left looks owed
+   * and due, and was paid. Said here, where the Dashboard and the bell look,
+   * and the reminder below is left out when that is all that is due. The
+   * owner, 2 December 2026, with the fee still "to pay" on the Dashboard:
+   * "nothing is change".
+   */
+  for (const d of live) {
+    for (const found of feeFixesFor(d, transactions)) {
+      const words = feeFixWords(d, found);
+      out.push({ id: `feeowed-${found.payment.id}`, level: "warn", area: "debt", title: words.title, detail: words.detail, weight: 92, feeFixId: found.payment.id, actionLabel: words.button });
+    }
+  }
   for (const p of positionsOf(live, transactions, asOf)) {
     const due = debtDue(p, transactions, asOf);
     if (due.nextDue === undefined || due.daysToDue === undefined || due.daysToDue > 7) continue;
+    if (dueIsFeeAsFee(due.amountDue, feeFixesFor(p.debt, transactions))) continue;
     const late = due.daysToDue < 0;
     const days = Math.abs(due.daysToDue);
     const owed = p.debt.kind === "payable";
