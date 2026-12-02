@@ -26,7 +26,7 @@ import { byWhen, isSave, paidSoFar, paysDebt, planPaidBy, type Plan } from "../d
 import { suggest } from "../domain/autofill";
 import { categoryOf, formSuggest, type SuggestedItem } from "../domain/formSuggest";
 import type { Debt, DebtEffect } from "../domain/debt";
-import { billClosingFor, choicesFor, debtDue, effectsFor, interestOnTop, makeDebtId, movementsOf, outstandingOf, owedChange, parentOf, partOf, positionOf, positionsOf, unpaidCharges, withFeesPaid } from "../domain/debt";
+import { billClosingFor, choicesFor, debtDue, effectsFor, feeWasOwed, interestOnTop, makeDebtId, movementsOf, outstandingOf, owedChange, parentOf, partOf, positionOf, positionsOf, unpaidCharges, withFeeCounted, withFeesPaid } from "../domain/debt";
 import { archivedNamed } from "../domain/debtFill";
 import { creditRoom, limitOn, takesLimit, usedAfterOne, usedOn } from "../domain/creditLimit";
 import { BEHALF_EFFECTS, BEHALF_SIDE_LABEL, ON_BEHALF, effectInline, effectLabel, effectMeaning, partWords, type BehalfSide } from "../domain/debtWords";
@@ -1682,6 +1682,8 @@ export function AddTransaction({
    * what was borrowed, and the interest and fees the lender already added.
    * Null for anything else, and for a line with no interest or fees in it.
    */
+  /** A fee that is the lender's interest and fees already owed (`feeWasOwed`). */
+  const feeOwed = paying ? feeWasOwed(draft, transactions) : null;
   const owedSplit =
     debtAfter && draft.debtEffect === "repay" && debtAfter.fees > 0
       ? { owed: debtAfter.before, fees: debtAfter.fees, borrowed: debtAfter.before - debtAfter.fees }
@@ -1700,6 +1702,28 @@ export function AddTransaction({
       text: `One payment of ${formatMoney(paid.total)}: ${formatMoney(paid.total - paid.fees)} off what you borrowed and ${formatMoney(paid.fees)} of the interest and fees ${
         selectedDebt?.counterparty || debtAfter.name
       } already added, counted once. ${debtAfter.after <= 0 ? `${debtAfter.name} is cleared.` : `${formatMoney(debtAfter.after)} still owed after it.`}`,
+    });
+  }
+  /*
+   * The lender's interest and fees typed in Fee: the amount and the fee make
+   * up exactly what was owed (owner, 2 December 2026, a whole Maya Credit
+   * balance typed as a round amount and the rest as Fee, which left the rest
+   * looking owed: "look why theres owe but I allready paid"). Said with the
+   * fix, never made for them (`feeWasOwed`).
+   */
+  if (feeOwed && debtAfter) {
+    const lender = selectedDebt?.counterparty || debtAfter.name;
+    checks.push({
+      key: "fee-owed",
+      text: `${formatMoney(draft.amount ?? 0)} and the ${formatMoney(feeOwed.fee)} fee make up exactly the ${formatMoney(feeOwed.total)} you owed. A fee is the charge for sending it, so as typed ${formatMoney(feeOwed.fee)} stays owed on ${debtAfter.name} and counts as spending again. If it is ${lender}'s interest and fees, it is part of the payment, and ${debtAfter.name} is paid off.`,
+      action: (
+        <>
+          {" "}
+          <button type="button" className="t-caption fms-linkbtn" onClick={() => setDraft((d) => withFeeCounted(d, feeOwed))}>
+            Count it in the payment
+          </button>
+        </>
+      ),
     });
   }
   if (debtAfter?.onTop) {
@@ -2343,9 +2367,11 @@ export function AddTransaction({
                   hint={
                     errorFor("fee")
                       ? undefined
-                      : passingThrough
-                        ? "Paid from your own money, so it is your transfer fee. If it came out of their money, add it to the amount."
-                        : "What the app charged to send it, on top. Your transfer fee, not interest."
+                      : feeOwed
+                        ? `With the amount, exactly what you owed: ${selectedDebt?.counterparty || selectedDebt?.name || "the lender"}'s interest and fees, not a fee for sending it?`
+                        : passingThrough
+                          ? "Paid from your own money, so it is your transfer fee. If it came out of their money, add it to the amount."
+                          : "What the app charged to send it, on top. Your transfer fee, not interest."
                   }
                 >
                   <div className="fms-amounthero fms-amounthero--quiet">
@@ -2356,6 +2382,11 @@ export function AddTransaction({
                       ariaLabel="Fee paid to send it"
                     />
                   </div>
+                  {feeOwed && (
+                    <button type="button" className="t-caption fms-linkbtn" onClick={() => setDraft((d) => withFeeCounted(d, feeOwed))}>
+                      Count it in the payment
+                    </button>
+                  )}
                 </Field>
               )}
 
@@ -2908,7 +2939,16 @@ export function AddTransaction({
                 ? `${formatMoney(impact.cost)} written off counts as`
                 : draft.debtEffect === "charge"
                   ? `${formatMoney(impact.cost)} added to what you owe counts as`
-                  : `${formatMoney(impact.cost)} of this is ${draft.debtEffect === "draw" ? "fees" : "interest"}, and counts as`}{" "}
+                  : `${formatMoney(impact.cost)} of this is ${
+                      draft.debtEffect === "draw"
+                        ? "fees"
+                        : // A fee on a payment is the charge for sending it, not interest (2 December 2026: a fee was called interest here).
+                          draft.fee > 0
+                          ? (check.repaymentSplit?.interest ?? 0) > 0
+                            ? "interest and your transfer fee"
+                            : "your transfer fee"
+                          : "interest"
+                    }, and counts as`}{" "}
               {MONTH_NAMES[impact.month - 1]} spending.{" "}
               {impact.budget > 0
                 ? impact.leftAfter < 0

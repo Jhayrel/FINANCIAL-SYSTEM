@@ -261,6 +261,7 @@ import { interestIfWords, readInterestIf } from "../domain/interestIf";
 import { applyCreditConfirms, creditConfirmsIn } from "../domain/creditConfirm";
 import { pairCreditPurchases } from "../domain/creditPurchase";
 import { cashedOut, joinedCard } from "../domain/payback";
+import { onScreenTimeout } from "../data/onScreen";
 import { fitItem, itemOnList } from "../domain/onList";
 import { carded, cardsIn, drawn, drew, proposed, said, workingIn, type ChatMessage, type StoredCard } from "../domain/chat";
 import { formatBytes, readFiles, totalBytes, type Attachment } from "../data/attachments";
@@ -290,7 +291,7 @@ import { spreadCovered } from "../domain/covers";
 import { rowSavedFor } from "../domain/formSaved";
 import type { Draft } from "../domain/entry";
 import type { Proposal } from "../domain/proposal";
-import { choicesFor, effectsFor, interestOnTop, netWorth, outstandingOf, owedChange, asAmountAndFees, owedParts, parentOf, positionsOf, type Debt, type DebtEffect } from "../domain/debt";
+import { choicesFor, effectsFor, feeWasOwed, interestOnTop, netWorth, outstandingOf, owedChange, asAmountAndFees, owedParts, parentOf, positionsOf, withFeeCounted, withFeesPaid, feeReadTwice, type Debt, type DebtEffect } from "../domain/debt";
 import { planDebtLines } from "../domain/planDebt";
 import { BEHALF_EFFECTS, BEHALF_SIDE_LABEL, ON_BEHALF, effectInline, effectLabel, effectMeaning, type BehalfSide } from "../domain/debtWords";
 import { debtCardIntro } from "../domain/debtSentence";
@@ -911,6 +912,43 @@ const newCardId = (): string => {
  * The conversation as stored, back into turns: the said lines in order, and
  * each card once, where it first appeared, in the state it ended in.
  */
+/** This device's last question, so a load can tell its own unanswered one at once (`lostQuestion`). */
+const ASKED_HERE = "fms-asked-here";
+/** Past the minute an answer is given, so a question another device is still answering is left to it. */
+const UNANSWERED_AFTER_MS = 2 * 60_000;
+/**
+ * Questions asked since this page was loaded. A chat drawn again without a
+ * reload (the Add screen's, after the floating one) may have the answer
+ * still on its way, so only a load after the page was thrown away says at
+ * once that one was lost.
+ */
+const askedThisLoad = new Set<string>();
+
+/**
+ * A question the app was closed on: the conversation ends with it, and no
+ * answer is coming. The owner, 2 December 2026: "the ai like if I close it
+ * or switch to another tab or something it is failing even in phone". A
+ * phone may throw a page away while it is out of sight, and the question
+ * came back with nothing under it and no way to ask again. It gets the
+ * Try again a failed answer has.
+ *
+ * Only for a question this device asked, or one old enough that nothing is
+ * still answering it: the other device may be.
+ */
+function lostQuestion(all: readonly ChatMessage[], rebuilt: readonly Turn[]): string | null {
+  const last = all[all.length - 1];
+  const shown = rebuilt[rebuilt.length - 1];
+  if (!last || last.role !== "you" || shown?.kind !== "you" || !last.text.trim()) return null;
+  let mine = false;
+  try {
+    mine = !askedThisLoad.has(last.text) && window.localStorage.getItem(ASKED_HERE) === last.text;
+  } catch {
+    // Not known here: the age decides.
+  }
+  const age = Date.now() - Date.parse(last.at);
+  return mine || age > UNANSWERED_AFTER_MS ? last.text : null;
+}
+
 function rebuildThread(all: readonly ChatMessage[], since: string | null): Turn[] {
   const history = since ? all.filter((m) => m.at > since) : [...all];
 
@@ -2133,10 +2171,20 @@ export function AskPanel({
   const debtCard = (draft: Draft, text: string, said: readonly string[] = []): { turn: DebtChoice; notes: readonly string[] } => {
     const fill = fillDebt(draft, text, debts, transactions, [...reference.wallets, ...reference.savings], asOf);
     const notes = [...new Set(said.map((n) => n.trim()).filter((n) => n !== ""))];
+    /*
+     * A payment of the whole of what is owed, filled in its two parts: what
+     * was borrowed, and the interest and fees the lender added (owner, 2
+     * December 2026, a card of the whole Maya Credit balance with "Interest
+     * and fees" left at 0.00: "fix this like proper filling like fees").
+     * Saved as the one payment it is either way (`withFeesPaid`). Only for
+     * an amount said: a payment with none is not guessed to be the whole.
+     */
+    const once = feeReadTwice(fill.draft, transactions);
+    const filled = once.amount !== null ? asAmountAndFees(once, transactions) : once;
     return {
       turn: {
         kind: "debt",
-        draft: fill.draft,
+        draft: filled,
         state: "open",
         cardId: newCardId(),
         ...(fill.newPerson ? { newPerson: fill.newPerson } : {}),
@@ -2183,6 +2231,14 @@ export function AskPanel({
         : given;
     if (isOffer(turn) && !firstRead.current.has(turn.cardId)) firstRead.current.set(turn.cardId, turn.proposal.draft);
     setTurns((prev) => [...prev, turn]);
+    if (turn.kind === "you") {
+      askedThisLoad.add(turn.text);
+      try {
+        window.localStorage.setItem(ASKED_HERE, turn.text);
+      } catch {
+        // Not remembered: a lost question is offered again once it is old enough.
+      }
+    }
     // Only what was said is kept. A card and a found list are decisions in
     // progress, and the entry or the bin already holds their outcome.
     /**
@@ -2354,6 +2410,8 @@ export function AskPanel({
       savedChat.current = all;
       const rebuilt = rebuild(all);
       if (rebuilt.length === 0) return;
+      const lost = lostQuestion(all, rebuilt);
+      if (lost !== null) rebuilt.push({ kind: "assistant", text: `${NOT_ANSWERED} the app was closed before the answer came. Your question is kept; press Try again.`, from: "this device", retry: lost });
       const was = shownHistory.current;
       shownHistory.current = rebuilt;
       setTurns((prev) => (prev.length === 0 || prev === was ? rebuilt : prev));
@@ -5410,10 +5468,11 @@ export function AskPanel({
      * called off and said so, with Try again under it.
      */
     let tookTooLong = false;
-    const deadline = setTimeout(() => {
+    // A minute on screen: time with the app put away does not count (`onScreen.ts`).
+    const deadline = onScreenTimeout(CHAT_DEADLINE_MS, () => {
       tookTooLong = true;
       control.abort();
-    }, CHAT_DEADLINE_MS);
+    });
 
     // The newest turns whole, so a follow-up is sent what it follows (domain/memory.ts).
     /*
@@ -5532,7 +5591,7 @@ export function AskPanel({
         }),
       // True by construction: it only shows while the same call is still running.
       "Still thinking",
-    ).finally(() => clearTimeout(deadline));
+    ).finally(() => deadline());
     if (stopper.current === control) stopper.current = null;
     // Asked of a model that is on, and none answered: Try again goes under what is said instead.
     const failed = answer.source !== "model" && settings.ai.enabled && settings.ai.features.chat !== false && !/^Not signed in/i.test(answer.reason ?? "");
@@ -13578,9 +13637,10 @@ export function AskPanel({
     turns.forEach((t, i) => {
       // A debt card, as its own Add to ledger saves it.
       if (isDebt(t) && t.state === "open" && standing.get(i) === "ready") {
+        const paidAsSaved = withFeesPaid(t.draft, transactions);
         const rows = sink.addRows ? sink.addRows(t.draft, { actor: "ai", via: "ai_chat" }) : null;
         if (!rows || rows.length === 0) return;
-        const done: DebtChoice = { ...t, state: "settled" };
+        const done: DebtChoice = { ...t, draft: paidAsSaved, state: "settled" };
         recordCard(done);
         settledDebts.set(i, done);
         if (rows[0]) numbers.push(rows[0].recordNumber);
@@ -17517,6 +17577,24 @@ function DebtCard({
                 : "Paid from your own money to send it. Blank if none."}
             </span>
           </div>
+          {/*
+            The lender's interest and fees typed as the fee: the two make up
+            exactly what was owed (`feeWasOwed`, owner, 2 December 2026: "look
+            why theres owe but I allready paid"). Offered, never made for them.
+          */}
+          {(() => {
+            const found = paying && state === "open" ? feeWasOwed(draft, transactions) : null;
+            if (!found) return null;
+            const lender = chosen?.counterparty || chosen?.name || "the lender";
+            return (
+              <p className="t-micro fms-proposalnote fms-proposalnote--warn">
+                {formatMoney(draft.amount ?? 0)} and this {formatMoney(found.fee)} make up exactly the {formatMoney(found.total)} you owed. As a fee it stays owed and counts as spending again. If it is {lender}&apos;s interest and fees, it is part of the payment.{" "}
+                <button type="button" className="t-micro fms-linkish" onClick={() => onChange(withFeeCounted(draft, found))}>
+                  Count it in the payment
+                </button>
+              </p>
+            );
+          })()}
         </div>
       )}
 
@@ -17565,8 +17643,10 @@ function DebtCard({
           onClick={() => {
             // Someone new first, then the row that names them.
             if (person) sink.addDebt(person);
+            // Said back as saved: a payment in its two parts is one payment of the whole (`withFeesPaid`).
+            const saved = withFeesPaid(ready, transactions);
             const rows = sink.addRows ? sink.addRows(ready, { actor: "ai", via: "ai_chat" }) : (sink.add(ready, { actor: "ai", via: "ai_chat" }), null);
-            onSettle(ready);
+            onSettle(saved);
             if (rows && rows.length > 0) onAdded?.(rows);
           }}
         >

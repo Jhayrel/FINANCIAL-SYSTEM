@@ -298,6 +298,8 @@ export default function App() {
   /** The floating chat on a computer: open now, and mounted since it was first opened. */
   const [chatOpen, setChatOpen] = useState(false);
   const [chatMounted, setChatMounted] = useState(false);
+  /** The phone's AI tab: kept since it was first opened, hidden while another screen is up. */
+  const [aiOpened, setAiOpened] = useState(false);
   /** The phone's list of the screens its bar has no room for. */
   const [moreOpen, setMoreOpen] = useState(false);
   /**
@@ -2182,6 +2184,11 @@ export default function App() {
     }
   });
   const chatOn = settingsKnown ? aiSurfaceOn(settings.ai, "chat") : chatLastSeen;
+  const aiKept = compact && chatOn && (screen === "ai" || aiOpened);
+  useEffect(() => {
+    if (screen === "ai" && compact && chatOn) setAiOpened(true);
+    else if (!compact || !chatOn) setAiOpened(false);
+  }, [screen, compact, chatOn]);
   useEffect(() => {
     if (!settingsKnown) return;
     try {
@@ -2988,24 +2995,6 @@ export default function App() {
               }}
             />
           )}
-          {screen === "ai" && chatOn && (
-            <div className="fms-aiscreen">
-              <AskPanel
-                sink={sink}
-                deleted={deleted}
-                debts={settings.credits}
-                lastSaved={lastSaved}
-                formDraft={formAway}
-                uid={cloud.uid ?? null}
-                settings={settings}
-                transactions={transactions}
-                budgets={budgets}
-                reference={reference}
-                asOf={asOf}
-                ownerName={theOwner}
-              />
-            </div>
-          )}
           {screen === "database" && (
             <Database
               key={`${dbFilter}-${dbQuery?.at ?? 0}`}
@@ -3148,6 +3137,7 @@ export default function App() {
                 setDbFilter("all");
                 setDbQuery({ query: `#${n}`, at: Date.now() });
               }}
+              onEditEntry={startEditing}
             />
           )}
           {screen === "statements" && (
@@ -3242,6 +3232,35 @@ export default function App() {
             />
           )}
           </ScreenBoundary>
+          )}
+          {/*
+            A phone's AI tab, kept once opened (the owner, 2 December 2026:
+            "the ai like if I close it or switch to another tab or something
+            it is failing even in phone"). It was drawn only while the tab
+            was open, so leaving it threw away the answer on its way. Now it
+            is hidden instead, like the computer's floating chat, and the
+            answer is there on return. Outside the screen boundary above,
+            which starts every screen afresh.
+          */}
+          {ready && aiKept && (
+            <ScreenBoundary key="kept-ai" where="AI assistant" onHome={() => go("dashboard")}>
+              <div className="fms-aiscreen" hidden={screen !== "ai"}>
+                <AskPanel
+                  sink={sink}
+                  deleted={deleted}
+                  debts={settings.credits}
+                  lastSaved={lastSaved}
+                  formDraft={formAway}
+                  uid={cloud.uid ?? null}
+                  settings={settings}
+                  transactions={transactions}
+                  budgets={budgets}
+                  reference={reference}
+                  asOf={asOf}
+                  ownerName={theOwner}
+                />
+              </div>
+            </ScreenBoundary>
           )}
         </main>
       </div>

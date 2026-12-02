@@ -3624,6 +3624,11 @@
   min-height: 0;
 }
 
+/* Kept while another screen is up (App.tsx), and a class that sets display beats [hidden]. */
+.fms-aiscreen[hidden] {
+  display: none;
+}
+
 .fms-aiscreen > .fms-ask {
   flex: 1 1 auto;
   height: auto;
@@ -12316,6 +12321,12 @@ button.fms-recent-row:disabled {
   gap: var(--space-1);
 }
 
+/* A linked payment whose fee was the lender's fees: the note, then its button at its own width. */
+.fms-planfeeowed {
+  justify-items: start;
+  gap: var(--space-2);
+}
+
 .fms-plansheet-part h4 {
   margin: 0;
   color: var(--ink-2);
@@ -12395,10 +12406,13 @@ button.fms-recent-row:disabled {
 
 .fms-moremenu {
   position: relative;
+  flex: none;
 }
 
+/* One word on one line: squeezed by the footer's other buttons it broke as "Mo" over "re" (owner, 2 December 2026). */
 .fms-moremenu > .fms-btn {
   gap: var(--space-1);
+  white-space: nowrap;
 }
 
 /* Opens upward from the footer, over the sheet, never past its edge. */

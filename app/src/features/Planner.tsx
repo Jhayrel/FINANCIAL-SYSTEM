@@ -39,7 +39,7 @@ import { monthBrief } from "../domain/monthPlan";
 import { asSaving, asSavingWords, misfiledSaving, paidSoFar, paysPlan, checkPlan, closedViews, coverage, editPlan, groupOpen, isRecurringKind, kindFromHistory, likelyPayments, linkPayments, makePlan, movePlan, movesWords, byWhen, countedWords, dueFor, dueKindOf, NO_DATE, nextMonthEnd, whenOf, type DueKind, planAgain, planKinds, plannedForBudget, planWallets, planInto, isSave, savesOutOfSpending, removePlan, reopenPlan, skipPlan, smallRest, unlinkPayment, viewOf, walletToPayFrom, type Plan, type PlanGroup, type PlanInput, type PlanView, paysDebt } from "../domain/planner";
 import { dueDayIn, planDebtLines } from "../domain/planDebt";
 import { ordinalDay } from "../domain/debtWords";
-import { asAmountAndFees } from "../domain/debt";
+import { asAmountAndFees, feesLeftOwed } from "../domain/debt";
 import type { Debt } from "../domain/debt";
 import { limitLines, planLimitNote } from "../domain/limitAsk";
 import type { Budgets, IsoDate, ReferenceLists, Transaction } from "../domain/types";
@@ -63,6 +63,8 @@ export interface PlannerProps {
   readonly onMakeGoal: (goal: GoalForPlan) => { readonly id: string; readonly name: string };
   /** Open an entry in the Database. */
   readonly onShowEntry?: ((recordNumber: number) => void) | undefined;
+  /** Open an entry in the form to edit it. */
+  readonly onEditEntry?: ((row: Transaction) => void) | undefined;
   /** A plan another screen sent here: opened, or opened to record its payment (the Dashboard's and Insights' Pay). */
   readonly focus?: { readonly id: string; readonly pay: boolean; readonly at: number } | null | undefined;
 }
@@ -414,6 +416,7 @@ export function Planner(props: PlannerProps) {
             props.onChange(next, link ? "plan.paid" : "plan.update", asSavingWords(current.plan, next, transactions, link));
           }}
           onShowEntry={props.onShowEntry}
+          onEditEntry={props.onEditEntry}
         />
       )}
 
@@ -689,6 +692,7 @@ function PlanSheet(props: {
   /** Make it a plan to save into `into`, and count `link` as the money moved. */
   onMakeSaving: (into: string, link: Transaction | null) => void;
   onShowEntry?: ((recordNumber: number) => void) | undefined;
+  onEditEntry?: ((row: Transaction) => void) | undefined;
 }) {
   const { view: v, transactions } = props;
   const p = v.plan;
@@ -931,6 +935,31 @@ function PlanSheet(props: {
           )}
           <Fact label="Planned on">{`${formatMedium(p.createdOn)}${p.createdBy === "ai" ? ", from the chat" : ""}`}</Fact>
         </dl>
+
+        {/*
+          A linked payment whose fee was the lender's interest and fees: the
+          plan counts what came off the debt, so the fee read as left to pay
+          (owner, 2 December 2026, "Pay Maya Credit" part paid on a payment
+          of the whole). Said with the entry to open, never changed here.
+        */}
+        {paysDebt(p) &&
+          p.debtId &&
+          feesLeftOwed(transactions, p.debtId)
+            .filter((f) => p.entryIds.includes(f.payment.id))
+            .map((f) => (
+              <div key={f.payment.id} className="fms-plansheet-part fms-planfeeowed" role="note">
+                <p className="t-caption" style={{ margin: 0 }}>
+                  {no(f.payment.recordNumber)} has {formatMoney(f.leftShown)} as the fee for sending it, so the plan counts {formatMoney(f.payment.amount)} of it. With the
+                  amount it is exactly the {formatMoney(f.paid)} owed: the lender&apos;s interest and fees. Edit {no(f.payment.recordNumber)}, press Count it in the payment, and
+                  save: the plan is then paid.
+                </p>
+                {props.onEditEntry && (
+                  <Button size="sm" onClick={() => props.onEditEntry?.(f.payment)}>
+                    Edit {no(f.payment.recordNumber)}
+                  </Button>
+                )}
+              </div>
+            ))}
 
         {paidRows.length > 0 && (
           <div className="fms-plansheet-part">

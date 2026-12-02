@@ -30,6 +30,7 @@
  * the reason underneath.
  */
 
+import { throughAway } from "./onScreen";
 import { contextToText, type AiContext } from "../domain/aiContext";
 import { cleanDescription, describePlan } from "../domain/describe";
 import {
@@ -260,11 +261,6 @@ export async function askAi(options: AskOptions): Promise<AiAnswer> {
     return fallback("Not signed in, so the figures were not sent anywhere.");
   }
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
-  if (options.signal?.aborted) controller.abort();
-  options.signal?.addEventListener("abort", () => controller.abort(), { once: true });
-
   /*
    * The conversation in its own field, apart from the figures.
    *
@@ -277,46 +273,49 @@ export async function askAi(options: AskOptions): Promise<AiAnswer> {
   const conversation = conversationBlock(options.earlier ? redact(options.earlier) : "", options.history ?? [], 30_000, options.pinned ? redact(options.pinned) : "");
 
   try {
-    const response = await doFetch(ENDPOINT, {
-      method: "POST",
-      signal: controller.signal,
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${auth}`,
-      },
-      body: JSON.stringify({
-        /*
-         * The question travels in its own field.
-         *
-         * Appended to the end of the context it was the first thing cut when
-         * a model refused the size, and the model then answered from the
-         * summaries alone: "No question was asked", and four questions
-         * answered with one paragraph, 20 September 2026.
-         */
-        ...(options.question ? { question: options.question } : {}),
-        context: options.contextText ?? contextToText(context),
-        ...(conversation ? { conversation } : {}),
-        task,
-        tone,
-        ...(options.provider && options.model ? { provider: options.provider, model: options.model } : {}),
-      }),
-    });
+    // Sent again if the phone put the app away and the request was lost (`onScreen.ts`).
+    const { response, payload: read } = await throughAway(async (signal) => {
+      const response = await doFetch(ENDPOINT, {
+        method: "POST",
+        signal,
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${auth}`,
+        },
+        body: JSON.stringify({
+          /*
+           * The question travels in its own field.
+           *
+           * Appended to the end of the context it was the first thing cut when
+           * a model refused the size, and the model then answered from the
+           * summaries alone: "No question was asked", and four questions
+           * answered with one paragraph, 20 September 2026.
+           */
+          ...(options.question ? { question: options.question } : {}),
+          context: options.contextText ?? contextToText(context),
+          ...(conversation ? { conversation } : {}),
+          task,
+          tone,
+          ...(options.provider && options.model ? { provider: options.provider, model: options.model } : {}),
+        }),
+      });
+      /**
+       * The dev-server trap. `vite dev` answers /api/ai with the SPA shell, so
+       * the status is 200 and the body is HTML. Checking the content type is
+       * what separates "no endpoint here" from a real answer.
+       */
+      const contentType = response.headers.get("content-type") ?? "";
+      return { response, payload: contentType.includes("application/json") ? ((await response.json()) as OkPayload) : null };
+    }, options.timeoutMs ?? DEFAULT_TIMEOUT_MS, options.signal);
 
-    /**
-     * The dev-server trap. `vite dev` answers /api/ai with the SPA shell, so
-     * the status is 200 and the body is HTML. Checking the content type is
-     * what separates "no endpoint here" from a real answer.
-     */
-    const contentType = response.headers.get("content-type") ?? "";
-    if (!contentType.includes("application/json")) {
+    if (!read) {
       return fallback(
         response.ok
           ? "No AI endpoint on this address. It exists only on the deployed site, not in local development."
           : `The endpoint returned ${response.status}.`,
       );
     }
-
-    const payload = (await response.json()) as OkPayload;
+    const payload = read;
 
     if (!response.ok) {
       const message = reasonFrom(payload);
@@ -371,8 +370,6 @@ export async function askAi(options: AskOptions): Promise<AiAnswer> {
         ? "The model took too long to answer."
         : "Could not reach the AI endpoint. You may be offline.",
     );
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -1348,41 +1345,38 @@ async function extractSingle(options: ExtractOptions): Promise<ExtractResult> {
   }
   if (options.signal?.aborted) return empty("Stopped.");
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? EXTRACT_TIMEOUT_MS);
-  // Stopping is the owner's decision and ends the request the same way a
-  // timeout does, so it hangs off the same controller.
-  options.signal?.addEventListener("abort", () => controller.abort(), { once: true });
-
+  type Payload = { data?: unknown; model?: unknown; error?: unknown; attempts?: unknown };
   try {
-    const response = await doFetch(ENDPOINT, {
-      method: "POST",
-      signal: controller.signal,
-      headers: { "content-type": "application/json", authorization: `Bearer ${auth}` },
-      body: JSON.stringify({
-        task: "extract",
-        tone: "brief",
-        context: extractContext(options),
-        images,
-        ...(options.seeWell && images.length > 0 ? { seeWell: true } : {}),
-      }),
-    });
+    /*
+     * Stopping is the owner's decision and ends the request the same way a
+     * timeout does. Lost to the phone putting the app away, it is sent again
+     * when the app is back (`onScreen.ts`).
+     */
+    const { response, payload: answered } = await throughAway(async (signal) => {
+      const response = await doFetch(ENDPOINT, {
+        method: "POST",
+        signal,
+        headers: { "content-type": "application/json", authorization: `Bearer ${auth}` },
+        body: JSON.stringify({
+          task: "extract",
+          tone: "brief",
+          context: extractContext(options),
+          images,
+          ...(options.seeWell && images.length > 0 ? { seeWell: true } : {}),
+        }),
+      });
+      const contentType = response.headers.get("content-type") ?? "";
+      return { response, payload: contentType.includes("application/json") ? ((await response.json()) as Payload) : null };
+    }, options.timeoutMs ?? EXTRACT_TIMEOUT_MS, options.signal);
 
-    const contentType = response.headers.get("content-type") ?? "";
-    if (!contentType.includes("application/json")) {
+    if (!answered) {
       return empty(
         response.ok
           ? "No AI endpoint on this address. It exists only on the deployed site, not in local development."
           : `The endpoint returned ${response.status}.`,
       );
     }
-
-    const payload = (await response.json()) as {
-      data?: unknown;
-      model?: unknown;
-      error?: unknown;
-      attempts?: unknown;
-    };
+    const payload = answered;
 
     if (!response.ok) {
       const message = reasonFrom(payload);
@@ -1436,8 +1430,6 @@ async function extractSingle(options: ExtractOptions): Promise<ExtractResult> {
       return empty("Could not reach the AI endpoint. You may be offline.");
     }
     return empty(`The picture could not be read: ${message.slice(0, 120)}`);
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -1628,22 +1620,19 @@ export async function routeMessage(options: {
     `Their message: ${redact(said)}`,
   ].join(nl);
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? ROUTE_TIMEOUT_MS);
-
   try {
-    const response = await (options.fetcher ?? fetch)(ENDPOINT, {
-      method: "POST",
-      signal: controller.signal,
-      headers: { "content-type": "application/json", authorization: `Bearer ${auth}` },
-      body: JSON.stringify({ task: "route", tone: "brief", context }),
-    });
-
-    if (!response.ok || !(response.headers.get("content-type") ?? "").includes("application/json")) {
-      return null;
-    }
-
-    const payload = (await response.json()) as { data?: unknown };
+    // Lost to the phone putting the app away, it is sent again when the app is back (`onScreen.ts`).
+    const payload = await throughAway(async (signal) => {
+      const response = await (options.fetcher ?? fetch)(ENDPOINT, {
+        method: "POST",
+        signal,
+        headers: { "content-type": "application/json", authorization: `Bearer ${auth}` },
+        body: JSON.stringify({ task: "route", tone: "brief", context }),
+      });
+      if (!response.ok || !(response.headers.get("content-type") ?? "").includes("application/json")) return null;
+      return (await response.json()) as { data?: unknown };
+    }, options.timeoutMs ?? ROUTE_TIMEOUT_MS);
+    if (!payload) return null;
     const data = payload.data as { intent?: unknown; target?: unknown; period?: unknown; compare?: unknown; draw?: unknown } | undefined;
     const intent = typeof data?.intent === "string" ? data.intent : "";
 
@@ -1661,8 +1650,6 @@ export async function routeMessage(options: {
   } catch {
     // A failed routing is not an error worth showing: the local rules answer.
     return null;
-  } finally {
-    clearTimeout(timer);
   }
 }
 

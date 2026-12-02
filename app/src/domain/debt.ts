@@ -721,6 +721,121 @@ export function feesCountedTwice(transactions: readonly Transaction[], debtId: s
   return found;
 }
 
+/**
+ * The lender's interest and fees typed as the fee for sending a payment.
+ *
+ * ── The case this is for, 2 December 2026 ────────────────────────────────
+ *
+ * A line owed what was borrowed plus the interest and fees the lender added
+ * when it was borrowed, each already saved as a charge. The owner paid the
+ * whole of it and typed the payment as a round amount with the rest in Fee.
+ * A fee on a payment is the charge for sending it (rule 5.6.2 leaves it out
+ * of what is owed), so only the round amount came off, the rest still looked
+ * owed on a line just paid off, and the fee counted as spending a second
+ * time: "look why theres owe but I allready paid etc fix this fix the debt".
+ *
+ * The same mistake as `feesAsInterest`, in the other box. Only when the two
+ * together are exactly what was owed and the fee is no more than the fees
+ * the lender added: a real charge for sending would leave that much owed,
+ * and nobody pays a whole balance short by exactly their transfer fee.
+ * Nothing is changed for the owner: the form and the card offer the fix,
+ * and the Debt screen reports a saved one.
+ */
+export function lenderFeeAsFee(amount: Centavos | null, fee: Centavos, owed: Centavos, unpaid: Centavos): boolean {
+  return amount !== null && amount > 0 && fee > 0 && unpaid > 0 && fee <= unpaid && amount + fee === owed;
+}
+
+/** What a payment whose fee was the lender's fees really was: the whole of what was owed, in its two parts. */
+export interface FeeWasOwed {
+  /** What was owed before it, which the amount and the fee make up. */
+  readonly total: Centavos;
+  /** The fee as typed. */
+  readonly fee: Centavos;
+  /** The payment the owner's way (`asAmountAndFees`): what was borrowed, and the interest and fees added. */
+  readonly borrowed: Centavos;
+  readonly fees: Centavos;
+}
+
+/** A payment being typed whose fee is the lender's fees already owed (`lenderFeeAsFee`), or null. */
+export function feeWasOwed(draft: Draft, transactions: readonly Transaction[]): FeeWasOwed | null {
+  if (draft.flow !== "Debt" || draft.debtEffect !== "repay" || !draft.debtId || (draft.interest ?? 0) > 0) return null;
+  const edited = draft.id ? transactions.find((t) => t.id === draft.id) : undefined;
+  const part = edited ? partOf(edited, transactions) : undefined;
+  const others = draft.id ? transactions.filter((t) => t.id !== draft.id && t.id !== part?.id) : transactions;
+  const asOf = draft.date || undefined;
+  const rows = asOf ? others.filter((t) => t.date <= asOf) : others;
+  const owed = outstandingOf(rows, draft.debtId);
+  const unpaid = Math.min(owed, unpaidCharges(rows, draft.debtId, asOf));
+  if (!lenderFeeAsFee(draft.amount, draft.fee, owed, unpaid)) return null;
+  return { total: owed, fee: draft.fee, borrowed: owed - unpaid, fees: unpaid };
+}
+
+/** The payment put right: no fee, and the whole of what was owed in its two parts, saved as one (`withFeesPaid`). */
+export function withFeeCounted(draft: Draft, found: FeeWasOwed): Draft {
+  return { ...draft, amount: found.borrowed, interest: found.fees, fee: 0 };
+}
+
+/**
+ * One figure read twice from a sentence: "paid (the line) (an amount) with
+ * (a figure) fee" put the figure in both the interest and fees and the Fee
+ * (owner's words of 2 December 2026, read on the device). Saved so, it left
+ * the wallet twice. It is kept once, as one or the other:
+ *
+ *   the lender's fees, when they cover it and it is what they come to, or
+ *   with the amount clears what is owed (`feesAsInterest`'s test): the Fee
+ *   is cleared;
+ *
+ *   otherwise the charge for sending it ("from gcash with 15 fee"): the
+ *   interest is cleared.
+ */
+export function feeReadTwice(draft: Draft, transactions: readonly Transaction[]): Draft {
+  if (draft.flow !== "Debt" || draft.debtEffect !== "repay" || !draft.debtId || draft.fee <= 0 || draft.interest !== draft.fee) return draft;
+  const asOf = draft.date || undefined;
+  const rows = asOf ? transactions.filter((t) => t.date <= asOf) : transactions;
+  const owed = outstandingOf(rows, draft.debtId);
+  const unpaid = Math.min(owed, unpaidCharges(rows, draft.debtId, asOf));
+  const lenders = unpaid >= draft.fee && ((draft.amount ?? 0) + draft.fee === owed || draft.fee === unpaid);
+  return lenders ? { ...draft, fee: 0 } : { ...draft, interest: null };
+}
+
+/** A saved payment whose fee was the lender's fees (`lenderFeeAsFee`). */
+export interface FeeLeftOwed {
+  readonly payment: Transaction;
+  /** What the Debt screen went on to say was still owed: the fee. */
+  readonly leftShown: Centavos;
+  /** What was owed before it, all of it paid. */
+  readonly paid: Centavos;
+  /** A later payment of exactly that figure, which paid a balance that was never owed. */
+  readonly followUp?: Transaction | undefined;
+}
+
+/**
+ * Payments already saved with the lender's fees typed as the fee for sending
+ * them, for the Debt screen to report. Nothing is changed: the owner opens
+ * the row and saves it again with the fee counted in the payment.
+ */
+export function feesLeftOwed(transactions: readonly Transaction[], debtId: string): FeeLeftOwed[] {
+  const rows = transactions
+    .filter((t) => t.debtId === debtId)
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.recordNumber - b.recordNumber));
+  const found: FeeLeftOwed[] = [];
+  rows.forEach((payment, i) => {
+    if (payment.debtEffect !== "repay" || payment.fee <= 0) return;
+    const interest = interestOf(payment, transactions);
+    if (interest && interest.amount > 0) return;
+    const prior = rows.slice(0, i).filter((t) => t.id !== interest?.id);
+    const owed = outstandingOf(prior, debtId);
+    const unpaid = Math.min(owed, unpaidCharges(prior, debtId));
+    if (!lenderFeeAsFee(payment.amount, payment.fee, owed, unpaid)) return;
+    const leftShown = payment.fee;
+    const followUp = rows
+      .slice(i + 1)
+      .find((t) => t.debtEffect === "repay" && t.amount === leftShown && Math.abs(daysBetween(payment.date, t.date)) <= 7);
+    found.push({ payment, leftShown, paid: owed, followUp });
+  });
+  return found;
+}
+
 // ── One movement, two rows ────────────────────────────────────────────────
 
 /**

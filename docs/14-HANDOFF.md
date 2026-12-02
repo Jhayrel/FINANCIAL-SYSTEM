@@ -4223,6 +4223,78 @@ Robots, on the owner's 2 December data (AI down, as on their phone):
 
 Tests: `backup02.test.ts`, invented figures.
 
+### 2026-12-02, later: the AI when the app is put away, and a debt paid with its fees in Fee
+
+**The AI** (`data/onScreen.ts`, `aiClient.ts`, `App.tsx`, `AskPanel.tsx`).
+The owner: "the ai like if I close it or switch to another tab or
+something it is failing even in phone". Three causes, three fixes:
+
+- Every time limit was a plain timer. A phone stops a page it is not
+  showing, and on return every timer that ran out meanwhile fires at once,
+  so an answer on its way was called off as "took too long" the moment the
+  owner came back. The chat's minute and each request's limit now count
+  only time on screen (`onScreenTimeout`).
+- A phone can drop a request while the page is out of sight. A request that
+  failed while the page was away is sent again once it is back, up to three
+  tries (`throughAway`). One that failed on screen is not, and Stop is never
+  sent again.
+- The phone's AI tab was drawn only while open, so leaving it for another
+  screen threw the answer away. It is now kept, hidden, once opened, like
+  the computer's floating chat. A question the app was closed on (the page
+  thrown away) comes back with Try again, at once on the device that asked
+  it and after two minutes elsewhere, since another device may still be
+  answering it.
+
+**A payment with the lender's fees typed as Fee** (`debt.ts`:
+`lenderFeeAsFee`, `feeWasOwed`, `withFeeCounted`, `feesLeftOwed`,
+`feeReadTwice`). Maya Credit owed what was borrowed plus the fees Maya added,
+each saved as a charge. The owner paid all of it and saved it as a round
+amount with the rest in Fee. A fee on a payment is the charge for sending it
+(rule 5.6.2), so the rest stayed owed, the Planner's "Pay Maya Credit"
+stayed part paid, and the fee counted as December spending a second time:
+"look why theres owe but I allready paid etc fix this fix the debt". The
+same mistake as 27 September (`feesAsInterest`), in the other box.
+
+Nothing is changed for the owner. When the amount and the fee make up
+exactly what was owed, and the fee is no more than the fees the lender
+added:
+
+- the Add form and the chat card say so under Fee and in the checks, with
+  **Count it in the payment**, which fills the payment as what was borrowed
+  plus the interest and fees, saved as one payment of the whole;
+- the Debt screen reports a payment already saved that way, with Edit;
+- the Planner's sheet for a debt plan says why it is part paid, with Edit.
+
+Also:
+
+- A debt card for the whole of what is owed now fills in its two parts
+  itself (the owner: "fix this like proper filling like fees"), as Fill in
+  did. The added line says the one payment saved.
+- "paid (the line) (an amount) with (a figure) fee" was read on the device
+  with the figure in both Interest and Fee, so it left the wallet twice. It is kept
+  once: the lender's fees when they make up the balance or all the fees,
+  otherwise the fee for sending it ("from gcash with 15 fee").
+- The form's spending preview called a payment's fee "interest". It says
+  "your transfer fee".
+- The Planner's More button broke over two lines in a narrow footer.
+
+Robots, on the owner's 2 December data:
+
+| Robot | Result |
+|---|---|
+| `away` A: ask, go to Dashboard for 9 s, come back | Answer there |
+| `away` B: page hidden, request dropped while hidden, back | Sent again, answered |
+| `away` C: page reloaded before the answer | Try again offered, answered |
+| `debtfee`: plan, payment saved the owner's way, Debt screen, Planner, Edit, Count it in the payment, Save | All 16 checks pass: the form, the Debt screen and the Planner each name it; after Count it in the payment the line owes nothing, the wallet is where the wrong save left it, and the plan is paid |
+| Chat card, three sentences | As above |
+| Again: chat battery, scenarios `scen24` and `scen24b`, card edits, `debt16` | 40 of 40; no errors; 0 failed |
+
+Tests: `onScreen.test.ts`, `feeAsFee.test.ts`, invented figures.
+
+**For the owner**: open Debt, press Edit on the payment it names, press
+Count it in the payment, and save. Maya Credit then owes nothing and the
+plan is paid.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner
