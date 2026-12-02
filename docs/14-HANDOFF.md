@@ -4327,7 +4327,7 @@ Nothing is changed for the owner still; the finding is now where the figure is.
 |---|---|
 | `debtfix2`: saved the owner's way, then the Dashboard, Edit, Stop editing, the phone's Debt screen and bell, Edit, Save | All 24 checks pass: the finding on the phone's first screen; no reminder asking for the fee; one Save clears the line with the wallet unchanged |
 | `debtfee`, again | All 16 checks pass |
-| REGRESS_RESULT |  |
+| Again, with the Planner fix: chat battery, scenarios `scen24` and `scen24b`, card edits, `debt16` | 40 of 40; no errors; 0 failed |
 
 ### 2026-12-02, the same day: a plan paid by an edit stayed open
 
