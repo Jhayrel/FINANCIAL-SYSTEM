@@ -4368,6 +4368,50 @@ Tests: `planEditedUp.test.ts`, invented figures.
 before this. Open it in the Planner and press **Mark it paid**. Do not pay
 it again.
 
+### 2026-12-02, evening: the computer's two chats
+
+The owner, with a screenshot of the Add screen's chat on a computer: "I
+switch tab or change from a to b then this happen. fix this". The question
+had "Not answered. Nothing was saved from it." and Try again under it.
+
+A computer has two chats on the one conversation: the floating one, on
+every screen but Add, and the Add screen's, beside the form. A screen change
+throws one away and draws the other. The question carried on after its
+chat was gone and its answer was saved, so it was never lost. But the chat
+drawn next knew nothing of it:
+
+- it had nothing on its way itself, so it called the question unanswered,
+  with Try again, which would have asked it a second time;
+- it never showed the answer when it came, since a message this page writes
+  is not read back as another device's (`chatStore.watch`).
+
+The fix (`AskPanel.tsx`, `pageChats`): each chat tells the page what it is
+answering and each message it keeps (`keep`, through which every chat
+message is now written). The other chats hear it:
+
+- while another chat on the page is answering, the chat says "Still
+  answering your last question. The answer shows here when it comes." with
+  the same dots, and no Try again;
+- a message kept by another chat on the page is shown at once, read from
+  this device's copy, the same way another device's is;
+- a load that finds the last question unanswered leaves it alone while a
+  chat on the page is still answering it (`lostQuestion`). Past five
+  minutes an answer still counted as on its way is taken as lost.
+
+A page reloaded or closed mid-answer is unchanged: the answer cannot come
+back to a page that is gone, so the question has Try again, as on 2
+December earlier. The phone has one chat, kept once opened, so it was not
+affected.
+
+| Robot (`awaypc`, a computer, a stand-in answer after 8 s) | Before | Now |
+|---|---|---|
+| D: asked in the floating chat, Add opened while it answers | Add's chat: "Not answered" with Try again, the answer never shown | The answer |
+| F: asked on Add, the Dashboard's floating chat opened | Not run | The answer |
+| A: asked on Add, Dashboard, back to Add | The answer | The answer |
+| T: asked on Add, another browser tab for 10 s, back | The answer | The answer |
+| R: asked on Add, the page reloaded | Try again | Try again, unchanged |
+| `away` A, B, C on a phone, again | Answered, sent again, Try again | The same |
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

@@ -925,6 +925,47 @@ const UNANSWERED_AFTER_MS = 2 * 60_000;
 const askedThisLoad = new Set<string>();
 
 /**
+ * What every chat drawn on this page is doing, shared between them.
+ *
+ * The owner, 2 December 2026, on a computer, the Add screen's chat: "I switch
+ * tab or change from a to b then this happen", the question with "Not
+ * answered. Nothing was saved from it." under it. A computer has two chats on
+ * one conversation, the floating one and the Add screen's, and a screen
+ * change throws one away and draws the other. A question keeps going after
+ * its chat is gone and its answer is saved, but the chat drawn next knew
+ * nothing of it: it called the question unanswered, with Try again, while
+ * the answer was on its way, and never showed the answer when it came, since
+ * a message this page writes is not read back as another device's
+ * (`chatStore.watch`). Each chat now says here what it is answering, and
+ * each message it keeps, so the others wait for it and show it.
+ */
+type PageNews = { readonly kind: "answering" } | { readonly kind: "kept"; readonly by: string };
+const pageChats = {
+  /** Messages being answered, by the chat answering them, and since when. */
+  answering: new Map<string, { readonly count: number; readonly since: number }>(),
+  hearing: new Set<(news: PageNews) => void>(),
+  drawn: 0,
+};
+/** Past this, an answer still counted as on its way is taken as lost: every request gives up long before. */
+const ANSWERING_AT_MOST_MS = 5 * 60_000;
+function tellPage(news: PageNews): void {
+  for (const hear of [...pageChats.hearing]) hear(news);
+}
+/** Whether a chat on this page other than `me` is answering something (any chat, for `me` of ""). */
+function answeringElsewhere(me: string): boolean {
+  const now = Date.now();
+  for (const [by, at] of pageChats.answering) if (by !== me && at.count > 0 && now - at.since < ANSWERING_AT_MOST_MS) return true;
+  return false;
+}
+function countAnswering(me: string, by: 1 | -1): void {
+  const was = pageChats.answering.get(me);
+  const count = Math.max(0, (was?.count ?? 0) + by);
+  if (count === 0) pageChats.answering.delete(me);
+  else pageChats.answering.set(me, { count, since: by > 0 || !was ? Date.now() : was.since });
+  tellPage({ kind: "answering" });
+}
+
+/**
  * A question the app was closed on: the conversation ends with it, and no
  * answer is coming. The owner, 2 December 2026: "the ai like if I close it
  * or switch to another tab or something it is failing even in phone". A
@@ -939,6 +980,8 @@ function lostQuestion(all: readonly ChatMessage[], rebuilt: readonly Turn[]): st
   const last = all[all.length - 1];
   const shown = rebuilt[rebuilt.length - 1];
   if (!last || last.role !== "you" || shown?.kind !== "you" || !last.text.trim()) return null;
+  // Another chat on this page is still answering: it is not lost.
+  if (answeringElsewhere("")) return null;
   let mine = false;
   try {
     mine = !askedThisLoad.has(last.text) && window.localStorage.getItem(ASKED_HERE) === last.text;
@@ -1539,6 +1582,20 @@ export function AskPanel({
   const [inFlight, setInFlight] = useState<{ readonly text: string; readonly from: number } | null>(null);
   /** Messages still being worked on, so a question is called unanswered only once nothing is. */
   const [answering, setAnswering] = useState(0);
+  /** This chat, among the chats drawn on this page (`pageChats`). */
+  const [me] = useState(() => `chat-${(pageChats.drawn += 1)}`);
+  /** Another chat on this page answering, one since thrown away by a screen change included. */
+  const [elsewhere, setElsewhere] = useState(() => answeringElsewhere(me));
+  /** A message kept in the conversation, and the other chats on this page told, so they show it too. */
+  const keep = (message: ChatMessage): Promise<void> => {
+    const written = chatStore(uid).record(message);
+    tellPage({ kind: "kept", by: me });
+    void written.then(
+      () => tellPage({ kind: "kept", by: me }),
+      () => {},
+    );
+    return written;
+  };
   /*
    * Guards on Send and Stop, for a thumb. When Send was pressed, so a second
    * tap of the same thumb is not taken for Stop ("Stopped. Nothing was
@@ -2156,8 +2213,7 @@ export function AskPanel({
     if (lastRecorded.current.get(card.id) === signature) return;
     lastRecorded.current.set(card.id, signature);
 
-    void chatStore(uid)
-      .record(proposed(card, cardWords(turn, card.state)))
+    void keep(proposed(card, cardWords(turn, card.state)))
       .catch(() => {});
   };
 
@@ -2255,8 +2311,7 @@ export function AskPanel({
      * kept, described in the AI log with the bytes thrown away.
      */
     if (isChart(turn)) {
-      void chatStore(uid)
-        .record(drew(turn.chart, turn.chart.title, chartInWords(turn.chart)))
+      void keep(drew(turn.chart, turn.chart.title, chartInWords(turn.chart)))
         .catch(() => {});
       return;
     }
@@ -2320,8 +2375,7 @@ export function AskPanel({
     // Its second look decides what is kept (`settleHeld`).
     if (isSaid(turn) && turn.held) return;
 
-    void chatStore(uid)
-      .record(said(turn.kind, withCheckWords(turn.text, turn.checked), turn.from, turn.described, turn.working))
+    void keep(said(turn.kind, withCheckWords(turn.text, turn.checked), turn.from, turn.described, turn.working))
       .catch(() => {});
   };
 
@@ -2354,8 +2408,7 @@ export function AskPanel({
     heldAnswers.current.delete(key);
     const kept: HeldAnswer = { ...(better ?? { text: first.text, from: first.from, checked: first.checked }), working: first.working };
     setTurns((prev) => prev.map((t) => (isSaid(t) && t.held === key ? { ...t, text: kept.text, ...(kept.from !== undefined ? { from: kept.from } : {}), checked: kept.checked, held: undefined } : t)));
-    void chatStore(uid)
-      .record(said("assistant", withCheckWords(kept.text, kept.checked), kept.from, undefined, kept.working))
+    void keep(said("assistant", withCheckWords(kept.text, kept.checked), kept.from, undefined, kept.working))
       .catch(() => {});
   };
 
@@ -2434,9 +2487,33 @@ export function AskPanel({
       remoteThread.current = rebuilt;
       takeRemote();
     });
+    /*
+     * Said in another chat on this page, the one a screen change threw away
+     * included: shown here as it is kept, the same way, and whether one is
+     * still answering (`pageChats`).
+     */
+    const hear = (news: PageNews): void => {
+      if (!live) return;
+      setElsewhere(answeringElsewhere(me));
+      if (news.kind !== "kept" || news.by === me) return;
+      void store
+        .cached()
+        .then((all) => {
+          if (!live) return;
+          savedChat.current = all;
+          const rebuilt = rebuild(all);
+          if (rebuilt.length === 0) return;
+          remoteThread.current = rebuilt;
+          takeRemote();
+        })
+        .catch(() => {});
+    };
+    pageChats.hearing.add(hear);
+    setElsewhere(answeringElsewhere(me));
     return () => {
       live = false;
       stop();
+      pageChats.hearing.delete(hear);
     };
   }, [uid]);
 
@@ -4274,11 +4351,9 @@ export function AskPanel({
        * says a picture was sent, rather than a blank bubble or nothing at
        * all, and the descriptions are the only thing lost.
        */
-      void chatStore(uid)
-        .record(said("you", typedNow, undefined, described))
+      void keep(said("you", typedNow, undefined, described))
         .catch(() => {
-          void chatStore(uid)
-            .record(said("you", typedNow || `${described.length} attached, not kept.`))
+          void keep(said("you", typedNow || `${described.length} attached, not kept.`))
             .catch(() => {});
         });
     }
@@ -6027,6 +6102,8 @@ export function AskPanel({
     if (words) reading.current.add(words);
     sending.current += 1;
     setAnswering((n) => n + 1);
+    // Counted for the page too: this chat may be thrown away by a screen change while it answers.
+    countAnswering(me, 1);
     queuedPlans.current = [];
     try {
       await sendNow(typed, as);
@@ -6048,6 +6125,7 @@ export function AskPanel({
       if (words) reading.current.delete(words);
       sending.current = Math.max(0, sending.current - 1);
       setAnswering((n) => Math.max(0, n - 1));
+      countAnswering(me, -1);
       setInFlight(null);
     }
   };
@@ -14347,7 +14425,7 @@ export function AskPanel({
         */}
         {(() => {
           const last = turns[turns.length - 1];
-          if (!last || last.kind !== "you" || busy || inFlight || answering > 0 || !(last as Said).text) return null;
+          if (!last || last.kind !== "you" || busy || inFlight || answering > 0 || elsewhere || !(last as Said).text) return null;
           const question = (last as Said).text;
           return (
             <div className="fms-turn fms-turn--unanswered" role="status">
@@ -14370,6 +14448,23 @@ export function AskPanel({
           </div>
         )}
 
+        {/*
+          A question this page is still answering in another chat: the one
+          on the screen before this one, thrown away by the screen change,
+          or the floating one beside it. Said with the same dots, and the
+          answer shows here when it comes; asked again, it would be answered
+          twice.
+        */}
+        {!busy && answering === 0 && elsewhere && (
+          <div className="fms-working" role="status" aria-live="polite">
+            <span className="fms-dots" aria-hidden>
+              <i />
+              <i />
+              <i />
+            </span>
+            <span className="t-caption fms-working-words">Still answering your last question. The answer shows here when it comes.</span>
+          </div>
+        )}
         {busy && (
           <div className="fms-working" role="status" aria-live="polite">
             {/*
