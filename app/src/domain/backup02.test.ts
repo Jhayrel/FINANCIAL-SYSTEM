@@ -1,6 +1,7 @@
 /**
- * The owner's 2 December 2026 backup, with invented figures: money sent for
- * a friend who paid it straight back, said in one message; a third line
+ * The owner's 2 December 2026 backup, with invented figures: cash got
+ * through a friend (sent to him, handed straight back), said in one
+ * message; a third line
  * that borrowed the last one's words; a told cash balance answered as a
  * spending total; the difference spread over the days it went missing in;
  * a borrowing matched to the wrong borrowing ten days away; and a budget
@@ -16,8 +17,8 @@ import { spreadForTheDifference } from "./differenceFollowUp";
 import { emptyDraft, type Draft } from "./entry";
 import { holdToMoney, incomeStillToCome } from "./incomeBudget";
 import { readInvestigateAsk } from "./investigateAsk";
-import { pairPayback } from "./payback";
-import type { Proposal } from "./proposal";
+import { cashedOut } from "./payback";
+import { readProposals, type Proposal } from "./proposal";
 import { readEntry, splitEntries } from "./readEntry";
 import { readSpendAsk } from "./spendAsk";
 import type { ReferenceLists, Transaction } from "./types";
@@ -43,29 +44,93 @@ const row = (over: Partial<Transaction>): Transaction => {
 const draft = (over: Partial<Draft>): Draft => ({ ...emptyDraft("2026-12-02"), ...over });
 const prop = (over: Partial<Draft>): Proposal => ({ draft: draft(over), confidence: "high", sourceRef: "", adjustments: [] });
 
-describe("sent for a friend who paid it back", () => {
+describe("cash got through a friend", () => {
   const said = "I sent 120 5 fee to my friend wallet but I used my pocket. Then he gave me 120";
   const read = [
     prop({ flow: "Transfer", fromWallet: "Pocket", toWallet: "", amount: 12000, fee: 500, description: "to my friend" }),
-    prop({ flow: "Revenue", toWallet: "Cash", amount: 12000, description: "he gave me" }),
+    prop({ flow: "Revenue", toWallet: "", amount: 12000, description: "he gave me" }),
   ];
 
-  it("is On behalf, fronted and paid back: neither spending nor income", () => {
-    const [sent, back] = pairPayback(read, said);
-    expect(sent?.draft).toMatchObject({ flow: "Debt", debtEffect: "lend", behalf: "owed", fromWallet: "Pocket", amount: 12000, fee: 500 });
-    expect(back?.draft).toMatchObject({ flow: "Debt", debtEffect: "collect", behalf: "owed", toWallet: "Cash", amount: 12000 });
-    expect(sent?.adjustments.join(" ")).toMatch(/The fee is yours, and counts as spending/);
+  it("is one transfer into Cash, withdrawn: only the fee is spending", () => {
+    const r = cashedOut(read, said, "Cash");
+    expect(r.proposals).toHaveLength(1);
+    expect(r.proposals[0]?.draft).toMatchObject({ flow: "Transfer", category: "Transfer", fromWallet: "Pocket", toWallet: "Cash", amount: 12000, fee: 500, status: "Withdrawn" });
+    expect([r.sentAt, r.backAt]).toEqual([0, 1]);
+    const words = r.proposals[0]?.adjustments.join(" ") ?? "";
+    expect(words).toMatch(/Only the .*5\.00 fee is spending/);
+    expect(words).toMatch(/Into Cash: it was handed to you/);
   });
 
-  it("is left alone when nothing came back, or a different amount did", () => {
-    expect(pairPayback(read, "I sent 120 to my friend wallet from pocket")).toEqual(read);
+  it("goes where it came back to, when that is one of the owner's accounts", () => {
+    const into = [read[0] as Proposal, prop({ flow: "Revenue", toWallet: "Wallet", amount: 12000 })];
+    const r = cashedOut(into, "I sent 120 to my friend from pocket, he sent it back to my wallet", "Cash");
+    expect(r.proposals[0]?.draft).toMatchObject({ fromWallet: "Pocket", toWallet: "Wallet", status: "Transferred" });
+    expect(r.proposals[0]?.adjustments.join(" ")).not.toMatch(/handed to you/);
+  });
+
+  it("the On behalf pair the model gave is joined the same way", () => {
+    const pair = [
+      prop({ flow: "Debt", behalf: "owed", debtEffect: "lend", fromWallet: "Pocket", amount: 12000, fee: 500 }),
+      prop({ flow: "Spending", fromWallet: "Cash", amount: 3000, description: "lunch" }),
+      prop({ flow: "Debt", behalf: "owed", debtEffect: "collect", toWallet: "Cash", amount: 12000 }),
+    ];
+    const r = cashedOut(pair, "sent 120 5 fee pocket to my friends wallet, he gave me 120 cash then lunch 30 cash", "Cash");
+    expect(r.proposals.map((p) => p.draft.flow)).toEqual(["Transfer", "Spending"]);
+    expect(r.proposals[0]?.draft).toMatchObject({ fromWallet: "Pocket", toWallet: "Cash", amount: 12000, fee: 500, status: "Withdrawn" });
+    // Cash was said, so the card does not call it a guess.
+    expect(r.proposals[0]?.adjustments.join(" ")).not.toMatch(/handed to you/);
+  });
+
+  it("is left alone when nothing came back, a different amount did, or it is to be paid later", () => {
+    expect(cashedOut(read, "I sent 120 to my friend wallet from pocket", "Cash").proposals).toEqual(read);
     const other = [read[0] as Proposal, prop({ flow: "Revenue", toWallet: "Cash", amount: 5000 })];
-    expect(pairPayback(other, said)).toEqual(other);
+    expect(cashedOut(other, said, "Cash").proposals).toEqual(other);
+    const later = [prop({ flow: "Debt", behalf: "owed", debtEffect: "lend", fromWallet: "Pocket", amount: 12000 })];
+    expect(cashedOut(later, "I paid 120 for my friend from pocket, he will pay me back", "Cash").sentAt).toBe(-1);
+  });
+
+  it("\"cash out\" typed on its own is a withdrawal into Cash, with its fee", () => {
+    for (const [text, from, fee] of [
+      ["cash out 300 from pocket fee 5", "Pocket", 500],
+      ["cashed out 300 from wallet", "Wallet", 0],
+      ["nag cash out ako 300 sa pocket", "Pocket", 0],
+      ["withdraw 300 from pocket fee 5", "Pocket", 500],
+      ["cash-out 300 pocket", "Pocket", 0],
+    ] as const) {
+      const r = readEntry(text, [], reference, "2026-12-02");
+      expect(r.draft, text).toMatchObject({ flow: "Transfer", fromWallet: from, toWallet: "Cash", amount: 30000, fee, status: "Withdrawn" });
+    }
+  });
+
+  it("a friend's cash is any amount: the machine's whole hundreds are not taken out of it", () => {
+    const r = cashedOut(read, said, "Cash");
+    const d = r.proposals[0]?.draft;
+    expect(d && [d.amount, d.fee]).toEqual([12000, 500]);
+    const model = (description: string) =>
+      readProposals({ proposals: [{ flow: "Transfer", date: "2026-12-02", fromWallet: "Pocket", toWallet: "Cash", category: "Transfer", amountPesos: 120, feePesos: 0, status: "Withdrawn", description, confidence: "high" }] }, reference, "2026-12-02").proposals[0]?.draft;
+    expect(model("cash out through a friend")).toMatchObject({ amount: 12000, fee: 0 });
+    expect(model("ATM")).toMatchObject({ amount: 10000, fee: 2000 });
   });
 
   it("leaves the owner's own account, not the friend's account of the same name", () => {
     const r = readEntry("I sent 300 to my friend's wallet from pocket with 15 fee, he will pay me back", [], reference, "2026-12-02");
     expect(r.draft).toMatchObject({ flow: "Debt", debtEffect: "lend", behalf: "owed", fromWallet: "Pocket", amount: 30000, fee: 1500 });
+    for (const text of ["I sent 120 + 5 fee pocket to my friends wallet", "sent 120 pocket to my friend wallet", "I sent 120 pocket to my friend's wallet"]) {
+      expect(readEntry(text, [], reference, "2026-12-02").draft.fromWallet, text).toBe("Pocket");
+    }
+  });
+
+  it("one message: the cash out, then two spends that share one verb", () => {
+    const note = "I sent 120 + 5 fee pocket to my friends wallet and he gave me 120 cash then i spent 70 on lunch and 15 on water cash";
+    const parts = splitEntries(note);
+    expect(parts.slice(2)).toEqual(["i spent 70 on lunch", "i spent 15 on water cash"]);
+    const reads = parts.map((line, i) => ({ draft: readEntry(line, [], reference, "2026-12-02").draft, confidence: "high" as const, sourceRef: `part ${i + 1}`, adjustments: [] }));
+    const r = cashedOut(reads, note, "Cash");
+    expect(r.proposals.map((p) => [p.draft.flow, p.draft.fromWallet, p.draft.toWallet, p.draft.amount, p.draft.fee])).toEqual([
+      ["Transfer", "Pocket", "Cash", 12000, 500],
+      ["Spending", "", "", 7000, 0],
+      ["Spending", "Cash", "", 1500, 0],
+    ]);
   });
 
   it("tells the owner the fee goes on the same entry, which counts it as spending", () => {

@@ -260,7 +260,7 @@ import { clauseFor, followNamedKind, verifyReading } from "../domain/verify";
 import { interestIfWords, readInterestIf } from "../domain/interestIf";
 import { applyCreditConfirms, creditConfirmsIn } from "../domain/creditConfirm";
 import { pairCreditPurchases } from "../domain/creditPurchase";
-import { pairPayback } from "../domain/payback";
+import { cashedOut, joinedCard } from "../domain/payback";
 import { fitItem, itemOnList } from "../domain/onList";
 import { carded, cardsIn, drawn, drew, proposed, said, workingIn, type ChatMessage, type StoredCard } from "../domain/chat";
 import { formatBytes, readFiles, totalBytes, type Attachment } from "../data/attachments";
@@ -4099,8 +4099,11 @@ export function AskPanel({
      * files each one as School.
      */
     const typed = sent.length === 0 && note.trim() !== "" ? totalsIn(note) : null;
-    // Money sent for someone who gave it straight back is On behalf, not spending and income (`payback.ts`).
-    const backed = sent.length === 0 && note.trim() !== "" ? pairPayback(notedCards, note) : notedCards;
+    // Sent to someone who handed the same back is cash got through them: one transfer, only the fee spent (`payback.ts`).
+    const through = sent.length === 0 && note.trim() !== "" ? cashedOut(notedCards, note, cashWallet(reference.wallets)) : null;
+    const backed = through ? through.proposals : notedCards;
+    // That card stands for two parts of the message, so a reading of the whole sentence is not its reading.
+    const joinedThrough = through !== null && through.backAt >= 0;
     const typedRead = {
       ...read,
       proposals: (typed ? withoutTheTotal(backed, typed.totals).cards : backed).map((p) => {
@@ -4359,13 +4362,25 @@ export function AskPanel({
      * The reverse is never done: the model returning more than the rules
      * found is the model reading better, which is what it is for.
      */
-    const parts =
+    const partsRead =
       sent.length === 0 && note
         ? entriesIn(note).map((line) => ({
             line,
             read: fileAsSaid(readEntry(line, transactions, reference, asOf), typed?.item ?? null, typed?.aside ?? false),
           }))
         : [];
+    // Sent to someone and handed straight back is one part here too, as it is one card above (`payback.ts`).
+    const partsThrough = cashedOut(
+      partsRead.map((p, i) => ({ draft: p.read.draft, confidence: "high" as const, sourceRef: `part ${i + 1}`, adjustments: p.read.because })),
+      note,
+      cashWallet(reference.wallets),
+    );
+    const partThrough = joinedCard(partsThrough);
+    const parts = partThrough
+      ? partsRead.flatMap((p, i) =>
+          i === partsThrough.backAt ? [] : i === partsThrough.sentAt ? [{ ...p, read: { ...p.read, draft: partThrough.draft, readsAsDebt: false, worthOffering: true, because: partThrough.adjustments } }] : [p],
+        )
+      : partsRead;
     const usable = parts.filter((p) => p.read.readsAsDebt || p.read.worthOffering);
     /*
      * The model returned cards, but fewer than the message holds: its cards
@@ -4505,7 +4520,7 @@ export function AskPanel({
      * against one message and there is nothing to compare them with.
      */
     const oneSentence =
-      sent.length === 0 && note && result.proposals.length === 1
+      sent.length === 0 && note && result.proposals.length === 1 && !joinedThrough
         ? readEntry(note, transactions, reference, asOf)
         : null;
 
@@ -13178,18 +13193,24 @@ export function AskPanel({
           if (fragment(i)) each[i] = { ...r, worthOffering: false, readsAsDebt: false };
         });
         /*
-         * Sent to someone and given straight back, read part by part: the pair
-         * is On behalf, never the sum given away and the payback as income
-         * (owner's screenshot, 2 December 2026; `payback.ts`).
+         * Sent to someone who handed the same amount straight back, read part
+         * by part: cash got through them, one transfer, never the sum given
+         * away and the payback as income (owner, 2 December 2026;
+         * `payback.ts`). The payback's line goes, as its money is in the
+         * transfer.
          */
-        const backed = pairPayback(
+        const joined = cashedOut(
           each.map((r, i) => ({ draft: r.draft, confidence: "high" as const, sourceRef: `part ${i + 1}`, adjustments: r.because })),
           note,
+          cashWallet(reference.wallets),
         );
-        backed.forEach((b, i) => {
-          const r = each[i];
-          if (r && b.draft.flow === "Debt" && r.draft.flow !== "Debt") each[i] = { ...r, draft: b.draft, readsAsDebt: true, worthOffering: false, because: b.adjustments };
-        });
+        const through = joinedCard(joined);
+        const sentRead = each[joined.sentAt];
+        if (through && sentRead && joined.backAt >= 0) {
+          each[joined.sentAt] = { ...sentRead, draft: through.draft, readsAsDebt: false, worthOffering: true, because: through.adjustments };
+          each.splice(joined.backAt, 1);
+          lines.splice(joined.backAt, 1);
+        }
         const usable = each.filter((r) => r.readsAsDebt || r.worthOffering);
 
         if (usable.length > 1) {

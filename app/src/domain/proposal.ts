@@ -881,7 +881,9 @@ function withMachineFee(proposals: readonly Proposal[], reference: ReferenceList
   const cash = cashWallet(reference.wallets);
   return proposals.map((p) => {
     const d = p.draft;
-    const withdrawn = d.flow === "Transfer" && cash !== "" && d.toWallet === cash && (d.status === "Withdrawn" || /\b(?:withdr[ae]w\w*|atm|cash ?out)\b/i.test(`${d.description} ${d.notes}`));
+    // Cash a person handed over is any amount: only a machine gives whole hundreds (owner, 2 December 2026).
+    const throughSomeone = /\bthrough\s+(?:a\s+|my\s+)?(?:friend|someone|kaibigan|\w+)\b/i.test(d.description);
+    const withdrawn = !throughSomeone && d.flow === "Transfer" && cash !== "" && d.toWallet === cash && (d.status === "Withdrawn" || /\b(?:withdr[ae]w\w*|atm|cash ?out)\b/i.test(`${d.description} ${d.notes}`));
     const split = withdrawn && d.amount !== null ? cashAndFee(d.amount) : null;
     if (!split || (d.fee !== 0 && d.fee !== split.fee)) return p;
     return {

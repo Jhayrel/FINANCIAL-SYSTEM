@@ -135,7 +135,7 @@ const GOT =
  * "gave me 500" is still read as income.
  */
 const MOVED =
-  /\b(transferred|transfer|transfered|trasfer|tranfer|trasferred|moved|move|sent|send|gave|give|giving|padala|pinadala|nagpadala|magpadala|binigay|ibinigay|nagbigay|naglipat|inilipat|nag-withdraw|nagwithdraw|kinuha|cashed out|withdrew|withdraw|wihdraw|withraw|withdrawl|withdrawed|deposited|instapay|instapaid|took back|take back|took|brought back|put back|returned)\b/i;
+  /\b(transferred|transfer|transfered|trasfer|tranfer|trasferred|moved|move|sent|send|gave|give|giving|padala|pinadala|nagpadala|magpadala|binigay|ibinigay|nagbigay|naglipat|inilipat|nag-withdraw|nagwithdraw|kinuha|cashed out|cash(?:ed)?[- ]?out|withdrew|withdraw|wihdraw|withraw|withdrawl|withdrawed|deposited|instapay|instapaid|took back|take back|took|brought back|put back|returned)\b/i;
 
 /**
  * Borrowing and repaying, which this file refuses to guess at.
@@ -764,8 +764,8 @@ function sourceOf(text: string, accounts: readonly string[]): string {
   if (said) return said;
   const names = accounts.map((a) => a.toLowerCase().replace(/\s*\([^)]*\)/g, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).filter(Boolean);
   if (names.length === 0) return walletIn(text, accounts);
-  // "to my friend's gcash", "his gcash", "to my mom gcash": theirs, not one of the owner's.
-  const theirs = new RegExp(`\\b(?:(?:my\\s+)?[a-z]+'s|his|her|their|(?:my\\s+)?(?:friend|mom|mother|dad|father|tita|tito|kuya|ate|sister|brother|cousin|classmate|boss))\\s+(?:${names.join("|")})\\b`, "gi");
+  // "to my friend's gcash", "his gcash", "to my mom gcash", "to my friends gcash" (no apostrophe): theirs, not one of the owner's.
+  const theirs = new RegExp(`\\b(?:(?:my\\s+)?[a-z]+'s|his|her|their|(?:my\\s+)?(?:friend|mom|mother|dad|father|tita|tito|kuya|ate|sister|brother|cousin|classmate|boss)s?)\\s+(?:${names.join("|")})\\b`, "gi");
   return walletIn(text.replace(theirs, " "), accounts);
 }
 
@@ -796,7 +796,7 @@ const STATUS_FOR: Partial<Record<Flow, TransactionStatus>> = {
  * withdrawal into Cash and a withdrawal into a wallet are both withdrawals.
  */
 const WITHDRAWING =
-  /\b(withdrew|withdraw|withdrawn|withdrawal|wihdraw|withraw|withdrawl|withdrawed|cashed out|cash out|nag-withdraw|nagwithdraw|kinuha)\b/i;
+  /\b(withdrew|withdraw|withdrawn|withdrawal|wihdraw|withraw|withdrawl|withdrawed|cashed out|cash(?:ed)?[- ]?out|nag-withdraw|nagwithdraw|kinuha)\b/i;
 
 /** Money arriving from outside, which the Excel booked as Done. */
 const DEPOSITING = /\b(deposited|deposit|credited|credit to)\b/i;
@@ -1101,7 +1101,10 @@ export function readEntry(
   const mine = !theirs && MINE.test(toClause);
   const destination = theirs ? "" : walletAfter(text, TO_WORDS, accounts);
 
-  const loose = walletIn(text, accounts);
+  // "cash out" says what was done, not which account: "nag cash out ako 300 sa maya" left Maya, not Cash.
+  const plain = text.replace(/\bcash(?:ed)?[- ]?out\b/gi, " ");
+  // "300 maya to my friends gcash": the friend's account is not where it came from (owner, 2 December 2026).
+  const loose = theirs ? sourceOf(plain, accounts) : walletIn(plain, accounts);
   /*
    * "I spend 350 today to my maya food" paid from Maya. A purchase has no
    * destination wallet, so a wallet named after "to" is where it was paid
@@ -1628,14 +1631,22 @@ export function splitEntries(text: string): string[] {
    */
   const lead = parts.length > 1 ? leadingVerb(parts[0] ?? "") : "";
   let nearest = "";
+  /*
+   * A clause that starts a sentence of its own, subject and all, leads the
+   * clauses after it: "... then i spent (an amount) on lunch and (an amount)
+   * on water" is two spends, and the water took "I sent" from the first clause, a
+   * transfer to nobody (owner, 2 December 2026).
+   */
+  let sentenceLead = lead;
   const withVerb = parts.map((part, i) => {
     const own = verbPhrase(part);
     if (own) {
       nearest = own;
+      if (i > 0 && /^(?:i|we|ako|kami|tayo)\b/i.test(part.trim())) sentenceLead = leadingVerb(part) || sentenceLead;
       return part;
     }
     if (i === 0 || flowOf(part) !== null) return part;
-    if (startsWithFigure(part) && lead) return `${lead} ${part}`;
+    if (startsWithFigure(part) && sentenceLead) return `${sentenceLead} ${part}`;
     /*
      * A clause with its own subject is a sentence of its own: "Then he gave
      * me (an amount)" and then "I have lunch (an amount)" was read as "gave I
