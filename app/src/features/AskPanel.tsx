@@ -10115,6 +10115,12 @@ export function AskPanel({
       if (running) {
         const brief = monthBrief({ transactions: reportRows, reference, budgets, debts, year: target.year, month: target.month, asOf });
         most = incomeBudget({ transactions: reportRows, reference, plan, year: target.year, month: target.month, safe: brief.safe ? brief.safe.safe : null, spendable: brief.safe ? spendable(brief.safe) : null, plans: brief.safe?.reservedPlans, spent: spentNow, asOf })?.most ?? null;
+        /*
+         * An income said for this month and not all in yet is money still to
+         * come: "base my budget on my 10k income" on the 2nd was held to the
+         * money in hand, a small part of it (2 December 2026).
+         */
+        if (most !== null && incomePlan.income !== null) most += Math.max(0, incomePlan.income - cameIn);
       }
       const worked = budgetFromIncome({ income, keep, bills, most });
       const name = `${MONTH_NAMES[target.month - 1] ?? ""} ${target.year}`;

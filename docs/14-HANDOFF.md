@@ -4179,7 +4179,19 @@ offered that one instead.
 - "redo my budget using what I earned" on the 2nd had only the first
   allowance to go on and left nothing to spend. The answer now says what
   came in so far beside what a usual month brings, and how to plan from
-  that.
+  that. A budget based on an income said for the running month counts the
+  part not in yet; it was held to the money in hand.
+
+Robots, on the owner's 2 December data (AI down, as on their phone):
+
+| Robot | Result |
+|---|---|
+| Friend payback, three-line message, cash difference and spread, Maya balance, budget asks | As above |
+| Scenarios (`scen24`, `scen24b`), card edits (`edits1`, `edits2`) | Pass |
+| Debt (`debt16`) | 0 failed |
+| Chat battery | 40 of 40 |
+| What-ifs (`whatif`) | 14 of 14, read against a safe to spend of PHP 0.00 |
+| Money operations (`process`) | Every wallet and net worth move to the centavo. The safe to spend checks assume money free to spend; on this data it is below zero and shows PHP 0.00, so those 10 steps cannot move it |
 
 Tests: `backup02.test.ts`, invented figures.
 
