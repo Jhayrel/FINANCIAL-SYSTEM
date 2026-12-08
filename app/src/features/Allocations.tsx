@@ -44,6 +44,10 @@ import { WEEKDAY_NAMES } from "../domain/dates";
 import type { IsoDate, ReferenceLists } from "../domain/types";
 import { useMediaQuery } from "./useMediaQuery";
 
+/** "Gas", "Gas and Gym", "Gas, Gym and Parking". */
+const listWords = (xs: readonly string[]): string =>
+  xs.length <= 1 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
+
 /** "Nov 15": a day of this month, short, for a line that has to fit a phone. */
 const dayShort = (iso: string): string => {
   const d = new Date(`${iso}T00:00:00`);
@@ -116,6 +120,46 @@ export function AllocationsCard({
     if (ok) run({ kind: "done", id: s.line.id, month: ym });
   };
 
+  /*
+   * Copy, Put back and Hold again each set money aside on one tap, so safe to
+   * spend fell with nothing said first (owner, 8 December 2026: "add
+   * validation, like I accidentally click it"). Each now asks, saying what is
+   * held and what it does to safe to spend.
+   */
+  const heldWords = (what: string): string =>
+    month.phase === "running" ? `${what} from today, so safe to spend falls by that.` : `${what} from the 1st of ${name}.`;
+
+  const copy = async (): Promise<void> => {
+    const total = toCopy.reduce((sum, l) => sum + l.amount, 0);
+    const ok = await confirm({
+      title: `Copy ${toCopy.length === 1 ? "1 allocation" : `${toCopy.length} allocations`} from ${monthWords(before)} into ${name}?`,
+      body: `In ${monthWords(before)}: ${listWords(toCopy.map((l) => `${lineName(l)} ${formatMoney(l.amount)}`))}, ${formatMoney(total)} in all. ${heldWords("They set money aside")} Remove takes any of them off again.`,
+      confirmLabel: "Copy them",
+      tone: "normal",
+    });
+    if (ok) run({ kind: "copy", from: before, to: ym });
+  };
+
+  const restore = async (l: AllocationLine): Promise<void> => {
+    const ok = await confirm({
+      title: `Put back the ${lineName(l)} allocation, ${formatMoney(l.amount)}?`,
+      body: `${heldWords("It sets money aside again")} Remove takes it off again.`,
+      confirmLabel: "Put it back",
+      tone: "normal",
+    });
+    if (ok) run({ kind: "restore", id: l.id, month: ym });
+  };
+
+  const hold = async (s: AllocationStatus): Promise<void> => {
+    const ok = await confirm({
+      title: `Hold ${s.name} again for ${name}?`,
+      body: `It holds the ${formatMoney(Math.max(0, s.left))} it has left again, so safe to spend falls by that today. Done frees it again.`,
+      confirmLabel: "Hold it again",
+      tone: "normal",
+    });
+    if (ok) run({ kind: "undone", id: s.line.id, month: ym });
+  };
+
   const subtitle =
     month.lines.length === 0
       ? month.phase === "past"
@@ -180,7 +224,7 @@ export function AllocationsCard({
                   <Button variant="primary" onClick={() => setEditing("new")}>
                     Add an allocation
                   </Button>
-                  {toCopy.length > 0 && <Button onClick={() => run({ kind: "copy", from: before, to: ym })}>Copy {monthWords(before)}</Button>}
+                  {toCopy.length > 0 && <Button onClick={() => void copy()}>Copy {monthWords(before)}</Button>}
                 </span>
               ) : undefined
             }
@@ -196,14 +240,14 @@ export function AllocationsCard({
                 onEdit={() => setEditing(s.line)}
                 onRemove={() => void remove(s)}
                 onDone={() => void done(s)}
-                onHold={() => run({ kind: "undone", id: s.line.id, month: ym })}
+                onHold={() => void hold(s)}
               />
             ))}
           </ol>
         )}
 
         {month.lines.length > 0 && toCopy.length > 0 && (
-          <Button size="sm" onClick={() => run({ kind: "copy", from: before, to: ym })}>
+          <Button size="sm" onClick={() => void copy()}>
             Copy {toCopy.length} from {monthWords(before)}
           </Button>
         )}
@@ -220,7 +264,7 @@ export function AllocationsCard({
                     {lineName(l)}, {formatMoney(l.amount)}
                     {l.removedOn ? `, removed ${formatMedium(l.removedOn)}` : l.stoppedFrom ? `, stopped from ${monthWords(l.stoppedFrom)}` : ""}
                   </span>
-                  <button type="button" className="t-caption fms-linkbtn" onClick={() => run({ kind: "restore", id: l.id, month: ym })} aria-label={`Put back the ${lineName(l)} allocation`}>
+                  <button type="button" className="t-caption fms-linkbtn" onClick={() => void restore(l)} aria-label={`Put back the ${lineName(l)} allocation`}>
                     Put back
                   </button>
                 </li>

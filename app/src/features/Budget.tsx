@@ -213,6 +213,7 @@ export function Budget({
   const [limitFor, setLimitFor] = useState<string | null>(null);
   const [allCategories, setAllCategories] = useState(false);
   const plannerRef = useRef<HTMLElement>(null);
+  const { confirm: confirmPage, dialog: pageDialog } = useConfirm();
 
   const years = useMemo(
     () => pickableYears(transactions, Object.keys(budgets), asOf),
@@ -406,8 +407,16 @@ export function Budget({
 
   const now = (): string => new Date().toISOString();
 
-  const usePrevious = (): void => {
+  // One tap saved a whole month's budget; it asks first (owner, 8 December 2026: "add validation, like I accidentally click it").
+  const usePrevious = async (): Promise<void> => {
     if (!previous) return;
+    const ok = await confirmPage({
+      title: `Use ${previousName}'s budget for ${name} ${year}?`,
+      body: `${formatMoney(previous.spending)} for spending and ${formatMoney(previous.billsSubs)} for bills and subscriptions, ${formatMoney(previous.spending + previous.billsSubs)} in all. Undo the last change takes it off again.`,
+      confirmLabel: "Use it",
+      tone: "normal",
+    });
+    if (!ok) return;
     commit(
       saveTracks(y.plan, year, month, { spending: previous.spending, billsSubs: previous.billsSubs }, "month", asOf, now()),
       `Saved. ${name} uses the same budget as ${monthLabel(previous.month)}.`,
@@ -525,6 +534,7 @@ export function Budget({
 
   return (
     <div className="fms-budgetpage">
+      {pageDialog}
       <div className="fms-budgetpicker">
         <PeriodPicker
           year={year}
@@ -572,7 +582,7 @@ export function Budget({
               {lock.state === "closed" ? (
                 <Button onClick={focusPlanner}>Edit it, with a reason</Button>
               ) : previous ? (
-                <Button variant="primary" onClick={usePrevious}>
+                <Button variant="primary" onClick={() => void usePrevious()}>
                   Use {previousName}'s budget, {formatMoney(previous.spending + previous.billsSubs)}
                 </Button>
               ) : (
@@ -1660,7 +1670,8 @@ function LimitEditor({
       : `${named} ${hit.length === 1 ? "limit" : "limits"} will be removed too. Press Remove again to go ahead.`;
   };
 
-  const attempt = (next: Centavos): void => {
+  const { confirm, dialog } = useConfirm();
+  const attempt = async (next: Centavos): Promise<void> => {
     if (reasonNeeded && !reason.trim()) {
       setProblem("Say why it needs changing: the reason is kept with the edit.");
       return;
@@ -1671,6 +1682,16 @@ function LimitEditor({
       setProblem(null);
       return;
     }
+    // Remove sat beside Save limit and took the limit off on one tap: it asks first (owner, 8 December 2026).
+    if (next === 0 && !warning) {
+      const ok = await confirm({
+        title: `Take the ${kind} limit off?`,
+        body: `${kind} has no limit ${reach === "month" ? `in ${monthLabel(month)}` : `from ${monthLabel(month)} on`}, so its spending is no longer checked against one. What was spent is not changed. Set a limit puts one back.`,
+        confirmLabel: "Take it off",
+        tone: "danger",
+      });
+      if (!ok) return;
+    }
     onSave(next, reach, reasonNeeded ? reason.trim() : "");
   };
 
@@ -1680,11 +1701,12 @@ function LimitEditor({
       setProblem(current !== null ? "Type an amount above zero, or press Remove to take the limit off." : "Type an amount above zero.");
       return;
     }
-    attempt(value);
+    void attempt(value);
   };
 
   return (
     <div className="fms-limitedit">
+      {dialog}
       <span className="t-label" style={{ color: "var(--ink-2)" }}>
         {kind}: limit a month
       </span>
@@ -1739,7 +1761,7 @@ function LimitEditor({
           Save limit
         </Button>
         {current !== null && (
-          <Button size="sm" tone="danger" onClick={() => attempt(0)}>
+          <Button size="sm" tone="danger" onClick={() => void attempt(0)}>
             Remove
           </Button>
         )}

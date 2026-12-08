@@ -299,6 +299,38 @@ const MONTH_WORD = MONTH_TOKEN;
  * Null when the sentence names no month and no span, so the caller can tell
  * "for October" from saying nothing about when.
  */
+/**
+ * The month an open budget card is to be swapped to, when the message throws
+ * the card away and names another month.
+ *
+ * "The card above is January discard that and give me December" (owner, 3
+ * December 2026) found two January entries to move to the bin: "discard"
+ * and "January" read as a row to delete. It is about the card: the month it
+ * names that is not the card's own is the one wanted. Null unless the
+ * message both drops the card and names exactly one other month.
+ */
+export function swappedMonthIn(said: string, card: { readonly year: number; readonly month: number }, asOf: IsoDate): { readonly year: number; readonly month: number } | null {
+  const text = notTheMonth(said).toLowerCase();
+  if (/\d/.test(text.replace(new RegExp(String.raw`\b${MONTH_TOKEN}\s+20\d{2}\b`, "g"), "$1"))) return null;
+  const drops = /\b(?:discard|scrap|cancel|drop|remove|delete|replace|wrong|not\s+(?:that|this|it))\b/.test(text) || /\binstead\b/.test(text);
+  const aboutCard = /\b(?:card|that|this|it|one)\b/.test(text);
+  // "delete that entry in December" is about a row, never the card.
+  const aboutRows = /\b(?:entry|entries|record|records|row|rows|transaction|transactions|spent|paid|received|bought)\b/.test(text);
+  if (!drops || !aboutCard || aboutRows) return null;
+  const year = Number(asOf.slice(0, 4));
+  const now = Number(asOf.slice(5, 7));
+  const named = [...text.matchAll(new RegExp(String.raw`\b${MONTH_TOKEN}(?:\s+(20\d{2}))?\b`, "g"))]
+    .map((m) => {
+      const month = MONTHS.indexOf((m[1] ?? "").slice(0, 3)) + 1;
+      return { month, year: m[2] ? Number(m[2]) : month < now ? year + 1 : year };
+    })
+    .filter((m) => m.month > 0 && !(m.month === card.month && m.year === card.year));
+  const months = [...new Map(named.map((m) => [`${m.year}-${m.month}`, m])).values()];
+  if (/\bthis month\b/.test(text) && !(card.year === year && card.month === now)) months.push({ year, month: now });
+  const only = months.length === 1 ? months[0] : undefined;
+  return only ?? null;
+}
+
 export function spanIn(said: string, asOf: IsoDate): BudgetSpan | null {
   const text = notTheMonth(said).toLowerCase();
   const year = Number(asOf.slice(0, 4));
@@ -506,7 +538,11 @@ function proposalIn(text: string): { readonly value: Centavos; readonly sentence
    * proposed budget" then pointed at the budget already set, not the
    * higher figure recommended above it (owner, 18 November 2026).
    */
-  const STANDING = /\b(?:your|the\s+current|current|existing|present|the\s+old|old|set)\s+(?:monthly\s+)?(?:spending\s+|bills?\s+(?:and\s+subscriptions\s+)?)?budget\s+(?:of|is|was|at)\s*$/i;
+  // "Your December spending budget of PHP 12,000.00 is higher than your money can cover" too (4 December 2026).
+  const STANDING = new RegExp(
+    String.raw`\b(?:your|the\s+current|current|existing|present|the\s+old|old|set)\s+(?:${MONTH_TOKEN}(?:\s+20\d{2})?\s+)?(?:monthly\s+)?(?:spending\s+|bills?\s+(?:and\s+subscriptions\s+)?)?budget\s+(?:of|is|was|at)\s*$`,
+    "i",
+  );
   const money = new RegExp(MONEY, "gi");
   for (const cue of [STRONG, WEAK]) {
     for (const sentence of sentences) {
@@ -515,6 +551,8 @@ function proposalIn(text: string): { readonly value: Centavos; readonly sentence
         const before = sentence.slice(Math.max(0, (m.index ?? 0) - 28), m.index ?? 0);
         if (PAST.test(before)) continue;
         if (STANDING.test(sentence.slice(Math.max(0, (m.index ?? 0) - 48), m.index ?? 0))) continue;
+        // A gap or a balance is not a budget: "is PHP 9,000.00 higher than your money can cover", "you only have PHP 500.00 safe to spend" (4 December 2026).
+        if (/^\S*\s+(?:more|higher|less|lower|over|above|below|short|under|safe|left|spent|still|due|in\s+your)\b/i.test(sentence.slice((m.index ?? 0) + m[0].length, (m.index ?? 0) + m[0].length + 24))) continue;
         const value = figure(m[0]);
         if (value !== null && value > 0) return { value, sentence };
       }
@@ -544,7 +582,14 @@ function proposalIn(text: string): { readonly value: Centavos; readonly sentence
     const found = pattern.exec(text);
     if (found?.[1]) {
       // The budget as it stands, said as such, is not what was proposed.
-      if (STANDING.test(text.slice(Math.max(0, found.index - 20), found.index + found[0].length - found[1].length).replace(/\*/g, ""))) continue;
+      if (STANDING.test(text.slice(Math.max(0, found.index - 48), found.index + found[0].length - found[1].length).replace(/\*/g, ""))) continue;
+      /*
+       * Nor is "within your PHP 10,000.00 budget": the figure owned before it
+       * is the budget set. A "Yes" to an edit card made a budget card from
+       * that sentence (owner, 5 December 2026).
+       */
+      const lead = text.slice(Math.max(0, found.index + found[0].indexOf(found[1]) - 40), found.index + found[0].indexOf(found[1])).replace(/\*/g, "");
+      if (/\b(?:your|the\s+current|current|existing|old|this\s+month'?s|the\s+month'?s)\s+(?:monthly\s+|spending\s+|total\s+)*$/i.test(lead)) continue;
       const value = figure(found[1]);
       if (value !== null && value > 0) return { value, sentence: sentences.find((x) => x.includes(found[1]!.replace(/\*/g, ""))) ?? "" };
     }

@@ -325,6 +325,7 @@ import {
   namesMoneyFigure,
   saysMoneyMoved,
   spanIn,
+  swappedMonthIn,
   type BudgetAsk,
   type BudgetPlan,
   type CardFigures,
@@ -6254,6 +6255,48 @@ export function AskPanel({
       return;
     }
     /*
+     * A bare yes straight after a list of entries found is about that list.
+     * "Replace the last entry to cashback" found the entry to edit, and "Yes"
+     * made a budget card from an answer the model had given the day before,
+     * reading "within your budget" as a proposal (owner, 5 December 2026:
+     * "fix this"). An edit of one entry opens it in the form, which changes
+     * nothing until Save; a bin or a restore is never done on a yes alone,
+     * so the card's own buttons are named instead.
+     */
+    const yesCardAt = (() => {
+      for (let i = turns.length - 1; i >= 0; i -= 1) {
+        const t = turns[i];
+        if (t && !("ephemeral" in t && t.ephemeral)) return i;
+      }
+      return -1;
+    })();
+    const yesCard = yesCardAt >= 0 ? turns[yesCardAt] : undefined;
+    if (!as && files.length === 0 && yesCard && isFound(yesCard) && confirmsProposal(ruled)) {
+      const left = yesCard.candidates.filter((c) => !yesCard.done.includes(c.row.id));
+      if (left.length > 0) {
+        setDraft("");
+        emptyBox();
+        say({ kind: "you", text: note });
+        log(aiEvent("asked", "add", { text: note }));
+        const only = left.length === 1 ? left[0] : undefined;
+        const row = only && yesCard.action === "edit" ? transactions.find((t) => t.id === only.row.id) : undefined;
+        const locked = row ? notEditable(row) : null;
+        let words: string;
+        if (row && !locked) {
+          sink.use(transactionToDraft(row));
+          settleFound(yesCardAt, row.id);
+          words = `Opened #${row.recordNumber} in the form. Change it there and press Save: nothing is changed until then.`;
+        } else if (locked) {
+          words = locked;
+        } else {
+          words = `Press the button beside the entry you mean on the card above. A yes alone does not ${yesCard.action === "restore" ? "put entries back" : yesCard.action === "edit" ? "pick one of several entries" : "move entries to the bin"}, so nothing was done.`;
+        }
+        say({ kind: "assistant", text: words, from: "this device" });
+        log(aiEvent("answered", "add", { text: words, model: "this device" }));
+        return;
+      }
+    }
+    /*
      * About a card already here rather than a new entry (`cardAgain.ts`,
      * owner, 16 November 2026): "There's no 5650 there" discards the card
      * that says it, "Re add the food" and "The 650 earlier" bring back the
@@ -9876,7 +9919,17 @@ export function AskPanel({
            * is this month's, so the budget is this month's. It recommended
            * December on 18 November 2026, and "November" had to be said.
            */
-          const fromHeldNow = /\b(?:(?:new|current|my|the)\s+balances?|what\s+i\s+(?:have|hold)\s+(?:now|left)|money\s+(?:i\s+have\s+)?(?:now|left)|wallets?\s+(?:now|hold)|remaining|left\s+this\s+month)\b/i.test(ruled) && !/\bnext\s+month\b/i.test(ruled);
+          /*
+           * "Rework my budget based on the one that I recieved": the money that
+           * came in, and the budget already set, are this month's. It
+           * recommended January on 3 December 2026, and "That is this month"
+           * had to be said.
+           */
+          const fromHeldNow =
+            (/\b(?:(?:new|current|my|the)\s+balances?|what\s+i\s+(?:have|hold)\s+(?:now|left)|money\s+(?:i\s+have\s+)?(?:now|left)|wallets?\s+(?:now|hold)|remaining|left\s+this\s+month)\b/i.test(ruled) ||
+              /\b(?:the\s+one|what|the\s+money|money|income|salary|pay)\s+(?:that\s+)?i\s+(?:just\s+)?(?:re?c(?:ie|ei)ved?|got|earned)\b/i.test(ruled) ||
+              /\b(?:re-?work|redo|re-?do|revise|adjust|update|fix)\s+(?:my|the)\s+(?:current\s+)?budget\b/i.test(ruled)) &&
+            !/\bnext\s+month\b/i.test(ruled);
           /*
            * "is the new budget reasonable?" is about the budget that is set:
            * the month named, else the one whose budget changed last, else
@@ -10448,7 +10501,22 @@ export function AskPanel({
      * same request without the word. Only then: a yes after a card or a
      * question is theirs, and nothing here takes it from them.
      */
-    const noCardWaiting = !pending && !turns.some((t) => (isOffer(t) || isDebt(t)) && t.state === "open");
+    /*
+     * A list of entries found, an entry change or a settle card shown in
+     * answer to the last message waits for its yes too: "Yes" after "1 entry
+     * found to edit" made a budget card (owner, 5 December 2026). Only the
+     * last answer's: one left open further up is not what "yes" is about.
+     */
+    const lastAskAt = (() => {
+      for (let i = turns.length - 1; i >= 0; i -= 1) if (turns[i]?.kind === "you") return i;
+      return -1;
+    })();
+    const noCardWaiting =
+      !pending &&
+      !turns.some((t) => (isOffer(t) || isDebt(t)) && t.state === "open") &&
+      !turns
+        .slice(lastAskAt + 1)
+        .some((t) => ((isChanging(t) || isSettling(t)) && t.state === "open") || (isFound(t) && t.candidates.some((c) => !t.done.includes(c.row.id))));
     /*
      * Unless the proposal is the last thing said.
      *
@@ -10501,6 +10569,19 @@ export function AskPanel({
     if (!budgetAsk && couldBudget && noCardWaiting && lastBudget?.ask && span && doesSomething && !namesFigure && !movesMoney && !aboutAnEntry && ruled.split(/\s+/).length <= 16) {
       budgetAsk = over(lastBudget.ask, span);
       if (lastBudget.state === "open") decide(lastBudgetAt, "discarded");
+    }
+    /*
+     * "The card above is January discard that and give me December": the
+     * open card thrown away and the same budget offered for the month named.
+     * It found two January entries to move to the bin (owner, 3 December
+     * 2026: "error it show me bin").
+     */
+    const swapTo = !budgetAsk && couldBudget && lastBudget?.ask && lastBudget.state === "open" && !movesMoney ? swappedMonthIn(ruled, lastBudget.ask, asOf) : null;
+    if (swapTo && lastBudget?.ask) {
+      const was = `${MONTH_NAMES[lastBudget.ask.month - 1] ?? ""} ${lastBudget.ask.year}`;
+      budgetAsk = over(lastBudget.ask, { year: swapTo.year, month: swapTo.month, scope: "month", anchored: true });
+      decide(lastBudgetAt, "discarded");
+      budgetNote = [budgetNote, `The ${was} card is discarded. These are its figures, now for ${MONTH_NAMES[swapTo.month - 1] ?? ""} ${swapTo.year}: change them on the card before Apply if that month needs others.`].filter(Boolean).join(" ");
     }
 
     /*

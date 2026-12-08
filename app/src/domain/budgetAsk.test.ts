@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { asksRatherThanTells, editedAsk, limitTalk, isBudgetForm, namesBudgetCommand, namesMoneyFigure, planBudget, tracksIn, proposedBudgetIn, proposedMonthIn, readBudgetAsk, readBudgetTotal, respell, saysMoneyMoved, spanIn } from "./budgetAsk";
+import { asksRatherThanTells, editedAsk, limitTalk, isBudgetForm, namesBudgetCommand, namesMoneyFigure, planBudget, tracksIn, proposedBudgetIn, proposedMonthIn, readBudgetAsk, readBudgetTotal, respell, saysMoneyMoved, spanIn, swappedMonthIn } from "./budgetAsk";
 import type { Budgets, ReferenceLists } from "./types";
 
 const reference: ReferenceLists = {
@@ -306,5 +306,37 @@ describe("the budget phrases the app suggests", () => {
     expect(readBudgetAsk("set bills and subscriptions to 2000", ref, "2026-10-13")).toMatchObject({ billsSubs: 200000 });
     expect(readBudgetAsk("set November spending to 12000 and bills to 2000", ref, "2026-10-13")).toMatchObject({ month: 11, spending: 1200000, billsSubs: 200000 });
     expect(readBudgetAsk("set the bills of #3929 to 2000", ref, "2026-10-13")).toBeNull();
+  });
+});
+
+describe("the budget already set is not a proposal (5 December 2026)", () => {
+  it("does not read the budget set, a gap or a balance as a proposal", () => {
+    expect(proposedBudgetIn("So far PHP 1,000.00 is spent, and you are PHP 9,000.00 within your PHP 10,000.00 budget.")).toBeNull();
+    expect(
+      proposedBudgetIn(
+        "Your December spending budget of **PHP 12,000.00** is also **PHP 9,000.00** higher than your money can cover, as you only have **PHP 500.00** safe to spend. I recommend typing **lower my budget to my money**.",
+      ),
+    ).toBeNull();
+  });
+  it("still reads a real proposal beside the budget set", () => {
+    expect(proposedBudgetIn("Your **PHP 8,000.00** budget is fine. I recommend a budget of PHP 9,500.00 for next month.")).toBe(950000);
+    expect(proposedBudgetIn("PHP 7,000.00 is a sensible budget for next month.")).toBe(700000);
+    expect(proposedBudgetIn("A budget of PHP 5,000.00 would work.")).toBe(500000);
+  });
+});
+
+describe("throwing a budget card away for another month (3 December 2026)", () => {
+  const jan = { year: 2027, month: 1 };
+  it("reads the month wanted, not the card's own", () => {
+    expect(swappedMonthIn("The card above is January discard that and give me December", jan, "2026-12-03")).toEqual({ year: 2026, month: 12 });
+    expect(swappedMonthIn("wrong one, I want this month", jan, "2026-12-03")).toEqual({ year: 2026, month: 12 });
+    expect(swappedMonthIn("scrap it, make it February", jan, "2026-12-03")).toEqual({ year: 2027, month: 2 });
+  });
+  it("leaves alone what is not a swap", () => {
+    expect(swappedMonthIn("discard that", jan, "2026-12-03")).toBeNull();
+    expect(swappedMonthIn("give me December", jan, "2026-12-03")).toBeNull();
+    expect(swappedMonthIn("delete the 500 food entry in December", jan, "2026-12-03")).toBeNull();
+    expect(swappedMonthIn("discard it, November or December", jan, "2026-12-03")).toBeNull();
+    expect(swappedMonthIn("delete that entry in December", jan, "2026-12-03")).toBeNull();
   });
 });

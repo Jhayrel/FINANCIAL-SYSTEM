@@ -9,7 +9,9 @@
  * words, and Keep is a card, the same note and nothing else.
  */
 import { checkIntegrity, KEPT_NOTE, type Issue } from "./integrity";
-import { explainFlag, type FlagExplained } from "./reviewExplain";
+import { explainFlag, keptAsIs, type FlagExplained } from "./reviewExplain";
+import { savedTwice } from "./alerts";
+import { formatMedium } from "./dates";
 import type { IsoDate, Transaction } from "./types";
 
 export interface ReviewRowAsk {
@@ -66,6 +68,31 @@ export function reviewRowAnswer(
   const row = transactions.find((t) => t.recordNumber === ask.recordNumber);
   if (!row) return { flagged: false, words: `There is no #${String(ask.recordNumber).padStart(4, "0")} in the ledger. If it was deleted, it is in the Bin.` };
   const issues: Issue[] = checkIntegrity(transactions, { wallets: context.wallets }).filter((i) => i.severity !== "info" && i.ids.includes(row.id));
+  /*
+   * Saved twice on one day, as the bell says (`savedTwice`): "keep #N as it
+   * is" marks it real and the warning ends. It said "is not flagged" and
+   * the bell kept asking (owner, 4 December 2026).
+   */
+  const twins = issues.length === 0 ? savedTwice(transactions, context.asOf).find((g) => g.some((r) => r.id === row.id)) : undefined;
+  if (twins) {
+    const on = formatMedium(row.date);
+    if (!ask.keep) {
+      return {
+        flagged: false,
+        words: [
+          `**${no(row)} looks saved twice.** ${numbersInWords(twins)} are the same kind, amount and item on ${on}.`,
+          `Only your own statement can say whether both happened: check it for ${on}.`,
+          `**If one is a repeat:** move that one to the bin.`,
+          `**If each is real:** say "keep ${no(row)} as it is" and they stop being called saved twice.`,
+        ].join("\n"),
+      };
+    }
+    return {
+      flagged: false,
+      words: `${no(row)} is marked real with one press, and ${numbersInWords(twins)} stop being called saved twice. Check your statement for ${on} first: if it shows each of them, this is the right choice.`,
+      keep: { rows: [{ before: row, after: keptAsIs(row) }], note: `Marked real: your statement shows each of ${numbersInWords(twins)}. Only a note is added; no amount changes.` },
+    };
+  }
   if (issues.length === 0) {
     const kept = row.notes.includes(KEPT_NOTE);
     return {

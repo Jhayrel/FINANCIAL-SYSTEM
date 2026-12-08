@@ -43,7 +43,7 @@ import { budgetBeyondMoney, moneyForBudgetWords, type NextMonthStart } from "./m
 import { unusualRows } from "./unusual";
 import { wholeRows } from "./covers";
 import { incomeSinceSet } from "./incomeBudget";
-import { actionableIssues, checkIntegrity } from "./integrity";
+import { actionableIssues, checkIntegrity, KEPT_NOTE } from "./integrity";
 import { monthTotals } from "./totals";
 import { overdueGoals } from "./goalClose";
 import { patternFindings, type Finding } from "./patterns";
@@ -1093,35 +1093,18 @@ export function financeAlerts(input: AlertInput): Alert[] {
    * day are ordinary, and bills are the month check's above. Reported, never
    * removed.
    */
-  const sameDay = new Map<string, Transaction[]>();
-  const since = addDays(asOf, -60);
-  for (const t of transactions) {
-    if (t.date > asOf || t.date <= since || t.category === "Opening") continue;
-    /*
-     * A borrowing's fees and a payment's interest are parts of it, and follow
-     * it: two card purchases of the same amount on one day were said twice,
-     * once for the purchases and once for their fees, so one question took
-     * two of the Dashboard's three places (2 December 2026). A charge saved
-     * on its own is still checked.
-     */
-    if (t.partOf || /-(?:interest|charge)$/.test(t.id)) continue;
-    if (t.type === "Spending" && (t.category === "Bills" || t.category === "Subscriptions")) continue;
-    // Small income repeats too: centavo interest and cashback credits arrive in identical amounts (backup of 7 October 2026).
-    if ((t.type === "Spending" || t.type === "Revenue") && t.total < REPEAT_FLOOR) continue;
-    const key = [t.date, t.type, t.total, t.item.trim().toLowerCase(), t.debtId ?? "", t.debtEffect ?? ""].join("|");
-    sameDay.set(key, [...(sameDay.get(key) ?? []), t]);
-  }
-  for (const rows of sameDay.values()) {
+  for (const rows of savedTwice(transactions, asOf)) {
     const first = rows[0];
-    if (rows.length < 2 || !first) continue;
+    if (!first) continue;
     const what = first.item.trim() || debts.find((d) => d.id === first.debtId)?.name || first.type;
     const numbers = rows.map((r) => `#${String(r.recordNumber).padStart(4, "0")}`);
+    const last = numbers[numbers.length - 1] ?? "";
     out.push({
       id: `repeat-${first.id}`,
       level: "warn",
       area: "review",
       title: `${what}, ${money(first.total)}, saved ${rows.length === 2 ? "twice" : `${rows.length} times`} on ${formatMedium(first.date)}`,
-      detail: `Records ${numbers.join(", ")} are the same kind, amount and item on the same day. If one was saved again by mistake, move it to the bin. If each is real, leave them.`,
+      detail: `Records ${numbers.join(", ")} are the same kind, amount and item on the same day. If one was saved again by mistake, move it to the bin. If each is real, say "keep ${last} as it is" in the chat and this stops being said.`,
       weight: 62,
       query: numbers[0],
     });
@@ -1201,6 +1184,41 @@ export function financeAlerts(input: AlertInput): Alert[] {
 
 /** PHP 500.00: under this, the same spending twice in a day is an ordinary day. */
 const REPEAT_FLOOR: Centavos = 50_000;
+
+/**
+ * Entries that look saved more than once on one day, in the 60 days to
+ * `asOf`: same day, kind, amount, item and debt movement. Each group has two
+ * or more rows.
+ *
+ * An entry kept as it is (`KEPT_NOTE`) is left out. "If each is real, leave
+ * them" left the warning up for good: two card purchases of the same amount on one
+ * day, which only the owner's card statement can settle, stayed on the
+ * Dashboard with nothing to press (owner, 4 December 2026: "can you verify
+ * it and fix problems"). Saying "keep #N as it is" marks one real, and the
+ * pair is no longer a pair.
+ */
+export function savedTwice(transactions: readonly Transaction[], asOf: IsoDate): Transaction[][] {
+  const sameDay = new Map<string, Transaction[]>();
+  const since = addDays(asOf, -60);
+  for (const t of transactions) {
+    if (t.date > asOf || t.date <= since || t.category === "Opening") continue;
+    /*
+     * A borrowing's fees and a payment's interest are parts of it, and follow
+     * it: two card purchases of the same amount on one day were said twice,
+     * once for the purchases and once for their fees, so one question took
+     * two of the Dashboard's three places (2 December 2026). A charge saved
+     * on its own is still checked.
+     */
+    if (t.partOf || /-(?:interest|charge)$/.test(t.id)) continue;
+    if ((t.notes ?? "").includes(KEPT_NOTE)) continue;
+    if (t.type === "Spending" && (t.category === "Bills" || t.category === "Subscriptions")) continue;
+    // Small income repeats too: centavo interest and cashback credits arrive in identical amounts (backup of 7 October 2026).
+    if ((t.type === "Spending" || t.type === "Revenue") && t.total < REPEAT_FLOOR) continue;
+    const key = [t.date, t.type, t.total, t.item.trim().toLowerCase(), t.debtId ?? "", t.debtEffect ?? ""].join("|");
+    sameDay.set(key, [...(sameDay.get(key) ?? []), t]);
+  }
+  return [...sameDay.values()].filter((rows) => rows.length >= 2);
+}
 /** PHP 50.00: under this, income under a debt's name is a reward, not borrowing. */
 const BORROWING_FLOOR: Centavos = 5_000;
 

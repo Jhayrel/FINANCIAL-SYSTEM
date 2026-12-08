@@ -4507,6 +4507,54 @@ invented figures.
   (`free + reservedAhead`), and the plan card says "Safe to spend until
   December 27" when the figure reaches past the month.
 
+### 2026-12-08: a tap asks first, and four chat problems from the owner's log
+
+The owner, looking at the Budget screen: "add validation, like I
+accidentally click it". Every button that changed money on one tap now asks
+first, saying what changes and how to undo it:
+
+- Allocations: **Copy November** (lists each line and the total), **Put
+  back**, **Hold it again**. Remove and Done already asked.
+- Budget: **Use November's budget** (it saved on one tap), and **Remove** on a
+  limit. Lower it to, Save and Undo already asked.
+- Planner, the button at the foot of a plan: **Mark it paid**, **Put it
+  back**, **Plan it again** (it made the new plan before its form opened).
+
+Found in the chat log of the 8 December backup:
+
+1. **"Yes" after "1 entry found to edit" made a budget card.** Two causes. A
+   bare yes went to the budget path because only entry and debt cards
+   counted as waiting; and the model's "you are within your PHP X budget"
+   was read as a proposal. Now a yes straight after a found list acts on it
+   (one entry to edit opens in the form; a bin or restore is never done on a
+   yes, the card's buttons are named), cards shown in answer to the last
+   message count as waiting, and `proposalIn` skips the budget already set
+   ("your PHP X budget", "your December spending budget of"), a gap ("PHP X
+   higher than") and a balance ("PHP X safe to spend").
+2. **"The card above is January discard that and give me December" found two
+   January entries to bin.** `swappedMonthIn` reads it as the open budget
+   card thrown away and the same figures offered for the other month named.
+   A sentence about an entry ("delete that entry in December") is left to the
+   finder.
+3. **"Rework my budget based on the one that I recieved" advised January.**
+   Money received, and reworking, adjusting or updating the budget, are the
+   running month's.
+4. **Maya Credit, two draws of the same amount on 21 November, "saved twice".** The
+   data cannot settle it: the 2 December payment that cleared the line to
+   zero was the app's own figure (the owner said "I paid my debt" with no
+   amount), so it includes both whether or not one is a repeat. Only the
+   owner's Maya statement can. The warning now says how to end it: "keep #N
+   as it is" in the chat makes a Keep card (a note, `KEPT_NOTE`, nothing
+   else), and a kept entry is no longer part of a pair (`savedTwice`).
+
+Also noticed, not changed: Maya Credit's settings say due day 6 and the limit
+counts fees, while Maya's own terms put the due date 15 days after the
+statement. Worth the owner checking against the Maya app.
+
+Not run in this session: the browser robots. Checked with `tsc -b`, the full
+`vitest` run (only the fixture-missing files and the known pickableYears test
+fail, as before) and `vite build`.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

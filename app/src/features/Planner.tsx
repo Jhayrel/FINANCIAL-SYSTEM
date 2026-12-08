@@ -731,9 +731,28 @@ function PlanSheet(props: {
    * two lines, read as clutter (owner, 27 October 2026: "The buttons are so
    * ugly ang messy even in pc").
    */
+  /*
+   * The foot button changed the plan on one tap: "Put it back" set money
+   * aside again and "Plan it again" made a new plan before its form opened,
+   * so a stray tap changed safe to spend (owner, 8 December 2026: "add
+   * validation, like I accidentally click it"). Each asks first.
+   */
+  const asked = (title: string, body: string, confirmLabel: string, then: () => void) => (): void => {
+    void confirm({ title, body, confirmLabel, tone: "normal" }).then((ok) => {
+      if (ok) then();
+    });
+  };
   const primary =
     open && paidInFull(v) ? (
-      <Button variant="primary" onClick={props.onMarkPaid}>
+      <Button
+        variant="primary"
+        onClick={asked(
+          isSave(p) ? `Mark "${p.title}" done?` : `Mark "${p.title}" paid?`,
+          `What is linked to it covers it, so it moves to Done${p.setAside ? " and stops being set aside in safe to spend" : ""}. Put it back opens it again.`,
+          isSave(p) ? "Mark it done" : "Mark it paid",
+          props.onMarkPaid,
+        )}
+      >
         {isSave(p) ? "Mark it done" : "Mark it paid"}
       </Button>
     ) : open ? (
@@ -741,11 +760,27 @@ function PlanSheet(props: {
         {isSave(p) || misfiled?.into ? (v.paid > 0 ? `Move the remaining ${formatMoney(v.left)}` : "Record the transfer") : v.paid > 0 ? `Pay the remaining ${formatMoney(v.left)}` : "Record payment"}
       </Button>
     ) : v.state === "removed" ? (
-      <Button variant="primary" onClick={props.onReopen}>
+      <Button
+        variant="primary"
+        onClick={asked(
+          `Put "${p.title}" back on the plan list?`,
+          `It is open again, ${formatMoney(p.amount)}${p.setAside ? ", set aside in safe to spend" : ""}. Remove takes it off again.`,
+          "Put it back",
+          props.onReopen,
+        )}
+      >
         Put it back
       </Button>
     ) : (
-      <Button variant="primary" onClick={props.onAgain}>
+      <Button
+        variant="primary"
+        onClick={asked(
+          `Plan "${p.title}" again?`,
+          `A new plan for ${formatMoney(p.amount)} is made about a month on, and its form opens to change the day or the amount. Remove takes it off if it is not needed.`,
+          "Plan it again",
+          props.onAgain,
+        )}
+      >
         Plan it again
       </Button>
     );
