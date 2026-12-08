@@ -4572,6 +4572,37 @@ Second pass, same day ("can you think of more?"):
   the two "usual income" figures differ the same way (all income against
   what reaches the spending wallets).
 
+Third pass, same day ("all buttons, all exports, all imports, in the long run"):
+
+- **A backup could use up the day's free reads.** A backup reads every log
+  message, one read each, and the logs grow every month. It now counts them
+  first (`logRecordCount` in `readAll.ts`, a few reads), and when the backup
+  would take today past 80% of the 50,000 free reads (`backupCost.ts`) it
+  asks first, saying how many reads it costs and when they reset. "Not now"
+  makes no backup and says why.
+- **A CSV cell starting with `=`, `+`, `-` or `@` ran as a formula** when the
+  file was opened in Excel or Sheets. A typed item or note like that is now
+  written with a leading `'` (`csvCell.ts`, shared by the ledger, statement
+  and plan exports). Plain numbers, negatives included, are left alone.
+  Money in CSV is now written from centavos with integer maths
+  (`csvPesos`); the statement export used `toFixed` before.
+- **More one-tap changes now ask first:** Settings, a wallet or category's
+  Stop, Start again and Keep it only here, and a debt's Archive and Reopen;
+  the Bin's Put back on a plan and on money set aside.
+- Checked, not a bug: every day from 1 November to 28 February for safe to
+  spend, next month's start, the bell, notes and the AI briefing (no blank,
+  `NaN`, negative or doubled figure, no dash); 1 January opens with
+  31 December's balances; a backup restored over itself, merged into itself,
+  and exported again matches to the checksum; a damaged, foreign or newer
+  backup is refused; the CSV of a backup adds up to the ledger; five years
+  of entries keep every check under a third of a second.
+- **For the owner to decide, not changed:** on 1 January, December's unpaid
+  bills drop out of safe to spend's holdback, because it only holds back
+  this month's bills and the next 30 days. The bell still says they are past
+  due. Paying one late then lowers safe to spend at once. Holding back
+  every past-due unpaid bill would change the documented 30-day rule.
+- Not checked here: the PDF exports and the screens in a real browser.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

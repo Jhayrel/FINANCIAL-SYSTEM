@@ -182,6 +182,15 @@ export function Bin({
       ? "No balance changes."
       : `${moves.map((m) => `${m.wallet} ${m.change > 0 ? "goes up" : "goes down"} by ${formatMoney(Math.abs(m.change))}`).join("; ")}.`;
   };
+  // A plan or an allocation put back holds money again in safe to spend: asked first, as entries are (8 December 2026 review).
+  const putBackPlan = async (p: Plan): Promise<void> => {
+    const ok = await confirm({ title: `Put the plan ${p.title} back?`, body: `It is open again on the Planner${p.setAside ? ", set aside in safe to spend" : ""}. Remove takes it off again.`, confirmLabel: "Put it back", tone: "normal" });
+    if (ok) onRestorePlan?.(p);
+  };
+  const putBackAllocation = async (l: AllocationLine): Promise<void> => {
+    const ok = await confirm({ title: `Put back the ${lineName(l)} allocation?`, body: "It sets money aside again, so safe to spend falls by what it holds. Remove takes it off again.", confirmLabel: "Put it back", tone: "normal" });
+    if (ok) setRefused(onRestoreAllocation?.(l.id) ?? "");
+  };
   const askRestore = async (rows: readonly DeletedTransaction[]): Promise<void> => {
     if (rows.length === 0) return;
     const one = rows.length === 1 ? rows[0] : undefined;
@@ -640,7 +649,7 @@ export function Bin({
                       {p.reason ? ` (${p.reason})` : ""}
                     </span>
                     {onRestorePlan && (
-                      <button type="button" className="t-caption fms-linkbtn" onClick={() => onRestorePlan(p)} aria-label={`Put the plan ${p.title} back`}>
+                      <button type="button" className="t-caption fms-linkbtn" onClick={() => void putBackPlan(p)} aria-label={`Put the plan ${p.title} back`}>
                         Put back
                       </button>
                     )}
@@ -653,7 +662,7 @@ export function Bin({
                       {l.removedOn ? `, removed ${formatMedium(l.removedOn)}` : l.stoppedFrom ? `, stopped from ${monthWords(l.stoppedFrom)}` : ""}
                     </span>
                     {onRestoreAllocation && (
-                      <button type="button" className="t-caption fms-linkbtn" onClick={() => setRefused(onRestoreAllocation(l.id) ?? "")} aria-label={`Put back the ${lineName(l)} allocation`}>
+                      <button type="button" className="t-caption fms-linkbtn" onClick={() => void putBackAllocation(l)} aria-label={`Put back the ${lineName(l)} allocation`}>
                         Put back
                       </button>
                     )}

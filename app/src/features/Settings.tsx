@@ -2429,6 +2429,37 @@ function StringList({
     setAdding("");
   };
 
+  /*
+   * Stop and Start again changed what safe to spend holds back on one tap,
+   * and Keep it only here took a name off the other list (8 December 2026
+   * review, after the owner's "add validation, like I accidentally click
+   * it"). Each asks first.
+   */
+  const stopOrStart = async (v: string, stopping: boolean): Promise<void> => {
+    if (!recurring) return;
+    const ok = await confirm({
+      title: stopping ? `Stop ${v}?` : `Start paying ${v} again?`,
+      body: stopping
+        ? `It is no longer expected, so safe to spend stops holding money back for it. Its history stays, and Start again brings it back.`
+        : `It is expected again, one month after its last payment, so safe to spend holds money back for it.`,
+      confirmLabel: stopping ? "Stop it" : "Start again",
+      tone: "normal",
+    });
+    if (!ok) return;
+    if (stopping) recurring.onStop(v);
+    else recurring.onStart(v);
+  };
+  const keepHere = async (v: string): Promise<void> => {
+    if (!recurring) return;
+    const ok = await confirm({
+      title: `Keep ${v} only under ${title}?`,
+      body: `It comes off ${recurring.other.title}, so it is counted once. Its entries are not changed.`,
+      confirmLabel: "Keep it here",
+      tone: "normal",
+    });
+    if (ok) recurring.onKeepHere(v);
+  };
+
   const remove = async (v: string): Promise<void> => {
     const ok = await confirm({
       title: `Remove \u201c${v}\u201d?`,
@@ -2504,7 +2535,7 @@ function StringList({
         {inOther && (
           <span className="t-caption" style={{ color: "var(--warn)" }}>
             Also under {recurring.other.title}, so it is counted in both.{" "}
-            <button type="button" className="t-caption fms-linkbtn" onClick={() => recurring.onKeepHere(v)}>
+            <button type="button" className="t-caption fms-linkbtn" onClick={() => void keepHere(v)}>
               Keep it only here
             </button>
           </span>
@@ -2564,11 +2595,11 @@ function StringList({
                 </Button>
                 {recurring &&
                   (halted ? (
-                    <Button size="sm" ariaLabel={`Start paying ${v} again`} onClick={() => recurring.onStart(v)}>
+                    <Button size="sm" ariaLabel={`Start paying ${v} again`} onClick={() => void stopOrStart(v, false)}>
                       Start again
                     </Button>
                   ) : (
-                    <Button size="sm" ariaLabel={`Stop ${v}: no longer paid`} onClick={() => recurring.onStop(v)}>
+                    <Button size="sm" ariaLabel={`Stop ${v}: no longer paid`} onClick={() => void stopOrStart(v, true)}>
                       Stop
                     </Button>
                   ))}
@@ -2892,6 +2923,19 @@ function CreditLines({
 
   const update = (id: string, part: Partial<Debt>): void =>
     onChange(credits.map((c) => (c.id === id ? { ...c, ...part } : c)));
+  // Archive and Reopen asked nothing (8 December 2026 review).
+  const archive = async (c: Debt, archived: boolean): Promise<boolean> => {
+    const ok = await confirm({
+      title: archived ? `Archive ${c.name}?` : `Reopen ${c.name}?`,
+      body: archived
+        ? "It leaves the Debt screen and the entry form. Its history stays, and Reopen brings it back."
+        : "It comes back on the Debt screen and in the entry form.",
+      confirmLabel: archived ? "Archive it" : "Reopen it",
+      tone: "normal",
+    });
+    if (ok) update(c.id, { archived });
+    return ok;
+  };
 
   /** A day of the month set or cleared, with the cleared field left out (Firestore refuses `undefined`). */
   const setDay = (c: Debt, key: "billingDay" | "dueDay", value: string): void => {
@@ -3020,7 +3064,7 @@ function CreditLines({
           </button>
           {/* The one thing done often: putting away what is settled, without opening it. */}
           {settled && (
-            <Button size="sm" variant="secondary" onClick={() => update(c.id, { archived: true })}>
+            <Button size="sm" variant="secondary" onClick={() => void archive(c, true)}>
               Archive
             </Button>
           )}
@@ -3106,10 +3150,11 @@ function CreditLines({
                 <Button
                   size="sm"
                   variant="secondary"
-                  onClick={() => {
-                    update(c.id, { archived: !c.archived });
-                    setOpenId(null);
-                  }}
+                  onClick={() =>
+                    void archive(c, !c.archived).then((ok) => {
+                      if (ok) setOpenId(null);
+                    })
+                  }
                 >
                   {c.archived ? "Reopen" : "Archive"}
                 </Button>

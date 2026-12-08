@@ -111,7 +111,9 @@ import { activityStore } from "./data/activityStore";
 import { lineName, lineSummary, monthBefore, monthWords, paceWords, renameAllocations, type AllocationChange, type AllocationLine } from "./domain/monthAllocation";
 import { applyAllocationChange } from "./domain/allocationApply";
 import { chatStore } from "./data/chatStore";
-import { FREE_READS, resetsAt, usageLevel } from "./data/usage";
+import { FREE_READS, resetsAt, usageLevel, usageToday } from "./data/usage";
+import { logRecordCount } from "./data/readAll";
+import { backupCost, backupCostWords } from "./domain/backupCost";
 import { useUsage } from "./features/useUsage";
 import { useConfirm } from "./components/Confirm";
 import { aiLogStore } from "./data/aiLogStore";
@@ -1784,6 +1786,16 @@ export default function App() {
   const handleBackup = async (): Promise<BackupOutcome> => {
     try {
       const uid = cloud.uid ?? null;
+      // A backup that would use up today's free reads asks first (`domain/backupCost.ts`).
+      const records = await logRecordCount(uid);
+      if (records !== null) {
+        const cost = backupCost(records, usageToday().reads, FREE_READS);
+        if (cost.ask) {
+          const words = backupCostWords(cost, FREE_READS, resetsAt());
+          const go = await confirmUsage({ title: words.title, body: words.body, confirmLabel: "Back up now", cancelLabel: "Not now", tone: cost.leftAfter < 0 ? "danger" : "normal" });
+          if (!go) return { kind: "failed", message: "The backup was not made, so today's reads are kept. Back up after the reads reset; it costs the same then." };
+        }
+      }
       // Every record of what happened, not the newest few hundred (`data/readAll.ts`); the newest if the full read fails.
       const whole = async <T,>(all: () => Promise<T[]>, recent: () => Promise<T[]>): Promise<T[]> => all().catch(() => recent().catch(() => []));
       const [activity, chat, ai] = await Promise.all([

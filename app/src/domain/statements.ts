@@ -26,6 +26,7 @@
 
 import { budgetCsvRows, type SheetBudget } from "./statementBudget";
 import type { Centavos } from "./money";
+import { csvCell, csvPesos } from "./csvCell";
 import { firstOfMonth, lastOfMonth } from "./dates";
 import { owedChange, type Debt } from "./debt";
 import { costOf, incomeOf } from "./totals";
@@ -339,12 +340,8 @@ export function buildStatementBetween(
 
 // ── Export ─────────────────────────────────────────────────────────────────
 
-const csvCell = (v: string | number): string => {
-  const s = String(v);
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-};
-
-const pesos = (c: Centavos): string => (c / 100).toFixed(2);
+// Quoting, the formula guard and plain decimals are `csvCell.ts`'s.
+const pesos = (c: Centavos): string => csvPesos(c);
 
 /**
  * CSV of a statement.

@@ -16,20 +16,17 @@
 
 import { walletBalance } from "./balances";
 import { outstandingOf } from "./debt";
-import { toPesos } from "./money";
+import { csvCell, csvPesos } from "./csvCell";
 import type { BackupData } from "./backup";
 import type { Transaction } from "./types";
 
-/** RFC 4180: quote when the value could otherwise break the row. */
-function cell(value: string | number): string {
-  const s = String(value);
-  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-}
+/** RFC 4180, and never a formula (`csvCell.ts`). */
+const cell = csvCell;
 
 const row = (values: (string | number)[]): string => values.map(cell).join(",");
 
 /** Plain decimal, two places. Never a symbol, never a separator. */
-const money = (centavos: number): string => toPesos(centavos).toFixed(2);
+const money = (centavos: number): string => csvPesos(centavos);
 
 const TRANSACTION_HEADER = [
   "Record",

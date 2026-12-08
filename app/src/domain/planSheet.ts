@@ -20,6 +20,7 @@ import { formatMedium } from "./dates";
 import { isSave, NO_DATE, viewOf, whenOf, type Plan, type PlanState } from "./planner";
 import { periodLabel, type SheetLine, type StatementSheet } from "./statementSheet";
 import type { IsoDate, Transaction } from "./types";
+import { csvCell, csvPesos } from "./csvCell";
 
 /** A plan to save is moved, not paid (P11). */
 const SAVE_STATE: Partial<Record<PlanState, string>> = { partly: "Part moved", paid: "Moved" };
@@ -115,8 +116,9 @@ export function buildPlanSheet(
   };
 }
 
-const cell = (v: string): string => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-const pesos = (c: Centavos): string => (c / 100).toFixed(2);
+// Quoting, the formula guard and plain decimals are `csvCell.ts`'s.
+const cell = (v: string): string => csvCell(v);
+const pesos = (c: Centavos): string => csvPesos(c);
 
 /** The same lines as a spreadsheet. */
 export function planSheetCsv(sheet: StatementSheet): string {

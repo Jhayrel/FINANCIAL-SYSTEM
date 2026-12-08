@@ -10,7 +10,28 @@
  * Read only for a backup, which the owner asks for: one read per document,
  * the same as opening each log screen enough times to see it all.
  */
-import { collection, getDocs, limit, orderBy, query, startAfter, type DocumentData, type Firestore, type Query, type QueryDocumentSnapshot, type QuerySnapshot } from "firebase/firestore";
+import { collection, getCountFromServer, getDocs, limit, orderBy, query, startAfter, type DocumentData, type Firestore, type Query, type QueryDocumentSnapshot, type QuerySnapshot } from "firebase/firestore";
+
+import { firestore } from "./firebase";
+import { countReads } from "./usage";
+
+/**
+ * How many records the three logs hold, for what a backup will cost
+ * (`domain/backupCost.ts`). A count costs one read per thousand records.
+ * Null when it cannot be counted: the backup then goes ahead as before.
+ */
+export async function logRecordCount(uid: string | null): Promise<number | null> {
+  if (!uid) return null;
+  try {
+    const db = firestore();
+    const counts = await Promise.all(["activity", "chat", "ai"].map((name) => getCountFromServer(collection(db, `users/${uid}/${name}`))));
+    const total = counts.reduce((sum, c) => sum + c.data().count, 0);
+    countReads(Math.max(3, Math.ceil(total / 1000)));
+    return total;
+  } catch {
+    return null;
+  }
+}
 
 /** Enough per page to be few round trips; well under what one read may return. */
 const PAGE = 1000;
