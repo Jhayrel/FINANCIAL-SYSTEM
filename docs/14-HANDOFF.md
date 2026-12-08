@@ -4414,6 +4414,99 @@ affected.
 | D with the answer taking 20 s, looked at after 3 s | | "Still answering your last question" with the dots, no Try again; the answer when it came |
 | Chat battery, card edits (`edits1`), again | | 40 of 40; no errors |
 
+### 2026-12-02, night: safe to spend has to last 30 days
+
+The owner: "what happens if i have big money or enough money then its 2
+weeks or 1 week or 3 days or 1 day before next month ... it just tell all
+that money is usable. How about the next month like what if you still dont
+have income". Asked how far ahead to look: "Just fix the logic".
+
+Safe to spend ran to the month's end and no further. Three days before it,
+everything in the wallets less what was still due that month was split over
+three days, and on the 1st the new month's bills appeared at once and the
+figure fell to nothing. The owner's own late October did this: the last two
+days split what the wallets held over two days, while November's first weeks
+had a phone load, the internet, a subscription, a card payment and a planned
+tuition payment due, more than the wallets held.
+
+**The rule now** (`monthPlan.ts`, `LASTS_DAYS = 30`, `lastsUntilFor`): the
+money has to last 30 days from today, today included, or to the month's end
+when that is later (`lastsUntil`). Whatever falls due inside those days is
+held back (`dueAhead`, `SafeToSpend.ahead`, `reservedAhead`):
+
+- the bills of each month the 30 days reach, unless already paid;
+- a debt's payment whose next due date falls inside them;
+- an open plan counted in safe to spend, not saving in a goal, due inside
+  them, for what is left of it; a plan for a bill holds only what the bill
+  does not;
+- allocations of those months: an every-day pace holds each of its days up
+  to the last one, any other pace its share by days, never less than the
+  plans inside it.
+
+Safe to spend is the wallets less all of that, and **today** and **per day
+from tomorrow** split it over the 30 days, not the days left in the month.
+Money still to come is never counted before it is in a wallet; it raises
+the figure the day it comes in. While nothing comes in the 30 days move on a
+day at a time, so spending each day's figure leaves the next a little lower
+(about 3% a day). The Dashboard, Insights and the chat all say so.
+
+From the 1st to the 2nd of a 31-day month nothing changes: the month's end
+is already 30 days or more away. The budget is still measured against the
+month alone (`untilMonthEnd`, the month's share of safe to spend), so "the
+budget is the tighter of the two" compares like with like.
+
+| Where | What it says now |
+|---|---|
+| Dashboard | A line "Due 1 to 27 December" under the bills when the month has fewer than 30 days left; the total reads "Safe to spend until December 27"; today's caption "split over the 30 days to December 27, including today"; in the month's last seven days "From 1 December ... if you keep to today's figure until then" |
+| Dashboard notes | What falls due after the month, named; when the wallets cover this month's dues but not those: "nothing is safe to spend until money comes in" |
+| Insights | A row for each due after the month, by name and date |
+| Chat, on device | Safe to spend, how long the money lasts, what if, can I afford, charts of safe to spend, plan rates and the planner's what-ifs all count the dues after the month and say the 30 days |
+| The model (`aiContext.ts`) | `lastsUntil`, `aheadDue` and each due, and: "Income is counted once it is in the wallets, never before; if money is expected, say what it would change, never count it." |
+
+The container that held the first build of this was replaced before it was
+pushed; on 8 December it was rebuilt from the session record onto the
+current code, and checked again on the owner's 8 December backup (see
+below).
+
+Tests: `safeLasts30.test.ts` (15, invented figures: the window, next
+month's bills and card payment held, the words, no fall on the 1st, yesterday across
+the month's end, a bill already entered for next month not held again, plans, an allocation by days, the budget against
+the month's share, a shortfall, income counted once in). Eleven test files
+were brought to the rule, each change checked by hand. Yesterday's
+unspent share now carries across the month's end too (`yesterdayOf`), since
+the 31st and the 1st are one pool of money. What falls due after the month
+is said as "Internet ₱1,200.00 on December 3", never in brackets of its
+own, since it is said inside them.
+
+### 2026-12-02, night: three quiet problems found in the owner's backup
+
+The owner found the planner's fee problem only by adding a fee on purpose,
+and asked for more like it. Three were found and fixed, each with a test on
+invented figures.
+
+- **One question asked twice.** Two card purchases of the same amount on
+  one day were reported as "saved twice", and so were their fees, as a
+  second finding: one question took two of the Dashboard's three places. A
+  borrowing's fees and a payment's interest are parts of it (`partOf`, or an
+  id ending in `-charge` or `-interest`) and now follow it; a charge saved
+  on its own is still checked (`alerts.ts`, `repeatParts.test.ts`).
+- **"Past its limit" when the lender said otherwise.** A line set to count
+  fees against its limit read as past it, in red, for days after the lender
+  had let the owner borrow: what was borrowed stayed within the limit and
+  only the fees took it over. A lender that counts fees would have refused
+  that borrowing, so it most likely counts only what was borrowed.
+  `limitCountsHint` (`creditLimit.ts`) finds the latest such borrowing; the
+  bell, the line's card on the Debt screen ("Check the limit"), the Debt
+  summary, the chat and the model now say so, with where to change the
+  setting. Never changed by itself: what counts is the owner's setting
+  (`limitCountsHint.test.ts`).
+- **Next month's dues counted twice in a plan's answer.** With the 30-day
+  rule, safe to spend already holds next month's first days. The plan card
+  and "how much do I need" carried it into next month, where that month's
+  own bills come off again. What carries is now this month's money only
+  (`free + reservedAhead`), and the plan card says "Safe to spend until
+  December 27" when the figure reaches past the month.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

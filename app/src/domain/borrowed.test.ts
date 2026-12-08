@@ -156,11 +156,16 @@ describe("asking before spending", () => {
     const { affordAnswer, readAffordAsk } = await import("./affordAsk");
     const reference = { wallets: ["Cash", "Maya"], savings: [], bills: [], subscriptions: [], revenueCategories: ["Allowance"], spendingTypes: [{ name: "Treat", remark: "" }] };
     const rows = [income("2026-10-01", "Cash", 50000), draw("2026-10-02", "Maya", 500000), move("2026-10-03", "Maya", "Cash", 100000)];
-    const input = { transactions: rows, reference, budgets: {}, debts, asOf: "2026-10-06" };
-    const text = affordAnswer(readAffordAsk("can I spend 1200 on a treat", rows, reference, "2026-10-06"), input);
+    // On 3 October the line's payment on 2 November is still past the 30 days safe to spend has to last.
+    const input = { transactions: rows, reference, budgets: {}, debts, asOf: "2026-10-03" };
+    const text = affordAnswer(readAffordAsk("can I spend 1200 on a treat", rows, reference, "2026-10-03"), input);
     expect(text).toContain("But only ₱500.00 of what your spending wallets hold is your own: ₱700.00 of this would be borrowed money, from Maya Credit.");
-    const small = affordAnswer(readAffordAsk("can I spend 300 on a treat", rows, reference, "2026-10-06"), input);
+    const small = affordAnswer(readAffordAsk("can I spend 300 on a treat", rows, reference, "2026-10-03"), input);
     expect(small).toContain("It is covered by your own money, ₱500.00, without touching what you borrowed.");
+    // By 6 October it is within them: the ₱5,000.00 is held back, so the treat takes money already spoken for (2 December 2026).
+    const later = affordAnswer(readAffordAsk("can I spend 1200 on a treat", rows, reference, "2026-10-06"), { ...input, asOf: "2026-10-06" });
+    expect(later).toContain("Only by using money that is already spoken for.");
+    expect(later).toContain("₱5,000.00 falls due after it, by November 4 (Maya Credit ₱5,000.00 on November 2)");
   });
 });
 

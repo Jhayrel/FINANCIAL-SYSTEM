@@ -41,7 +41,7 @@ import type { Debt } from "./debt";
 import { formatMoney, withoutYears, type Centavos } from "./money";
 import { withoutModelNumbers } from "./modelNumbers";
 import type { AllocationStatus, MonthAllocations } from "./monthAllocation";
-import { monthBrief, safeAfter } from "./monthPlan";
+import { aheadWords, lastsWords, monthBrief, onDayWords, safeAfter } from "./monthPlan";
 import type { Budgets, IsoDate, ReferenceLists, Transaction } from "./types";
 
 /**
@@ -226,8 +226,13 @@ export function affordAnswer(ask: AffordAsk, input: AffordInput): string {
     .map((w) => ({ name: w, balance: walletBalance(transactions, w) }))
     .filter((w) => w.balance !== 0);
   const inWallets = safe?.wallets ?? held.reduce((s, w) => s + w.balance, 0);
-  const due = safe ? safe.reservedBills + safe.reservedDebt + safe.reservedPlans + (safe.reservedAllocations ?? 0) : 0;
+  // Next month's first days are kept out of the same money (2 December 2026).
+  const ahead = safe?.reservedAhead ?? 0;
+  const thisMonthDue = safe ? safe.reservedBills + safe.reservedDebt + safe.reservedPlans + (safe.reservedAllocations ?? 0) : 0;
+  const due = thisMonthDue + ahead;
   const free = inWallets - due;
+  const lasts = safe ? lastsWords(safe, month) : `before ${monthName} ends`;
+  const aheadPart = ahead > 0 && safe ? `${money(ahead)} falls due after it, by ${onDayWords(safe.lastsUntil)} (${aheadWords(safe, money)})` : "";
   // What is still due, named as it is: "PHP 2,200.00 of bills and debt payments" was three plans (27 October 2026 sweep).
   const dueKinds = (s: typeof safe): string => {
     if (!s) return "is";
@@ -262,12 +267,14 @@ export function affordAnswer(ask: AffordAsk, input: AffordInput): string {
       ? `${ask.wallet} holds ${money(fromWallet)}.`
       : `Your spending wallets hold ${money(inWallets)}${walletWords.length > 0 ? ` (${walletWords.join(", ")})` : ""}.`;
   const dueWords =
-    due > 0
-      ? ` ${money(due)} ${dueKinds(safe)} ${
+    thisMonthDue > 0
+      ? ` ${money(thisMonthDue)} ${dueKinds(safe)} ${
           // Allocations are not paid: set aside (9 November 2026). Worded as before without them.
-          (safe?.reservedAllocations ?? 0) > 0 ? (due > (safe?.reservedAllocations ?? 0) ? "still to pay or set aside" : "set aside") : "still due"
-        } before ${monthName} ends, which leaves ${money(Math.max(0, free))} free.`
-      : ` Nothing else is due before ${monthName} ends.`;
+          (safe?.reservedAllocations ?? 0) > 0 ? (thisMonthDue > (safe?.reservedAllocations ?? 0) ? "still to pay or set aside" : "set aside") : "still due"
+        } before ${monthName} ends${aheadPart ? `, and ${aheadPart}` : ""}, which leaves ${money(Math.max(0, free))} free.`
+      : aheadPart
+        ? ` Nothing else is due before ${monthName} ends, but ${aheadPart}, which leaves ${money(Math.max(0, free))} free.`
+        : ` Nothing else is due before ${monthName} ends.`;
 
   if (alloc && asked !== null) {
     const week = alloc.week ? ` (this week ${money(Math.max(0, alloc.week.left))} of ${money(alloc.week.share)})` : "";
@@ -299,7 +306,7 @@ export function affordAnswer(ask: AffordAsk, input: AffordInput): string {
     if (room >= cost) {
       lines.push(
         pastTheDay
-          ? `Not within ${tomorrowOnly ? "tomorrow's" : "today's"} figure of ${money(dayFigure)}: ${money(cost)} is ${money(cost - dayFigure)} more. The month's money can cover it. ${holding}${dueWords}`
+          ? `Not within ${tomorrowOnly ? "tomorrow's" : "today's"} figure of ${money(dayFigure)}: ${money(cost)} is ${money(cost - dayFigure)} more. What you hold can cover it, after what is due. ${holding}${dueWords}`
           : `${ask.yesNo === false ? `${money(cost)} fits what you hold` : "Yes, going by what you hold"}${ask.when ? ` ${ask.when === "tomorrow" ? "for tomorrow" : "today"}` : ""}. ${holding}${fromWallet === null ? dueWords : ""}`,
       );
       lines.push(
@@ -393,7 +400,7 @@ export function affordAnswer(ask: AffordAsk, input: AffordInput): string {
         : safe.overToday > 0
           ? ` Today's share is already spent, ${money(safe.overToday)} past it${after ? `; from tomorrow, ${after}` : ""}.`
           : ` That is ${money(safe.perDay)} today${after ? `, then ${after}` : ""}.`;
-      lines.push(`So you can spend up to ${money(free)} before ${monthName} ends and still cover what is due.${day}`);
+      lines.push(`So you can spend up to ${money(free)} ${lasts} and still cover what is due.${day}`);
     } else {
       lines.push(`So nothing is free to spend until more comes in: what is due is more than the wallets hold.`);
     }

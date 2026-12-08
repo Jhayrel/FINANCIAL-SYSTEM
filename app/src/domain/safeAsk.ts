@@ -25,7 +25,7 @@
  */
 
 import { formatMoney as money } from "./money";
-import { ifNothingMoreToday, isOpenBill, weekAhead, type MonthBrief, type NextMonthStart } from "./monthPlan";
+import { aheadWords, ifNothingMoreToday, isOpenBill, lastsWords, onDayWords, spreadWords, weekAhead, type MonthBrief, type NextMonthStart } from "./monthPlan";
 import { addDays, dayOfWeek, formatMedium, MONTH_NAMES } from "./dates";
 import { daysIn } from "./readEntry";
 import type { IsoDate } from "./types";
@@ -88,12 +88,12 @@ export function asksNextMonth(text: string, asOf: IsoDate): boolean {
 /** The next month's start, in words: nothing resets, what carries over, less its bills, over its days (`nextMonthStart`). */
 export function nextMonthWords(next: NextMonthStart): string {
   const name = MONTH_NAMES[next.month - 1] ?? "next month";
-  const due = next.reservedBills + next.reservedDebt + next.reservedPlans + (next.reservedAllocations ?? 0);
+  const due = next.reservedBills + next.reservedDebt + next.reservedPlans + (next.reservedAllocations ?? 0) + (next.beyond ?? 0);
   const parts = ["bills", "subscriptions", ...(next.reservedDebt > 0 ? ["debt payments"] : []), ...(next.reservedPlans > 0 ? ["planned spending"] : []), ...((next.reservedAllocations ?? 0) > 0 ? ["allocations"] : [])];
   const what = `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1] ?? ""}`;
   const carried = Math.max(0, next.carried);
   return next.safe > 0
-    ? `**From 1 ${name}: ${money(next.perDay)} a day** for ${next.days} days, if nothing more is spent and nothing comes in before then. Nothing resets on the 1st: the ${money(carried)} not spent now carries over, less ${name}'s ${what} (${money(due)}), leaving ${money(next.safe)} safe for the month. Money that comes in before then raises it.`
+    ? `**From 1 ${name}: ${money(next.perDay)} a day** for ${next.days} days, if you keep to today's figure until then and nothing comes in. Nothing resets on the 1st: the ${money(carried)} left then carries over, less ${name}'s ${what} (${money(due)}), leaving ${money(next.safe)} safe. Today's figure already holds back what falls due in ${name}'s first days. Money that comes in before then raises it.`
     : carried > 0
       ? `**From 1 ${name}: ${money(0)} a day** until money comes in. Nothing resets on the 1st: the ${money(carried)} not spent now carries over, but ${name}'s ${what} come to ${money(due)}, which is more, so all of it is set aside for them.`
       : `**From 1 ${name}: ${money(0)} a day** until money comes in. Nothing resets on the 1st, and nothing is left over now for ${name}'s ${what} (${money(due)}).`;
@@ -161,14 +161,15 @@ export function safeWords(
     ...(safe.reservedPlans > 0 ? [`- Planned, set aside: \u2212${money(safe.reservedPlans)} (${safe.plansDue.map((p) => `${p.title} ${money(p.left)}`).join(", ")})`] : []),
     // Allocations: what is left of each, held like a bill (docs/17-ALLOCATIONS.md, A5).
     ...((safe.reservedAllocations ?? 0) > 0 && safe.allocations ? [`- Allocations, set aside: \u2212${money(safe.reservedAllocations ?? 0)} (${safe.allocations.lines.filter((l) => l.held > 0).map((l) => `${l.name} ${money(l.held)}`).join(", ")})`] : []),
-    `- Safe until ${name} ends: **${money(safe.safe)}**`,
+    ...(safe.reservedAhead > 0 ? [`- Due after ${name} ends, by ${onDayWords(safe.lastsUntil)}: \u2212${money(safe.reservedAhead)} (${aheadWords(safe, money)})`] : []),
+    `- Safe ${lastsWords(safe, brief.month)}: **${money(safe.safe)}**`,
     /*
      * How today's figure comes from it: the model twice called it the wallets
      * less the bills, which is the line above (backup of 7 October 2026).
      */
     ...(safe.daysLeft > 0
       ? [
-          `- Today's share: ${money(Math.max(0, safe.safe) + safe.spentToday)} split over the ${safe.daysLeft} ${safe.daysLeft === 1 ? "day" : "days"} left, including today: ${money(safe.todayShare)}${safe.spentToday > 0 ? `, less ${money(safe.spentToday)} spent today: ${money(safe.perDay)}` : ""}`,
+          `- Today's share: ${money(Math.max(0, safe.safe) + safe.spentToday)} split over ${spreadWords(safe)}, including today: ${money(safe.todayShare)}${safe.spentToday > 0 ? `, less ${money(safe.spentToday)} spent today: ${money(safe.perDay)}` : ""}`,
         ]
       : []),
     // Spent today out of allocations: not out of today's share, said so the figure is not taken as missing it.
@@ -185,10 +186,23 @@ export function safeWords(
       return week.days > 1 ? [`- The next ${week.days} days, including today: ${money(week.amount)}${week.days < 7 ? `, to the end of ${name}` : ""}`] : [];
     })(),
   ];
+  /*
+   * Why the figure is lower than the money over the days left: it has to
+   * last 30 days, so next month's first days are covered if nothing comes
+   * in (owner, 2 December 2026).
+   */
+  const spread =
+    safe.daysLeft > safe.monthDaysLeft
+      ? `It is spread over ${safe.daysLeft} days, not only the ${safe.monthDaysLeft} ${safe.monthDaysLeft === 1 ? "day" : "days"} left in ${name}, so the first days of next month are covered even if nothing comes in. Money still to come counts once it is in your wallets; until then, spending each day's figure leaves the next a little lower, as the ${safe.daysLeft} days move on.`
+      : "";
 
   const after: string[] = [];
   if (safe.free < 0) {
-    after.push(`What is still to pay is ${money(-safe.free)} more than your wallets hold, so nothing is safe to spend until more comes in.`);
+    after.push(
+      safe.free + safe.reservedAhead >= 0
+        ? `What is still to pay this month is covered, but with the ${money(safe.reservedAhead)} that falls due after it, by ${onDayWords(safe.lastsUntil)}, it is ${money(-safe.free)} more than your wallets hold, so nothing is safe to spend until more comes in.`
+        : `What is still to pay is ${money(-safe.free)} more than your wallets hold, so nothing is safe to spend until more comes in.`,
+    );
   } else if (safe.spentToday > 0) {
     after.push(
       safe.overToday > 0
@@ -210,7 +224,7 @@ export function safeWords(
     const pastToday = safe.spentToday > rate;
     const what = pastToday
       ? `Today already spent ${money(safe.spentToday)}, so ${money(rate)} a day from tomorrow for ${days - 1} ${days - 1 === 1 ? "day" : "days"} comes to ${money(need)} with today`
-      : `${money(rate)} a day for the ${days} ${days === 1 ? "day" : "days"} left, including today, is ${money(need)}`;
+      : `${money(rate)} a day for ${spreadWords(safe)}, including today, is ${money(need)}`;
     const fits = safe.overToday > 0 ? `${money(safe.perDayAfter)} a day from tomorrow fits.` : `${money(safe.todayShare)} a day fits.`;
     after.push(need <= room ? `${what}: it fits, with ${money(room - need)} to spare.` : `${what}: ${money(need - room)} more than is safe. ${fits}`);
   }
@@ -230,7 +244,7 @@ export function safeWords(
   }
   // The plan promising more than the money, said as the Dashboard says it (`monthPlan.ts` notes).
   const beyond = (brief.warnings ?? []).find((w) => /more than your money can cover/.test(w)) ?? "";
-  return [`**Safe to spend today: ${money(safe.perDay)}**`, sum.join("\n"), after.join(" "), beyond].filter(Boolean).join("\n\n");
+  return [`**Safe to spend today: ${money(safe.perDay)}**`, sum.join("\n"), after.join(" "), spread, beyond].filter(Boolean).join("\n\n");
 }
 
 /**

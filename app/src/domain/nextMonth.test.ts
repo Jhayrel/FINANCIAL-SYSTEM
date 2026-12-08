@@ -42,21 +42,31 @@ const start = (transactions: Transaction[], asOf: string) => {
   return { now, next: nextMonthStart(input, now) };
 };
 
+/*
+ * Since 2 December 2026 today's figure has to last 30 days, to November 23,
+ * so November's rent on the 20th is held back already (`reservedAhead`).
+ * What carries over is this month's money, after the 7 days left keep to
+ * today's figure: ₱13,000.00 less 7 days at ₱333.33.
+ */
 describe("safe to spend when the next month starts", () => {
   it("carries what is left over, less the new month's bills, over all its days", () => {
     const { now, next } = start([income, rentSep, rentOct, food], "2026-10-25");
-    expect(now.free).toBe(1300000);
-    expect(next).toMatchObject({ year: 2026, month: 11, first: "2026-11-01", days: 30, carried: 1300000, reservedBills: 300000, reservedDebt: 0, safe: 1000000 });
+    expect(now.reservedAhead).toBe(300000);
+    expect(now.free).toBe(1000000);
+    expect(now.perDay).toBe(33333);
+    expect(next).toMatchObject({ year: 2026, month: 11, first: "2026-11-01", days: 30, keeping: 233331, carried: 1300000 - 233331, reservedBills: 300000, reservedDebt: 0, beyond: 0, safe: 1000000 - 233331 });
     // Rounded down: a day never promises a centavo that is not there.
-    expect(next.perDay).toBe(33333);
+    expect(next.perDay).toBe(Math.floor((1000000 - 233331) / 30));
   });
 
   it("counts a bill still unpaid this month here and again next month: two payments", () => {
     const { now, next } = start([income, rentSep, food], "2026-10-25");
     expect(now.reservedBills).toBe(300000);
-    expect(now.free).toBe(1300000);
+    // November's, on the 20th, is held too: the money has to last into it.
+    expect(now.reservedAhead).toBe(300000);
+    expect(now.free).toBe(1000000);
     expect(next.reservedBills).toBe(300000);
-    expect(next.safe).toBe(1000000);
+    expect(next.safe).toBe(1000000 - 233331);
   });
 
   it("goes from December to January", () => {
@@ -68,7 +78,8 @@ describe("safe to spend when the next month starts", () => {
   it("never goes below zero, and carries a shortfall rather than hiding it", () => {
     const thin = [row({ date: "2026-09-01", type: "Revenue", fromWallet: "", toWallet: "Cash", category: "Revenue", item: "Allowance", amount: 400000 }), rentSep];
     const { now, next } = start(thin, "2026-10-25");
-    expect(now.free).toBe(-200000);
+    expect(now.free).toBe(-500000);
+    expect(now.reservedAhead).toBe(300000);
     expect(next.carried).toBe(-200000);
     expect(next.safe).toBe(0);
     expect(next.perDay).toBe(0);
@@ -87,7 +98,7 @@ describe("asked in the chat", () => {
   it("says nothing resets, and the figure from the 1st", () => {
     const { next } = start([income, rentSep, rentOct, food], "2026-10-25");
     expect(nextMonthWords(next)).toBe(
-      "**From 1 November: ₱333.33 a day** for 30 days, if nothing more is spent and nothing comes in before then. Nothing resets on the 1st: the ₱13,000.00 not spent now carries over, less November's bills and subscriptions (₱3,000.00), leaving ₱10,000.00 safe for the month. Money that comes in before then raises it.",
+      "**From 1 November: ₱255.55 a day** for 30 days, if you keep to today's figure until then and nothing comes in. Nothing resets on the 1st: the ₱10,666.69 left then carries over, less November's bills and subscriptions (₱3,000.00), leaving ₱7,666.69 safe. Today's figure already holds back what falls due in November's first days. Money that comes in before then raises it.",
     );
   });
 

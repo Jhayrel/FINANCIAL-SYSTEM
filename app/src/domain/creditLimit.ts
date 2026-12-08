@@ -22,6 +22,7 @@
  * rows, like every other figure in the ledger.
  */
 
+import { formatMedium } from "./dates";
 import { formatMoney, type Centavos } from "./money";
 import type { Debt } from "./debt";
 import type { IsoDate, Transaction } from "./types";
@@ -109,6 +110,56 @@ export function usedAfterEach(debt: Debt, rows: readonly Transaction[]): Map<str
     out.set(t.id, counts === "borrowed" ? borrowed : borrowed + fees);
   }
   return out;
+}
+
+/**
+ * A borrowing the lender let through while this app counts the line past its
+ * limit only because of fees: what was borrowed stayed within it. A lender
+ * that counts fees would have refused it, so it most likely counts only what
+ * was borrowed, which is the Details form's own test. Maya Credit counted
+ * fees here and read "past its limit" for days after Maya had let the owner
+ * borrow (2 December 2026). Reported, never changed by itself: what counts is
+ * the owner's setting. Null when the line already counts only what was
+ * borrowed, has no limit, or nothing in the ledger shows it.
+ */
+export interface LimitCountsHint {
+  /** The latest such borrowing. */
+  readonly date: IsoDate;
+  readonly amount: Centavos;
+  readonly limit: Centavos;
+  /** Where the line stands today, counting only what was borrowed. */
+  readonly byBorrowed: CreditRoom;
+}
+
+export function limitCountsHint(debt: Debt, rows: readonly Transaction[], asOf: IsoDate): LimitCountsHint | null {
+  if ((debt.limitCounts ?? "owed") !== "owed") return null;
+  let borrowed = 0;
+  let fees = 0;
+  let found: { date: IsoDate; amount: Centavos; limit: Centavos } | null = null;
+  const mine = rows
+    .filter((t) => t.debtId === debt.id && t.date <= asOf)
+    .sort((a, b) => (a.date === b.date ? a.recordNumber - b.recordNumber : a.date < b.date ? -1 : 1));
+  for (const t of mine) {
+    if (t.debtEffect === "draw") {
+      // Before its own fees: the lender let it through with what was already owed.
+      const limit = limitOn(debt, t.date);
+      if (limit !== null && limit > 0 && fees > 0 && borrowed + t.amount <= limit && borrowed + t.amount + fees > limit) found = { date: t.date, amount: t.amount, limit };
+      borrowed += t.amount;
+    } else if (t.debtEffect === "charge") fees += t.amount;
+    else if (t.debtEffect === "repay" || t.debtEffect === "writeoff") {
+      const toFees = Math.min(fees, t.amount);
+      fees -= toFees;
+      borrowed = Math.max(0, borrowed - (t.amount - toFees));
+    }
+  }
+  if (!found) return null;
+  const byBorrowed = creditRoom({ ...debt, limitCounts: "borrowed" }, rows, asOf);
+  return byBorrowed ? { ...found, byBorrowed } : null;
+}
+
+/** "The lender let you borrow ... while the fees still owed took it past the limit": the evidence, what it means, and where to change it. */
+export function limitHintWords(hint: LimitCountsHint, lender: string, name: string): string {
+  return `${lender} let you borrow ${formatMoney(hint.amount)} on ${formatMedium(hint.date)}, while the fees still owed took it past the ${formatMoney(hint.limit)} limit as this app counts it, so ${lender} most likely counts only what was borrowed: ${formatMoney(hint.byBorrowed.used)} of ${formatMoney(hint.byBorrowed.limit)} now. If so, set What counts against it to ${LIMIT_COUNTS_LABEL.borrowed} under ${name}'s Details on the Debt screen.`;
 }
 
 /** What is used against the limit on a day. */

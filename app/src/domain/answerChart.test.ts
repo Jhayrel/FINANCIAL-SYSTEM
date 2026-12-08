@@ -61,7 +61,7 @@ describe("a what-if on a plan, worked out before anything changes", () => {
   });
   it("a new amount, this month's safe to spend, and a plan with no date", () => {
     expect(planWhatIfWords({ title: "Speakers", left: 200_000, month, undated: false, heldNow: null, due: "x" }, { kind: "amount", amount: 150_000 })).toContain("₱11,500.00 instead of ₱12,000.00");
-    expect(planWhatIfWords({ title: "Shoes", left: 90_000, month: null, undated: false, heldNow: { daysLeft: 20 }, due: "x" }, { kind: "skip" })).toContain("₱900.00 would be free again: about ₱45.00 a day more for the 20 days left.");
+    expect(planWhatIfWords({ title: "Shoes", left: 90_000, month: null, undated: false, heldNow: { daysLeft: 20 }, due: "x" }, { kind: "skip" })).toContain("₱900.00 would be free again: about ₱45.00 a day more, over the 20 days safe to spend covers.");
     expect(planWhatIfWords({ title: "Fund", left: 500_000, month: null, undated: true, heldNow: null, due: "x" }, { kind: "skip" })).toContain("It has no date, so nothing is held back for it now");
   });
 });

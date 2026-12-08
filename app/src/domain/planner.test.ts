@@ -299,8 +299,15 @@ describe("safe to spend (P5)", () => {
     const withPlans = brief([thisMonth, notCounted, nextMonth]).safe!;
     expect(without.reservedPlans).toBe(0);
     expect(withPlans.reservedPlans).toBe(15_000);
-    expect(withPlans.safe).toBe(without.safe - 15_000);
     expect(withPlans.plansDue).toEqual([{ id: thisMonth.id, title: "Haircut", left: 15_000, due: "2026-10-28" }]);
+    // Tuition on 15 November falls in the 30 days safe to spend has to last, to 24 November (2 December 2026).
+    expect(withPlans.lastsUntil).toBe("2026-11-24");
+    expect(withPlans.reservedAhead).toBe(900_000);
+    expect(withPlans.ahead).toEqual([{ kind: "plan", name: "Tuition", amount: 900_000, dueOn: "2026-11-15" }]);
+    expect(withPlans.free).toBe(without.free - 15_000 - 900_000);
+    expect(withPlans.safe).toBe(Math.max(0, without.safe - 15_000 - 900_000));
+    // This month's plan alone moves it by its own amount only.
+    expect(brief([thisMonth, notCounted]).safe!.safe).toBe(without.safe - 15_000);
   });
 
   it("counts next month's plans when next month starts", () => {

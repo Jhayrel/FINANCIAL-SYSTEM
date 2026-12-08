@@ -16,7 +16,7 @@
 import { assessMonthFor } from "./budget";
 import { daysLeft } from "./alerts";
 import { formatMoney, withoutYears, type Centavos } from "./money";
-import type { SafeToSpend } from "./monthPlan";
+import { lastsWords, type SafeToSpend } from "./monthPlan";
 import type { Budgets, IsoDate, Transaction } from "./types";
 
 export type Per = "day" | "week" | "month";
@@ -68,7 +68,7 @@ export function planWorked(
      * fit with PHP 627.95 to spare while PHP 80.42 a day was safe (6 October
      * 2026 audit). The money comes first now, the budget after, as the plan.
      */
-    readonly safe?: Pick<SafeToSpend, "safe" | "spentToday" | "perDay" | "perDayAfter"> | null;
+    readonly safe?: (Pick<SafeToSpend, "safe" | "spentToday" | "perDay" | "perDayAfter"> & Partial<Pick<SafeToSpend, "lastsUntil" | "daysLeft">>) | null;
   },
 ): string {
   const per = periodIn(text) ?? (data.before ?? []).map(periodIn).find((p) => p !== null) ?? null;
@@ -90,7 +90,9 @@ export function planWorked(
     const aWeek = Math.round((amount * 7) / periodDays);
     const overLeft = Math.round((amount * days) / periodDays);
     // Today at whichever is more, the plan's day or what today already spent: a day past the plan cannot be spent at it.
-    const need = safe ? Math.max(aDay, safe.spentToday) + Math.round((amount * Math.max(0, days - 1)) / periodDays) : 0;
+    // Over the days safe to spend has to last, which reach past the month near its end (2 December 2026).
+    const safeDays = safe?.daysLeft ?? days;
+    const need = safe ? Math.max(aDay, safe.spentToday) + Math.round((amount * Math.max(0, safeDays - 1)) / periodDays) : 0;
     const room = safe ? safe.safe + safe.spentToday : 0;
     const money = !safe
       ? ""
@@ -111,7 +113,7 @@ export function planWorked(
     `A plan said ${per === "day" ? "by the day" : per === "week" ? "by the week" : "by the month"}, worked out by the app. Its figures are correct: use them and do no arithmetic of your own. Each figure the message names is set out on its own, and their sum after, because the message may mean either: answer the reading the message means, and when a correction says which figure, use that one.`,
     ...(safe
       ? [
-          `What is safe to spend, the Dashboard's figure and the money: ${formatMoney(safe.safe)} until the month ends; ${formatMoney(safe.perDay)} today, then ${formatMoney(safe.perDayAfter)} a day from tomorrow. Say whether the plan fits this first.`,
+          `What is safe to spend, the Dashboard's figure and the money: ${formatMoney(safe.safe)} ${lastsWords(safe, month)}; ${formatMoney(safe.perDay)} today, then ${formatMoney(safe.perDayAfter)} a day from tomorrow. Say whether the plan fits this first.`,
         ]
       : []),
     left === null

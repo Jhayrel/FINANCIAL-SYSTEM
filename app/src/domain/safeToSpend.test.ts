@@ -48,6 +48,13 @@ const base: Transaction[] = [
   row({ date: "2026-08-23", category: "Subscriptions", item: "Music", amount: 50000 }),
 ];
 const ASOF = "2026-09-21";
+/*
+ * The money has to last 30 days, to October 20 (2 December 2026), not only
+ * the 10 left in September. October's internet and music fall on the 23rd
+ * and 24th, after it, so nothing more is held back and the sum is the
+ * owner's own: only the days it is spread over changed.
+ */
+const DAYS = 30;
 const twelve = (v: number) => Array.from({ length: 12 }, () => v) as unknown as Budgets[string]["spending"];
 
 const safeAt = (extra: Transaction[], budgets: Budgets = {}) =>
@@ -59,9 +66,12 @@ describe("safe to spend is the money there, less what is still to pay", () => {
     expect(safe?.wallets).toBe(500000);
     expect(safe?.reservedBills).toBe(170000);
     expect(safe?.safe).toBe(330000);
-    expect(safe?.daysLeft).toBe(10);
-    expect(safe?.perDay).toBe(33000);
-    expect(safe?.perDayAfter).toBe(33000);
+    expect(safe?.daysLeft).toBe(DAYS);
+    expect(safe?.monthDaysLeft).toBe(10);
+    expect(safe?.lastsUntil).toBe("2026-10-20");
+    expect(safe?.reservedAhead).toBe(0);
+    expect(safe?.perDay).toBe(330000 / DAYS);
+    expect(safe?.perDayAfter).toBe(330000 / DAYS);
   });
 
   it("leaves savings out", () => {
@@ -72,11 +82,11 @@ describe("safe to spend is the money there, less what is still to pay", () => {
 
   it("takes today's spending out of today's share and keeps tomorrow's", () => {
     const safe = safeAt([row({ date: ASOF, amount: 10000 })]).safe;
-    expect(safe?.todayShare).toBe(33000);
+    expect(safe?.todayShare).toBe(11000);
     expect(safe?.spentToday).toBe(10000);
-    expect(safe?.perDay).toBe(23000);
+    expect(safe?.perDay).toBe(1000);
     expect(safe?.overToday).toBe(0);
-    expect(safe?.perDayAfter).toBe(33000);
+    expect(safe?.perDayAfter).toBe(11000);
   });
 
   it("says how far today went past its share, and spreads the rest over the days after", () => {
@@ -84,8 +94,8 @@ describe("safe to spend is the money there, less what is still to pay", () => {
     const safe = brief.safe;
     expect(safe?.safe).toBe(210000);
     expect(safe?.perDay).toBe(0);
-    expect(safe?.overToday).toBe(120000 - 33000);
-    expect(safe?.perDayAfter).toBe(Math.floor(210000 / 9));
+    expect(safe?.overToday).toBe(120000 - 11000);
+    expect(safe?.perDayAfter).toBe(Math.floor(210000 / (DAYS - 1)));
     expect(brief.notes.some((note) => note.includes("past it"))).toBe(true);
   });
 
@@ -128,9 +138,10 @@ describe("safe to spend is the money there, less what is still to pay", () => {
       buildContext({ transactions, accounts: [], budgets: {}, credits: [], reference, lowBalanceThreshold: 0, asOf: ASOF }),
     );
     expect(text).toContain("## Safe to spend");
-    expect(text).toContain("PHP 3,200.00 is safe to spend until September ends");
-    expect(text).toContain("Safe to spend today: PHP 230.00");
-    expect(text).toContain("From tomorrow, Tuesday, September 22: PHP 330.00 a day");
+    expect(text).toContain("PHP 3,200.00 is safe to spend until October 20");
+    expect(text).toContain("Safe to spend today: PHP 10.00");
+    expect(text).toContain("From tomorrow, Tuesday, September 22: PHP 110.00 a day");
+    expect(text).toContain("It has to last 30 days, to 2026-10-20, not only the 10 left in September");
     // The day in words, and the days either side (6 October 2026).
     expect(text).toContain("Today is Monday, September 21, 2026 (2026-09-21). Yesterday was Sunday, September 20; tomorrow is Tuesday, September 22.");
     expect(text).toContain("(Music PHP 500.00, Internet PHP 1,200.00)");

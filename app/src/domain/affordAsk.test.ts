@@ -112,9 +112,14 @@ describe("recognising it", () => {
 });
 
 describe("the answer goes by what is held, and says the budget apart", () => {
-  it("says yes to gas when the wallets cover it, however far over the budget is", () => {
+  /*
+   * The money has to last 30 days, to October 26 (2 December 2026), so
+   * tomorrow's figure is ₱4,125.00 over 30 days: ₱137.50. Gas is more than
+   * that, and what is held still covers it.
+   */
+  it("says the wallets cover gas, however far over the budget is", () => {
     const text = affordAnswer(readAffordAsk("can I afford gas tomorrow", rows, reference, TODAY), input);
-    expect(text.startsWith("Yes, going by what you hold for tomorrow.")).toBe(true);
+    expect(text.startsWith("Not within tomorrow's figure of ₱137.50: ₱200.00 is ₱62.50 more. What you hold can cover it, after what is due.")).toBe(true);
     expect(text).toContain("Your spending wallets hold ₱4,125.00 (Cash ₱375.00, Maya ₱3,750.00)");
     expect(text).toContain("Gas usually costs you ₱200.00");
     expect(text).toContain("which leaves ₱3,925.00 free");
@@ -137,10 +142,10 @@ describe("the answer goes by what is held, and says the budget apart", () => {
 
   it("says how much is free, and per day, when nothing is named", () => {
     const text = affordAnswer(readAffordAsk("so with my current balance, what can I afford", rows, reference, TODAY), input);
-    expect(text).toContain("So you can spend up to ₱4,125.00 before September ends and still cover what is due.");
+    expect(text).toContain("So you can spend up to ₱4,125.00 until October 26 and still cover what is due.");
     // The Dashboard's day figures, not an even split of its own (6 October 2026 audit).
     const safe = monthBrief({ ...input, year: 2026, month: 9 }).safe!;
-    expect(text).toContain(`That is ${formatMoney(safe.perDay)} today, then ${formatMoney(safe.perDayAfter)} a day for the 3 days after.`);
+    expect(text).toContain(`That is ${formatMoney(safe.perDay)} today, then ${formatMoney(safe.perDayAfter)} a day for the 29 days after.`);
   });
 
   it("adds up two things named together", () => {
@@ -192,7 +197,7 @@ describe("an amount past today's figure is never a yes", () => {
 
   it("opens with the day, then says the month can cover it", () => {
     const text = affordAnswer(readAffordAsk("CAN I SPEND 100 TODAY FOR GYM?", spentToday, reference, TODAY), today);
-    expect(text.startsWith("Not within today's figure of ₱0.00: ₱100.00 is ₱100.00 more. The month's money can cover it.")).toBe(true);
+    expect(text.startsWith("Not within today's figure of ₱0.00: ₱100.00 is ₱100.00 more. What you hold can cover it, after what is due.")).toBe(true);
     expect(text).not.toMatch(/^Yes/);
   });
 

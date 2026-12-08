@@ -44,8 +44,19 @@ describe("safe to spend carries over", () => {
     expect(carryWords(safe, yesterday, formatMoney)[0]).toContain("₱20.00 past its share of ₱10.00");
   });
 
-  it("has no yesterday on the month's first day", () => {
-    expect(on("2026-01-01", rows).yesterday).toBeNull();
+  /*
+   * The money has to last 30 days either side of the 1st (2 December 2026),
+   * so the 31st and the 1st are one pool of money: what the 31st left
+   * carries over, as any other day's does.
+   */
+  it("looks back across the month's end: the 31st's unspent share carries into the 1st", () => {
+    // Nothing was held on 31 December: a share of nothing, and nothing carried.
+    expect(on("2026-01-01", rows).yesterday).toEqual({ date: "2025-12-31", share: 0, spent: 0, unspent: 0 });
+    // ₱600.00 in from 20 December: on the 31st, ₱20.00 a day over the 30 days to 29 January.
+    const december = [row("2025-12-20", { type: "Revenue", category: "Revenue", item: "Allowance", toWallet: "Cash", amount: 60000, total: 60000 })];
+    const { safe, yesterday } = on("2026-01-01", december);
+    expect(yesterday).toEqual({ date: "2025-12-31", share: 2000, spent: 0, unspent: 2000 });
+    expect(carryOver(safe, yesterday)?.useToday).toBe(safe.perDay + 2000);
   });
 
   it("reads the owner's ways of asking, and never takes them as a card's answer", () => {

@@ -52,7 +52,7 @@ import { ON_BEHALF } from "../domain/debtWords";
 import { getMonth, getYear, MONTH_NAMES_SHORT, monthName } from "../domain/dates";
 import { limitLines, limitWords } from "../domain/limitAsk";
 import { formatMoney, type Centavos } from "../domain/money";
-import { carryOver, carryWords, isOpenBill, monthBrief, nextMonthStart, yesterdayOf } from "../domain/monthPlan";
+import { aheadLabel, carryOver, carryWords, isOpenBill, lastsWords, monthBrief, nextMonthStart, spreadWords, yesterdayOf } from "../domain/monthPlan";
 import { kindAllocationWords } from "../domain/monthAllocation";
 import { plannedForBudget, viewOf } from "../domain/planner";
 import { monthlyTotalsForYear, spendingRanking, totalSpending } from "../domain/totals";
@@ -145,7 +145,7 @@ export function Dashboard({
 
   // "What happens to the available to spend if the next month sets in??" (25 October 2026): said in the month's last week.
   const next = useMemo(
-    () => (brief.safe && brief.safe.daysLeft <= 7 ? nextMonthStart({ transactions, reference, budgets, debts, asOf }, brief.safe) : null),
+    () => (brief.safe && brief.safe.monthDaysLeft <= 7 ? nextMonthStart({ transactions, reference, budgets, debts, asOf }, brief.safe) : null),
     [brief.safe, transactions, reference, budgets, debts, asOf],
   );
 
@@ -318,7 +318,7 @@ export function Dashboard({
       lines: [
         `${name} ${year}, ${brief.daysLeft} days left.`,
         safe
-          ? `Safe to spend today ${formatMoney(safe.perDay)} (today's share ${formatMoney(safe.todayShare)}, ${formatMoney(safe.spentToday)} spent today). Safe until the month ends ${formatMoney(safe.safe)}: wallets ${formatMoney(safe.wallets)}, less bills and subscriptions still to pay ${formatMoney(safe.reservedBills)}, debt payments due ${formatMoney(safe.reservedDebt)}${safe.reservedPlans > 0 ? `, plans set aside ${formatMoney(safe.reservedPlans)}` : ""}${(safe.reservedAllocations ?? 0) > 0 ? `, allocations set aside ${formatMoney(safe.reservedAllocations ?? 0)}` : ""}. From tomorrow ${formatMoney(safe.perDayAfter)} a day. ${carryWords(safe, yesterday, formatMoney).join(" ")}${next ? ` From 1 ${monthName(next.month)}: ${formatMoney(next.perDay)} a day over ${next.days} days, if nothing more is spent and nothing comes in.` : ""}`
+          ? `Safe to spend today ${formatMoney(safe.perDay)} (today's share ${formatMoney(safe.todayShare)}, ${formatMoney(safe.spentToday)} spent today). Safe ${lastsWords(safe, month)} ${formatMoney(safe.safe)}: wallets ${formatMoney(safe.wallets)}, less bills and subscriptions still to pay ${formatMoney(safe.reservedBills)}, debt payments due ${formatMoney(safe.reservedDebt)}${safe.reservedPlans > 0 ? `, plans set aside ${formatMoney(safe.reservedPlans)}` : ""}${(safe.reservedAllocations ?? 0) > 0 ? `, allocations set aside ${formatMoney(safe.reservedAllocations ?? 0)}` : ""}${safe.reservedAhead > 0 ? `, due after ${name} ends ${formatMoney(safe.reservedAhead)}` : ""}. From tomorrow ${formatMoney(safe.perDayAfter)} a day. ${carryWords(safe, yesterday, formatMoney).join(" ")}${next ? ` From 1 ${monthName(next.month)}: ${formatMoney(next.perDay)} a day over ${next.days} days, if you keep to today's figure until then and nothing comes in.` : ""}`
           : "",
         noBudget
           ? `No budget set for ${name}. Spent ${formatMoney(t.combined.spent)}.`
@@ -369,7 +369,7 @@ export function Dashboard({
                     ? `${formatMoney(safe.spentToday)} spent today, not counting bills: ${formatMoney(safe.overToday)} over today's ${formatMoney(safe.todayShare)}`
                     : safe.spentToday > 0
                       ? `${formatMoney(safe.spentToday)} of today's ${formatMoney(safe.todayShare)} spent`
-                      : `${formatMoney(safe.safe)} split over ${safe.daysLeft} ${safe.daysLeft === 1 ? "day" : "days"}, including today`}
+                      : `${formatMoney(safe.safe)} split over ${spreadWords(safe)}, including today`}
               </span>
               {/*
                 Spent today out of an allocation: not out of today's share, so
@@ -408,7 +408,9 @@ export function Dashboard({
                 {safe && safe.reservedPlans > 0 && <Line label="Set aside for plans" value={-safe.reservedPlans} />}
                 {/* Allocations: what is left of each this month (docs/17-ALLOCATIONS.md, A5). */}
                 {safe && (safe.reservedAllocations ?? 0) > 0 && <Line label="Set aside in allocations" value={-(safe.reservedAllocations ?? 0)} />}
-                <Line label={`Safe to spend until ${name} ends`} value={safe?.safe ?? 0} strong total />
+                {/* Next month's first days: the money has to last 30 days (owner, 2 December 2026). */}
+                {safe && safe.reservedAhead > 0 && <Line label={aheadLabel(safe, asOf) ?? "Due after this month"} value={-safe.reservedAhead} />}
+                <Line label={safe ? `Safe to spend ${lastsWords(safe, month)}` : `Safe to spend until ${name} ends`} value={safe?.safe ?? 0} strong total />
                 {safe && safe.daysLeft > 1 && (
                   <Line label={`Per day from tomorrow (${safe.daysLeft - 1} ${safe.daysLeft === 2 ? "day" : "days"})`} value={safe.perDayAfter} quiet />
                 )}
@@ -450,7 +452,7 @@ export function Dashboard({
             <p className="t-body fms-month-next">
               {`From 1 ${monthName(next.month)}: `}
               <strong>{`${formatMoney(next.perDay)} a day`}</strong>
-              <span style={{ color: "var(--ink-3)" }}>{next.safe > 0 ? ", after its bills." : " until money comes in."}</span>
+              <span style={{ color: "var(--ink-3)" }}>{next.safe > 0 ? ", after its bills, if you keep to today's figure until then." : " until money comes in."}</span>
             </p>
           )}
 

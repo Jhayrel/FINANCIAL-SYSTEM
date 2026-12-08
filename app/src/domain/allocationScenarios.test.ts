@@ -216,7 +216,9 @@ describe("today: within, partly past, and two at once", () => {
     const day = "2026-11-30";
     const before = brief([gas], ledger, day);
     const after = brief([gas], [...ledger, spend(day, "Gas", 30_000)], day);
-    expect(after.daysLeft).toBe(1);
+    // The month's last day; the figure itself lasts 30 days, into December (2 December 2026).
+    expect(after.monthDaysLeft).toBe(1);
+    expect(after.daysLeft).toBe(30);
     expect(after.perDay).toBe(before.perDay);
   });
 });
@@ -336,7 +338,7 @@ describe("how safe to spend is worded with allocations", () => {
     const gas = line({ kind: "Gas", amount: 120_000 });
     const b = monthBrief({ transactions: ledger, reference: ref([gas]), budgets: {}, debts: [], year: 2026, month: 11, asOf });
     const words = [...b.warnings, ...b.notes].join(" ");
-    expect(words).toMatch(/Less the ₱900\.00 of allocations set aside, ₱[\d,.]+ is safe to spend until November ends\./);
+    expect(words).toMatch(/Less the ₱900\.00 of allocations set aside, ₱[\d,.]+ is safe to spend until (?:November ends|December \d+)\./);
     expect(words).not.toMatch(/bills and subscriptions and allocations/);
   });
 

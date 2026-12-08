@@ -51,7 +51,7 @@ import { toCentavos, toPesos } from "./money";
 import { costOf, incomeOf } from "./totals";
 import { debtDue, feeFixesFor, positionsOf, rowsFor, type Debt } from "./debt";
 import { effectLabel } from "./debtWords";
-import { creditRoom, limitSteps } from "./creditLimit";
+import { creditRoom, limitCountsHint, limitHintWords, limitSteps } from "./creditLimit";
 import { assessMonthFor, budgetForMonth } from "./budget";
 import { incomeBudget, incomeBudgetWords } from "./incomeBudget";
 import { wholeRows } from "./covers";
@@ -71,7 +71,7 @@ import { asksWhatTheDayBuys, everydayPrices, pricesAgainstDay } from "./dayFit";
 import { categoryLimits } from "./budgetView";
 import { kindOf, spendingTrackByKind } from "./kinds";
 import { borrowedMoney, lenderNames } from "./borrowed";
-import { safeAfter, safeOverDays } from "./monthPlan";
+import { lastsWords, safeAfter, safeOverDays } from "./monthPlan";
 import { daysAskedAbout } from "./safeAsk";
 
 
@@ -928,8 +928,8 @@ export function buildChatContext(input: ChatContextInput): ChatContext {
       out.push(`## Safe to spend over ${w.name}`);
       out.push(
         over
-          ? `${over.days} ${over.days === 1 ? "day" : "days"}, ${formatMedium(over.from)} to ${formatMedium(over.to)}${over.to < w.to ? ` (cut at the month's last day; ${formatMedium(w.to)} is in next month, which depends on the money that comes in)` : ""}: ${php(over.keeping)} if every day until then keeps to its figure${over.saving > over.keeping ? `; ${php(over.saving)} if nothing more is spent before it starts` : ""}. Worked out by the app from this month's money only; quote these.`
-          : `Those days are outside what is known: safe to spend is worked out for this month's money only, up to its last day.`,
+          ? `${over.days} ${over.days === 1 ? "day" : "days"}, ${formatMedium(over.from)} to ${formatMedium(over.to)}${over.to < w.to ? ` (cut at ${formatMedium(over.to)}, the last of the days safe to spend has to last; after it depends on the money that comes in)` : ""}: ${php(over.keeping)} if every day until then keeps to its figure${over.saving > over.keeping ? `; ${php(over.saving)} if nothing more is spent before it starts` : ""}. Worked out by the app from the money held now; quote these.`
+          : `Those days are outside what is known: safe to spend is worked out from the money held now, up to ${s.lastsUntil ? formatMedium(s.lastsUntil) : "the month's last day"}.`,
       );
     }
   }
@@ -1064,10 +1064,10 @@ export function buildChatContext(input: ChatContextInput): ChatContext {
       const after = safeAfter(base, past);
       if (!alloc || past > 0) out.push(
         after.short > 0
-          ? `Safe to spend until ${snap.month.name.split(" ")[0]} ends: ${php(base.safe)} before; ${php(what)} is ${php(after.short)} more than that, ${
+          ? `Safe to spend ${lastsWords({ lastsUntil: snap.safe.lastsUntil ?? null })}: ${php(base.safe)} before; ${php(what)} is ${php(after.short)} more than that, ${
               cents(snap.safe.wallets) >= what ? `so it would take money kept for the bills, subscriptions and debt payments still due${(snap.safe.allocationsHeld ?? 0) > 0 ? ", and money set aside in the allocations" : ""}` : "and the spending wallets do not hold it"
             }.`
-          : `Safe to spend until ${snap.month.name.split(" ")[0]} ends: ${php(base.safe)} before, ${php(after.safe)} after.`,
+          : `Safe to spend ${lastsWords({ lastsUntil: snap.safe.lastsUntil ?? null })}: ${php(base.safe)} before, ${php(after.safe)} after.`,
       );
       if (!alloc || past > 0) out.push(
         after.fitsToday
@@ -1226,6 +1226,9 @@ export function buildChatContext(input: ChatContextInput): ChatContext {
             steps.length > 1 ? ` The limit over time: ${steps.map((st) => `${php(st.amount)} from ${st.from}`).join(", ")}.` : ""
           }`,
         );
+        // Past it only by fees, after the lender let a borrowing through: say the setting, never the line as over (2 December 2026).
+        const hint = room.state !== "ok" ? limitCountsHint(p.debt, rows, asOf) : null;
+        if (hint && (hint.byBorrowed.state === "ok" || hint.byBorrowed.state === "near")) out.push(limitHintWords(hint, p.debt.counterparty.trim() || p.debt.name, p.debt.name).replace(/₱/g, "PHP "));
       }
 
       const movements = rowsFor(rows, p.debt.id);

@@ -48,7 +48,7 @@ import { budgetForMonth } from "./budget";
 import { monthsRead } from "./budgetAdvice";
 import { monthsSaid, outlookFor, type MonthOutlook } from "./outlook";
 import type { AllocationStatus, MonthAllocations } from "./monthAllocation";
-import type { SafeToSpend } from "./monthPlan";
+import { onDayWords, type SafeToSpend } from "./monthPlan";
 import { asksUpcoming } from "./upcoming";
 import { owedChange, type Debt } from "./debt";
 import { costOf, monthTotals } from "./totals";
@@ -956,7 +956,7 @@ export function buildAllocationChart(month: MonthAllocations, named: readonly st
  * due, the shortfall is said and safe to spend is nothing.
  */
 export function buildSafeChart(
-  safe: Pick<SafeToSpend, "wallets" | "reservedBills" | "reservedDebt" | "reservedPlans" | "reservedAllocations" | "free" | "safe" | "daysLeft" | "perDay">,
+  safe: Pick<SafeToSpend, "wallets" | "reservedBills" | "reservedDebt" | "reservedPlans" | "reservedAllocations" | "free" | "safe" | "daysLeft" | "perDay"> & Partial<Pick<SafeToSpend, "reservedAhead" | "lastsUntil" | "monthDaysLeft">>,
   ym: string,
   pie = false,
 ): Chart | null {
@@ -966,6 +966,8 @@ export function buildSafeChart(
     ["Debt payments due", safe.reservedDebt],
     ["Plans", safe.reservedPlans],
     ["Allocations", safe.reservedAllocations ?? 0],
+    // Next month's first days, held out of the same money (2 December 2026).
+    ["Due next month", safe.reservedAhead ?? 0],
   ];
   const due = parts.reduce((sum, [, v]) => sum + v, 0);
   // When the wallets cannot cover what is due, each part is cut down in order, so the parts still add up to the wallets.
@@ -985,7 +987,7 @@ export function buildSafeChart(
     total: safe.wallets,
     othersCount: 0,
     measure: "safe",
-    plan: { income: 0, debtDue: safe.reservedDebt, left: safe.free, budget: due, readFrom: "", name: `${safe.daysLeft} ${safe.daysLeft === 1 ? "day" : "days"} left, ${chartLabel(safe.perDay)} today` },
+    plan: { income: 0, debtDue: safe.reservedDebt, left: safe.free, budget: due, readFrom: "", name: `${safe.lastsUntil && safe.monthDaysLeft !== undefined && safe.daysLeft > safe.monthDaysLeft ? `${safe.daysLeft} days to ${onDayWords(safe.lastsUntil)}` : `${safe.daysLeft} ${safe.daysLeft === 1 ? "day" : "days"} left`}, ${chartLabel(safe.perDay)} today` },
   };
 }
 

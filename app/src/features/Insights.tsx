@@ -93,7 +93,7 @@ import { kindOf } from "../domain/kinds";
 import { formatMoney, type Centavos } from "../domain/money";
 import { NO_DATE, plannedByDay, plannedForBudget, viewOf } from "../domain/planner";
 import { PlannedInMonth } from "./PlannedInMonth";
-import { isOpenBill, monthBrief } from "../domain/monthPlan";
+import { isOpenBill, lastsWords, monthBrief, onDayWords, spreadWords } from "../domain/monthPlan";
 import { kindAllocationWords, monthAllocations } from "../domain/monthAllocation";
 import { costOf, incomeOf } from "../domain/totals";
 import type { Budgets, IsoDate, ReferenceLists, Transaction } from "../domain/types";
@@ -665,7 +665,7 @@ export function Insights({
         ...reportLines,
         ...(period.kind === "month" ? [`${name} ${year}: ${phaseWords.toLowerCase()}.`, ...brief.notes] : []),
         safe && period.kind === "month"
-          ? `Safe to spend today ${formatMoney(safe.perDay)}; ${formatMoney(safe.safe)} until the month ends, wallets less what is still to pay; ${formatMoney(safe.perDayAfter)} a day from tomorrow.`
+          ? `Safe to spend today ${formatMoney(safe.perDay)}; ${formatMoney(safe.safe)} ${lastsWords(safe, brief.month)}, wallets less what is still to pay; ${formatMoney(safe.perDayAfter)} a day from tomorrow.`
           : "",
         ...healthLines,
       ],
@@ -1453,7 +1453,7 @@ export function Insights({
                   ? `today: ${formatMoney(safe.spentToday)} spent, ${formatMoney(safe.overToday)} past today's ${formatMoney(safe.todayShare)}`
                   : safe.spentToday > 0
                     ? `left today, of ${formatMoney(safe.todayShare)}`
-                    : `today, of ${safe.daysLeft} ${safe.daysLeft === 1 ? "day" : "days"} left`}
+                    : `today, of ${spreadWords(safe)}`}
               </span>
             </div>
             <div className="fms-month-lines">
@@ -1482,7 +1482,16 @@ export function Insights({
                 .map((l) => (
                   <Row key={`alloc-${l.line.id}`} label={`${l.name}, allocated`} value={-l.held} quiet />
                 ))}
-              <Row label="Safe to spend until the month ends" value={safe.safe} strong />
+              {/* Next month's first days, which the money has to last into (owner, 2 December 2026). */}
+              {safe.ahead.map((a, i) => (
+                <Row
+                  key={`ahead-${a.kind}-${a.name}-${i}`}
+                  label={a.kind === "allocation" ? `${a.name}, allocated to ${onDayWords(a.dueOn)}` : a.kind === "plan" ? `${a.name}, planned ${onDayWords(a.dueOn)}` : `${a.name}, ${onDayWords(a.dueOn)}`}
+                  value={-a.amount}
+                  quiet
+                />
+              ))}
+              <Row label={`Safe to spend ${lastsWords(safe, brief.month)}`} value={safe.safe} strong />
               {safe.daysLeft > 1 && <Row label="Per day from tomorrow" value={safe.perDayAfter} quiet />}
               {safe.budgetLeft !== null && <Row label="Left in the spending budget" value={safe.budgetLeft} quiet />}
             </div>

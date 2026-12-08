@@ -54,19 +54,23 @@ describe("the device's answer", () => {
   ];
   const brief = monthBrief({ transactions: ledger, reference, budgets: {}, debts: [], year: 2026, month: 9, asOf: "2026-09-21" });
 
+  // It has to last 30 days, to October 20 (2 December 2026); October's internet falls on the 24th, after it.
   it("lays the sum out as the Dashboard does, today first", () => {
     const words = safeWords(brief);
-    expect(words.split("\n")[0]).toBe("**Safe to spend today: ₱280.00**");
+    expect(words.split("\n")[0]).toBe("**Safe to spend today: ₱26.66**");
     expect(words).toContain("- In your wallets: ₱4,900.00");
     expect(words).toContain("- Bills and subscriptions still to pay: −₱1,200.00 (Internet ₱1,200.00)");
-    expect(words).toContain("- Safe until September ends: **₱3,700.00**");
-    expect(words).toContain("- From tomorrow: ₱380.00 a day for 9 days");
-    expect(words).toContain("Today's share is ₱380.00, and ₱100.00 of it is spent.");
+    expect(words).toContain("- Safe until October 20: **₱3,700.00**");
+    expect(words).toContain("- Today's share: ₱3,800.00 split over the 30 days to October 20, including today: ₱126.66, less ₱100.00 spent today: ₱26.66");
+    expect(words).toContain("- From tomorrow: ₱126.66 a day for 29 days");
+    expect(words).toContain("Today's share is ₱126.66, and ₱100.00 of it is spent.");
+    expect(words).toContain("It is spread over 30 days, not only the 10 days left in September, so the first days of next month are covered even if nothing comes in.");
+    expect(words).not.toContain("Due after September ends");
   });
 
   it("checks a figure a day against it", () => {
-    expect(safeWords(brief, 30_000)).toContain("₱300.00 a day for the 10 days left, including today, is ₱3,000.00: it fits, with ₱800.00 to spare.");
-    expect(safeWords(brief, 50_000)).toContain("₱1,200.00 more than is safe. ₱380.00 a day fits.");
+    expect(safeWords(brief, 10_000)).toContain("₱100.00 a day for the 30 days to October 20, including today, is ₱3,000.00: it fits, with ₱800.00 to spare.");
+    expect(safeWords(brief, 50_000)).toContain("₱11,200.00 more than is safe. ₱126.66 a day fits.");
   });
 });
 

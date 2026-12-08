@@ -1127,7 +1127,7 @@ export default function App() {
       spendingTypes: reference.spendingTypes,
       safe,
       // The month's last week, as the Dashboard shows it.
-      next: safe && safe.daysLeft <= 7 ? nextMonthStart({ transactions: reportRows, reference, budgets, debts: settings.credits, asOf }, safe) : null,
+      next: safe && safe.monthDaysLeft <= 7 ? nextMonthStart({ transactions: reportRows, reference, budgets, debts: settings.credits, asOf }, safe) : null,
       plans: settings.plans ?? [],
       freeBeforePlans: safe ? safe.free + safe.reservedPlans : null,
       allocations: settings.allocations ?? [],

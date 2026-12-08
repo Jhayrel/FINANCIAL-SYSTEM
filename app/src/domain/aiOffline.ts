@@ -26,6 +26,7 @@
  */
 
 import { phpFigure, type AiContext } from "./aiContext";
+import { lastsWords } from "./monthPlan";
 
 export type AiTask = "summary" | "alerts" | "patterns" | "chat";
 
@@ -66,7 +67,7 @@ function offlineSummary(c: AiContext): string {
    */
   if (c.safe) {
     parts.push(
-      `Safe to spend today is ${php(c.safe.today)}, and ${php(c.safe.safe)} until the month ends${c.safe.billsDue + c.safe.debtDue > 0 ? `, after setting aside the ${php(c.safe.billsDue + c.safe.debtDue)} still to pay` : ""}.${
+      `Safe to spend today is ${php(c.safe.today)}, and ${php(c.safe.safe)} ${lastsWords({ lastsUntil: c.safe.lastsUntil ?? null })}${c.safe.billsDue + c.safe.debtDue + (c.safe.aheadDue ?? 0) > 0 ? `, after setting aside the ${php(c.safe.billsDue + c.safe.debtDue + (c.safe.aheadDue ?? 0))} still to pay` : ""}.${
         c.safe.daysLeft > 1 ? ` From tomorrow, ${php(c.safe.perDayAfter)} a day.` : ""
       }`,
     );

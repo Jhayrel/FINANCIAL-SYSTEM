@@ -48,6 +48,21 @@
  * debt payment paid today is not today's spending either: it was set aside
  * already, and paying it leaves the wallets and what is set aside alike.
  *
+ * ── It has to last 30 days ─────────────────────────────────────────────────
+ *
+ * Near a month's end the figure spread everything over the few days left,
+ * so on the 28th all the money read as spendable in three days and the 1st
+ * started with next month's bills and nothing to pay them (owner, 2 December
+ * 2026: "what if you still dont have income ... Fix the logic and improve
+ * it"). The money now has to last 30 days from today, today included, or to
+ * the month's end when that is later (`lastsUntilFor`). What falls due in
+ * those days after the month ends is held back too (`reservedAhead`): next
+ * month's bills, debt payments, plans counted in safe to spend and a share
+ * of its allocations. Income is counted once it is in the wallets, never
+ * before. The window moves on a day at a time, so while nothing comes in
+ * each day's figure is a little lower than the one before, instead of a
+ * cliff on the 1st.
+ *
  * Savings are left out: they are not meant to be spent from. The bills are the
  * Budget screen's own list (`monthBills`) and the debt dates are the Debt
  * screen's (`debtDue`), so what is set aside here is what those screens show.
@@ -97,9 +112,38 @@ export interface HabitSpend {
   readonly nextOn: IsoDate;
 }
 
+/** Something due after the month ends that today's money has to keep (2 December 2026). */
+export interface AheadDue {
+  readonly kind: "bill" | "debt" | "plan" | "allocation";
+  readonly name: string;
+  readonly amount: Centavos;
+  /** When it falls due; for an allocation, the last day of the 30 it is held for. */
+  readonly dueOn: IsoDate;
+}
+
+/** How many days the money has to last, today included (2 December 2026). */
+export const LASTS_DAYS = 30;
+
+/** The last day the money has to last to: 30 days from today, today included, or the month's end when that is later. */
+export function lastsUntilFor(asOf: IsoDate): IsoDate {
+  const end = lastOfMonth(Number(asOf.slice(0, 4)), Number(asOf.slice(5, 7)));
+  const far = addDays(asOf, LASTS_DAYS - 1);
+  return far > end ? far : end;
+}
+
 export interface SafeToSpend {
-  /** Today included. */
+  /** The days the money has to last, today included: 30, or the month's days left when more (`lastsUntil`). */
   readonly daysLeft: number;
+  /** The days left in the month, today included. */
+  readonly monthDaysLeft: number;
+  /** The last of those days. */
+  readonly lastsUntil: IsoDate;
+  /** What falls due after the month ends and by `lastsUntil`: next month's first days. 0 with none. */
+  readonly reservedAhead: Centavos;
+  /** Those, due order. */
+  readonly ahead: readonly AheadDue[];
+  /** What of `safe` is this month's: its share of the days, for the budget to be measured against. */
+  readonly untilMonthEnd: Centavos;
   readonly wallets: Centavos;
   readonly reservedBills: Centavos;
   readonly reservedDebt: Centavos;
@@ -124,7 +168,7 @@ export interface SafeToSpend {
   readonly budgetLeft: Centavos | null;
   /** What the spending budget leaves a day, the Budget screen's figure. Null with none set; 0 when over. */
   readonly budgetPerDay: Centavos | null;
-  /** Wallets less what is still due, never below zero: safe to spend until the month ends. */
+  /** Wallets less what is still due, next month's first days included, never below zero: safe to spend until `lastsUntil`. */
   readonly safe: Centavos;
   /** Safe to spend today: today's share less what today already spent, never below zero. */
   readonly perDay: Centavos;
@@ -196,10 +240,11 @@ const HABITS = 3;
  * 2026: "what if I click in plan safe to spend or not safe to spend off").
  * Counting a plan or not moves safe to spend, never this.
  */
-export function spendable(safe: { readonly safe: Centavos; readonly wallets?: Centavos; readonly reservedBills?: Centavos; readonly reservedDebt?: Centavos; readonly reservedPlans?: Centavos; readonly reservedAllocations?: Centavos | undefined }): Centavos {
+export function spendable(safe: { readonly safe: Centavos; readonly wallets?: Centavos; readonly reservedBills?: Centavos; readonly reservedDebt?: Centavos; readonly reservedPlans?: Centavos; readonly reservedAllocations?: Centavos | undefined; readonly reservedAhead?: Centavos | undefined }): Centavos {
   // Allocations are spending the budget carries too, added back like the plans (A5).
   if (safe.wallets === undefined || safe.reservedBills === undefined || safe.reservedDebt === undefined || (!safe.reservedPlans && !safe.reservedAllocations)) return Math.max(0, safe.safe);
-  return Math.max(0, safe.wallets - safe.reservedBills - safe.reservedDebt);
+  // What falls due after the month ends is not the budget's, but the money has to keep it (2 December 2026).
+  return Math.max(0, safe.wallets - safe.reservedBills - safe.reservedDebt - (safe.reservedAhead ?? 0));
 }
 
 /**
@@ -220,6 +265,7 @@ export function budgetBeyondMoney(safe: {
   readonly reservedDebt?: Centavos;
   readonly reservedPlans?: Centavos;
   readonly reservedAllocations?: Centavos | undefined;
+  readonly reservedAhead?: Centavos | undefined;
 }): Centavos {
   if (safe.budgetLeft === null || safe.budgetLeft <= 0 || safe.wallets < 0) return 0;
   const beyond = safe.budgetLeft - spendable(safe);
@@ -227,19 +273,68 @@ export function budgetBeyondMoney(safe: {
 }
 
 /** "Only PHP 0.00 is safe to spend", with the plans counted in it said when there are any. */
-export function moneyForBudgetWords(safe: { readonly safe: Centavos; readonly wallets?: Centavos; readonly reservedBills?: Centavos; readonly reservedDebt?: Centavos; readonly reservedPlans?: Centavos; readonly reservedAllocations?: Centavos | undefined }, money: (c: Centavos) => string): string {
+export function moneyForBudgetWords(safe: { readonly safe: Centavos; readonly wallets?: Centavos; readonly reservedBills?: Centavos; readonly reservedDebt?: Centavos; readonly reservedPlans?: Centavos; readonly reservedAllocations?: Centavos | undefined; readonly reservedAhead?: Centavos | undefined }, money: (c: Centavos) => string): string {
   const aside = [
     ...(safe.reservedPlans ? [`${money(safe.reservedPlans)} set aside for plans`] : []),
     ...(safe.reservedAllocations ? [`${money(safe.reservedAllocations)} in allocations`] : []),
   ].join(" and ");
+  const keeping = safe.reservedAhead ? `, keeping ${money(safe.reservedAhead)} for what falls due after it` : "";
   return aside && spendable(safe) !== Math.max(0, safe.safe)
-    ? `the wallets can pay only ${money(spendable(safe))} more this month (safe to spend ${money(Math.max(0, safe.safe))}, plus ${aside})`
+    ? `the wallets can pay only ${money(spendable(safe))} more this month${keeping} (safe to spend ${money(Math.max(0, safe.safe))}, plus ${aside})`
     : `only ${money(Math.max(0, safe.safe))} is safe to spend`;
 }
 
 /** A bill still to pay this month: late, due soon, or due. */
 export const isOpenBill = (b: MonthBill): boolean =>
   b.state === "late" || b.state === "soon" || b.state === "due";
+
+/** "December 29". */
+export function onDayWords(d: IsoDate): string {
+  return `${monthName(Number(d.slice(5, 7)))} ${Number(d.slice(8, 10))}`;
+}
+
+const isMonthEnd = (d: IsoDate): boolean => lastOfMonth(Number(d.slice(0, 4)), Number(d.slice(5, 7))) === d;
+
+/**
+ * How long safe to spend lasts, in words: "until November ends", or "until
+ * December 29" when the 30 days reach past the month (2 December 2026).
+ * `monthOf`: the month the figure is for, so a window that ends on another
+ * month's last day still names the day.
+ */
+export function lastsWords(safe: { readonly lastsUntil?: IsoDate | null | undefined }, monthOf?: number): string {
+  const d = safe.lastsUntil;
+  if (!d) return "until the month ends";
+  return isMonthEnd(d) && (monthOf === undefined || Number(d.slice(5, 7)) === monthOf) ? `until ${monthName(Number(d.slice(5, 7)))} ends` : `until ${onDayWords(d)}`;
+}
+
+/** What a day's figure is spread over: "the 30 days to December 29", or "the 9 days left" when the month's end is the later. */
+export function spreadWords(safe: { readonly daysLeft: number; readonly lastsUntil?: IsoDate | undefined; readonly monthDaysLeft?: number | undefined }): string {
+  const n = safe.daysLeft;
+  if (safe.lastsUntil && safe.monthDaysLeft !== undefined && n > safe.monthDaysLeft) return `the ${n} days to ${onDayWords(safe.lastsUntil)}`;
+  return `the ${n} ${n === 1 ? "day" : "days"} left`;
+}
+
+/** The Dashboard's label for what falls due after the month: "Due 1 to 27 December". Null with none. */
+export function aheadLabel(safe: Pick<SafeToSpend, "reservedAhead" | "lastsUntil">, asOf: IsoDate): string | null {
+  if (!(safe.reservedAhead > 0)) return null;
+  const from = addDays(lastOfMonth(Number(asOf.slice(0, 4)), Number(asOf.slice(5, 7))), 1);
+  const to = safe.lastsUntil;
+  if (to < from) return null;
+  const day = (d: IsoDate): number => Number(d.slice(8, 10));
+  const mon = (d: IsoDate): string => monthName(Number(d.slice(5, 7)));
+  if (from === to) return `Due ${day(from)} ${mon(from)}`;
+  if (from.slice(0, 7) === to.slice(0, 7)) return `Due ${day(from)} to ${day(to)} ${mon(to)}`;
+  return `Due ${day(from)} ${mon(from)} to ${day(to)} ${mon(to)}`;
+}
+
+/**
+ * What falls due after the month, each with its day: "Internet ₱1,200.00 on
+ * December 3, Groceries ₱2,000.00 to December 27". No brackets of its own,
+ * since it is said inside them.
+ */
+export function aheadWords(safe: Pick<SafeToSpend, "ahead">, money: (c: Centavos) => string): string {
+  return safe.ahead.map((a) => `${a.name} ${money(a.amount)} ${a.kind === "allocation" ? "to" : "on"} ${onDayWords(a.dueOn)}`).join(", ");
+}
 
 /** Today's figure and the rate after it, as `dayFigures` works them out. */
 export interface DayFigures {
@@ -283,8 +378,8 @@ export function dayFigures(safe: Centavos, spentToday: Centavos, daysLeft: numbe
 
 /**
  * The next seven days, today included, at the day figures: today's figure
- * and the rate from tomorrow. Never past the month's end, since the next
- * month's figures are not known yet. "Safe for this week" had no figure, and
+ * and the rate from tomorrow. Never past the days the money has to last
+ * (`lastsUntil`), which already hold what falls due in them. "Safe for this week" had no figure, and
  * the model, told never to multiply, invented one or left it out (6 October
  * 2026 back-read).
  */
@@ -316,7 +411,7 @@ export interface Yesterday {
 
 /**
  * Yesterday's figure, worked out again from the entries up to yesterday.
- * Null on the month's first day: yesterday was another month's money.
+ * Null only when yesterday had no figure.
  *
  * The owner, 15 October 2026: "I didn't spend yesterday, should it be 72?",
  * expecting yesterday's ₱36 on top of today's. The model said "today's
@@ -326,9 +421,13 @@ export interface Yesterday {
  */
 export function yesterdayOf(input: Parameters<typeof monthBrief>[0]): Yesterday | null {
   const { asOf } = input;
-  if (getDay(asOf) === 1) return null;
   const date = addDays(asOf, -1);
-  const then = monthBrief({ ...input, transactions: input.transactions.filter((t) => t.date <= date), asOf: date }).safe;
+  /*
+   * Across a month's end too: the money has to last 30 days either side of
+   * the 1st (2 December 2026), so the 31st's figure and the 1st's are the
+   * same pool of money and what the 31st left carries over.
+   */
+  const then = monthBrief({ ...input, transactions: input.transactions.filter((t) => t.date <= date), year: Number(date.slice(0, 4)), month: Number(date.slice(5, 7)), asOf: date }).safe;
   return then ? { date, share: then.todayShare, spent: then.spentToday, unspent: then.todayShare - then.spentToday } : null;
 }
 
@@ -368,7 +467,7 @@ export function carryWords(safe: SafeToSpend, yesterday: Yesterday | null, money
   const c = carryOver(safe, yesterday);
   if (!c) return [`Yesterday spent all of its ${money(yesterday.share)} share, so nothing carried over.`];
   const out = [
-    `Yesterday's share was ${money(yesterday.share)} and ${money(yesterday.spent)} of it was spent, so ${money(yesterday.unspent)} carried over. It is not added to today alone: it stays in what is safe and is spread over the ${safe.daysLeft} ${safe.daysLeft === 1 ? "day" : "days"} left, so today's share is ${money(safe.todayShare)} instead of ${money(c.todayHadItGone)}.`,
+    `Yesterday's share was ${money(yesterday.share)} and ${money(yesterday.spent)} of it was spent, so ${money(yesterday.unspent)} carried over. It is not added to today alone: it stays in what is safe and is spread over ${spreadWords(safe)}, so today's share is ${money(safe.todayShare)} instead of ${money(c.todayHadItGone)}.`,
   ];
   if (safe.daysLeft > 1 && safe.overToday > 0) {
     out.push(`Today already went ${money(safe.overToday)} past its share, so what carried over now goes to the days after: ${money(safe.perDayAfter)} a day from tomorrow.`);
@@ -430,6 +529,102 @@ export function safeAfter(safe: Pick<SafeToSpend, "safe" | "spentToday" | "daysL
   };
 }
 
+/**
+ * What falls due after the month ends and by `lastsUntil`, which today's
+ * money has to keep (2 December 2026).
+ *
+ * - Bills and subscriptions of each month the days reach, not yet paid
+ *   there, on the day they come round. One still unpaid from before is due
+ *   again on its day of that month: it is monthly, so this month's is held
+ *   this month and the next one there.
+ * - Debt payments falling due in those days (`debtsAhead`).
+ * - Plans counted in safe to spend, due in those days, less what a bill
+ *   there already holds for them.
+ * - Allocations of those months: a "day" pace holds its days that fall in
+ *   the window; any other its share of the month, by days. A plan inside one
+ *   is held once, as this month's are (A5).
+ */
+function dueAhead(input: {
+  readonly transactions: readonly Transaction[];
+  readonly reference: ReferenceLists;
+  readonly asOf: IsoDate;
+  readonly monthEnd: IsoDate;
+  readonly lastsUntil: IsoDate;
+  readonly debtsAhead: readonly DueDebt[];
+  readonly spendingWallets: ReadonlySet<string>;
+}): AheadDue[] {
+  const { transactions, reference, asOf, monthEnd, lastsUntil, debtsAhead, spendingWallets } = input;
+  const out: AheadDue[] = [];
+  if (lastsUntil <= monthEnd) return out;
+  const views = (reference.plans ?? []).map((p) => viewOf(p, { transactions, accounts: [], asOf }));
+  for (let from = addDays(monthEnd, 1); from <= lastsUntil; ) {
+    const y = Number(from.slice(0, 4));
+    const m = Number(from.slice(5, 7));
+    const ym = from.slice(0, 7);
+    const monthLast = lastOfMonth(y, m);
+    const last = monthLast < lastsUntil ? monthLast : lastsUntil;
+    const onDay = (d: IsoDate | undefined): IsoDate => {
+      if (!d) return from;
+      if (d >= from) return d;
+      return `${ym}-${String(Math.min(Number(d.slice(8, 10)), daysInMonth(y, m))).padStart(2, "0")}`;
+    };
+
+    const billHeld = new Map<string, Centavos>();
+    for (const b of monthBills(transactions, reference, y, m, asOf).bills) {
+      if (b.state === "paid") continue;
+      const dueOn = onDay(b.dueOn);
+      if (dueOn > last || b.amount <= 0) continue;
+      out.push({ kind: "bill", name: b.item, amount: b.amount, dueOn });
+      const key = b.item.trim().toLowerCase();
+      billHeld.set(key, (billHeld.get(key) ?? 0) + b.amount);
+    }
+
+    for (const d of debtsAhead) {
+      if (d.dueOn >= from && d.dueOn <= last) out.push({ kind: "debt", name: d.name, amount: d.amount, dueOn: d.dueOn });
+    }
+
+    const plans = views.filter(
+      (v) => v.plan.setAside && !v.plan.goalId && v.plan.due >= from && v.plan.due <= last && v.left > 0 && v.state !== "paid" && v.state !== "skipped" && v.state !== "removed",
+    );
+    const allocations =
+      linesIn(reference.allocations, ym).length > 0
+        ? monthAllocations(reference.allocations, transactions, ym, from, plans.map((v) => ({ id: v.plan.id, title: v.plan.title, item: v.plan.item, notes: v.plan.notes, left: v.left, counts: true })), spendingWallets)
+        : null;
+    for (const v of plans) {
+      if (allocations?.plansInside.has(v.plan.id)) continue;
+      // A plan for a bill holds only what the bill does not, so it is never held twice.
+      const key = v.plan.item.trim().toLowerCase();
+      const inBills = billHeld.get(key) ?? 0;
+      if (inBills > 0) billHeld.set(key, Math.max(0, inBills - v.left));
+      const left = Math.max(0, v.left - inBills);
+      if (left > 0) out.push({ kind: "plan", name: v.plan.title, amount: left, dueOn: v.plan.due });
+    }
+
+    if (allocations) {
+      const days = daysBetween(from, last) + 1;
+      const dim = daysInMonth(y, m);
+      for (const s of allocations.lines) {
+        if (s.twinOf) continue;
+        const inside = s.plansInside.reduce((t, p) => t + p.left, 0);
+        let share = 0;
+        if (!s.done) {
+          const left = Math.max(0, s.left);
+          if (s.line.per === "day" && s.line.each) {
+            const count = (s.days?.dates ?? []).filter((d) => d <= last).length;
+            share = Math.min(left, s.line.each * count);
+          } else {
+            share = Math.floor((left * days) / dim);
+          }
+        }
+        const amount = Math.max(share, inside);
+        if (amount > 0) out.push({ kind: "allocation", name: s.name, amount, dueOn: last });
+      }
+    }
+    from = addDays(monthLast, 1);
+  }
+  return out.sort((a, b) => a.dueOn.localeCompare(b.dueOn));
+}
+
 export function monthBrief(input: {
   readonly transactions: readonly Transaction[];
   readonly reference: ReferenceLists;
@@ -484,10 +679,19 @@ export function monthBrief(input: {
   const bills = monthBills(transactions, reference, year, month, asOf);
 
   const due: DueDebt[] = [];
+  // Debt payments due after the month ends, within the 30 days the money has to last (2 December 2026).
+  const lastsUntil = lastsUntilFor(asOf);
+  const debtsAhead: DueDebt[] = [];
   if (phase === "current") {
     for (const p of positionsOf(debts.filter((d) => !d.archived), transactions, asOf)) {
       const d = debtDue(p, transactions, asOf);
-      if (d.nextDue === undefined || d.daysToDue === undefined || d.nextDue > end) continue;
+      if (d.nextDue === undefined || d.daysToDue === undefined) continue;
+      if (d.nextDue > end) {
+        if (d.nextDue <= lastsUntil && p.debt.kind === "payable" && d.amountDue > 0) {
+          debtsAhead.push({ debtId: p.debt.id, name: p.debt.name, kind: p.debt.kind, amount: d.amountDue, dueOn: d.nextDue, daysToDue: d.daysToDue, basis: d.basis });
+        }
+        continue;
+      }
       due.push({
         debtId: p.debt.id,
         name: p.debt.name,
@@ -536,7 +740,11 @@ export function monthBrief(input: {
     const plansDue = plansOut.map((v) => ({ id: v.plan.id, title: v.plan.title, left: heldFor(v), due: v.plan.due })).filter((d) => d.left > 0);
     const reservedPlans = plansDue.reduce((s, d) => s + d.left, 0);
     const reservedAllocations = allocations?.held ?? 0;
-    const free = wallets - reservedBills - reservedDebt - reservedPlans - reservedAllocations;
+    // Next month's first days, which today's money has to keep until money comes in (2 December 2026).
+    const ahead = dueAhead({ transactions, reference, asOf, monthEnd: end, lastsUntil, debtsAhead, spendingWallets });
+    const reservedAhead = ahead.reduce((s, a) => s + a.amount, 0);
+    const free = wallets - reservedBills - reservedDebt - reservedPlans - reservedAllocations - reservedAhead;
+    const windowDays = daysBetween(asOf, lastsUntil) + 1;
     const budgetLeft = tracks.spending.budget > 0 ? tracks.spending.remaining : null;
     /*
      * The budget's day figure is after the allocations too: they are part of
@@ -547,7 +755,9 @@ export function monthBrief(input: {
      */
     const budgetFree = budgetLeft === null ? null : budgetLeft - reservedAllocations;
     const amount = Math.max(0, free);
-    const limitedBy = budgetFree !== null && budgetFree < amount ? "budget" : "wallets";
+    // The budget is this month's, so it is measured against this month's share of the 30 days.
+    const untilMonthEnd = Math.floor((amount * daysLeft) / windowDays);
+    const limitedBy = budgetFree !== null && budgetFree < untilMonthEnd ? "budget" : "wallets";
     const budgetPerDay = budgetFree === null ? null : daysLeft > 0 ? Math.floor(Math.max(0, budgetFree) / daysLeft) : 0;
 
     /*
@@ -564,7 +774,7 @@ export function monthBrief(input: {
     const allocLines = linesIn(reference.allocations, `${year}-${String(month).padStart(2, "0")}`);
     const plansCovered = plansCoveredToday(reference.plans ?? [], transactions, asOf, spendingWallets, (t) => lineFor(t, allocLines) !== null);
     const spentToday = Math.max(0, today.spending + today.fees - (allocations?.coveredToday ?? 0) - plansCovered);
-    const day = dayFigures(amount, spentToday, daysLeft);
+    const day = dayFigures(amount, spentToday, windowDays);
 
     const habits = learnPatterns(transactions, asOf)
       .filter((p) => p.isRecurring)
@@ -577,7 +787,12 @@ export function monthBrief(input: {
       .slice(0, HABITS);
 
     safe = {
-      daysLeft,
+      daysLeft: windowDays,
+      monthDaysLeft: daysLeft,
+      lastsUntil,
+      reservedAhead,
+      ahead,
+      untilMonthEnd,
       wallets,
       reservedBills,
       reservedDebt,
@@ -680,17 +895,35 @@ function notesFor(
     const still = (safe.reservedAllocations ?? 0) > 0 ? (plansWords ? "still to pay or set aside" : "set aside") : "still to pay";
     const stillDue = (safe.reservedAllocations ?? 0) > 0 ? (plansWords ? "still due or set aside" : "set aside") : "still due";
 
+    // Next month's first days, held back too (2 December 2026).
+    const ahead = safe.reservedAhead ?? 0;
+    const until = lastsWords(safe, month);
+    const thisMonthFree = safe.free + ahead;
+
     if (safe.wallets < 0) {
       // Said as what it is. "The ₱0.00 of bills still due is more than your wallets hold" was true and meant nothing.
       warn(`Your wallets are ${money(-safe.wallets)} below zero, so nothing is safe to spend until that is put right.`);
+    } else if (thisMonthFree < 0) {
+      warn(`The ${money(reserved)} of ${what} ${stillDue} this month is ${money(-thisMonthFree)} more than your wallets hold.`);
     } else if (safe.free < 0) {
-      warn(`The ${money(reserved)} of ${what} ${stillDue} this month is ${money(-safe.free)} more than your wallets hold.`);
+      warn(
+        `Your wallets cover what is ${stillDue} this month, but not the ${money(ahead)} that falls due after it, by ${safe.lastsUntil ? onDayWords(safe.lastsUntil) : "the 30th day"}: that is ${money(-safe.free)} more than they hold, so nothing is safe to spend until money comes in.`,
+      );
     } else {
+      const afterIt = ahead > 0 ? ` and the ${money(ahead)} that falls due after it` : "";
       out.push(
         reserved > 0
-          ? `Your wallets hold ${money(safe.wallets)}. Less the ${money(reserved)} of ${what} ${still}, ${money(safe.safe)} is safe to spend until ${name} ends.`
-          : `Your wallets hold ${money(safe.wallets)} and nothing is still due, so all of it is safe to spend until ${name} ends.`,
+          ? `Your wallets hold ${money(safe.wallets)}. Less the ${money(reserved)} of ${what} ${still}${afterIt}, ${money(safe.safe)} is safe to spend ${until}.`
+          : ahead > 0
+            ? `Your wallets hold ${money(safe.wallets)} and nothing more is due this month. Less the ${money(ahead)} that falls due after it, ${money(safe.safe)} is safe to spend ${until}.`
+            : `Your wallets hold ${money(safe.wallets)} and nothing is still due, so all of it is safe to spend ${until}.`,
       );
+      if (safe.monthDaysLeft !== undefined && safe.daysLeft > safe.monthDaysLeft) {
+        const m = safe.monthDaysLeft;
+        out.push(
+          `It has to last ${safe.daysLeft} days, not only the ${m} ${m === 1 ? "day" : "days"} left in ${name}: money still to come is counted once it is in your wallets. The ${safe.daysLeft} days move on a day at a time, so while nothing comes in, spending each day's figure leaves the next a little lower.`,
+        );
+      }
       if (safe.overToday > 0) {
         warn(`Today's share was ${money(safe.todayShare)} and ${money(safe.spentToday)} went out today, ${money(safe.overToday)} past it.`);
       }
@@ -758,26 +991,34 @@ function notesFor(
  * until money comes in.
  *
  * From this month's `free` (the wallets less what is still due this month,
- * negative when they cannot cover it, so a shortfall carries), as if nothing
- * more is spent this month and nothing comes in. A debt payment already late
- * is this month's, so only payments falling due on or after the 1st count.
+ * negative when they cannot cover it, so a shortfall carries), as if each
+ * day until then keeps to today's figure and nothing comes in (2 December
+ * 2026: today's figure already holds back next month's first days, so
+ * saying "as if nothing more is spent" overstated what the 1st starts at).
+ * A debt payment already late is this month's, so only payments falling due
+ * on or after the 1st count. The new month's figure has to last 30 days
+ * too, so what falls due after it ends is held back as well (`beyond`).
  */
 export interface NextMonthStart {
   readonly year: number;
   readonly month: number;
   readonly first: IsoDate;
   readonly days: number;
-  /** What carries over: this month's `free`, the wallets less what is still due this month. */
+  /** What carries over: the wallets less what is still due this month, and less `keeping`. */
   readonly carried: Centavos;
+  /** What the days left this month spend if each keeps to today's figure. */
+  readonly keeping: Centavos;
   readonly reservedBills: Centavos;
   readonly reservedDebt: Centavos;
   /** The month's plans counted in safe to spend (docs/16-PLANNER.md, P5). */
   readonly reservedPlans: Centavos;
   /** The month's allocations, whole: nothing is spent of them yet (docs/17-ALLOCATIONS.md, A5). */
   readonly reservedAllocations: Centavos;
+  /** What falls due after that month ends, within the 30 days its figure has to last. */
+  readonly beyond: Centavos;
   /** Never below zero. */
   readonly safe: Centavos;
-  /** A day, over every day of the month. */
+  /** A day, over the days its figure has to last (`days`). */
   readonly perDay: Centavos;
 }
 
@@ -789,13 +1030,17 @@ export function nextMonthStart(
     readonly debts: readonly Debt[];
     readonly asOf: IsoDate;
   },
-  now: Pick<SafeToSpend, "free">,
+  now: Pick<SafeToSpend, "free" | "safe" | "perDay" | "perDayAfter"> & { readonly reservedAhead?: Centavos | undefined; readonly monthDaysLeft?: number | undefined },
 ): NextMonthStart {
   const at = Number(input.asOf.slice(0, 4)) * 12 + Number(input.asOf.slice(5, 7));
   const year = Math.floor(at / 12);
   const month = (at % 12) + 1;
   const first = firstOfMonth(year, month);
-  const days = daysInMonth(year, month);
+  const days = daysBetween(first, lastsUntilFor(first)) + 1;
+  const left = now.monthDaysLeft ?? 0;
+  const keeping = left > 0 ? Math.min(Math.max(0, now.safe), now.perDay + now.perDayAfter * (left - 1)) : 0;
+  // This month's money only: next month's first days are worked out below, as that month holds them.
+  const carried = now.free + (now.reservedAhead ?? 0) - keeping;
   const brief = monthBrief({ ...input, year, month, asOf: first });
   const reservedBills = brief.bills.bills.filter(isOpenBill).reduce((s, b) => s + b.amount, 0);
   const reservedDebt = brief.debts.filter((d) => d.kind === "payable" && d.dueOn >= first).reduce((s, d) => s + d.amount, 0);
@@ -810,6 +1055,7 @@ export function nextMonthStart(
       : null;
   const reservedPlans = nextPlans.filter((v) => !nextAllocations?.plansInside.has(v.plan.id)).reduce((s, v) => s + v.left, 0);
   const reservedAllocations = nextAllocations?.held ?? 0;
-  const safe = Math.max(0, now.free - reservedBills - reservedDebt - reservedPlans - reservedAllocations);
-  return { year, month, first, days, carried: now.free, reservedBills, reservedDebt, reservedPlans, reservedAllocations, safe, perDay: Math.floor(safe / days) };
+  const beyond = brief.safe?.reservedAhead ?? 0;
+  const safe = Math.max(0, carried - reservedBills - reservedDebt - reservedPlans - reservedAllocations - beyond);
+  return { year, month, first, days, carried, keeping, reservedBills, reservedDebt, reservedPlans, reservedAllocations, beyond, safe, perDay: Math.floor(safe / days) };
 }

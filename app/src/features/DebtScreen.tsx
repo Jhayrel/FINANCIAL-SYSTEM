@@ -56,6 +56,8 @@ import {
 import {
   creditRoom,
   LIMIT_COUNTS_LABEL,
+  limitCountsHint,
+  limitHintWords,
   limitOn,
   limitSteps,
   takesLimit,
@@ -169,8 +171,14 @@ export function DebtScreen({
 
   // Room left under each line's limit, for the lines whose lender sets one.
   const rooms = live
-    .map((d) => ({ name: d.name, room: creditRoom(d, transactions, asOf) }))
-    .filter((r): r is { name: string; room: CreditRoom } => r.room !== null);
+    .map((d) => ({ name: d.name, room: creditRoom(d, transactions, asOf), debt: d }))
+    .filter((r): r is { name: string; room: CreditRoom; debt: Debt } => r.room !== null);
+  // Past it only by fees after the lender let a borrowing through: "check the limit", as on its card (2 December 2026).
+  const checkLimit = (r: { room: CreditRoom; debt: Debt }): boolean => {
+    if (r.room.state === "ok") return false;
+    const hint = limitCountsHint(r.debt, transactions, asOf);
+    return hint !== null && (hint.byBorrowed.state === "ok" || hint.byBorrowed.state === "near");
+  };
   const roomLeft = rooms.reduce((s, r) => s + r.room.available, 0);
   const roomLimit = rooms.reduce((s, r) => s + r.room.limit, 0);
   const full = rooms.filter((r) => r.room.state === "reached" || r.room.state === "over");
@@ -265,7 +273,13 @@ export function DebtScreen({
           <Figure
             label="Left to borrow"
             value={roomLeft}
-            caption={full.length > 0 ? `${full.map((r) => r.name).join(", ")}: limit ${full.some((r) => r.room.state === "over") ? "passed" : "reached"}` : `of ${formatMoney(roomLimit)} in limits`}
+            caption={
+              full.length > 0
+                ? full.every(checkLimit)
+                  ? `${full.map((r) => r.name).join(", ")}: check the limit`
+                  : `${full.filter((r) => !checkLimit(r)).map((r) => r.name).join(", ")}: limit ${full.some((r) => r.room.state === "over" && !checkLimit(r)) ? "passed" : "reached"}`
+                : `of ${formatMoney(roomLimit)} in limits`
+            }
             captionTone={full.length > 0 ? "var(--warn)" : undefined}
           />
         )}
@@ -551,6 +565,9 @@ function DebtCard({
   const through = form === "pass-through";
   const settled = position.outstanding <= 0;
   const room = through ? null : creditRoom(debt, transactions, asOf);
+  // Past the limit only by fees, after the lender let a borrowing through: the setting is said, not the line (2 December 2026).
+  const limitHint = room && room.state !== "ok" ? limitCountsHint(debt, transactions, asOf) : null;
+  const hinted = limitHint !== null && (limitHint.byBorrowed.state === "ok" || limitHint.byBorrowed.state === "near");
   const canLimit = takesLimit(debt);
   const schedule = form === "term-loan" ? loanSchedule(position, asOf) : null;
   const pace = debtPace(position, transactions, asOf);
@@ -620,7 +637,10 @@ function DebtCard({
      * owner, 27 September 2026, "you reach your credit limit and the
      * deadline is nearing".
      */
-    if (room && (room.state === "reached" || room.state === "over")) {
+    if (limitHint && hinted) {
+      const when = due.nextDue ? ` ${formatMoney(due.amountDue || position.outstanding)} is due ${formatMedium(due.nextDue)} (${whenWords(due.daysToDue).toLowerCase()}).` : "";
+      notes.unshift({ key: "limit", text: `${limitHintWords(limitHint, debt.counterparty.trim() || debt.name, debt.name)}${when}`, warn: true });
+    } else if (room && (room.state === "reached" || room.state === "over")) {
       const when = due.nextDue ? ` ${formatMoney(due.amountDue || position.outstanding)} is due ${formatMedium(due.nextDue)} (${whenWords(due.daysToDue).toLowerCase()}).` : "";
       notes.unshift({
         key: "limit",
@@ -668,8 +688,8 @@ function DebtCard({
       action={
         <span className="fms-debtpills">
           {room && room.state !== "ok" && (
-            <StatusPill status={room.state === "over" ? "over" : "warn"}>
-              {room.state === "over" ? "Past the limit" : room.state === "reached" ? "Limit reached" : "Near the limit"}
+            <StatusPill status={room.state === "over" && !hinted ? "over" : "warn"}>
+              {hinted ? "Check the limit" : room.state === "over" ? "Past the limit" : room.state === "reached" ? "Limit reached" : "Near the limit"}
             </StatusPill>
           )}
           <StatusPill status={state.status}>{state.words}</StatusPill>

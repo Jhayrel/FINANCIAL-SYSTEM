@@ -15,7 +15,7 @@ import { namesWindow, percentOf, windowOf } from "./charts";
 import { costByKind } from "./kinds";
 import type { Debt, NetWorth } from "./debt";
 import { addDays, formatMedium } from "./dates";
-import type { MonthBrief } from "./monthPlan";
+import { lastsWords, type MonthBrief } from "./monthPlan";
 import type { Centavos } from "./money";
 import { costOf, incomeOf } from "./totals";
 import type { IsoDate, Transaction } from "./types";
@@ -154,7 +154,7 @@ export function quickAnswer(ask: QuickAsk, f: QuickFacts, money: (c: Centavos) =
       `**Your spending wallets hold ${money(spending)}.**`,
       ...wallets.map((x) => `- ${x.name}: ${money(x.holds)}`),
       f.savings.length > 0 ? `Savings, apart from them: ${money(saved)} (${f.savings.map((x) => `${x.name} ${money(x.holds)}`).join(", ")}).` : "",
-      safe !== null ? `Safe to spend until ${name.split(" ")[0]} ends is ${money(safe)}, after the bills, debt payments and plans still to pay.` : "",
+      safe !== null && brief.safe ? `Safe to spend ${lastsWords(brief.safe, brief.month)} is ${money(safe)}, after the bills, debt payments and plans still to pay.` : "",
     ]
       .filter(Boolean)
       .join("\n");
@@ -255,7 +255,7 @@ export function quickAnswer(ask: QuickAsk, f: QuickFacts, money: (c: Centavos) =
       `- Bills and subscriptions: ${money(t.billsSubs.spent)} of ${money(t.billsSubs.budget)}, ${t.billsSubs.remaining < 0 ? `${money(-t.billsSubs.remaining)} over` : `${money(t.billsSubs.remaining)} left`}`,
     ];
     // The budget is the plan; the money decides what can be spent (`safeAsk.ts`).
-    if (brief.safe && left > 0 && brief.safe.safe < t.spending.remaining) lines.push(`Your wallets cover less than that: safe to spend until the month ends is ${money(Math.max(0, brief.safe.safe))}.`);
+    if (brief.safe && left > 0 && brief.safe.safe < t.spending.remaining) lines.push(`Your wallets cover less than that: safe to spend ${lastsWords(brief.safe, brief.month)} is ${money(Math.max(0, brief.safe.safe))}.`);
     return lines.join("\n");
   }
   if (ask.kind === "savings") {

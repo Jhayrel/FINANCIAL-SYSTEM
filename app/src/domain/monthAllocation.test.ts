@@ -167,7 +167,8 @@ describe("safe to spend and the daily figures (A5)", () => {
     const none = brief(ref([]), ledger, asOf, budgets).safe!;
     const before = brief(ref([gas]), ledger, asOf, budgets).safe!;
     // ₱900.00 of gas still held: the budget's day figure is after it.
-    expect(before.budgetPerDay).toBe(Math.floor(Math.max(0, (none.budgetLeft ?? 0) - 90_000) / before.daysLeft));
+    // Over the month's days left: the budget is the month's (2 December 2026).
+    expect(before.budgetPerDay).toBe(Math.floor(Math.max(0, (none.budgetLeft ?? 0) - 90_000) / before.monthDaysLeft));
     const after = brief(ref([gas]), [...ledger, spend(asOf, "Gas", 30_000)], asOf, budgets).safe!;
     expect(after.budgetPerDay).toBe(before.budgetPerDay);
     // Past the allocation, the extra lowers it.

@@ -323,7 +323,8 @@ describe("any window, and what if", () => {
   it("says what is left after a purchase that has not happened", () => {
     const text = build("what if I buy a 25k phone?", { transactions: days }).text;
     expect(text).toContain("## What if PHP 25,000.00 is spent now");
-    expect(text).toMatch(/Safe to spend until August ends: PHP [\d,.-]+ before/);
+    // The money has to last 30 days from August 31, to September 29 (2 December 2026).
+    expect(text).toMatch(/Safe to spend until September 29: PHP [\d,.-]+ before/);
     // Net worth is never money to spend, so a what if does not quote it.
     expect(text).not.toContain("Net worth after debt: PHP 0.00 before");
   });
@@ -335,7 +336,7 @@ describe("any window, and what if", () => {
   it("works in centavos, so the figures after are the figures before less the purchase", () => {
     // Nothing is safe in this ledger, so all of the phone is more than is safe.
     const text = build("what if I buy a 25k phone?", { transactions: days }).text;
-    expect(text).toContain("Safe to spend until August ends: PHP 0.00 before; PHP 25,000.00 is PHP 25,000.00 more than that, and the spending wallets do not hold it.");
+    expect(text).toContain("Safe to spend until September 29: PHP 0.00 before; PHP 25,000.00 is PHP 25,000.00 more than that, and the spending wallets do not hold it.");
   });
 
   /*

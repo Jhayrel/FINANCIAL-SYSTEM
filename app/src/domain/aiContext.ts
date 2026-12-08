@@ -39,12 +39,12 @@ import { totalSavingsBalance, totalWalletBalance, walletBalance } from "./balanc
 import { assessMonthFor } from "./budget";
 import { billStatuses, overdue, STOPPED_AFTER_DAYS, upcoming } from "./bills";
 import { debtDue, incomeQuality, netWorth, positionsOf, unpaidCharges, type Debt } from "./debt";
-import { creditRoom, limitSteps } from "./creditLimit";
+import { creditRoom, limitCountsHint, limitHintWords, limitSteps } from "./creditLimit";
 import { addDays, dayInWords, daysBetween, daysInMonth, getMonth, getYear, localDay, monthName } from "./dates";
 import { financeAlerts, burnRate, daysLeft, dailyAllowance, PACE_FROM_DAY } from "./alerts";
 import { costOf, incomeOf, spendingRanking, monthTotals } from "./totals";
 import { formatMoney, toCentavos, toPesos } from "./money";
-import { carryWords, ifNothingMoreToday, isOpenBill, monthBrief, nextMonthStart, weekAhead, yesterdayOf } from "./monthPlan";
+import { carryWords, ifNothingMoreToday, isOpenBill, lastsWords, monthBrief, nextMonthStart, onDayWords, weekAhead, yesterdayOf } from "./monthPlan";
 import { borrowedMoney, lenderNames } from "./borrowed";
 import { paceWords, spanWords } from "./monthAllocation";
 import type { Account } from "./accounts";
@@ -179,6 +179,8 @@ export interface AiContext {
     readonly leftToBorrow?: number | null;
     readonly limitState?: string | null;
     readonly limitCounts?: string | null;
+    /** Past the limit only by fees after the lender let a borrowing through: the setting is likely wrong (`limitCountsHint`). */
+    readonly limitNote?: string;
     readonly limitHistory?: readonly { readonly from: string; readonly limit: number }[];
     /** Of what is owed, the fees the lender already added: a payment clears them, never as new interest. */
     readonly feesInBalance?: number | null;
@@ -279,13 +281,20 @@ export interface AiContext {
     readonly spentToday: number;
     readonly overToday: number;
     readonly perDayAfter: number;
+    /** The days safe to spend has to last, today included: 30, or the month's days left when more (2 December 2026). */
     readonly daysLeft: number;
+    /** The last of those days, and the month's own days left. */
+    readonly lastsUntil?: string;
+    readonly monthDaysLeft?: number;
+    /** What falls due after the month ends and by `lastsUntil`, already out of `safe`, and each. */
+    readonly aheadDue?: number;
+    readonly ahead?: readonly { readonly name: string; readonly kind: string; readonly amount: number; readonly on: string }[];
     readonly budgetLeft: number | null;
     readonly budgetPerDay: number | null;
     /** What yesterday's unspent share did, in sentences (`carryWords`). */
     readonly carry: readonly string[];
     /** What it starts at on the 1st of next month, from the money there now (`nextMonthStart`). */
-    readonly next?: { readonly month: string; readonly days: number; readonly carried: number; readonly bills: number; readonly debt: number; readonly plans?: number; readonly allocations?: number; readonly safe: number; readonly perDay: number } | undefined;
+    readonly next?: { readonly month: string; readonly days: number; readonly carried: number; readonly bills: number; readonly debt: number; readonly plans?: number; readonly allocations?: number; readonly beyond?: number; readonly safe: number; readonly perDay: number } | undefined;
   } | null;
 }
 
@@ -496,6 +505,11 @@ export function buildContext(input: ContextInput): AiContext {
         leftToBorrow: room ? pesos(room.available) : null,
         limitState: room ? { ok: "room left", near: "close to the limit", reached: "limit reached", over: "past the limit" }[room.state] : null,
         limitCounts: room ? (room.counts === "borrowed" ? "only what was borrowed counts" : "everything owed counts, fees too") : null,
+        // Past it only by fees, after the lender let a borrowing through: the setting is likely wrong (2 December 2026).
+        ...(() => {
+          const hint = room && room.state !== "ok" ? limitCountsHint(p.debt, transactions, asOf) : null;
+          return hint && (hint.byBorrowed.state === "ok" || hint.byBorrowed.state === "near") ? { limitNote: limitHintWords(hint, p.debt.counterparty.trim() || p.debt.name, p.debt.name).replace(/₱/g, "PHP ") } : {};
+        })(),
         limitHistory: limitSteps(p.debt).map((st) => ({ from: st.from, limit: pesos(st.amount) })),
         feesInBalance: fees > 0 ? pesos(fees) : null,
         borrowedInBalance: fees > 0 ? pesos(p.outstanding - fees) : null,
@@ -610,12 +624,15 @@ export function buildContext(input: ContextInput): AiContext {
         overToday: pesos(safe.overToday),
         perDayAfter: pesos(safe.perDayAfter),
         daysLeft: safe.daysLeft,
+        lastsUntil: safe.lastsUntil,
+        monthDaysLeft: safe.monthDaysLeft,
+        ...(safe.reservedAhead > 0 ? { aheadDue: pesos(safe.reservedAhead), ahead: safe.ahead.map((a) => ({ name: a.name, kind: a.kind, amount: pesos(a.amount), on: a.dueOn })) } : {}),
         budgetLeft: safe.budgetLeft === null ? null : pesos(safe.budgetLeft),
         budgetPerDay: safe.budgetPerDay === null ? null : pesos(safe.budgetPerDay),
         carry: carryWords(safe, yesterdayOf({ transactions, reference, budgets, debts: credits, year, month, asOf }), (c) => formatMoney(c).replace("₱", "PHP ")),
         next: (() => {
           const n = nextMonthStart({ transactions, reference, budgets, debts: credits, asOf }, safe);
-          return { month: `${monthName(n.month)} ${n.year}`, days: n.days, carried: pesos(n.carried), bills: pesos(n.reservedBills), debt: pesos(n.reservedDebt), plans: pesos(n.reservedPlans), allocations: pesos(n.reservedAllocations), safe: pesos(n.safe), perDay: pesos(n.perDay) };
+          return { month: `${monthName(n.month)} ${n.year}`, days: n.days, carried: pesos(n.carried), bills: pesos(n.reservedBills), debt: pesos(n.reservedDebt), plans: pesos(n.reservedPlans), allocations: pesos(n.reservedAllocations), ...(n.beyond > 0 ? { beyond: pesos(n.beyond) } : {}), safe: pesos(n.safe), perDay: pesos(n.perDay) };
         })(),
       };
     })(),
@@ -757,6 +774,9 @@ export function contextToText(c: AiContext): string {
   const safe = c.safe;
   if (safe) {
     const until = c.month.name.split(" ")[0] ?? "the month";
+    // "until November ends", or "until December 27" when the 30 days reach past the month (2 December 2026).
+    const lasts = lastsWords({ lastsUntil: safe.lastsUntil ?? null }, Number(c.asOf.slice(5, 7)));
+    const aheadSaid = (safe.aheadDue ?? 0) > 0 ? `, and what falls due after ${until} ends, by ${safe.lastsUntil ? onDayWords(safe.lastsUntil) : "the 30th day"}, ${php(safe.aheadDue ?? 0)} (${(safe.ahead ?? []).map((a) => `${a.name} ${php(a.amount)} on ${a.on}`).join(", ")})` : "";
     const due = safe.due.length > 0 ? ` (${safe.due.map((d) => `${d.name} ${php(d.amount)}`).join(", ")})` : "";
     lines.push("");
     lines.push("## Safe to spend, the Dashboard's figure");
@@ -764,8 +784,13 @@ export function contextToText(c: AiContext): string {
       `Spending wallets ${php(safe.wallets)}, less bills and subscriptions still to pay ${php(safe.billsDue)}${due}${safe.debtDue > 0 ? `, debt payments due ${php(safe.debtDue)}` : ""}${(safe.plansDue ?? 0) > 0 ? ` and planned spending set aside ${php(safe.plansDue ?? 0)} (${(safe.plans ?? []).map((p) => `${p.name} ${php(p.left)} by ${p.on}`).join(", ")}, from the Planner)` : ""}${
         // What the allocations still hold: without it the sentence did not add up (the wallets less the bills was not the figure it gave), 9 November 2026.
         (safe.allocationsHeld ?? 0) > 0 ? `${safe.debtDue > 0 || (safe.plansDue ?? 0) > 0 ? "," : ""} and what the allocations still hold ${php(safe.allocationsHeld ?? 0)}` : ""
-      }: ${php(safe.safe)} is safe to spend until ${until} ends.`,
+      }${aheadSaid}: ${php(safe.safe)} is safe to spend ${lasts}.`,
     );
+    if (safe.monthDaysLeft !== undefined && safe.daysLeft > safe.monthDaysLeft && safe.lastsUntil) {
+      lines.push(
+        `It has to last ${safe.daysLeft} days, to ${safe.lastsUntil}, not only the ${safe.monthDaysLeft} left in ${until}: next month's first days are covered even if nothing comes in, and the days move on one at a time, so while nothing comes in each day's figure is a little lower than the one before. Income is counted once it is in the wallets, never before; if money is expected, say what it would change, never count it.`,
+      );
+    }
     /*
      * The allocations themselves: what each holds, and the rule that spending
      * inside one moves none of the day figures (docs/17-ALLOCATIONS.md, A5).
@@ -792,7 +817,7 @@ export function contextToText(c: AiContext): string {
        * wallets less the bills, which is the month's figure (backup of 7
        * October 2026, twice). In centavos, then back to pesos.
        */
-      `Safe to spend today: ${php(safe.today)}: today's share ${php(safe.todayShare)} (${php(pesos(Math.max(0, toCentavos(safe.safe)) + toCentavos(safe.spentToday)))}, safe to ${until}'s end plus spent today, over ${safe.daysLeft} days) less ${php(safe.spentToday)} spent today${safe.overToday > 0 ? `, ${php(safe.overToday)} past it` : ""}.${safe.daysLeft > 1 ? ` From tomorrow, ${dayInWords(addDays(c.asOf, 1))}: ${php(safe.perDayAfter)} a day for ${safe.daysLeft - 1} days (${php(pesos(ifNothingMoreToday({ safe: toCentavos(safe.safe), daysLeft: safe.daysLeft })))} if nothing more is spent today: unspent money carries over).` : ""}`,
+      `Safe to spend today: ${php(safe.today)}: today's share ${php(safe.todayShare)} (${php(pesos(Math.max(0, toCentavos(safe.safe)) + toCentavos(safe.spentToday)))}, safe ${lasts} plus spent today, over ${safe.daysLeft} days) less ${php(safe.spentToday)} spent today${safe.overToday > 0 ? `, ${php(safe.overToday)} past it` : ""}.${safe.daysLeft > 1 ? ` From tomorrow, ${dayInWords(addDays(c.asOf, 1))}: ${php(safe.perDayAfter)} a day for ${safe.daysLeft - 1} days (${php(pesos(ifNothingMoreToday({ safe: toCentavos(safe.safe), daysLeft: safe.daysLeft })))} if nothing more is spent today: unspent money carries over).` : ""}`,
       ...(safe.carry ?? []),
     );
     {
@@ -803,7 +828,7 @@ export function contextToText(c: AiContext): string {
     if (safe.next) {
       const n = safe.next;
       lines.push(
-        `When ${n.month} starts nothing resets: what is not spent is still in the wallets. On its 1st, if nothing more is spent and nothing comes in: ${php(n.carried)} carries over (the wallets less what is still due${(safe.allocationsHeld ?? 0) > 0 ? " or set aside" : ""} in ${until}), less ${n.month.split(" ")[0]}'s bills and subscriptions ${php(n.bills)}${n.debt > 0 ? `, debt payments ${php(n.debt)}` : ""}${(n.plans ?? 0) > 0 ? ` and planned spending ${php(n.plans ?? 0)}` : ""}${(n.allocations ?? 0) > 0 ? ` and its allocations ${php(n.allocations ?? 0)}` : ""}, leaves ${php(n.safe)}: ${php(n.perDay)} a day over ${n.days} days. Money that comes in before then raises it.`,
+        `When ${n.month} starts nothing resets: what is not spent is still in the wallets. On its 1st, if each day until then keeps to today's figure and nothing comes in: ${php(n.carried)} carries over (the wallets less what is still due${(safe.allocationsHeld ?? 0) > 0 ? " or set aside" : ""} in ${until}, and less what those days spend), less ${n.month.split(" ")[0]}'s bills and subscriptions ${php(n.bills)}${n.debt > 0 ? `, debt payments ${php(n.debt)}` : ""}${(n.plans ?? 0) > 0 ? ` and planned spending ${php(n.plans ?? 0)}` : ""}${(n.allocations ?? 0) > 0 ? ` and its allocations ${php(n.allocations ?? 0)}` : ""}${(n.beyond ?? 0) > 0 ? ` and what falls due after it, within its 30 days, ${php(n.beyond ?? 0)}` : ""}, leaves ${php(n.safe)}: ${php(n.perDay)} a day over ${n.days} days. Money that comes in before then raises it.`,
       );
     }
     if (safe.budgetLeft !== null) {
@@ -907,7 +932,7 @@ export function contextToText(c: AiContext): string {
           ? ""
           : `. Credit limit ${php(d.limit)} (${d.limitCounts}): ${php(d.used ?? 0)} used, ${php(d.leftToBorrow ?? 0)} left to borrow, ${d.limitState}${
               (d.limitHistory ?? []).length > 1 ? `. Limit over time: ${(d.limitHistory ?? []).map((h) => `${php(h.limit)} from ${h.from}`).join(", ")}` : ""
-            }`;
+            }${d.limitNote ? `. ${d.limitNote.replace(/\.$/, "")}` : ""}`;
       const fees = d.feesInBalance
         ? ` (${php(d.borrowedInBalance ?? 0)} borrowed and ${php(d.feesInBalance)} of interest and fees the lender already added; paying ${php(d.outstanding)} clears both, and the interest and fees are already counted, so none of it is new interest)`
         : "";

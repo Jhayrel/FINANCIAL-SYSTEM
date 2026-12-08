@@ -14,7 +14,7 @@
  */
 import { addDays, formatMedium } from "./dates";
 import { formatMoney, withoutYears, type Centavos } from "./money";
-import { dayFigures } from "./monthPlan";
+import { dayFigures, lastsWords } from "./monthPlan";
 import type { AllocationStatus, MonthAllocations } from "./monthAllocation";
 import type { IsoDate } from "./types";
 
@@ -93,15 +93,21 @@ export interface SafeNow {
   readonly spentToday: Centavos;
   readonly daysLeft: number;
   readonly wallets: Centavos;
+  /** The last day the money has to last to, and the month's own days left (2 December 2026). */
+  readonly lastsUntil?: IsoDate | undefined;
+  readonly monthDaysLeft?: number | undefined;
 }
 
 const until = (monthName: string): string => monthName.split(" ")[0] ?? "the month";
+
+/** "until November ends", or "until December 27" when the 30 days reach past the month. */
+const lasts = (s: SafeNow, monthName: string): string => (s.lastsUntil ? lastsWords(s) : `until ${until(monthName)} ends`);
 
 /** Money coming in: what is safe, today and from tomorrow, with it. The budget is not changed by it. */
 export function incomeIfWords(amount: Centavos, s: SafeNow, monthName: string): string {
   const next = dayFigures(s.safe + amount, s.spentToday, s.daysLeft);
   return [
-    `If ${money(amount)} comes in today, safe to spend goes from ${money(Math.max(0, s.safe))} to ${money(Math.max(0, s.safe) + amount)} until ${until(monthName)} ends: ${money(next.perDay)} today instead of ${money(s.perDay)}${s.daysLeft > 1 ? `, and ${money(next.perDayAfter)} a day from tomorrow` : ""}.`,
+    `If ${money(amount)} comes in today, safe to spend goes from ${money(Math.max(0, s.safe))} to ${money(Math.max(0, s.safe) + amount)} ${lasts(s, monthName)}: ${money(next.perDay)} today instead of ${money(s.perDay)}${s.daysLeft > 1 ? `, and ${money(next.perDayAfter)} a day from tomorrow` : ""}.`,
     "Nothing changes until it is in: these are the figures once it is added as income. The bills, plans and allocations still to pay are set aside first, so they are already taken off.",
     "It does not raise the budget by itself. To do that, say \"add the money that came in to my budget\".",
   ].join(" ");
@@ -110,7 +116,9 @@ export function incomeIfWords(amount: Centavos, s: SafeNow, monthName: string): 
 /** No spending for some days from today: the same money over fewer days after them. */
 export function noSpendWords(days: number, s: SafeNow, asOf: IsoDate, monthName: string): string {
   if (days >= s.daysLeft) {
-    return `Spend nothing until ${until(monthName)} ends and the ${money(Math.max(0, s.safe))} safe to spend now is still there on the 1st, carried over into next month.`;
+    return s.monthDaysLeft !== undefined && s.daysLeft > s.monthDaysLeft
+      ? `Spend nothing ${lasts(s, monthName)} and the ${money(Math.max(0, s.safe))} safe to spend now is all still there, after what falls due by then.`
+      : `Spend nothing until ${until(monthName)} ends and the ${money(Math.max(0, s.safe))} safe to spend now is still there on the 1st, carried over into next month.`;
   }
   const from = addDays(asOf, days);
   const rest = s.daysLeft - days;

@@ -11,13 +11,20 @@
  * Nothing here saves anything: a change makes the card again, and the card
  * is pressed as before.
  */
-import { MONTH_NAMES } from "./dates";
+import { lastOfMonth, MONTH_NAMES } from "./dates";
+import { onDayWords } from "./monthPlan";
 import { formatMoney, type Centavos } from "./money";
 import { dueFor, NO_DATE, planKinds, whenOf, type DueKind, type PlanInput } from "./planner";
 import { NO_DAY, sumIn, whenFor } from "./plannerAsk";
 import type { IsoDate, ReferenceLists } from "./types";
 
 /** "What do you think?", "is it okay?", "any advice before I add it?": an opinion on the plan on the card. */
+/** "until the month ends", or "until December 27" while safe to spend reaches into next month. */
+function freeUntil(f: Pick<PlanOpinionFacts, "asOf" | "lastsUntil">): string {
+  const end = lastOfMonth(Number(f.asOf.slice(0, 4)), Number(f.asOf.slice(5, 7)));
+  return f.lastsUntil && f.lastsUntil > end ? `until ${onDayWords(f.lastsUntil)}` : "until the month ends";
+}
+
 export function asksPlanOpinion(text: string): boolean {
   const t = text.trim();
   if (!t || t.split(/\s+/).length > 20) return false;
@@ -184,14 +191,21 @@ export interface PlanOpinionFacts {
    * far ahead, or no income to go by.
    */
   readonly month: { readonly name: string; readonly usual: Centavos; readonly others: Centavos; readonly income: Centavos } | null;
-  /** Safe to spend until this month ends: the spending wallets less what is still due. */
+  /**
+   * Safe to spend, the Dashboard's figure: the spending wallets less what is
+   * still due until `lastsUntil` (30 days, or the month's end when later).
+   */
   readonly freeNow: Centavos | null;
+  /** The last day safe to spend has to last to (2 December 2026). Absent: the month's end. */
+  readonly lastsUntil?: IsoDate | null | undefined;
   /** What the savings accounts hold. */
   readonly savings: Centavos;
   /**
    * What is free now and carries into next month if nothing more is spent:
-   * safe to spend until this month ends. For a plan next month, the money
-   * that can close a gap the month cannot cover on its own.
+   * the wallets less what is still due this month only. Next month's dues are
+   * in its usual month already, so they are not taken off here too. For a
+   * plan next month, the money that can close a gap the month cannot cover
+   * on its own.
    */
   readonly carry?: Centavos | null | undefined;
   /** Said not to touch the savings ("without touching my savings"): left out of every way to pay. */
@@ -276,7 +290,7 @@ export function planOpinion(
     }
   }
   if (thisMonth && f.freeNow !== null) {
-    lines.push(`- ${late ? "Its day has passed, so it is overdue" : "It is due this month"}. Safe to spend until the month ends is ${formatMoney(Math.max(0, f.freeNow))}${f.freeNow < amount ? `, ${formatMoney(amount - Math.max(0, f.freeNow))} less than this` : ""}.`);
+    lines.push(`- ${late ? "Its day has passed, so it is overdue" : "It is due this month"}. Safe to spend ${freeUntil(f)} is ${formatMoney(Math.max(0, f.freeNow))}${f.freeNow < amount ? `, ${formatMoney(amount - Math.max(0, f.freeNow))} less than this` : ""}.`);
   } else if (months >= 2) {
     // "By December" a year and more away is December of that year, said so.
     lines.push(`- To have it ready by ${monthName}${plan.due.slice(0, 4) !== f.asOf.slice(0, 4) ? ` ${plan.due.slice(0, 4)}` : ""}, set aside about ${formatMoney(perMonth)} a month for the next ${months} months.`);
@@ -391,7 +405,7 @@ export function wishOpinion(plan: PlanInput, f: PlanOpinionFacts, hint = "", opt
     );
   }
   const free = f.freeNow === null ? null : Math.max(0, f.freeNow);
-  if (thisMonth && free !== null) lines.push(`- Safe to spend until the month ends is ${formatMoney(free)}.`);
+  if (thisMonth && free !== null) lines.push(`- Safe to spend ${freeUntil(f)} is ${formatMoney(free)}.`);
   if (f.savings > 0) lines.push(`- Your savings hold ${formatMoney(f.savings)}.`);
   if (hint) lines.push(`- ${hint}`);
   lines.push(plan.need ? '- It reads as a need; say "it\'s a want" if it is not.' : "- It is a want, so it can wait for a month that has room.");

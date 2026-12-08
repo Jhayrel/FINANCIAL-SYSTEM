@@ -16,7 +16,7 @@
  */
 import { formatMedium } from "./dates";
 import { ordinalDay } from "./debtWords";
-import { creditRoom, limitSteps, roomWords, takesLimit, withLimit } from "./creditLimit";
+import { creditRoom, limitCountsHint, limitHintWords, limitSteps, roomWords, takesLimit, withLimit } from "./creditLimit";
 import type { Debt } from "./debt";
 import { formatMoney, parseAmount, type Centavos } from "./money";
 import type { IsoDate, Transaction } from "./types";
@@ -234,5 +234,8 @@ export function creditRoomAnswer(text: string, debts: readonly Debt[], rows: rea
   const room = creditRoom(debt, rows, asOf);
   if (!room) return `${debt.name} has no limit set. Say "set my ${debt.name} limit to 15000", or set it on the Debt screen.`;
   const counts = room.counts === "borrowed" ? "counting only what was borrowed" : "counting everything owed, fees too";
-  return `**${debt.name}: ${roomWords(room)}.** ${formatMoney(room.used)} is used, ${counts}.${room.lastChange ? ` The limit went from ${formatMoney(room.lastChange.before)} to ${formatMoney(room.lastChange.amount)} on ${formatMedium(room.lastChange.from)}.` : ""}`;
+  // Past it only by fees, after the lender let a borrowing through: the setting is said (2 December 2026).
+  const hint = room.state !== "ok" ? limitCountsHint(debt, rows, asOf) : null;
+  const hintWords = hint && (hint.byBorrowed.state === "ok" || hint.byBorrowed.state === "near") ? ` ${limitHintWords(hint, debt.counterparty.trim() || debt.name, debt.name)}` : "";
+  return `**${debt.name}: ${roomWords(room)}.** ${formatMoney(room.used)} is used, ${counts}.${hintWords}${room.lastChange ? ` The limit went from ${formatMoney(room.lastChange.before)} to ${formatMoney(room.lastChange.amount)} on ${formatMedium(room.lastChange.from)}.` : ""}`;
 }

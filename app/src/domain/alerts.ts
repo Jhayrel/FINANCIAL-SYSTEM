@@ -33,7 +33,7 @@ import { allWalletBalances, walletBalance, walletDelta } from "./balances";
 import { assessMonthFor } from "./budget";
 import { overdue, STOPPED_AFTER_DAYS, upcoming, type BillStatus } from "./bills";
 import { basisWords, billWords, debtDue, debtNamedBy, dueIsFeeAsFee, feeFixesFor, feeFixWords, paymentsFiledAsSpending, positionsOf, type Debt } from "./debt";
-import { creditRoom, roomWords } from "./creditLimit";
+import { creditRoom, limitCountsHint, limitHintWords, roomWords } from "./creditLimit";
 import { addDays, daysBetween, daysLeftInMonth, firstOfMonth, formatMedium, getMonth, getYear, lastOfMonth, monthName } from "./dates";
 import { categoryLimits } from "./budgetView";
 import { limitKindOf, spendingTrackByKind } from "./kinds";
@@ -140,6 +140,7 @@ export interface AlertInput {
         readonly reservedDebt?: Centavos;
         readonly reservedPlans?: Centavos;
         readonly reservedAllocations?: Centavos | undefined;
+        readonly reservedAhead?: Centavos | undefined;
       }
     | null
     | undefined;
@@ -317,7 +318,7 @@ export function financeAlerts(input: AlertInput): Alert[] {
    */
   {
     const n = input.next;
-    const due = n ? n.reservedBills + n.reservedDebt + n.reservedPlans + (n.reservedAllocations ?? 0) : 0;
+    const due = n ? n.reservedBills + n.reservedDebt + n.reservedPlans + (n.reservedAllocations ?? 0) + (n.beyond ?? 0) : 0;
     if (n && due > 0 && n.safe === 0) {
       const short = due - Math.max(0, n.carried);
       const name = monthName(n.month);
@@ -326,7 +327,7 @@ export function financeAlerts(input: AlertInput): Alert[] {
         level: "warn",
         area: "budget",
         title: `${name}'s bills need ${money(short)} more than is left`,
-        detail: `On 1 ${name} its bills, subscriptions${n.reservedDebt > 0 ? " and debt payments" : ""} come to ${money(due)}, and ${money(Math.max(0, n.carried))} is left now if nothing more is spent. Until money comes in, ${name} starts at ${money(0)} a day.`,
+        detail: `On 1 ${name} its bills, subscriptions${n.reservedDebt > 0 ? " and debt payments" : ""} come to ${money(due)}, and ${money(Math.max(0, n.carried))} is left for them if today's figure is kept to until then. Until money comes in, ${name} starts at ${money(0)} a day.`,
         weight: 50,
       });
     }
@@ -794,6 +795,26 @@ export function financeAlerts(input: AlertInput): Alert[] {
           }.`
         : "";
     const soon = due.daysToDue !== undefined && due.daysToDue <= 7;
+    /*
+     * Past the limit only by the fees, when the lender has since let a
+     * borrowing through: the setting, not the line, is most likely wrong.
+     * Said as that, with where to change it, never changed here (Maya
+     * Credit, "past its limit" in red from 28 November 2026, after Maya had
+     * let the owner borrow that day).
+     */
+    const hint = limitCountsHint(p.debt, transactions, asOf);
+    if (hint && (hint.byBorrowed.state === "ok" || hint.byBorrowed.state === "near")) {
+      const lender = p.debt.counterparty.trim() || p.debt.name;
+      out.push({
+        id: `limit-counts-${p.debt.id}`,
+        level: "warn",
+        area: "debt",
+        title: `${p.debt.name}'s limit may count only what was borrowed`,
+        detail: `${limitHintWords(hint, lender, p.debt.name)}${when}`,
+        weight: soon ? 80 : 66,
+      });
+      continue;
+    }
     out.push({
       id: `limit-${p.debt.id}`,
       level: room.state === "over" ? "over" : room.state === "reached" || soon ? "warn" : "info",
@@ -1076,6 +1097,14 @@ export function financeAlerts(input: AlertInput): Alert[] {
   const since = addDays(asOf, -60);
   for (const t of transactions) {
     if (t.date > asOf || t.date <= since || t.category === "Opening") continue;
+    /*
+     * A borrowing's fees and a payment's interest are parts of it, and follow
+     * it: two card purchases of the same amount on one day were said twice,
+     * once for the purchases and once for their fees, so one question took
+     * two of the Dashboard's three places (2 December 2026). A charge saved
+     * on its own is still checked.
+     */
+    if (t.partOf || /-(?:interest|charge)$/.test(t.id)) continue;
     if (t.type === "Spending" && (t.category === "Bills" || t.category === "Subscriptions")) continue;
     // Small income repeats too: centavo interest and cashback credits arrive in identical amounts (backup of 7 October 2026).
     if ((t.type === "Spending" || t.type === "Revenue") && t.total < REPEAT_FLOOR) continue;

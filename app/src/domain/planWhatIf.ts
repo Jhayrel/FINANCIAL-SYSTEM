@@ -20,7 +20,7 @@ export interface PlanWhatIfFacts {
   readonly month: { readonly name: string; readonly usual: Centavos; readonly others: Centavos; readonly income: Centavos } | null;
   /** No date: nothing is held back for it anywhere. */
   readonly undated: boolean;
-  /** Held back in safe to spend this month, and the days left in it. */
+  /** Held back in safe to spend this month, and the days safe to spend covers (30, or the month's days left when more). */
   readonly heldNow: { readonly daysLeft: number } | null;
   readonly due: string;
 }
@@ -44,8 +44,8 @@ export function planWhatIfWords(f: PlanWhatIfFacts, change: { readonly kind: "sk
     const freed = f.left - newLeft;
     lines.push(
       freed >= 0
-        ? `- It is held back in safe to spend this month, so ${formatMoney(freed)} would be free again: about ${formatMoney(Math.floor(freed / Math.max(1, f.heldNow.daysLeft)))} a day more for the ${f.heldNow.daysLeft} days left.`
-        : `- It is held back in safe to spend this month, so ${formatMoney(-freed)} more would be held: about ${formatMoney(Math.ceil(-freed / Math.max(1, f.heldNow.daysLeft)))} a day less for the ${f.heldNow.daysLeft} days left.`,
+        ? `- It is held back in safe to spend this month, so ${formatMoney(freed)} would be free again: about ${formatMoney(Math.floor(freed / Math.max(1, f.heldNow.daysLeft)))} a day more, over the ${f.heldNow.daysLeft} days safe to spend covers.`
+        : `- It is held back in safe to spend this month, so ${formatMoney(-freed)} more would be held: about ${formatMoney(Math.ceil(-freed / Math.max(1, f.heldNow.daysLeft)))} a day less, over the ${f.heldNow.daysLeft} days safe to spend covers.`,
     );
   } else if (f.undated) {
     lines.push(`- It has no date, so nothing is held back for it now: no month's figures change. ${change.kind === "skip" ? `It takes ${formatMoney(f.left)} off what is still to come.` : `What is still to come changes by ${formatMoney(Math.abs(f.left - newLeft))}.`}`);

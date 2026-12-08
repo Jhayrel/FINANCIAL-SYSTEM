@@ -5860,11 +5860,13 @@ export function AskPanel({
         );
       }
     }
-    const free = brief.safe ? Math.max(0, brief.safe.free) : null;
+    // What carries over is this month's money only: next month's usual month already pays its own first days (2 December 2026).
+    const free = brief.safe ? Math.max(0, brief.safe.free + brief.safe.reservedAhead) : null;
     return {
       asOf,
       month,
       freeNow: brief.safe?.free ?? null,
+      lastsUntil: brief.safe?.lastsUntil ?? null,
       savings,
       carry: free,
       ...(said && /\b(?:without|not|never|no)\s+(?:touching|using|touch|use|tapping|dipping\s+into)\b[^.?!]{0,40}\bsavings?\b|\b(?:keep|leave)\s+(?:my\s+)?savings?\b|\bdon'?t\s+(?:touch|use)\s+(?:my\s+)?savings?\b/i.test(said) ? { keepSavings: true } : {}),
@@ -7623,7 +7625,7 @@ export function AskPanel({
        * or by a model that was not there (owner's data, 9 November 2026).
        */
       if (ym === monthOfDay(asOf) && brief.safe) {
-        const sNow = { safe: brief.safe.safe, perDay: brief.safe.perDay, perDayAfter: brief.safe.perDayAfter, spentToday: brief.safe.spentToday, daysLeft: brief.safe.daysLeft, wallets: brief.safe.wallets };
+        const sNow = { safe: brief.safe.safe, perDay: brief.safe.perDay, perDayAfter: brief.safe.perDayAfter, spentToday: brief.safe.spentToday, daysLeft: brief.safe.daysLeft, wallets: brief.safe.wallets, lastsUntil: brief.safe.lastsUntil, monthDaysLeft: brief.safe.monthDaysLeft };
         const monthName = `${MONTH_NAMES[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
         const openBills = brief.bills.bills.filter(isOpenBill);
         const income = readIncomeIf(note);
@@ -8757,11 +8759,13 @@ export function AskPanel({
       // Due this month and counted: what safe to spend has for it, said on the card.
       const fitWords = (plan: Plan): string => {
         const free = nowBrief.safe?.free;
-        if (free === undefined || plan.due > monthEnd || !plan.setAside) return "";
+        // Safe to spend lasts 30 days, so a plan due in them is held in it too (2 December 2026).
+        const lastDay = nowBrief.safe?.lastsUntil ?? monthEnd;
+        if (free === undefined || plan.due > lastDay || !plan.setAside) return "";
         const after = free - plan.amount;
         return after >= 0
-          ? ` Safe to spend until ${formatMedium(monthEnd)} is ${formatMoney(free)}; with this set aside, ${formatMoney(after)} is left.`
-          : ` Safe to spend until ${formatMedium(monthEnd)} is ${formatMoney(Math.max(0, free))}, ${formatMoney(-after)} less than this.`;
+          ? ` Safe to spend until ${formatMedium(lastDay)} is ${formatMoney(free)}; with this set aside, ${formatMoney(after)} is left.`
+          : ` Safe to spend until ${formatMedium(lastDay)} is ${formatMoney(Math.max(0, free))}, ${formatMoney(-after)} less than this.`;
       };
       /*
        * A later month within a year: what that month needs with it, against
@@ -9994,9 +9998,9 @@ export function AskPanel({
            */
           const nextUpMonth = nextOf(asOf);
           const isNext = target.year === nextUpMonth.year && target.month === nextUpMonth.month;
-          const carry = isNext
-            ? (monthBrief({ transactions: reportRows, reference, budgets, debts, year: Number(asOf.slice(0, 4)), month: Number(asOf.slice(5, 7)), asOf }).safe?.safe ?? null)
-            : null;
+          // This month's money only: the month asked about already counts its own bills and debt (2 December 2026).
+          const nowSafe = isNext ? monthBrief({ transactions: reportRows, reference, budgets, debts, year: Number(asOf.slice(0, 4)), month: Number(asOf.slice(5, 7)), asOf }).safe : null;
+          const carry = nowSafe ? Math.max(0, nowSafe.free + nowSafe.reservedAhead) : null;
           const needText = needs
             ? needWords(first, {
                 incomeSaid: said,

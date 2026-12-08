@@ -6,7 +6,7 @@
  */
 import { addDays, formatMedium } from "./dates";
 import { formatMoney, type Centavos } from "./money";
-import type { SafeToSpend } from "./monthPlan";
+import { spreadWords, type SafeToSpend } from "./monthPlan";
 import { costOf } from "./totals";
 import type { IsoDate, Transaction } from "./types";
 
@@ -24,12 +24,21 @@ export function recentPace(rows: readonly Transaction[], asOf: IsoDate): Centavo
   return Math.round(spent / 30);
 }
 
-export function runwayWords(safe: Pick<SafeToSpend, "wallets" | "reservedBills" | "reservedDebt" | "reservedPlans" | "reservedAllocations" | "safe" | "perDay" | "daysLeft">, pace: Centavos, asOf: IsoDate): string {
-  const due = safe.reservedBills + safe.reservedDebt + safe.reservedPlans;
+export function runwayWords(
+  safe: Pick<SafeToSpend, "wallets" | "reservedBills" | "reservedDebt" | "reservedPlans" | "reservedAllocations" | "safe" | "perDay" | "daysLeft"> & Partial<Pick<SafeToSpend, "reservedAhead" | "lastsUntil" | "monthDaysLeft">>,
+  pace: Centavos,
+  asOf: IsoDate,
+): string {
+  // Next month's first days are due out of the same money (2 December 2026).
+  const ahead = safe.reservedAhead ?? 0;
+  const due = safe.reservedBills + safe.reservedDebt + safe.reservedPlans + ahead;
   const dayToDay = Math.max(0, safe.wallets - due);
-  const monthEnd = addDays(asOf, safe.daysLeft - 1);
+  const monthEnd = safe.lastsUntil ?? addDays(asOf, safe.daysLeft - 1);
+  // Measured against the 30 days the money has to last when they reach past the month.
+  const pastMonth = safe.monthDaysLeft !== undefined && safe.daysLeft > safe.monthDaysLeft;
+  const endWords = pastMonth ? `the ${safe.daysLeft} days it has to last, to ${formatMedium(monthEnd)}` : `the month's end on ${formatMedium(monthEnd)}`;
   const out: string[] = [];
-  out.push(`Your spending wallets hold ${formatMoney(safe.wallets)}; ${formatMoney(due)} of it is still due for bills${safe.reservedDebt > 0 ? ", debt payments" : ""}${safe.reservedPlans > 0 ? " and plans" : ""}, which leaves ${formatMoney(dayToDay)} for day-to-day spending${(safe.reservedAllocations ?? 0) > 0 ? `, your allocations included` : ""}.`);
+  out.push(`Your spending wallets hold ${formatMoney(safe.wallets)}; ${formatMoney(due)} of it is still due for bills${safe.reservedDebt > 0 ? ", debt payments" : ""}${safe.reservedPlans > 0 ? " and plans" : ""}${ahead > 0 ? `, ${formatMoney(ahead)} of it after the month ends` : ""}, which leaves ${formatMoney(dayToDay)} for day-to-day spending${(safe.reservedAllocations ?? 0) > 0 ? `, your allocations included` : ""}.`);
   if (pace <= 0) {
     out.push(`Nothing was spent day to day in the last 30 days, so there is no pace to measure it by.`);
   } else {
@@ -38,13 +47,13 @@ export function runwayWords(safe: Pick<SafeToSpend, "wallets" | "reservedBills" 
     out.push(
       `At your pace of the last 30 days, ${formatMoney(pace)} a day, that lasts about ${days} ${days === 1 ? "day" : "days"}, to ${formatMedium(until)}. ${
         days >= safe.daysLeft
-          ? `That is past the month's end on ${formatMedium(monthEnd)}, ${safe.daysLeft} ${safe.daysLeft === 1 ? "day" : "days"} from today.`
-          : `That is ${safe.daysLeft - days} ${safe.daysLeft - days === 1 ? "day" : "days"} short of the month's end on ${formatMedium(monthEnd)}, unless money comes in or the pace slows.`
+          ? `That is past ${endWords}, ${safe.daysLeft} ${safe.daysLeft === 1 ? "day" : "days"} from today.`
+          : `That is ${safe.daysLeft - days} ${safe.daysLeft - days === 1 ? "day" : "days"} short of ${endWords}, unless money comes in or the pace slows.`
       }`,
     );
     const slower = Math.floor(dayToDay / Math.max(1, safe.daysLeft));
     if (days < safe.daysLeft) out.push(`To reach ${formatMedium(monthEnd)}, day-to-day spending would have to be ${formatMoney(slower)} a day.`);
   }
-  out.push(`Safe to spend, after the allocations too, is ${formatMoney(Math.max(0, safe.safe))}: ${formatMoney(Math.max(0, safe.perDay))} a day for the ${safe.daysLeft} ${safe.daysLeft === 1 ? "day" : "days"} left.`);
+  out.push(`Safe to spend, after the allocations too, is ${formatMoney(Math.max(0, safe.safe))}: ${formatMoney(Math.max(0, safe.perDay))} a day for ${spreadWords(safe)}.`);
   return out.join(" ");
 }
