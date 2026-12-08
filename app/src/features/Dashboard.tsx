@@ -356,50 +356,60 @@ export function Dashboard({
               it, less what today already spent (`monthPlan.ts`).
             */}
             <div className="fms-month-half">
-              <div className="fms-month-head">
-                <span className="t-label" style={{ color: "var(--ink-2)" }}>
-                  Safe to spend today
-                </span>
-              </div>
-              <Money value={safe?.perDay ?? 0} size="xl" tone={(safe?.perDay ?? 0) === 0 ? "var(--over)" : undefined} />
-              <span className="t-caption" style={{ color: safe && safe.overToday > 0 ? "var(--over)" : "var(--ink-3)" }}>
-                {!safe
-                  ? ""
-                  : safe.overToday > 0
-                    ? `${formatMoney(safe.spentToday)} spent today, not counting bills: ${formatMoney(safe.overToday)} over today's ${formatMoney(safe.todayShare)}`
-                    : safe.spentToday > 0
-                      ? `${formatMoney(safe.spentToday)} of today's ${formatMoney(safe.todayShare)} spent`
-                      : `${formatMoney(safe.safe)} split over ${spreadWords(safe)}, including today`}
-              </span>
+              {/*
+                Two day figures side by side: safe to spend, and the same with
+                nothing held for plans or allocations, for plans made ahead of
+                money still to come (owner, 8 December 2026: "I cannot see my
+                actual usable", then "make the ui cleaner"). Shown only when it
+                says something safe to spend does not: never when nothing is
+                held, and never when the bills alone take everything.
+              */}
+              {(() => {
+                const bp = safe?.beforePlans && safe.beforePlans.safe > 0 ? safe.beforePlans : null;
+                const heldFor = bp ? beforePlansLabel(bp).replace(/^Before /, "") : "";
+                return (
+                  <>
+                    <div className="fms-month-figs">
+                      <div className="fms-month-fig">
+                        <span className="t-label" style={{ color: "var(--ink-2)" }}>
+                          Safe to spend today
+                        </span>
+                        <Money value={safe?.perDay ?? 0} size="xl" tone={(safe?.perDay ?? 0) === 0 ? "var(--over)" : undefined} />
+                      </div>
+                      {bp && (
+                        <div className="fms-month-fig">
+                          <span className="t-label" style={{ color: "var(--ink-2)" }}>
+                            {`${beforePlansLabel(bp)}, today`}
+                          </span>
+                          <Money value={bp.perDay} size="l" />
+                        </div>
+                      )}
+                    </div>
+                    <span className="t-caption" style={{ color: safe && safe.overToday > 0 ? "var(--over)" : "var(--ink-3)" }}>
+                      {!safe
+                        ? ""
+                        : safe.overToday > 0
+                          ? `${formatMoney(safe.spentToday)} spent today, not counting bills: ${formatMoney(safe.overToday)} over today's ${formatMoney(safe.todayShare)}.`
+                          : safe.spentToday > 0
+                            ? `${formatMoney(safe.spentToday)} of today's ${formatMoney(safe.todayShare)} spent.`
+                            : safe.safe === 0
+                              ? bp
+                                ? `The ${formatMoney(bp.held)} for ${heldFor} takes everything after the bills.`
+                                : "Nothing is left after what is still to pay."
+                              : `${formatMoney(safe.safe)} split over ${spreadWords(safe)}, including today.`}
+                      {bp &&
+                        ` ${safe && safe.perDay > 0 ? `Past ${formatMoney(safe.perDay)}, up to ${formatMoney(bp.perDay)}` : `Up to ${formatMoney(bp.perDay)}`} today still covers the bills, but uses ${heldFor === "plans" ? "plan" : heldFor === "allocations" ? "allocated" : "plan and allocated"} money until more comes in.${
+                          safe && safe.daysLeft > 1 && bp.perDayAfter !== bp.perDay ? ` ${formatMoney(bp.perDayAfter)} a day from tomorrow.` : ""
+                        }`}
+                    </span>
+                  </>
+                );
+              })()}
               {/*
                 Spent today out of an allocation: not out of today's share, so
                 the figure above does not move, and this says why. Without it
                 ₱300.00 of gas looked unseen (scenario analysis, 9 November 2026).
               */}
-              {/*
-                What there is with nothing held back for plans or allocations,
-                for plans made ahead of money still to come (owner, 8 December
-                2026: "I cannot see my actual usable"). Beside the figure, never
-                instead of it.
-              */}
-              {/*
-                A day's figure, as the one above is: the owner found a total and a
-                sentence beside it confusing ("how about daily safe spend",
-                8 December 2026).
-              */}
-              {safe?.beforePlans && (
-                <div className="fms-month-before">
-                  <span className="t-label" style={{ color: "var(--ink-2)" }}>
-                    {`Daily safe spend, ${beforePlansLabel(safe.beforePlans).toLowerCase()}`}
-                  </span>
-                  <Money value={safe.beforePlans.perDay} size="l" />
-                  <span className="t-caption" style={{ color: "var(--ink-3)" }}>
-                    {`If the ${formatMoney(safe.beforePlans.held)} set aside for ${beforePlansLabel(safe.beforePlans).replace(/^Before /, "")} waits for money still to come.${
-                      safe.daysLeft > 1 && safe.beforePlans.perDayAfter !== safe.beforePlans.perDay ? ` ${formatMoney(safe.beforePlans.perDayAfter)} a day from tomorrow.` : ""
-                    }`}
-                  </span>
-                </div>
-              )}
               {/* Paid today on a plan that was set aside: held back already, so not out of today's share (owner, 14 November 2026). */}
               {safe?.plansCoveredToday !== undefined && safe.plansCoveredToday > 0 && (
                 <span className="t-caption" style={{ color: "var(--ink-3)" }}>
@@ -435,7 +445,7 @@ export function Dashboard({
                 {/* Next month's first days: the money has to last 30 days (owner, 2 December 2026). */}
                 {safe && safe.reservedAhead > 0 && <Line label={aheadLabel(safe, asOf) ?? "Due after this month"} value={-safe.reservedAhead} />}
                 <Line label={safe ? `Safe to spend ${lastsWords(safe, month)}` : `Safe to spend until ${name} ends`} value={safe?.safe ?? 0} strong total />
-                {safe && safe.daysLeft > 1 && (
+                {safe && safe.daysLeft > 1 && safe.safe > 0 && (
                   <Line label={`Per day from tomorrow (${safe.daysLeft - 1} ${safe.daysLeft === 2 ? "day" : "days"})`} value={safe.perDayAfter} quiet />
                 )}
               </div>

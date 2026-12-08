@@ -55,6 +55,38 @@ describe("safe to spend before plans", () => {
     expect(safe?.beforePlans?.safe).toBe((safe?.safe ?? 0) + 100_000);
   });
 
+  it("is absent when the bills alone take everything, and the warning says the bills are short", () => {
+    const power = row({ id: "power", date: "2026-10-20", category: "Bills", item: "Power", amount: 90_000, total: 90_000 });
+    const pay = { ...income, id: "small", amount: 100_000, total: 100_000 };
+    const ref = { ...reference([plan({ amount: 20_000 })]), bills: ["Power"] } as ReferenceLists;
+    const b = monthBrief({ transactions: [pay, power], reference: ref, budgets: {} as Budgets, debts: [], year: 2026, month: 11, asOf });
+    expect(b.safe?.safe).toBe(0);
+    expect(b.safe?.beforePlans).toBeUndefined();
+    expect(b.warnings.join(" ")).toContain("more than your wallets hold");
+  });
+
+  it("says the bills are covered when only a plan is short", () => {
+    const b = brief([plan({ amount: 600_000 })]);
+    expect(b.safe?.safe).toBe(0);
+    expect(b.safe?.beforePlans?.safe).toBe(500_000);
+    const said = b.warnings.join(" ");
+    expect(said).toContain("Your wallets cover the bills still to pay this month. The ₱6,000.00 held for plans is ₱1,000.00 more than is left after them, so part of it waits for money still to come.");
+    expect(said).not.toContain("more than your wallets hold");
+    // The chat says the same.
+    expect(safeWords(b)).toContain("The ₱6,000.00 held for plans is ₱1,000.00 more than is left after them");
+  });
+
+  it("counts the shortfall in date order, as the Planner does: next month's first days wait too", () => {
+    const early = plan({ id: "plan-early", title: "Rent share", amount: 50_000, due: "2026-12-02" });
+    const b = brief([plan({ amount: 480_000 }), early], [income], "2026-11-28");
+    const s = b.safe;
+    expect(s?.reservedPlans).toBe(480_000);
+    expect(s?.reservedAhead).toBe(50_000);
+    // This month: 5,000.00 less 4,800.00 leaves 200.00, so this month's plan is covered; the early December one is not.
+    expect(b.warnings.join(" ")).not.toContain("held for plans is");
+    expect(b.warnings.join(" ")).toContain("not the ₱500.00 that falls due after it");
+  });
+
   it("names only what is held back", () => {
     expect(beforePlansLabel({ plans: 1, allocations: 0 })).toBe("Before plans");
     expect(beforePlansLabel({ plans: 0, allocations: 1 })).toBe("Before allocations");
@@ -69,7 +101,7 @@ describe("asked in the chat", () => {
       expect(asksSafeToSpend(q)).toBe(true);
     }
     const words = safeWords(brief([plan()]));
-    expect(words).toContain("- Daily safe spend, before plans: ₱166.66 today");
+    expect(words).toContain("- Before plans, today: ₱166.66");
     expect(words).toContain("if the ₱2,000.00 set aside for plans waits for money still to come (₱5,000.00 until");
   });
 

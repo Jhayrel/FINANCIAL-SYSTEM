@@ -195,7 +195,8 @@ export interface SafeToSpend {
    * month's first days. For plans made ahead of money still to come (owner,
    * 8 December 2026: "I plan to buy groceries this month but I haven't
    * received the money ... I cannot see my actual usable"). Shown beside
-   * safe to spend, never instead of it. Absent when nothing is held back.
+   * safe to spend, never instead of it. Absent when nothing is held back,
+   * and when the bills alone take everything, since it would be 0 too.
    */
   readonly beforePlans?: BeforePlans | undefined;
 }
@@ -309,6 +310,33 @@ export function moneyForBudgetWords(safe: { readonly safe: Centavos; readonly wa
   return aside && spendable(safe) !== Math.max(0, safe.safe)
     ? `the wallets can pay only ${money(spendable(safe))} more this month${keeping} (safe to spend ${money(Math.max(0, safe.safe))}, plus ${aside})`
     : `only ${money(Math.max(0, safe.safe))} is safe to spend`;
+}
+
+/**
+ * How far this month's plans and allocations are past what the wallets hold
+ * after this month's bills and debt payments, when those are covered: 0 when
+ * the bills themselves are short, or nothing is past. In date order, as the
+ * Planner counts it, so next month's first days are not taken first.
+ */
+export function shortOnlyBy(safe: Pick<SafeToSpend, "wallets" | "reservedBills" | "reservedDebt" | "reservedPlans" | "free" | "reservedAhead"> & { readonly reservedAllocations?: Centavos | undefined }): Centavos {
+  const afterBills = safe.wallets - safe.reservedBills - safe.reservedDebt;
+  const held = safe.reservedPlans + (safe.reservedAllocations ?? 0);
+  if (afterBills < 0 || held <= 0) return 0;
+  return Math.max(0, held - afterBills);
+}
+
+/**
+ * The bills are covered and only the plans or allocations are short, said as
+ * that, with what falls due after the month waiting too (owner, 8 December
+ * 2026: "fix the logic"). It said "The ₱3,100.00 of bills and subscriptions
+ * and plans set aside still due this month is ₱500.00 more than your wallets
+ * hold", which read as the bills being short. Invented figures.
+ */
+export function plansShortWords(safe: Pick<SafeToSpend, "wallets" | "reservedBills" | "reservedDebt" | "reservedPlans" | "free" | "reservedAhead" | "lastsUntil"> & { readonly reservedAllocations?: Centavos | undefined }, money: (c: Centavos) => string): string {
+  const held = safe.reservedPlans + (safe.reservedAllocations ?? 0);
+  const noun = beforePlansLabel({ plans: safe.reservedPlans, allocations: safe.reservedAllocations ?? 0 }).replace(/^Before /, "");
+  const ahead = safe.reservedAhead > 0 ? `, and so does the ${money(safe.reservedAhead)} due by ${onDayWords(safe.lastsUntil)}` : "";
+  return `Your wallets cover the bills still to pay this month. The ${money(held)} held for ${noun} is ${money(shortOnlyBy(safe))} more than is left after them, so part of it waits for money still to come${ahead}.`;
 }
 
 /** "Before plans and allocations", naming only what is held back. */
@@ -848,7 +876,9 @@ export function monthBrief(input: {
         const allocs = reservedAllocations + aheadOf("allocation");
         const held = plans + allocs;
         if (held <= 0) return {};
-        const before = Math.max(0, free + held);
+        const before = free + held;
+        // Nothing to say when the bills alone take everything: it would be 0 too, beside a warning that says why.
+        if (before <= 0) return {};
         const d = dayFigures(before, spentToday + plansCovered + (allocations?.coveredToday ?? 0), windowDays);
         return { beforePlans: { plans, allocations: allocs, held, safe: before, perDay: d.perDay, perDayAfter: d.perDayAfter } };
       })(),
@@ -947,6 +977,16 @@ function notesFor(
     if (safe.wallets < 0) {
       // Said as what it is. "The ₱0.00 of bills still due is more than your wallets hold" was true and meant nothing.
       warn(`Your wallets are ${money(-safe.wallets)} below zero, so nothing is safe to spend until that is put right.`);
+    } else if (thisMonthFree < 0 && shortOnlyBy(safe) > 0) {
+      /*
+       * Only the plans or allocations are short: the bills and next month's
+       * first days are covered. It said "The ₱3,100.00 of bills and
+       * subscriptions and plans set aside still due this month is ₱500.00
+       * more than your wallets hold", which read as the bills being short and
+       * left next month's first days out of a figure safe to spend counts
+       * (owner, 8 December 2026: "fix the logic"). Invented figures above.
+       */
+      warn(plansShortWords(safe, money));
     } else if (thisMonthFree < 0) {
       warn(`The ${money(reserved)} of ${what} ${stillDue} this month is ${money(-thisMonthFree)} more than your wallets hold.`);
     } else if (safe.free < 0) {

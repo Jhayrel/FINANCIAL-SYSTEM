@@ -8035,13 +8035,18 @@ button.fms-recent-row:disabled {
   min-width: 0;
 }
 
-/* Safe to spend with nothing held for plans or allocations: its own figure under the day's, apart from the sum. */
-.fms-month-before {
+/* Safe to spend today, and beside it the same before plans: two day figures, the second smaller. */
+.fms-month-figs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+  align-items: end;
+  gap: var(--space-2) var(--space-4);
+}
+
+.fms-month-fig {
   display: grid;
   gap: var(--space-1);
-  margin-top: var(--space-3);
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--hairline);
+  min-width: 0;
 }
 
 .fms-month-half > .fms-month-lines {

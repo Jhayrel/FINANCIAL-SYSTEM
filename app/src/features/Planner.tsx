@@ -157,7 +157,7 @@ function CoverLine({ o }: { o: Outlook }) {
     o.counted === 0
       ? (["info", "None of it is set aside from safe to spend."] as const)
       : after < 0
-        ? (["over", `${formatMoney(-after)} short. Safe to spend holds ${formatMoney(Math.max(0, o.free))} after the bills.`] as const)
+        ? (["over", `${formatMoney(-after)} short. This month's money is ${formatMoney(Math.max(0, o.free))} after the bills.`] as const)
         : (["ok", `Safe to spend covers it, ${formatMoney(after)} left after it.`] as const);
   return (
     <p className="t-caption fms-plannote">
@@ -579,7 +579,7 @@ function PlanRow({ view: v, asOf, short, onOpen }: { view: PlanView; asOf: IsoDa
   const pill = pillOf(v);
   const note =
     short > 0
-      ? { status: "over" as const, words: `${formatMoney(short)} more than safe to spend` }
+      ? { status: "over" as const, words: `${formatMoney(short)} short after the bills, until money comes in` }
       : v.goneNote && open
         ? { status: "warn" as const, words: "A payment linked to it is in the bin" }
         : paidInFull(v)

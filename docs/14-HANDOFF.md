@@ -4611,6 +4611,16 @@ the Dashboard, Insights, the chat's safe to spend answer and the AI
 briefing. Safe to spend itself is unchanged. docs/16-PLANNER.md, "Before
 plans", has the rule; `beforePlans.test.ts` pins it.
 
+Then, the same day, "make the ui cleaner also fix the logic": the two day
+figures sit side by side on the Dashboard with one caption; "₱0.00 split
+over the 30 days" and "Per day from tomorrow ₱0.00" are gone when nothing is
+safe; the figure is left out when the bills alone take everything. The
+warning no longer lumps bills and plans: when only the plans are short it
+says the bills are covered, with the shortfall in date order, the same
+figure the Planner shows (`shortOnlyBy`, `plansShortWords`). The what-if
+table is in docs/16-PLANNER.md. Checked with screenshots of an invented
+ledger at desktop and phone width.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

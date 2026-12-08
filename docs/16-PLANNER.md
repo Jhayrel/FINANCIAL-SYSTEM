@@ -525,15 +525,35 @@ for a plan, and the bell still says when the plans are short.
 
 | Where | What it says |
 |---|---|
-| Dashboard | Under Safe to spend today, its own day's figure: "Daily safe spend, before plans", and "If the ₱X set aside for plans waits for money still to come." Not a line in the sum, which adds up to safe to spend only |
-| Insights | One line under the sum: "Daily safe spend, before plans" |
-| Chat | The safe to spend answer has a "Daily safe spend, before plans" line, the day's figure first; "my usable without the plans", "available before allocations" and the like are that answer, not the wallets' balance (`asksBeforePlans`) |
+| Dashboard | Beside Safe to spend today, a smaller day figure, "Before plans, today", and one caption: "The ₱X for plans takes everything after the bills. Up to ₱Y today still covers the bills, but uses plan money until more comes in." Not a line in the sum, which adds up to safe to spend only |
+| Insights | One line under the sum: "Before plans, today" |
+| Chat | The safe to spend answer has a "Before plans, today" line, the day's figure first; "my usable without the plans", "available before allocations" and the like are that answer, not the wallets' balance (`asksBeforePlans`) |
 | AI | The briefing gives the figure, day's figure first, and says to give it beside safe to spend, never instead |
 
-The first version showed a total and a sentence beside the day's figure, and
-a line under the sum; the owner found it confusing ("how about daily safe
-spend", the same day). A day's figure is what the Dashboard leads with, so
-this does too.
+The first two versions showed a total and a sentence beside the day's
+figure, then a second block under it; the owner found both confusing ("how
+about daily safe spend", then "make the ui cleaner"). The two day figures now
+sit side by side, the way the owner reads them.
+
+**What if.**
+
+| Case | What shows |
+|---|---|
+| No plan or allocation held | Nothing new: every screen as before |
+| Plans held, money left | Both figures; the caption says spending past safe to spend, up to the second figure, uses plan money |
+| Plans take everything after the bills | Safe to spend ₱0.00, the second figure, and the warning "Your wallets cover the bills still to pay this month. The ₱X held for plans is ₱Y more than is left after them, so part of it waits for money still to come" (`plansShortWords`) |
+| The bills alone take everything | No second figure (it would be ₱0.00 too); the warning says the bills are more than the wallets hold, as before |
+| A plan paid today | Safe to spend: held already, not out of today's share. Before plans: today's spending, since nothing was held for it |
+| Money comes in | Both rise by it; the plan stops being short once it is covered |
+| Plans covered, only next month's first days short | The existing warning: this month is covered, the days after it are not |
+
+**The shortfall in date order** (`shortOnlyBy`). How short the plans are is
+counted against what is left after this month's bills, before next month's
+first days, as the Planner counts it: a plan due 31 December comes before a
+bill due 2 January. The Dashboard's warning, the chat and the Planner's
+"Short" are one figure. The Planner says it as "short after the bills, until
+money comes in", not "more than safe to spend", since safe to spend is
+already ₱0.00 by then.
 
 `beforePlansLabel` names only what is held: "Before plans", "Before
 allocations", or "Before plans and allocations". The Planner's own row is

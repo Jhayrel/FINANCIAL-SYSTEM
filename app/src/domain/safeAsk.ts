@@ -25,7 +25,7 @@
  */
 
 import { formatMoney as money } from "./money";
-import { aheadWords, beforePlansLabel, ifNothingMoreToday, isOpenBill, lastsWords, onDayWords, spreadWords, weekAhead, type MonthBrief, type NextMonthStart } from "./monthPlan";
+import { aheadWords, beforePlansLabel, ifNothingMoreToday, plansShortWords, shortOnlyBy, isOpenBill, lastsWords, onDayWords, spreadWords, weekAhead, type MonthBrief, type NextMonthStart } from "./monthPlan";
 import { addDays, dayOfWeek, formatMedium, MONTH_NAMES } from "./dates";
 import { daysIn } from "./readEntry";
 import type { IsoDate } from "./types";
@@ -180,7 +180,7 @@ export function safeWords(
      * wallets can do now (8 December 2026).
      */
     ...(safe.beforePlans
-      ? [`- Daily safe spend, ${beforePlansLabel(safe.beforePlans).toLowerCase()}: ${money(safe.beforePlans.perDay)} today${safe.daysLeft > 1 ? `, ${money(safe.beforePlans.perDayAfter)} a day from tomorrow` : ""}, if the ${money(safe.beforePlans.held)} set aside for ${beforePlansLabel(safe.beforePlans).replace(/^Before /, "")} waits for money still to come (${money(safe.beforePlans.safe)} ${lastsWords(safe, brief.month)})`]
+      ? [`- ${beforePlansLabel(safe.beforePlans)}, today: ${money(safe.beforePlans.perDay)}${safe.daysLeft > 1 ? `, ${money(safe.beforePlans.perDayAfter)} a day from tomorrow` : ""}, if the ${money(safe.beforePlans.held)} set aside for ${beforePlansLabel(safe.beforePlans).replace(/^Before /, "")} waits for money still to come (${money(safe.beforePlans.safe)} ${lastsWords(safe, brief.month)})`]
       : []),
     /*
      * How today's figure comes from it: the model twice called it the wallets
@@ -216,7 +216,10 @@ export function safeWords(
       : "";
 
   const after: string[] = [];
-  if (safe.free < 0) {
+  if (safe.free < 0 && shortOnlyBy(safe) > 0) {
+    // Only the plans or allocations are short, as the Dashboard says it (8 December 2026).
+    after.push(`${plansShortWords(safe, money)}${safe.beforePlans ? ` Until it comes, ${money(safe.beforePlans.perDay)} today still covers the bills but spends from it.` : ""}`);
+  } else if (safe.free < 0) {
     after.push(
       safe.free + safe.reservedAhead >= 0
         ? `What is still to pay this month is covered, but with the ${money(safe.reservedAhead)} that falls due after it, by ${onDayWords(safe.lastsUntil)}, it is ${money(-safe.free)} more than your wallets hold, so nothing is safe to spend until more comes in.`
