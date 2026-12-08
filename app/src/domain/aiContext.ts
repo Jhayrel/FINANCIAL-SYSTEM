@@ -793,7 +793,7 @@ export function contextToText(c: AiContext): string {
     if (safe.beforePlans) {
       const bp = safe.beforePlans;
       lines.push(
-        `${bp.label}, for when the owner asks what is usable without the plans or allocations (often made ahead of money still to come): ${php(bp.added)} of them added back, ${php(bp.safe)} ${lasts}, ${php(bp.today)} today${safe.daysLeft > 1 ? `, ${php(bp.perDayAfter)} a day from tomorrow` : ""}. Say it beside safe to spend, never instead of it: safe to spend is still ${php(safe.safe)}, and spending past it uses money meant for a plan.`,
+        `Daily safe spend, ${bp.label.toLowerCase()}, for when the owner asks what is usable without the plans or allocations (often made ahead of money still to come): ${php(bp.today)} today${safe.daysLeft > 1 ? `, ${php(bp.perDayAfter)} a day from tomorrow` : ""}, with the ${php(bp.added)} set aside for them not held back (${php(bp.safe)} ${lasts}). Lead with the day's figure, as the Dashboard does. Say it beside safe to spend, never instead of it: safe to spend is still ${php(safe.safe)}, and spending past it uses money meant for a plan.`,
       );
     }
     if (safe.monthDaysLeft !== undefined && safe.daysLeft > safe.monthDaysLeft && safe.lastsUntil) {

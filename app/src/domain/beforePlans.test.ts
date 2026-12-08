@@ -69,7 +69,8 @@ describe("asked in the chat", () => {
       expect(asksSafeToSpend(q)).toBe(true);
     }
     const words = safeWords(brief([plan()]));
-    expect(words).toContain("- Before plans (₱2,000.00 added back): ₱5,000.00");
+    expect(words).toContain("- Daily safe spend, before plans: ₱166.66 today");
+    expect(words).toContain("if the ₱2,000.00 set aside for plans waits for money still to come (₱5,000.00 until");
   });
 
   it("leaves plan changes and plan lists alone", () => {

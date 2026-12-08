@@ -8035,6 +8035,15 @@ button.fms-recent-row:disabled {
   min-width: 0;
 }
 
+/* Safe to spend with nothing held for plans or allocations: its own figure under the day's, apart from the sum. */
+.fms-month-before {
+  display: grid;
+  gap: var(--space-1);
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--hairline);
+}
+
 .fms-month-half > .fms-month-lines {
   margin-top: auto;
   padding-top: var(--space-3);

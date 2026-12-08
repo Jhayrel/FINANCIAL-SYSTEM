@@ -1494,8 +1494,7 @@ export function Insights({
               <Row label={`Safe to spend ${lastsWords(safe, brief.month)}`} value={safe.safe} strong />
               {safe.daysLeft > 1 && <Row label="Per day from tomorrow" value={safe.perDayAfter} quiet />}
               {/* Nothing held back for plans or allocations, for plans made ahead of money still to come (8 December 2026). */}
-              {safe.beforePlans && <Row label={`${beforePlansLabel(safe.beforePlans)}, ${lastsWords(safe, brief.month)}`} value={safe.beforePlans.safe} quiet />}
-              {safe.beforePlans && <Row label={`${beforePlansLabel(safe.beforePlans)}, today`} value={safe.beforePlans.perDay} quiet />}
+              {safe.beforePlans && <Row label={`Daily safe spend, ${beforePlansLabel(safe.beforePlans).toLowerCase()}`} value={safe.beforePlans.perDay} quiet />}
               {safe.budgetLeft !== null && <Row label="Left in the spending budget" value={safe.budgetLeft} quiet />}
             </div>
             {safe.habits.length > 0 && (

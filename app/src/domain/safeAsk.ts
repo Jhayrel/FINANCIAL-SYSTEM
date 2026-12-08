@@ -180,7 +180,7 @@ export function safeWords(
      * wallets can do now (8 December 2026).
      */
     ...(safe.beforePlans
-      ? [`- ${beforePlansLabel(safe.beforePlans)} (${money(safe.beforePlans.held)} added back): ${money(safe.beforePlans.safe)} ${lastsWords(safe, brief.month)}, ${money(safe.beforePlans.perDay)} today${safe.daysLeft > 1 ? `, ${money(safe.beforePlans.perDayAfter)} a day from tomorrow` : ""}`]
+      ? [`- Daily safe spend, ${beforePlansLabel(safe.beforePlans).toLowerCase()}: ${money(safe.beforePlans.perDay)} today${safe.daysLeft > 1 ? `, ${money(safe.beforePlans.perDayAfter)} a day from tomorrow` : ""}, if the ${money(safe.beforePlans.held)} set aside for ${beforePlansLabel(safe.beforePlans).replace(/^Before /, "")} waits for money still to come (${money(safe.beforePlans.safe)} ${lastsWords(safe, brief.month)})`]
       : []),
     /*
      * How today's figure comes from it: the model twice called it the wallets

@@ -382,10 +382,23 @@ export function Dashboard({
                 2026: "I cannot see my actual usable"). Beside the figure, never
                 instead of it.
               */}
+              {/*
+                A day's figure, as the one above is: the owner found a total and a
+                sentence beside it confusing ("how about daily safe spend",
+                8 December 2026).
+              */}
               {safe?.beforePlans && (
-                <span className="t-caption" style={{ color: "var(--ink-2)" }}>
-                  {`${beforePlansLabel(safe.beforePlans)}: ${formatMoney(safe.beforePlans.perDay)} today, ${formatMoney(safe.beforePlans.safe)} ${lastsWords(safe, month)}.`}
-                </span>
+                <div className="fms-month-before">
+                  <span className="t-label" style={{ color: "var(--ink-2)" }}>
+                    {`Daily safe spend, ${beforePlansLabel(safe.beforePlans).toLowerCase()}`}
+                  </span>
+                  <Money value={safe.beforePlans.perDay} size="l" />
+                  <span className="t-caption" style={{ color: "var(--ink-3)" }}>
+                    {`If the ${formatMoney(safe.beforePlans.held)} set aside for ${beforePlansLabel(safe.beforePlans).replace(/^Before /, "")} waits for money still to come.${
+                      safe.daysLeft > 1 && safe.beforePlans.perDayAfter !== safe.beforePlans.perDay ? ` ${formatMoney(safe.beforePlans.perDayAfter)} a day from tomorrow.` : ""
+                    }`}
+                  </span>
+                </div>
               )}
               {/* Paid today on a plan that was set aside: held back already, so not out of today's share (owner, 14 November 2026). */}
               {safe?.plansCoveredToday !== undefined && safe.plansCoveredToday > 0 && (
@@ -425,7 +438,6 @@ export function Dashboard({
                 {safe && safe.daysLeft > 1 && (
                   <Line label={`Per day from tomorrow (${safe.daysLeft - 1} ${safe.daysLeft === 2 ? "day" : "days"})`} value={safe.perDayAfter} quiet />
                 )}
-                {safe?.beforePlans && <Line label={`${beforePlansLabel(safe.beforePlans)}, ${lastsWords(safe, month)}`} value={safe.beforePlans.safe} quiet />}
               </div>
             </div>
 

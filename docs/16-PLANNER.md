@@ -525,10 +525,15 @@ for a plan, and the bell still says when the plans are short.
 
 | Where | What it says |
 |---|---|
-| Dashboard | Under Safe to spend today: "Before plans: ₱X today, ₱Y until ...", and a line under the sum |
-| Insights | Two lines under the sum, the whole and today |
-| Chat | The safe to spend answer has a "Before plans" line; "my usable without the plans", "available before allocations" and the like are that answer, not the wallets' balance (`asksBeforePlans`) |
-| AI | The briefing gives the figure, and says to give it beside safe to spend, never instead |
+| Dashboard | Under Safe to spend today, its own day's figure: "Daily safe spend, before plans", and "If the ₱X set aside for plans waits for money still to come." Not a line in the sum, which adds up to safe to spend only |
+| Insights | One line under the sum: "Daily safe spend, before plans" |
+| Chat | The safe to spend answer has a "Daily safe spend, before plans" line, the day's figure first; "my usable without the plans", "available before allocations" and the like are that answer, not the wallets' balance (`asksBeforePlans`) |
+| AI | The briefing gives the figure, day's figure first, and says to give it beside safe to spend, never instead |
+
+The first version showed a total and a sentence beside the day's figure, and
+a line under the sum; the owner found it confusing ("how about daily safe
+spend", the same day). A day's figure is what the Dashboard leads with, so
+this does too.
 
 `beforePlansLabel` names only what is held: "Before plans", "Before
 allocations", or "Before plans and allocations". The Planner's own row is
