@@ -297,7 +297,14 @@ export function Planner(props: PlannerProps) {
     () => monthBrief({ transactions, reference, budgets: props.budgets, debts: props.debts, year: Number(asOf.slice(0, 4)), month: Number(asOf.slice(5, 7)), asOf }),
     [transactions, reference, props.budgets, props.debts, asOf],
   );
-  const freeBeforePlans = brief.safe ? brief.safe.free + brief.safe.reservedPlans : null;
+  /*
+   * This month's money before its plans. Safe to spend also holds back what
+   * falls due in next month's first days (the 30-day rule); counted here too,
+   * a plan due this month read "short" because of January's bills, which are
+   * not its to cover (8 December 2026 review). Safe to spend still says when
+   * paying it leaves those days short.
+   */
+  const freeBeforePlans = brief.safe ? brief.safe.free + brief.safe.reservedPlans + brief.safe.reservedAhead : null;
   const short = useMemo(() => (freeBeforePlans === null ? new Map<string, Centavos>() : coverage(views, freeBeforePlans)), [views, freeBeforePlans]);
   const outlook = useMemo(() => outlookOf(groups, brief.safe?.reservedPlans ?? 0, freeBeforePlans, asOf), [groups, brief.safe?.reservedPlans, freeBeforePlans, asOf]);
 

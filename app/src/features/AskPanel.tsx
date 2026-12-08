@@ -184,6 +184,7 @@ import { asksLastTime, itemNamed, lastTimeAnswer, readLastTimeAsk } from "../dom
 import { asksToRenameName, asksToSignOut, asksToStopBill, readGoAsk, settingsPlaceFor, type GoPlace } from "../domain/goAsk";
 import { creditRoomAnswer, debtDetailChange, readDebtDetailAsk } from "../domain/debtDetailAsk";
 import { numbersInWords, readReviewRowAsk, reviewRowAnswer } from "../domain/reviewAsk";
+import { asksToShowHere, rowsNamedIn } from "../domain/shownHere";
 import { activityAnswer, asksUndoLast, readActivityAsk } from "../domain/activityAsk";
 import { activityStore } from "../data/activityStore";
 import type { PlanAction } from "./useProposalSink";
@@ -6293,6 +6294,25 @@ export function AskPanel({
         }
         say({ kind: "assistant", text: words, from: "this device" });
         log(aiEvent("answered", "add", { text: words, model: "this device" }));
+        return;
+      }
+    }
+    /*
+     * "Can you show me here", after an answer about entries: those entries,
+     * on a list to open, edit or bin (`shownHere.ts`). It was answered with
+     * safe to spend (owner, 4 December 2026: "ai can show everything I
+     * want"). Only when the answer names them clearly; else on as before.
+     */
+    if (!as && files.length === 0 && asksToShowHere(ruled)) {
+      const said = [...turns].reverse().find((t) => t.kind === "assistant" && "text" in t && !("ephemeral" in t && t.ephemeral));
+      const shown = said && "text" in said ? rowsNamedIn(said.text, transactions, asOf) : [];
+      if (shown.length > 0) {
+        setDraft("");
+        emptyBox();
+        say({ kind: "you", text: note });
+        log(aiEvent("asked", "database", { text: note }));
+        say({ kind: "found", action: "edit", alsoBin: true, candidates: shown, done: [] });
+        log(aiEvent("answered", "database", { text: `Showed ${shown.length} entries named in the answer above.`, model: "this device" }));
         return;
       }
     }

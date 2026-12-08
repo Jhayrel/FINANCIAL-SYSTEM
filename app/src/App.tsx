@@ -1129,7 +1129,8 @@ export default function App() {
       // The month's last week, as the Dashboard shows it.
       next: safe && safe.monthDaysLeft <= 7 ? nextMonthStart({ transactions: reportRows, reference, budgets, debts: settings.credits, asOf }, safe) : null,
       plans: settings.plans ?? [],
-      freeBeforePlans: safe ? safe.free + safe.reservedPlans : null,
+      // This month's money before its plans: next month's first days are not this month's plans' to cover (`Planner.tsx`).
+      freeBeforePlans: safe ? safe.free + safe.reservedPlans + safe.reservedAhead : null,
       allocations: settings.allocations ?? [],
     });
   },

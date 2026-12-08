@@ -4555,6 +4555,23 @@ Not run in this session: the browser robots. Checked with `tsc -b`, the full
 `vitest` run (only the fixture-missing files and the known pickableYears test
 fail, as before) and `vite build`.
 
+Second pass, same day ("can you think of more?"):
+
+- **"Can you show me here" after an answer about entries** now shows them,
+  on a list to open, edit or bin (`shownHere.ts`). Read from the answer:
+  its record numbers, or a day it names with an amount in the same sentence.
+  The owner's notes "hard to find entries" (30 November) and "ai can show
+  everything I want" (4 December) were the same complaint.
+- **A plan due this month read short because of next month's first bills.**
+  The Planner's cover line and the bell's plan check used safe to spend's
+  `free`, which since the 30-day rule also holds back next month's first
+  days. They now use this month's money before plans (`reservedAhead` added
+  back). Safe to spend itself is unchanged.
+- Checked, not a bug: the Budget screen's "Came in" and "Came in since Dec 1"
+  differ by savings interest, which goes into savings and is listed apart;
+  the two "usual income" figures differ the same way (all income against
+  what reaches the spending wallets).
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner
