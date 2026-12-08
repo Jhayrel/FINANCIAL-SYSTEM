@@ -239,7 +239,7 @@ planned, and never "type plan tuition 9000".
 
 Laid out as the Bin and Activity are. One list card, titled Plans, with Plan
 something beside the title; from 1280px a side panel: **Due by** the month's
-end (the figure, safe to spend before plans, set aside for plans, left or
+end (the figure, this month's money before plans, set aside for plans, left or
 short) and **Further ahead** (each month's total, what it takes a month to
 save for the far ones, how much of it is wants). Narrower, the same figures
 head the list. A row: the name and what is left; the day ("Oct 28, in 2
@@ -502,3 +502,36 @@ entry, ₱1,500.00 of "Random necessities" (#3976). Rules from that day:
   Skipping or removing a plan says what it does to safe to spend before it
   is pressed: how much is freed, or that nothing changes and why.
 
+
+## Before plans: what the wallets can do now (owner, 8 December 2026)
+
+"I plan to buy groceries this month but I haven't received the money ...
+I already set and plan everything in advance but now I cannot see my actual
+usable." A plan counted in safe to spend is held back from the money in the
+wallets now, so plans made ahead of money still to come take safe to spend
+to zero, and nothing said what the wallets could do without them.
+
+`SafeToSpend.beforePlans` is safe to spend with no plan and no allocation
+held back: this month's, and those among next month's first days. Bills,
+subscriptions and debt payments stay held, and so do next month's first
+bills. Its day figures come from the same split as safe to spend's; a plan
+or allocation paid today is today's spending here, since nothing was held
+for it. Absent when nothing is held back, so with no plans every screen is
+as it was.
+
+It is shown **beside** safe to spend, never instead of it. Safe to spend and
+every rule of P5 are unchanged; spending past safe to spend uses money meant
+for a plan, and the bell still says when the plans are short.
+
+| Where | What it says |
+|---|---|
+| Dashboard | Under Safe to spend today: "Before plans: ₱X today, ₱Y until ...", and a line under the sum |
+| Insights | Two lines under the sum, the whole and today |
+| Chat | The safe to spend answer has a "Before plans" line; "my usable without the plans", "available before allocations" and the like are that answer, not the wallets' balance (`asksBeforePlans`) |
+| AI | The briefing gives the figure, and says to give it beside safe to spend, never instead |
+
+`beforePlansLabel` names only what is held: "Before plans", "Before
+allocations", or "Before plans and allocations". The Planner's own row is
+"This month's money before plans": it adds back next month's first days as
+well, to say whether this month's plans are covered, so it is a different
+figure and has a different name.

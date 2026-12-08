@@ -93,7 +93,7 @@ import { kindOf } from "../domain/kinds";
 import { formatMoney, type Centavos } from "../domain/money";
 import { NO_DATE, plannedByDay, plannedForBudget, viewOf } from "../domain/planner";
 import { PlannedInMonth } from "./PlannedInMonth";
-import { isOpenBill, lastsWords, monthBrief, onDayWords, spreadWords } from "../domain/monthPlan";
+import { beforePlansLabel, isOpenBill, lastsWords, monthBrief, onDayWords, spreadWords } from "../domain/monthPlan";
 import { kindAllocationWords, monthAllocations } from "../domain/monthAllocation";
 import { costOf, incomeOf } from "../domain/totals";
 import type { Budgets, IsoDate, ReferenceLists, Transaction } from "../domain/types";
@@ -1493,6 +1493,9 @@ export function Insights({
               ))}
               <Row label={`Safe to spend ${lastsWords(safe, brief.month)}`} value={safe.safe} strong />
               {safe.daysLeft > 1 && <Row label="Per day from tomorrow" value={safe.perDayAfter} quiet />}
+              {/* Nothing held back for plans or allocations, for plans made ahead of money still to come (8 December 2026). */}
+              {safe.beforePlans && <Row label={`${beforePlansLabel(safe.beforePlans)}, ${lastsWords(safe, brief.month)}`} value={safe.beforePlans.safe} quiet />}
+              {safe.beforePlans && <Row label={`${beforePlansLabel(safe.beforePlans)}, today`} value={safe.beforePlans.perDay} quiet />}
               {safe.budgetLeft !== null && <Row label="Left in the spending budget" value={safe.budgetLeft} quiet />}
             </div>
             {safe.habits.length > 0 && (

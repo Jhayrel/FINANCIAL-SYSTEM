@@ -174,7 +174,7 @@ import { readSettleAsk, settleLine } from "../domain/settleLine";
 import { wholeRows } from "../domain/covers";
 import { costOf, incomeOf } from "../domain/totals";
 import { asksIncomeBudget, budgetFromIncome, checkSplit, holdToMoney, incomeBudget, incomeStillToCome, incomeBudgetWords, mostWords, overWords, readBudgetMove, readIncomePlan, answerMoveIn, type BudgetMove } from "../domain/incomeBudget";
-import { asksCarryOver, asksNextMonth, asksSafeToSpend, nextMonthWords, rateIn, safeWords } from "../domain/safeAsk";
+import { asksBeforePlans, asksCarryOver, asksNextMonth, asksSafeToSpend, nextMonthWords, rateIn, safeWords } from "../domain/safeAsk";
 import { challengedAnswer, challengesAnswer, everydayPrices } from "../domain/dayFit";
 import { eatOutAnswer, mealPrice, readEatOutAsk } from "../domain/eatOutAsk";
 import { billsAnswer, readBillsAsk } from "../domain/billsAsk";
@@ -7443,7 +7443,9 @@ export function AskPanel({
        * chart (owner, 24 November 2026: "it keep showing me the income chart
        * like i didn't ask for it").
        */
-      (quickRead?.kind === "received" && ((readEarnAsk(ruled, reference.revenueCategories, asOf)?.only ?? null) !== null || /\b(?:debts?|borrow\w*|loans?|utang|credit)\b/i.test(ruled)))
+      (quickRead?.kind === "received" && ((readEarnAsk(ruled, reference.revenueCategories, asOf)?.only ?? null) !== null || /\b(?:debts?|borrow\w*|loans?|utang|credit)\b/i.test(ruled))) ||
+      // "My usable balance without the plans" is safe to spend before plans, not the wallets' balance (8 December 2026).
+      (quickRead?.kind === "balance" && asksBeforePlans(ruled))
         ? null
         : quickRead;
     if (quick) {

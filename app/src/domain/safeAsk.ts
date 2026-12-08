@@ -25,7 +25,7 @@
  */
 
 import { formatMoney as money } from "./money";
-import { aheadWords, ifNothingMoreToday, isOpenBill, lastsWords, onDayWords, spreadWords, weekAhead, type MonthBrief, type NextMonthStart } from "./monthPlan";
+import { aheadWords, beforePlansLabel, ifNothingMoreToday, isOpenBill, lastsWords, onDayWords, spreadWords, weekAhead, type MonthBrief, type NextMonthStart } from "./monthPlan";
 import { addDays, dayOfWeek, formatMedium, MONTH_NAMES } from "./dates";
 import { daysIn } from "./readEntry";
 import type { IsoDate } from "./types";
@@ -99,9 +99,20 @@ export function nextMonthWords(next: NextMonthStart): string {
       : `**From 1 ${name}: ${money(0)} a day** until money comes in. Nothing resets on the 1st, and nothing is left over now for ${name}'s ${what} (${money(due)}).`;
 }
 
+/**
+ * "My usable without the plans", "what's available before allocations": the
+ * figure with nothing held back for plans or allocations, which the safe to
+ * spend answer gives beside its own (`SafeToSpend.beforePlans`, owner,
+ * 8 December 2026).
+ */
+export function asksBeforePlans(text: string): boolean {
+  return /\b(?:usable|available|actual|real|spend(?:able|ing)?|use|left|balance|money|safe|budget)\b[^.?!]{0,40}\b(?:without|before|excluding|exclude|not\s+counting|ignoring|ignore|apart\s+from|w\/o)\b[^.?!]{0,20}?\b(?:plans?|planned|allocations?|allocated)\b/i.test(text);
+}
+
 export function asksSafeToSpend(text: string): boolean {
   const t = text.trim();
   if (!t) return false;
+  if (asksBeforePlans(t)) return true;
   if (ON_ONE_THING.test(t)) return false;
   if (asksCarryOver(t)) return true;
   if (SAFE_ASK.test(t)) return true;
@@ -163,6 +174,14 @@ export function safeWords(
     ...((safe.reservedAllocations ?? 0) > 0 && safe.allocations ? [`- Allocations, set aside: \u2212${money(safe.reservedAllocations ?? 0)} (${safe.allocations.lines.filter((l) => l.held > 0).map((l) => `${l.name} ${money(l.held)}`).join(", ")})`] : []),
     ...(safe.reservedAhead > 0 ? [`- Due after ${name} ends, by ${onDayWords(safe.lastsUntil)}: \u2212${money(safe.reservedAhead)} (${aheadWords(safe, money)})`] : []),
     `- Safe ${lastsWords(safe, brief.month)}: **${money(safe.safe)}**`,
+    /*
+     * With nothing held back for plans or allocations: plans are often made
+     * ahead of money still to come, and the owner wants to see what the
+     * wallets can do now (8 December 2026).
+     */
+    ...(safe.beforePlans
+      ? [`- ${beforePlansLabel(safe.beforePlans)} (${money(safe.beforePlans.held)} added back): ${money(safe.beforePlans.safe)} ${lastsWords(safe, brief.month)}, ${money(safe.beforePlans.perDay)} today${safe.daysLeft > 1 ? `, ${money(safe.beforePlans.perDayAfter)} a day from tomorrow` : ""}`]
+      : []),
     /*
      * How today's figure comes from it: the model twice called it the wallets
      * less the bills, which is the line above (backup of 7 October 2026).

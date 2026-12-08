@@ -194,7 +194,8 @@ function OutlookRail({ o, asOf }: { o: Outlook; asOf: IsoDate }) {
         {o.free !== null && o.dueNow > 0 && (
           <ul className="fms-binsum fms-plansrail-sum">
             <li>
-              <span className="t-body">Safe to spend before plans</span>
+              {/* This month's money, next month's first days not held: the Dashboard's "Before plans" holds them, so the two are named apart (8 December 2026). */}
+              <span className="t-body">This month's money before plans</span>
               <Money value={o.free} size="s" />
             </li>
             <li>

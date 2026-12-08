@@ -4603,6 +4603,14 @@ Third pass, same day ("all buttons, all exports, all imports, in the long run"):
   every past-due unpaid bill would change the documented 30-day rule.
 - Not checked here: the PDF exports and the screens in a real browser.
 
+Fourth pass, same day: **what the wallets can do before plans.** The owner
+plans ahead of money still to come, and a grocery plan took safe
+to spend to zero with no way to see the money without it. Safe to spend now
+carries `beforePlans` (no plan or allocation held back), shown beside it on
+the Dashboard, Insights, the chat's safe to spend answer and the AI
+briefing. Safe to spend itself is unchanged. docs/16-PLANNER.md, "Before
+plans", has the rule; `beforePlans.test.ts` pins it.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

@@ -189,6 +189,33 @@ export interface SafeToSpend {
   readonly limitedBy: "wallets" | "budget";
   /** Spending that usually comes round before the month ends. Shown, not set aside. */
   readonly habits: readonly HabitSpend[];
+  /**
+   * Safe to spend as if no plan and no allocation were held back: the money
+   * the wallets hold now, less only the bills, debt payments and next
+   * month's first days. For plans made ahead of money still to come (owner,
+   * 8 December 2026: "I plan to buy groceries this month but I haven't
+   * received the money ... I cannot see my actual usable"). Shown beside
+   * safe to spend, never instead of it. Absent when nothing is held back.
+   */
+  readonly beforePlans?: BeforePlans | undefined;
+}
+
+/**
+ * `SafeToSpend.beforePlans`, with its day figures: a plan or allocation paid
+ * today is spending today here, since nothing was held back for it. Plans and
+ * allocations among next month's first days (`ahead`) are added back too, so
+ * nothing of either is held. Bills and debt payments stay held.
+ */
+export interface BeforePlans {
+  /** Plans held back, this month's and next month's first days', added back. */
+  readonly plans: Centavos;
+  /** Allocations held back, the same way. */
+  readonly allocations: Centavos;
+  /** The two together. */
+  readonly held: Centavos;
+  readonly safe: Centavos;
+  readonly perDay: Centavos;
+  readonly perDayAfter: Centavos;
 }
 
 export interface MonthBrief {
@@ -282,6 +309,13 @@ export function moneyForBudgetWords(safe: { readonly safe: Centavos; readonly wa
   return aside && spendable(safe) !== Math.max(0, safe.safe)
     ? `the wallets can pay only ${money(spendable(safe))} more this month${keeping} (safe to spend ${money(Math.max(0, safe.safe))}, plus ${aside})`
     : `only ${money(Math.max(0, safe.safe))} is safe to spend`;
+}
+
+/** "Before plans and allocations", naming only what is held back. */
+export function beforePlansLabel(before: Pick<BeforePlans, "plans" | "allocations">): string {
+  const plans = before.plans > 0;
+  const allocations = before.allocations > 0;
+  return plans && allocations ? "Before plans and allocations" : allocations ? "Before allocations" : "Before plans";
 }
 
 /** A bill still to pay this month: late, due soon, or due. */
@@ -808,6 +842,16 @@ export function monthBrief(input: {
       ...(plansCovered > 0 ? { plansCoveredToday: plansCovered } : {}),
       limitedBy,
       habits,
+      ...(() => {
+        const aheadOf = (kind: AheadDue["kind"]) => ahead.filter((a) => a.kind === kind).reduce((s, a) => s + a.amount, 0);
+        const plans = reservedPlans + aheadOf("plan");
+        const allocs = reservedAllocations + aheadOf("allocation");
+        const held = plans + allocs;
+        if (held <= 0) return {};
+        const before = Math.max(0, free + held);
+        const d = dayFigures(before, spentToday + plansCovered + (allocations?.coveredToday ?? 0), windowDays);
+        return { beforePlans: { plans, allocations: allocs, held, safe: before, perDay: d.perDay, perDayAfter: d.perDayAfter } };
+      })(),
     };
   }
 
