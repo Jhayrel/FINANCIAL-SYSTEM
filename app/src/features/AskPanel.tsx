@@ -8612,7 +8612,7 @@ export function AskPanel({
           return;
         }
         if (planAsk.kind === "skip") {
-          card(`Skip "${p.title}" (${money(p.amount)}, ${byWhen(p)}). It stays under Done as skipped and can be put back.`, "Skip it", [], {
+          card(`Skip "${p.title}" (${money(p.amount)}, ${byWhen(p)}). It goes under Skipped in the Planner and can be put back.`, "Skip it", [], {
             rows: [],
             save: { plan: skipPlan(p, asOf), action: "plan.skip", summary: `Skipped "${p.title}", from the chat.`, before: p },
           });

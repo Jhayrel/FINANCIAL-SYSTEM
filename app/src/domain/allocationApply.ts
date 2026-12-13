@@ -6,10 +6,11 @@
  */
 import { spreadCovered } from "./covers";
 import {
-  allocatableKinds,
   checkAllocation,
   checkRestore,
   copyLines,
+  copyPlan,
+  leftOutWords,
   covers,
   editAllocation,
   fromFor,
@@ -64,13 +65,18 @@ export function applyAllocationChange(all: readonly AllocationLine[], change: Al
     return { ok: true, lines: [...all, line], line };
   }
   if (change.kind === "copy") {
-    const kinds = new Set(allocatableKinds(reference).map((k) => k.toLowerCase()));
-    const copied = copyLines(all, change.from, change.to, asOf, ctx.newId).filter((l) => kinds.has(l.kind.trim().toLowerCase()));
+    const now = asOf.slice(0, 7);
+    if (change.to < now) return { ok: false, why: `${monthWords(change.to)} has ended. Allocations are copied into this month or a later one.` };
+    if (change.from === change.to) return { ok: false, why: `That is ${monthWords(change.to)} itself. Copy from the month before.` };
+    const copied = copyLines(all, change.from, change.to, asOf, ctx.newId, reference, change.only);
     if (copied.length === 0) {
-      return {
-        ok: false,
-        why: linesIn(all, change.from).length === 0 ? `${monthWords(change.from)} has no allocations to copy.` : `Every allocation in ${monthWords(change.from)} is in ${monthWords(change.to)} already.`,
-      };
+      const plan = copyPlan(all, change.from, change.to, reference);
+      const lead = linesIn(all, change.from).length === 0 ? `${monthWords(change.from)} has no allocations to copy.` : `Nothing in ${monthWords(change.from)} is new to ${monthWords(change.to)}.`;
+      const why = [
+        ...plan.leftOut.map((x) => leftOutWords(x, change.to)),
+        ...plan.alike.map((a) => `${lineName(a.line)} may be the same as ${lineName(a.like)}, which ${monthWords(change.to)} has for ${a.like.kind}. Add it on Budget if it is separate`),
+      ];
+      return { ok: false, why: why.length > 0 ? `${lead} ${why.join(". ")}.` : lead };
     }
     return { ok: true, lines: [...all, ...copied], copied };
   }
@@ -119,7 +125,8 @@ export function applyAllocationChange(all: readonly AllocationLine[], change: Al
     const why = checkRestore(was, all);
     if (why) return { ok: false, why };
     const unstopped = Boolean(was.stoppedFrom && !was.removedOn);
-    const line = unstopped ? without(was, "stoppedFrom") : without(was, "removedOn");
+    // A stop moved earlier goes back to the stop it had before, not to none.
+    const line = unstopped ? (was.laterStop ? { ...without(was, "laterStop"), stoppedFrom: was.laterStop } : without(was, "stoppedFrom")) : without(was, "removedOn");
     return { ok: true, lines: put(line), was, line, unstopped };
   }
 
@@ -128,7 +135,7 @@ export function applyAllocationChange(all: readonly AllocationLine[], change: Al
   const from = change.month && change.month > was.month && was.repeat ? change.month : null;
   if (from) {
     if (was.stoppedFrom && was.stoppedFrom <= from) return { ok: false, why: `It is stopped from ${monthWords(was.stoppedFrom)} already.` };
-    const line: AllocationLine = { ...was, stoppedFrom: from };
+    const line: AllocationLine = { ...without(was, "laterStop"), stoppedFrom: from, ...(was.stoppedFrom ? { laterStop: was.stoppedFrom } : {}) };
     return { ok: true, lines: put(line), was, line, from };
   }
   const line: AllocationLine = { ...was, removedOn: asOf };

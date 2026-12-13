@@ -62,6 +62,12 @@ export interface AllocationLine {
   readonly until?: string | undefined;
   /** A repeating line removed from this month on: the months before keep it (A12). */
   readonly stoppedFrom?: string | undefined;
+  /**
+   * A stop moved earlier: the month it was stopped from before. Put back
+   * returns to that stop rather than holding in every month again, so a line
+   * stopped from December, then from November, comes back for November only.
+   */
+  readonly laterStop?: string | undefined;
   /** The months it was marked done in (A7). */
   readonly done?: readonly AllocationDone[] | undefined;
   /** Where it is paid from, for "need to withdraw" (A11). Empty when not said. */
@@ -104,7 +110,8 @@ export type AllocationChange =
   | { readonly kind: "restore"; readonly id: string; readonly month?: string | undefined }
   | { readonly kind: "done"; readonly id: string; readonly month: string }
   | { readonly kind: "undone"; readonly id: string; readonly month: string }
-  | { readonly kind: "copy"; readonly from: string; readonly to: string };
+  /** `only`: the lines of `from` to copy, by id, from those `copyPlan` offers; without it, the ones it copies on its own. */
+  | { readonly kind: "copy"; readonly from: string; readonly to: string; readonly only?: readonly string[] | undefined };
 
 export const MAX_LINES_A_MONTH = 30;
 const MAX_AMOUNT: Centavos = MAX_MONEY;
@@ -592,7 +599,7 @@ export function checkAllocation(
  * a month, in every month it would hold again.
  */
 export function checkRestore(line: AllocationLine, all: readonly AllocationLine[]): string | null {
-  const back = (({ removedOn: _r, stoppedFrom: _s, ...rest }) => rest)(line) as AllocationLine;
+  const back = (({ removedOn: _r, stoppedFrom: _s, laterStop: _l, ...rest }) => (line.laterStop && !line.removedOn ? { ...rest, stoppedFrom: line.laterStop } : rest))(line) as AllocationLine;
   const months = [line.stoppedFrom && !line.removedOn ? line.stoppedFrom : line.month];
   // A repeating line put back holds again in every later month it covers: none may have its own line for it.
   const later = back.repeat ? all.filter((o) => o.id !== line.id && !o.removedOn && lineKey(o) === lineKey(line) && o.month > months[0]! && covers(back, o.month)) : [];
@@ -628,7 +635,7 @@ export function makeAllocation(input: AllocationInput, ym: string, asOf: IsoDate
 /** A line changed in its own month: what the form says now, the id, month, day made, start day and done kept. */
 export function editAllocation(line: AllocationLine, input: AllocationInput): AllocationLine {
   const next = makeAllocation(input, line.month, line.createdOn, line.id, input.per === "day" ? line.from : undefined);
-  return { ...next, ...(line.done && line.done.length > 0 ? { done: line.done } : {}), ...(line.stoppedFrom ? { stoppedFrom: line.stoppedFrom } : {}) };
+  return { ...next, ...(line.done && line.done.length > 0 ? { done: line.done } : {}), ...(line.stoppedFrom ? { stoppedFrom: line.stoppedFrom, ...(line.laterStop ? { laterStop: line.laterStop } : {}) } : {}) };
 }
 
 /** A line as the form shows it, to be changed. */
@@ -647,21 +654,126 @@ export function inputOfLine(l: AllocationLine): AllocationInput {
   };
 }
 
+/** Why a line of last month is not copied on its own. */
+export type CopyLeftOut =
+  /** The month has it already: the same kind and words, or the same kind and name ("Gym" and "gym"). */
+  | "here"
+  /** It was removed from the month: copying would undo that. Put back is the way. */
+  | "removed"
+  /** Its kind is a bill now, or is gone from the kinds of spending. */
+  | "kind"
+  /** The month holds the most allocations it can. */
+  | "full";
+
+export interface CopyPlan {
+  /** Lines of `from` copied on their own: nothing like them is in `to`. */
+  readonly copy: readonly AllocationLine[];
+  /**
+   * Lines that may be the same as one `to` has under another name: the same
+   * kind ("Gym" and "Workout", both Self Care), the same name under another
+   * kind, or a word in common. Copied only when the owner says so, one by one.
+   */
+  readonly alike: readonly { readonly line: AllocationLine; readonly like: AllocationLine }[];
+  /** Lines never copied, and why. */
+  readonly leftOut: readonly { readonly line: AllocationLine; readonly why: CopyLeftOut; readonly like?: AllocationLine }[];
+}
+
+const nameOf = (l: Pick<AllocationLine, "name">): string => l.name.trim().toLowerCase();
+const sameKind = (a: Pick<AllocationLine, "kind">, b: Pick<AllocationLine, "kind">): boolean => a.kind.trim().toLowerCase() === b.kind.trim().toLowerCase();
+/** The same allocation, whatever the case: kind and words, or kind and a name. */
+const sameLine = (a: AllocationLine, b: AllocationLine): boolean => lineKey(a) === lineKey(b) || (sameKind(a, b) && nameOf(a) !== "" && nameOf(a) === nameOf(b));
+/** The words a line is known by: its words and its name, each word on its own. */
+const termsOf = (l: AllocationLine): string[] => [...wordsOf(l), nameOf(l)].flatMap((w) => w.split(/\s+/)).filter((w) => w.length >= 3);
+/** One begins the other: "gym" and "gyms", never "gym" and "agym". */
+const shareTerm = (a: AllocationLine, b: AllocationLine): boolean => termsOf(a).some((x) => termsOf(b).some((y) => x.startsWith(y) || y.startsWith(x)));
+
+/**
+ * What copying last month into this one does, line by line (A7): which are
+ * new, which may be one the month has under another name, and which are
+ * never copied. Budget's button, its question and the chat's card all read
+ * this, so the number on the button is the number copied.
+ *
+ * The owner, 13 December 2026: "Last month I added Gym then this month I
+ * manually added gym small g or workout ... then I click copy from November
+ * ... how will the system know". "gym" is the same line and is left alone;
+ * "Workout" under the same kind cannot be told apart from a second envelope,
+ * so it is asked, never guessed. A line removed from the month stays removed.
+ */
+export function copyPlan(
+  lines: readonly AllocationLine[] | undefined,
+  from: string,
+  to: string,
+  reference: Pick<ReferenceLists, "spendingTypes" | "bills" | "subscriptions">,
+): CopyPlan {
+  const there = linesIn(lines, to);
+  const gone = removedIn(lines, to);
+  const kinds = new Set(allocatableKinds(reference).map((k) => k.trim().toLowerCase()));
+  const copy: AllocationLine[] = [];
+  const alike: { line: AllocationLine; like: AllocationLine }[] = [];
+  const leftOut: { line: AllocationLine; why: CopyLeftOut; like?: AllocationLine }[] = [];
+  const seen: AllocationLine[] = [];
+  let room = Math.max(0, MAX_LINES_A_MONTH - there.length);
+  for (const l of linesIn(lines, from)) {
+    // A month's twin is offered once.
+    if (seen.some((o) => sameLine(o, l))) continue;
+    seen.push(l);
+    const here = there.find((t) => sameLine(t, l));
+    if (here) {
+      leftOut.push({ line: l, why: "here", like: here });
+      continue;
+    }
+    const removed = gone.find((r) => sameLine(r, l));
+    if (removed) {
+      leftOut.push({ line: l, why: "removed", like: removed });
+      continue;
+    }
+    if (!kinds.has(l.kind.trim().toLowerCase())) {
+      leftOut.push({ line: l, why: "kind" });
+      continue;
+    }
+    if (room === 0) {
+      leftOut.push({ line: l, why: "full" });
+      continue;
+    }
+    room -= 1;
+    const like = there.find((t) => sameKind(t, l)) ?? there.find((t) => (nameOf(t) !== "" && nameOf(t) === nameOf(l)) || shareTerm(t, l));
+    if (like) alike.push({ line: l, like });
+    else copy.push(l);
+  }
+  return { copy, alike, leftOut };
+}
+
+/** Why a line was left out, in a few words, for the question and the chat. */
+export function leftOutWords(x: CopyPlan["leftOut"][number], to: string): string {
+  const name = lineName(x.line);
+  if (x.why === "here") return `${name}: ${monthWords(to)} has it already${x.like && lineName(x.like) !== name ? ` as ${lineName(x.like)}` : ""}`;
+  if (x.why === "removed") return `${name}: removed from ${monthWords(to)}${x.like?.removedOn ? ` on ${formatMedium(x.like.removedOn)}` : ""}, so it stays removed. Put back brings it back`;
+  if (x.why === "kind") return `${name}: ${x.line.kind} is a bill now or not one of your kinds of spending`;
+  return `${name}: ${monthWords(to)} holds ${MAX_LINES_A_MONTH} allocations, the most it can`;
+}
+
 /**
  * Last month's lines for this one: amounts and pace, never what was left
- * (A7). Lines already there for a kind are kept as they are; removed lines
- * are not copied.
+ * (A7). `only` picks from what `copyPlan` offers; without it, the lines it
+ * copies on its own. A wallet that is no longer an account is left off.
  */
-export function copyLines(lines: readonly AllocationLine[] | undefined, from: string, to: string, asOf: IsoDate, newId: () => string): AllocationLine[] {
-  const there = linesIn(lines, to);
-  const have = new Set(there.map(lineKey));
-  const seen = new Set<string>();
-  return linesIn(lines, from)
-    // A line already there is kept, and a month's twin is copied once.
-    .filter((l) => !have.has(lineKey(l)) && !seen.has(lineKey(l)) && Boolean(seen.add(lineKey(l))))
-    .slice(0, Math.max(0, MAX_LINES_A_MONTH - there.length))
-    // Made new for that month: its own amount (a "day" line's days there), this month only, nothing done.
-    .map((l) => makeAllocation({ ...inputOfLine(l), repeat: false }, to, asOf, newId(), undefined));
+export function copyLines(
+  lines: readonly AllocationLine[] | undefined,
+  from: string,
+  to: string,
+  asOf: IsoDate,
+  newId: () => string,
+  reference: Pick<ReferenceLists, "spendingTypes" | "bills" | "subscriptions" | "wallets" | "savings">,
+  only?: readonly string[],
+): AllocationLine[] {
+  const plan = copyPlan(lines, from, to, reference);
+  const offered = new Set([...plan.copy, ...plan.alike.map((a) => a.line)].map((l) => l.id));
+  const wanted = new Set(only ?? plan.copy.map((l) => l.id));
+  // In the order last month had them.
+  const picked = linesIn(lines, from).filter((l) => offered.has(l.id) && wanted.has(l.id));
+  const accounts = new Set([...reference.wallets, ...reference.savings]);
+  // Made new for that month: its own amount (a "day" line's days there), this month only, nothing done.
+  return picked.map((l) => makeAllocation({ ...inputOfLine(l), repeat: false, wallet: accounts.has(l.wallet) ? l.wallet : "" }, to, asOf, newId(), undefined));
 }
 
 /** A kind or a wallet renamed in Settings: the lines on it follow (A7). */
@@ -703,7 +815,7 @@ export function normaliseAllocations(raw: unknown): AllocationLine[] {
       ...(paced ? { each: l.each as number, times: l.times as number, per: l.per as AllocationPace } : {}),
       ...(paced && l.per === "day" ? { days, ...(day(l.from) ? { from: l.from } : {}) } : {}),
       ...(l.repeat === true ? { repeat: true, ...(ym(l.until) && l.until >= l.month ? { until: l.until } : {}) } : {}),
-      ...(ym(l.stoppedFrom) && l.stoppedFrom > l.month ? { stoppedFrom: l.stoppedFrom } : {}),
+      ...(ym(l.stoppedFrom) && l.stoppedFrom > l.month ? { stoppedFrom: l.stoppedFrom, ...(ym(l.laterStop) && l.laterStop > l.stoppedFrom ? { laterStop: l.laterStop } : {}) } : {}),
       ...(done.length > 0 ? { done } : {}),
       wallet: typeof l.wallet === "string" ? l.wallet : "",
       createdOn: typeof l.createdOn === "string" ? l.createdOn : `${l.month}-01`,

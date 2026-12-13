@@ -36,7 +36,7 @@ import { addDays, formatMedium, lastOfMonth, MONTH_NAMES } from "../domain/dates
 import { emptyDraft, type Draft } from "../domain/entry";
 import { formatMoney, type Centavos } from "../domain/money";
 import { monthBrief } from "../domain/monthPlan";
-import { asSaving, asSavingWords, misfiledSaving, paidInFull, paidSoFar, paysPlan, checkPlan, closedViews, coverage, editPlan, groupOpen, isRecurringKind, kindFromHistory, likelyPayments, linkPayments, makePlan, movePlan, movesWords, byWhen, countedWords, dueFor, dueKindOf, NO_DATE, nextMonthEnd, whenOf, type DueKind, planAgain, planKinds, plannedForBudget, planWallets, planInto, isSave, savesOutOfSpending, removePlan, reopenPlan, skipPlan, smallRest, unlinkPayment, viewOf, walletToPayFrom, type Plan, type PlanGroup, type PlanInput, type PlanView, paysDebt } from "../domain/planner";
+import { asSaving, asSavingWords, misfiledSaving, paidInFull, paidSoFar, paysPlan, checkPlan, closedByMonth, closedViews, coverage, editPlan, groupOpen, isRecurringKind, kindFromHistory, likelyPayments, linkPayments, makePlan, movePlan, movesWords, byWhen, countedWords, dueFor, dueKindOf, NO_DATE, nextMonthEnd, whenOf, type DueKind, planAgain, planKinds, plannedForBudget, planWallets, planInto, isSave, savesOutOfSpending, removePlan, reopenPlan, skipPlan, smallRest, unlinkPayment, viewOf, walletToPayFrom, type Plan, type PlanGroup, type PlanInput, type PlanView, paysDebt } from "../domain/planner";
 import { dueDayIn, planDebtLines } from "../domain/planDebt";
 import { ordinalDay } from "../domain/debtWords";
 import { asAmountAndFees, feesLeftOwed } from "../domain/debt";
@@ -71,7 +71,7 @@ export interface PlannerProps {
   readonly focus?: { readonly id: string; readonly pay: boolean; readonly at: number } | null | undefined;
 }
 
-type Tab = "open" | "done" | "removed";
+type Tab = "open" | "done" | "skipped" | "removed";
 
 /** A pill only where the state needs saying: a plan that is simply later has none. */
 const PILL: Record<PlanView["state"], { word: string; status: "ok" | "warn" | "over" | "none" | "info" } | null> = {
@@ -283,7 +283,7 @@ export function Planner(props: PlannerProps) {
     if (!f) return;
     const plan = plans.find((p) => p.id === f.id);
     if (!plan) return;
-    setTab(plan.status === "removed" ? "removed" : plan.status === "open" ? "open" : "done");
+    setTab(plan.status === "removed" ? "removed" : plan.status === "skipped" ? "skipped" : plan.status === "open" ? "open" : "done");
     setOpenId(plan.id);
     // Covered already by what is linked: marked paid in the sheet, never paid again (`paidInFull`).
     if (f.pay && plan.status === "open" && !paidInFull({ plan, paid: paidSoFar(plan, transactions).amount })) setPaying(plan);
@@ -319,7 +319,8 @@ export function Planner(props: PlannerProps) {
     </Button>
   );
 
-  const shown = tab === "done" ? closed.done : closed.removed;
+  const shown = tab === "done" ? closed.done : tab === "skipped" ? closed.skipped : closed.removed;
+  const shownMonths = useMemo(() => (tab === "open" ? [] : closedByMonth(shown, tab)), [shown, tab]);
 
   return (
     <div className="fms-plans">
@@ -334,7 +335,9 @@ export function Planner(props: PlannerProps) {
             tabs={[
               { id: "open" as const, label: "Coming up", count: openCount },
               { id: "done" as const, label: "Done", count: closed.done.length },
-              { id: "removed" as const, label: "Removed", count: closed.removed.length },
+              // Skipped and Removed only when there is something in them, or they are open.
+              ...(closed.skipped.length > 0 || tab === "skipped" ? [{ id: "skipped" as const, label: "Skipped", count: closed.skipped.length }] : []),
+              ...(closed.removed.length > 0 || tab === "removed" ? [{ id: "removed" as const, label: "Removed", count: closed.removed.length }] : []),
             ]}
             value={tab}
             onChange={setTab}
@@ -374,14 +377,42 @@ export function Planner(props: PlannerProps) {
 
         {tab !== "open" &&
           (shown.length === 0 ? (
-            <EmptyState message={tab === "done" ? "Nothing paid or skipped yet. A plan comes here when it is paid or you skip it." : "Nothing removed. A plan you take off the list comes here, and can be put back."} />
+            <EmptyState
+              message={
+                tab === "done"
+                  ? "Nothing paid yet. A plan comes here when it is paid, with how it compared to what was planned."
+                  : tab === "skipped"
+                    ? "Nothing skipped. A plan you skip comes here, and can be put back or planned again."
+                    : "Nothing removed. A plan you take off the list comes here, and can be put back."
+              }
+            />
           ) : (
             <div className="fms-planlist">
-              <ul className="fms-planrows">
-                {shown.map((v) => (
-                  <PlanRow key={v.plan.id} view={v} asOf={asOf} short={0} onOpen={() => setOpenId(v.plan.id)} />
-                ))}
-              </ul>
+              {shownMonths.map((g) => (
+                <section key={g.month} aria-label={monthLabel(`${g.month}-01`)}>
+                  <h3 className="t-micro fms-plangroup">
+                    <span>
+                      {monthLabel(`${g.month}-01`)}
+                      <span className="fms-plangroup-count"> · {g.views.length}</span>
+                      {tab === "done" && g.againstPlanned !== 0 && (
+                        <span className="fms-plangroup-count">
+                          {" · "}
+                          {formatMoney(Math.abs(g.againstPlanned))} {g.againstPlanned < 0 ? "less" : "more"} than planned
+                        </span>
+                      )}
+                    </span>
+                    <span className="fms-plangroup-sum">
+                      {tab !== "done" && <span className="fms-plangroup-count">not spent </span>}
+                      <Money value={g.total} size="s" tone="var(--ink-3)" />
+                    </span>
+                  </h3>
+                  <ul className="fms-planrows">
+                    {g.views.map((v) => (
+                      <PlanRow key={v.plan.id} view={v} asOf={asOf} short={0} onOpen={() => setOpenId(v.plan.id)} />
+                    ))}
+                  </ul>
+                </section>
+              ))}
             </div>
           ))}
       </Card>
@@ -2051,7 +2082,7 @@ function CloseSheet(props: { plan: Plan; how: "skip" | "remove"; dialog: boolean
   return (
     <Sheet
       title={skip ? `Skip "${props.plan.title}"?` : `Remove "${props.plan.title}"?`}
-      subtitle={skip ? "It goes under Done as skipped, and can be put back or planned again." : "It goes under Removed and can be put back. Nothing is deleted."}
+      subtitle={skip ? "It goes under Skipped, and can be put back or planned again." : "It goes under Removed and can be put back. Nothing is deleted."}
       onClose={props.onClose}
       dialog={props.dialog}
       actions={

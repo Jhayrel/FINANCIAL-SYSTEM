@@ -129,7 +129,7 @@ describe("the same allocation twice (two phones offline, or a merge)", () => {
   });
 
   it("copied to next month once", () => {
-    expect(copyLines([gasA, gasB], "2026-11", "2026-12", asOf, () => `c${(n += 1)}`)).toHaveLength(1);
+    expect(copyLines([gasA, gasB], "2026-11", "2026-12", asOf, () => `c${(n += 1)}`, base)).toHaveLength(1);
   });
 
   it("a twin by case or spacing is refused at the form", () => {
@@ -288,7 +288,7 @@ describe("changing the allocations themselves", () => {
     const many = Array.from({ length: MAX_LINES_A_MONTH }, (_, i) => line({ kind: "Fun", words: `w${i}`, amount: 100 }));
     expect(checkAllocation({ kind: "Food", amount: 1_000 }, "2026-11", many, base)).toMatch(/30 allocations/);
     const oct = many.map((l) => ({ ...l, month: "2026-10" }));
-    expect(copyLines([...oct, ...many.slice(0, 5).map((l) => ({ ...l, words: `${l.words}x` }))], "2026-10", "2026-11", asOf, () => `k${(n += 1)}`)).toHaveLength(25);
+    expect(copyLines([...oct, ...many.slice(0, 5).map((l) => ({ ...l, words: `${l.words}x` }))], "2026-10", "2026-11", asOf, () => `k${(n += 1)}`, base, oct.map((l) => l.id))).toHaveLength(25);
   });
 });
 

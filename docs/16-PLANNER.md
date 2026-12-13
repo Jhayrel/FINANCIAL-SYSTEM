@@ -82,8 +82,8 @@ entries and the wallets, never stored:
    Not this one. Never linked by itself.
 10. **Something put in for no reason, no longer wanted.** Remove: off the
    list, kept under Removed, restorable. Never deleted outright.
-11. **Changed mind, but it might come back.** Skip: kept under Done as
-   Skipped, with an optional reason. "Plan it again" copies it with a new
+11. **Changed mind, but it might come back.** Skip: kept under its own
+   Skipped tab, apart from what was paid, with an optional reason. "Plan it again" copies it with a new
    date.
 12. **Extend the date.** Move the date, as many times as needed. Each move is
    kept ("Moved twice, first planned for Nov 15") and in the activity trail.

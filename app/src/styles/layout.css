@@ -12239,6 +12239,14 @@ button.fms-recent-row:disabled {
   font-weight: 400;
 }
 
+/* A closed month's total: "not spent" and the figure stay on one line. */
+.fms-plangroup-sum {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  white-space: nowrap;
+}
+
 .fms-planrows {
   margin: 0;
   padding: 0;

@@ -905,12 +905,53 @@ export function groupOpen(views: readonly PlanView[], asOf: IsoDate): PlanGroup[
 }
 
 /** Done, skipped and removed, newest first. */
-export function closedViews(views: readonly PlanView[]): { readonly done: readonly PlanView[]; readonly removed: readonly PlanView[] } {
-  const by = (a: PlanView, b: PlanView): number => (b.plan.closedOn ?? b.plan.due).localeCompare(a.plan.closedOn ?? a.plan.due);
+export function closedViews(views: readonly PlanView[]): { readonly done: readonly PlanView[]; readonly skipped: readonly PlanView[]; readonly removed: readonly PlanView[] } {
+  const by = (a: PlanView, b: PlanView): number => closedDay(b).localeCompare(closedDay(a));
+  /*
+   * Paid and skipped apart: a skipped plan under Done read as paid at a glance
+   * (owner, 13 December 2026: "in planner separate too the skipped").
+   */
   return {
-    done: views.filter((v) => v.state === "paid" || v.state === "skipped").sort(by),
+    done: views.filter((v) => v.state === "paid").sort(by),
+    skipped: views.filter((v) => v.state === "skipped").sort(by),
     removed: views.filter((v) => v.state === "removed").sort(by),
   };
+}
+
+/** The day a closed plan was closed on; its due day when it has none, and never the "no date" mark. */
+function closedDay(v: PlanView): IsoDate {
+  return v.plan.closedOn ?? (v.plan.due === NO_DATE ? v.plan.createdOn ?? v.plan.due : v.plan.due);
+}
+
+export interface ClosedMonth {
+  /** "2026-12". */
+  readonly month: string;
+  readonly views: readonly PlanView[];
+  /** Done: what was paid or moved. Skipped and removed: what was planned and not spent. */
+  readonly total: Centavos;
+  /** Done only: paid less planned, across the month; negative when less was paid. */
+  readonly againstPlanned: Centavos;
+}
+
+/**
+ * Closed plans by the month they were closed in, newest first, each with its
+ * total: what was paid under Done, what was not spent under Skipped and
+ * Removed. One sum per month, so a long list reads at a glance.
+ */
+export function closedByMonth(views: readonly PlanView[], kind: "done" | "skipped" | "removed"): ClosedMonth[] {
+  const months = new Map<string, PlanView[]>();
+  for (const v of views) {
+    const ym = closedDay(v).slice(0, 7);
+    months.set(ym, [...(months.get(ym) ?? []), v]);
+  }
+  return [...months.entries()]
+    .sort(([a], [b]) => b.localeCompare(a))
+    .map(([month, vs]) => ({
+      month,
+      views: vs,
+      total: vs.reduce((s, v) => s + (kind === "done" ? v.paid : v.plan.amount - v.paid), 0),
+      againstPlanned: kind === "done" ? vs.reduce((s, v) => s + v.paid - v.plan.amount, 0) : 0,
+    }));
 }
 
 /** What safe to spend sets aside for plans: what is left of each that counts now (P5). */

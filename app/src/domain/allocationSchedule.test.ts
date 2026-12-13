@@ -124,12 +124,12 @@ describe("how long it lasts (A12)", () => {
 
   it("copied: this month only, with that month's own days", () => {
     const once = makeAllocation(tueThu, "2026-11", "2026-11-09", "c1");
-    const [copy] = copyLines([once], "2026-11", "2026-12", "2026-11-30", () => "c2");
+    const [copy] = copyLines([once], "2026-11", "2026-12", "2026-11-30", () => "c2", reference);
     expect(copy).toMatchObject({ month: "2026-12", amount: 50_000, times: 10, days: [2, 4] });
     expect(copy!.repeat).toBeUndefined();
     expect(copy!.from).toBeUndefined();
     // A repeating line already covers next month: nothing to copy.
-    expect(copyLines([every], "2026-11", "2026-12", "2026-11-30", () => "x")).toEqual([]);
+    expect(copyLines([every], "2026-11", "2026-12", "2026-11-30", () => "x", reference)).toEqual([]);
   });
 
   it("comes back from storage as it went in", () => {

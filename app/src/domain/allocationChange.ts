@@ -30,6 +30,8 @@ import {
   monthBefore,
   monthOfDay,
   monthWords,
+  copyPlan,
+  leftOutWords,
   paceWords,
   removedLines,
   spanWords,
@@ -378,6 +380,16 @@ function shaped(
   return { input, changed };
 }
 
+/** What Copy leaves out and why, said on the card: " Not copied: ...". Empty when it copies everything. */
+function notCopiedWords(lines: readonly AllocationLine[], from: string, to: string, reference: ChangeContext["reference"]): string {
+  const plan = copyPlan(lines, from, to, reference);
+  const out = [
+    ...plan.leftOut.map((x) => leftOutWords(x, to)),
+    ...plan.alike.map((a) => `${lineName(a.line)}: may be the same as ${lineName(a.like)}, which ${monthWords(to)} has for ${a.like.kind}. Copy it on Budget if it is separate`),
+  ];
+  return out.length > 0 ? ` Not copied: ${out.join("; ")}.` : "";
+}
+
 /** What the change does to safe to spend this month, in words. */
 function effectWords(before: readonly AllocationLine[], after: readonly AllocationLine[], ctx: ChangeContext): string {
   const h = heldChange(before, after, ctx.transactions, ctx.asOf);
@@ -456,7 +468,7 @@ export function readAllocationChange(text: string, ctx: ChangeContext): Allocati
       kind: "change",
       change,
       action: "Copy them",
-      words: `Copy ${copied.length} ${copied.length === 1 ? "allocation" : "allocations"} from ${monthWords(from)} into ${monthWords(to)}: amounts and pace, never what was left. ${to === now ? effectWords(ctx.lines, done.lines, ctx) : `They hold from ${monthWords(to)} 1.`} Nothing is saved until you press Copy them.`,
+      words: `Copy ${copied.length} ${copied.length === 1 ? "allocation" : "allocations"} from ${monthWords(from)} into ${monthWords(to)}: amounts and pace, never what was left. ${to === now ? effectWords(ctx.lines, done.lines, ctx) : `They hold from ${monthWords(to)} 1.`}${notCopiedWords(ctx.lines, from, to, ctx.reference)} Nothing is saved until you press Copy them.`,
       rows: copied.map((l) => ROW(lineName(l), `${money(l.amount)}${paceWords(l) ? `, ${paceWords(l)}` : ""}`)),
     };
   }

@@ -263,8 +263,8 @@ describe("making, changing, removing and putting back (A7)", () => {
       { ...makeAllocation({ kind: "Fun", amount: 10_000 }, "2026-10", "2026-10-01", "o3"), removedOn: "2026-10-05" },
     ];
     let k = 0;
-    expect(copyLines([...oct, gas], "2026-10", "2026-11", asOf, () => `new${(k += 1)}`).map((l) => [l.kind, l.amount, l.month, l.id])).toEqual([["Parking", 40_000, "2026-11", "new1"]]);
-    expect(copyLines(oct, "2026-10", "2026-11", asOf, () => `x${(k += 1)}`).map((l) => [l.kind, l.amount, l.each, l.times])).toEqual([
+    expect(copyLines([...oct, gas], "2026-10", "2026-11", asOf, () => `new${(k += 1)}`, reference).map((l) => [l.kind, l.amount, l.month, l.id])).toEqual([["Parking", 40_000, "2026-11", "new1"]]);
+    expect(copyLines(oct, "2026-10", "2026-11", asOf, () => `x${(k += 1)}`, reference).map((l) => [l.kind, l.amount, l.each, l.times])).toEqual([
       ["Gas", 80_000, 20_000, 4],
       ["Parking", 40_000, undefined, undefined],
     ]);

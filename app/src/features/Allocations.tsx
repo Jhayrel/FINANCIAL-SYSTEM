@@ -19,11 +19,12 @@ import { formatMoney, type Centavos } from "../domain/money";
 import {
   allocatableKinds,
   amountOf,
+  copyPlan,
+  leftOutWords,
   daysWords,
   fromFor,
   inputOfLine,
   lineName,
-  linesIn,
   monthAfter,
   monthBefore,
   monthWords,
@@ -84,7 +85,9 @@ export function AllocationsCard({
   const removed = removedIn(lines, ym);
   const before = monthBefore(ym);
   const canAdd = month.phase !== "past";
-  const toCopy = canAdd ? linesIn(lines, before).filter((l) => !month.lines.some((s) => s.line.kind.toLowerCase() === l.kind.toLowerCase() && s.line.words.toLowerCase() === l.words.toLowerCase())) : [];
+  // One reading of what Copy does, shared with the chat's card: the number on the button is the number it can copy.
+  const plan = useMemo(() => (canAdd ? copyPlan(lines, before, ym, reference) : null), [canAdd, lines, before, ym, reference]);
+  const toCopy = plan ? [...plan.copy, ...plan.alike.map((a) => a.line)] : [];
   const needs = month.phase === "running" ? walletNeeds(month, balanceOf).filter((n) => n.short > 0) : [];
 
   const run = (change: AllocationChange): void => {
@@ -129,15 +132,44 @@ export function AllocationsCard({
   const heldWords = (what: string): string =>
     month.phase === "running" ? `${what} from today, so safe to spend falls by that.` : `${what} from the 1st of ${name}.`;
 
+  /*
+   * Lines new to the month are asked about together; a line that may be one
+   * the month has under another name ("Gym" and "Workout", both Self Care) is
+   * asked about on its own, never guessed (owner, 13 December 2026). Lines the
+   * month has already, or that were removed from it, are never copied.
+   */
   const copy = async (): Promise<void> => {
-    const total = toCopy.reduce((sum, l) => sum + l.amount, 0);
-    const ok = await confirm({
-      title: `Copy ${toCopy.length === 1 ? "1 allocation" : `${toCopy.length} allocations`} from ${monthWords(before)} into ${name}?`,
-      body: `In ${monthWords(before)}: ${listWords(toCopy.map((l) => `${lineName(l)} ${formatMoney(l.amount)}`))}, ${formatMoney(total)} in all. ${heldWords("They set money aside")} Remove takes any of them off again.`,
-      confirmLabel: "Copy them",
-      tone: "normal",
-    });
-    if (ok) run({ kind: "copy", from: before, to: ym });
+    if (!plan) return;
+    const notCopied = plan.leftOut.map((x) => leftOutWords(x, ym));
+    const picked: string[] = [];
+    if (plan.copy.length > 0) {
+      const total = plan.copy.reduce((sum, l) => sum + l.amount, 0);
+      const ok = await confirm({
+        title: `Copy ${plan.copy.length === 1 ? "1 allocation" : `${plan.copy.length} allocations`} from ${monthWords(before)} into ${name}?`,
+        body: [
+          `In ${monthWords(before)}: ${listWords(plan.copy.map((l) => `${lineName(l)} ${formatMoney(l.amount)}`))}, ${formatMoney(total)} in all. ${heldWords("They set money aside")} Remove takes any of them off again.`,
+          notCopied.length > 0 ? `Not copied: ${notCopied.join("; ")}.` : "",
+          plan.alike.length > 0 ? `${listWords(plan.alike.map((a) => lineName(a.line)))} may be one ${name} has already; you are asked about ${plan.alike.length === 1 ? "it" : "each"} next.` : "",
+        ]
+          .filter(Boolean)
+          .join(" "),
+        confirmLabel: "Copy them",
+        tone: "normal",
+      });
+      if (!ok) return;
+      picked.push(...plan.copy.map((l) => l.id));
+    }
+    for (const a of plan.alike) {
+      const ok = await confirm({
+        title: `Copy ${lineName(a.line)} as well?`,
+        body: `${lineName(a.line)} (${a.line.kind}, ${formatMoney(a.line.amount)}) may be the same as ${lineName(a.like)}, which ${name} has for ${a.like.kind} already. If they are the same, leave it out: copying it sets ${formatMoney(a.line.amount)} more aside for the same thing.${plan.copy.length === 0 && notCopied.length > 0 ? ` Not copied: ${notCopied.join("; ")}.` : ""}`,
+        confirmLabel: "Copy it too",
+        cancelLabel: "Leave it out",
+        tone: "normal",
+      });
+      if (ok) picked.push(a.line.id);
+    }
+    if (picked.length > 0) run({ kind: "copy", from: before, to: ym, only: picked });
   };
 
   const restore = async (l: AllocationLine): Promise<void> => {
