@@ -15,9 +15,14 @@ describe("restoring a binned row", () => {
   it("says when the same money is already in the ledger, and when it takes an account below zero", () => {
     const binned = row(9, { type: "Debt", debtId: "mc", fromWallet: "Maya", amount: 30_000, total: 30_000 });
     expect(restoreCheck(binned, ledger)).toEqual([
-      '#0002 on September 28, 2026 is the same ₱300.00 ("Paid amount due"): restoring may count it twice.',
+      '#0002 Food on September 28, 2026 is the same ₱300.00 ("Paid amount due"): restoring may count it twice.',
       "It takes Maya from ₱200.00 to −₱100.00.",
     ]);
+  });
+  it("the same money spent on another kind is not a twin", () => {
+    const water = row(3, { date: "2026-09-25", item: "Water", amount: 15_000, total: 15_000 });
+    expect(restoreCheck(row(9, { item: "Food", amount: 15_000, total: 15_000 }), [...ledger, water]).filter((w) => /twice/.test(w))).toEqual([]);
+    expect(restoreCheck(row(9, { item: "water", amount: 15_000, total: 15_000 }), [...ledger, water])[0]).toMatch(/^#0003 Water on September 25, 2026 is the same ₱150\.00/);
   });
   it("says nothing for a row that is neither", () => {
     expect(restoreCheck(row(9, { amount: 5_000, total: 5_000 }), ledger)).toEqual([]);

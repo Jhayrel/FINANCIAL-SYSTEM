@@ -85,6 +85,12 @@ export function parseAmount(input: string | number | null | undefined): Centavos
    * owner's notes). Only a comma right before three digits groups thousands.
    */
   if (/\d\s*,\s+\d|\d\s+\d/.test(input)) return null;
+  /*
+   * A comma groups exactly three digits. "1,00" read as PHP 100.00 and
+   * "1,0000" as PHP 10,000.00: a thumb's slip saved as ten times the money
+   * (what-if review, 13 December 2026). Either is refused, so the field asks.
+   */
+  if (/,(?!\d{3}(?!\d))/.test(input.replace(/\s/g, ""))) return null;
 
   const cleaned = input
     .replace(/[₱P]/gi, "")

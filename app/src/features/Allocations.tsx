@@ -149,7 +149,7 @@ export function AllocationsCard({
         body: [
           `In ${monthWords(before)}: ${listWords(plan.copy.map((l) => `${lineName(l)} ${formatMoney(l.amount)}`))}, ${formatMoney(total)} in all. ${heldWords("They set money aside")} Remove takes any of them off again.`,
           notCopied.length > 0 ? `Not copied: ${notCopied.join("; ")}.` : "",
-          plan.alike.length > 0 ? `${listWords(plan.alike.map((a) => lineName(a.line)))} may be one ${name} has already; you are asked about ${plan.alike.length === 1 ? "it" : "each"} next.` : "",
+          plan.alike.length > 0 ? `${listWords(plan.alike.map((a) => `${lineName(a.line)} may be the same as ${lineName(a.like)}`))}: you are asked about ${plan.alike.length === 1 ? "it" : "each"} next.` : "",
         ]
           .filter(Boolean)
           .join(" "),
@@ -280,7 +280,8 @@ export function AllocationsCard({
 
         {month.lines.length > 0 && toCopy.length > 0 && (
           <Button size="sm" onClick={() => void copy()}>
-            Copy {toCopy.length} from {monthWords(before)}
+            {/* Only one that may be there already: named, so the button says what it is. */}
+            {plan && plan.copy.length === 0 && plan.alike.length === 1 ? `Copy ${lineName(plan.alike[0]!.line)} from ${monthWords(before)}` : `Copy ${toCopy.length} from ${monthWords(before)}`}
           </Button>
         )}
 

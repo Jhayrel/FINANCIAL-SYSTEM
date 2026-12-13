@@ -24,10 +24,18 @@ export function restoreCheck(row: Transaction, transactions: readonly Transactio
       t.type === row.type &&
       daysApart(t.date, row.date) <= 3 &&
       ((row.fromWallet !== "" && t.fromWallet === row.fromWallet) || (row.toWallet !== "" && t.toWallet === row.toWallet)) &&
-      (row.debtId === undefined || t.debtId === row.debtId),
+      (row.debtId === undefined || t.debtId === row.debtId) &&
+      /*
+       * The same kind too. A Food entry of PHP 150.00 was said to be "the
+       * same" as a Water bill of PHP 150.00 two days before (what-if review,
+       * 13 December 2026): same money, different spending, and a warning
+       * that cries wolf is one the owner learns to ignore. A debt row is
+       * matched by its line above; a row with no kind still matches.
+       */
+      (row.type === "Debt" || !row.item.trim() || !t.item.trim() || t.item.trim().toLowerCase() === row.item.trim().toLowerCase()),
   );
   if (twin) {
-    out.push(`#${String(twin.recordNumber).padStart(4, "0")} on ${formatMedium(twin.date)} is the same ${formatMoney(twin.total)}${twin.description.trim() ? ` ("${twin.description.trim().slice(0, 60)}")` : ""}: restoring may count it twice.`);
+    out.push(`#${String(twin.recordNumber).padStart(4, "0")}${twin.item.trim() ? ` ${twin.item.trim()}` : ""} on ${formatMedium(twin.date)} is the same ${formatMoney(twin.total)}${twin.description.trim() ? ` ("${twin.description.trim().slice(0, 60)}")` : ""}: restoring may count it twice.`);
   }
   for (const wallet of [...new Set([row.fromWallet, row.toWallet].filter(Boolean))]) {
     const now = walletBalance(transactions, wallet);

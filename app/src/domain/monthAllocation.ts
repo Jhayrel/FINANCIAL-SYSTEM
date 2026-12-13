@@ -746,10 +746,11 @@ export function copyPlan(
 /** Why a line was left out, in a few words, for the question and the chat. */
 export function leftOutWords(x: CopyPlan["leftOut"][number], to: string): string {
   const name = lineName(x.line);
-  if (x.why === "here") return `${name}: ${monthWords(to)} has it already${x.like && lineName(x.like) !== name ? ` as ${lineName(x.like)}` : ""}`;
-  if (x.why === "removed") return `${name}: removed from ${monthWords(to)}${x.like?.removedOn ? ` on ${formatMedium(x.like.removedOn)}` : ""}, so it stays removed. Put back brings it back`;
-  if (x.why === "kind") return `${name}: ${x.line.kind} is a bill now or not one of your kinds of spending`;
-  return `${name}: ${monthWords(to)} holds ${MAX_LINES_A_MONTH} allocations, the most it can`;
+  const month = monthName(Number(to.slice(5, 7)));
+  if (x.why === "here") return `${name} is in ${month} already${x.like && lineName(x.like) !== name ? ` as ${lineName(x.like)}` : ""}`;
+  if (x.why === "removed") return `${name} stays removed${x.like?.removedOn ? ` (you removed it on ${formatMedium(x.like.removedOn).replace(/,? \d{4}$/, "")})` : ""}; Put back brings it back`;
+  if (x.why === "kind") return `${name}, as ${x.line.kind} is a bill now or not one of your kinds of spending`;
+  return `${name}, as ${month} holds ${MAX_LINES_A_MONTH} allocations, the most it can`;
 }
 
 /**

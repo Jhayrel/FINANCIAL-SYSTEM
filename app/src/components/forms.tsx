@@ -167,6 +167,14 @@ export function AmountInput({
   const [tooFine, setTooFine] = useState(false);
   /** Past ₱1,000,000,000.00 either way: extra zeros, kept in the box and said, never saved (`MAX_MONEY`). */
   const [tooBig, setTooBig] = useState(false);
+  /**
+   * Something typed that is not a figure ("abc", "1,00"): kept in the box and
+   * said what is wrong. It was emptied with "Amount must be more than
+   * ₱0.00", which named neither what was typed nor why (what-if review,
+   * 13 December 2026).
+   */
+  const [unreadable, setUnreadable] = useState(false);
+  const notAFigure = (typed: string): boolean => typed.trim() !== "" && parseAmount(typed) === null;
   const wrongSign = (parsed: Centavos | null): boolean => parsed !== null && parsed < 0 && !allowNegative;
   const overMax = (parsed: Centavos | null): boolean => parsed !== null && Math.abs(parsed) > MAX_MONEY;
   const threeDecimals = (typed: string): boolean => /\.\d{3,}\s*$/.test(typed.replace(/,/g, "").trim());
@@ -182,12 +190,13 @@ export function AmountInput({
    */
   const committed = value === null ? "" : formatAmount(value);
   // A value set from outside (a suggestion tapped, a form cleared) replaces a refused figure.
-  if (!focused && (refused || tooFine || tooBig) && value !== null) {
+  if (!focused && (refused || tooFine || tooBig || unreadable) && value !== null) {
     setRefused(false);
     setTooFine(false);
     setTooBig(false);
+    setUnreadable(false);
   }
-  if (!focused && (!(refused || tooFine || tooBig) || value !== null) && text !== committed) setText(committed);
+  if (!focused && (!(refused || tooFine || tooBig || unreadable) || value !== null) && text !== committed) setText(committed);
 
   const problem = refused
     ? "This takes an amount above zero. Leave out the minus sign."
@@ -195,7 +204,11 @@ export function AmountInput({
       ? `Pesos have two decimals: ${text.trim()} has more. Type it as it is on the receipt, like 12.35.`
       : tooBig
         ? `That is more than ${formatMoney(MAX_MONEY)}, too large to be right. Check for extra zeros.`
-        : null;
+        : unreadable && !focused
+          ? /\d,/.test(text)
+            ? `${text.trim()} is not a figure: a comma comes before three digits, like 1,000.00. For one peso, type 1.00.`
+            : `${text.trim()} is not an amount. Type it in numbers, like 150 or 1,250.50.`
+          : null;
   useEffect(() => {
     onProblem?.(problem);
   }, [problem, onProblem]);
@@ -213,7 +226,7 @@ export function AmountInput({
           autoComplete="off"
           enterKeyHint="done"
           disabled={disabled}
-          aria-invalid={invalid || refused || tooFine || tooBig || undefined}
+          aria-invalid={invalid || refused || tooFine || tooBig || (unreadable && !focused) || undefined}
           aria-label={ariaLabel}
           placeholder={placeholder}
           /**
@@ -243,16 +256,20 @@ export function AmountInput({
             setRefused(wrongSign(parsed));
             setTooFine(fine);
             setTooBig(overMax(parsed));
+            // Said once typing stops: "1," on the way to "1,000" is not a mistake yet.
+            setUnreadable(notAFigure(e.target.value));
             if (focused) onChange(wrong ? null : parsed);
           }}
           onBlur={() => {
             setFocused(false);
             const parsed = parseAmount(text);
             const fine = threeDecimals(text);
-            const wrong = wrongSign(parsed) || fine || overMax(parsed);
+            const unread = notAFigure(text);
+            const wrong = wrongSign(parsed) || fine || overMax(parsed) || unread;
             setRefused(wrongSign(parsed));
             setTooFine(fine);
             setTooBig(overMax(parsed));
+            setUnreadable(unread);
             onChange(wrong ? null : parsed);
             // Show what was typed for now. If the caller declines it, the
             // re-sync above puts the committed value back on the next render.

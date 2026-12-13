@@ -762,6 +762,13 @@
   display: none;
 }
 
+/* Four tabs fit a phone's width without the last one cut off. */
+@media (max-width: 639px) {
+  .fms-linetabs {
+    gap: 0 var(--space-3);
+  }
+}
+
 .fms-linetab {
   display: inline-flex;
   flex: 0 0 auto;

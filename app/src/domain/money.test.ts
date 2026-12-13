@@ -54,3 +54,14 @@ describe("a negative typed with something other than a hyphen", () => {
     expect(parseAmount("1234.565")).toBe(123457);
   });
 });
+
+describe("a comma groups three digits, or the figure is refused", () => {
+  it("reads the usual groupings", () => {
+    expect(parseAmount("1,000")).toBe(100_000);
+    expect(parseAmount("₱12,345.67")).toBe(1_234_567);
+    expect(parseAmount("1,234,567.89")).toBe(123_456_789);
+  });
+  it("refuses a comma in the wrong place rather than guess ten times the money", () => {
+    for (const s of ["1,00", "1,0000", "12,34,567.00", "1,000,", "1,2", "10,00.50"]) expect(parseAmount(s), s).toBeNull();
+  });
+});

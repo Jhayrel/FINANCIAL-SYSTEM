@@ -74,7 +74,7 @@ export function applyAllocationChange(all: readonly AllocationLine[], change: Al
       const lead = linesIn(all, change.from).length === 0 ? `${monthWords(change.from)} has no allocations to copy.` : `Nothing in ${monthWords(change.from)} is new to ${monthWords(change.to)}.`;
       const why = [
         ...plan.leftOut.map((x) => leftOutWords(x, change.to)),
-        ...plan.alike.map((a) => `${lineName(a.line)} may be the same as ${lineName(a.like)}, which ${monthWords(change.to)} has for ${a.like.kind}. Add it on Budget if it is separate`),
+        ...plan.alike.map((a) => `${lineName(a.line)} may be the same as ${lineName(a.like)}, which ${monthWords(change.to)} has for ${a.like.kind}. Copy it on Budget if it is separate`),
       ];
       return { ok: false, why: why.length > 0 ? `${lead} ${why.join(". ")}.` : lead };
     }
