@@ -88,6 +88,24 @@ export interface Alert {
   readonly feeFixId?: string | undefined;
   /** The button's words when they are not the area's, "Edit #0042". */
   readonly actionLabel?: string | undefined;
+  /**
+   * The bills a due-date finding is about, so the bell opens the form filled
+   * in for the one bill, or the Dashboard's list for several. "Record it"
+   * opened an empty form (owner, 13 December 2026: "a notification that
+   * lead to database only", pointing nowhere).
+   */
+  readonly bills?: readonly { readonly item: string; readonly category: "Bills" | "Subscriptions"; readonly amount: Centavos }[] | undefined;
+}
+
+/** A figure as the Database search reads an exact amount ("p120.00"), worked in whole centavos. */
+export function amountTerm(value: Centavos): string {
+  const whole = Math.trunc(Math.abs(value) / 100);
+  return `p${whole}.${String(Math.abs(value) % 100).padStart(2, "0")}`;
+}
+
+/** The Database search for one wallet's entries in the month of `asOf`, not every entry it ever had. */
+export function walletMonthQuery(wallet: string, asOf: IsoDate): string {
+  return `${/\s/.test(wallet.trim()) ? `"${wallet.trim()}"` : wallet.trim()} ${asOf.slice(0, 7)}`;
 }
 
 /**
@@ -96,9 +114,16 @@ export interface Alert {
  * with nothing to point at (owner, 17 November 2026: "I cannot find what or
  * where it is"). The search matches an entry's item, wallet and date.
  */
-export function patternQuery(finding: { readonly id: string; readonly detail: string }): string | undefined {
+export function patternQuery(finding: { readonly id: string; readonly detail: string; readonly on?: IsoDate | undefined }): string | undefined {
   const id = finding.id;
-  if (id.startsWith("streak-")) return id.slice("streak-".length) || undefined;
+  /*
+   * The entry that ended the gap, by its kind and day: the kind alone opened
+   * every School entry there ever was (13 December 2026).
+   */
+  if (id.startsWith("streak-")) {
+    const kind = id.slice("streak-".length);
+    return kind ? (finding.on ? `${kind} ${finding.on}` : kind) : undefined;
+  }
   if (id.startsWith("zeroes-")) return id.slice("zeroes-".length) || undefined;
   const on = /^velocity-(\d{4}-\d{2}-\d{2})$/.exec(id)?.[1];
   if (on) return on;
@@ -378,7 +403,7 @@ export function financeAlerts(input: AlertInput): Alert[] {
             title: `${kind} is past its limit`,
             detail: `${money(used)} of the ${money(limit)} limit for ${monthName(month)}: ${money(used - limit)} over${left > 0 ? `, with ${left} day${left === 1 ? "" : "s"} left` : ""}.`,
             weight: 68,
-            query: kind,
+            query: `${kind} ${year}-${String(month).padStart(2, "0")}`,
           });
         } else if (used * 10 >= limit * 9 && left > 0) {
           const room = limit - used;
@@ -392,7 +417,7 @@ export function financeAlerts(input: AlertInput): Alert[] {
                 ? `The whole ${money(limit)} limit is spent, with ${left} day${left === 1 ? "" : "s"} left in ${monthName(month)}.`
                 : `${money(used)} of the ${money(limit)} limit: ${money(room)} left for ${left} day${left === 1 ? "" : "s"}, ${money(Math.floor(room / left))} a day.`,
             weight: 42,
-            query: kind,
+            query: `${kind} ${year}-${String(month).padStart(2, "0")}`,
           });
         }
       }
@@ -555,7 +580,7 @@ export function financeAlerts(input: AlertInput): Alert[] {
           title: `${account.name} is below zero`,
           detail: `−${money(-balance)}. A wallet cannot hold less than nothing: something saved from it is missing the money that came in first, or an amount is off.`,
           weight: 90,
-          query: account.name,
+          query: walletMonthQuery(account.name, asOf),
         });
         continue;
       }
@@ -570,7 +595,7 @@ export function financeAlerts(input: AlertInput): Alert[] {
           ? `${money(balance)} left, below your ${money(lowBalanceThreshold)} minimum, and it was last used on ${formatMedium(lastOut!)}. Top it up before the next payment from it.`
           : `${money(balance)} left since ${formatMedium(wentUnder!)}. If you keep it low on purpose, this warning clears on its own.`,
         weight: usedSince ? 55 : 25,
-        query: account.name,
+        query: walletMonthQuery(account.name, asOf),
       });
     }
   }
@@ -629,6 +654,7 @@ export function financeAlerts(input: AlertInput): Alert[] {
       title: `Due today: ${dueToday.map((b) => b.item).join(", ")}`,
       detail: `${money(sumOf(dueToday))} expected, going by what each cost last time.`,
       weight: 88,
+      bills: dueToday.map(billOf),
     });
   }
 
@@ -641,6 +667,7 @@ export function financeAlerts(input: AlertInput): Alert[] {
       title: `Due tomorrow: ${dueTomorrow.map((b) => b.item).join(", ")}`,
       detail: `${money(sumOf(dueTomorrow))} expected, going by what each cost last time.`,
       weight: 75,
+      bills: dueTomorrow.map(billOf),
     });
   }
 
@@ -661,6 +688,7 @@ export function financeAlerts(input: AlertInput): Alert[] {
       title: soon.length === 1 ? `${soon[0]!.item} is due ${soon[0]!.nextDue ? formatMedium(soon[0]!.nextDue) : "this week"}` : `${soon.length} ${more}${kind === "bill or subscription" ? "bills and subscriptions" : `${kind}s`} due this week`,
       detail: `${soon.map((b) => `${b.item} ${money(b.lastAmount)}${b.nextDue ? ` on ${formatMedium(b.nextDue)}` : ""}`).join(", ")}${soon.length > 1 ? `: ${money(sumOf(soon))} in total` : ""}, going by what ${soon.length === 1 ? "it" : "each"} cost last time.`,
       weight: 40,
+      bills: soon.map(billOf),
     });
   }
 
@@ -1080,7 +1108,8 @@ export function financeAlerts(input: AlertInput): Alert[] {
       title: `${first.item.trim()} paid ${rows.length === 2 ? "twice" : `${rows.length} times`} in ${monthName(month)}`,
       detail: `${money(first.total)} on ${rows.map((r) => formatMedium(r.date)).join(" and ")}. If one is the same payment entered again, move it to the bin.`,
       weight: 52,
-      query: first.item.trim(),
+      // The payments themselves, not every payment of that bill there ever was.
+      query: `${first.item.trim()} ${amountTerm(first.total)} ${first.date.slice(0, 7)}`,
     });
   }
 
@@ -1106,7 +1135,8 @@ export function financeAlerts(input: AlertInput): Alert[] {
       title: `${what}, ${money(first.total)}, saved ${rows.length === 2 ? "twice" : `${rows.length} times`} on ${formatMedium(first.date)}`,
       detail: `Records ${numbers.join(", ")} are the same kind, amount and item on the same day. If one was saved again by mistake, move it to the bin. If each is real, say "keep ${last} as it is" in the chat and this stops being said.`,
       weight: 62,
-      query: numbers[0],
+      // Both rows, by their day and figure: a record number alone showed one of the two.
+      query: `${first.date} ${amountTerm(first.total)}`,
     });
   }
 
@@ -1231,6 +1261,8 @@ export function worstLevel(alerts: readonly Pick<Alert, "level">[]): AlertLevel 
 }
 
 /** What a set of predicted bills is expected to cost, using each one's last. */
+const billOf = (b: BillStatus): { item: string; category: "Bills" | "Subscriptions"; amount: Centavos } => ({ item: b.item, category: b.category, amount: b.lastAmount });
+
 const sumOf = (bills: readonly BillStatus[]): Centavos =>
   bills.reduce((total, b) => total + (b.lastAmount || b.averageAmount), 0);
 

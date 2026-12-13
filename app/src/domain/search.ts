@@ -63,12 +63,18 @@ export type SearchTerm =
 
 /** Read what was typed into terms, every one of which must match. */
 export function parseSearch(input: string): SearchTerm[] {
-  return input
-    .trim()
-    .toLowerCase()
-    .split(/\s+/)
-    .filter(Boolean)
-    .map(readTerm);
+  /*
+   * Words in quotes are one term: "maya bank (personal savings)" is that
+   * account, not every row with "maya" and every row with "bank" in it. The
+   * bell searches for a wallet by its whole name this way (13 December 2026).
+   */
+  const out: SearchTerm[] = [];
+  for (const m of input.trim().toLowerCase().matchAll(/"([^"]*)"|(\S+)/g)) {
+    const phrase = m[1]?.trim();
+    if (phrase) out.push({ kind: "text", value: phrase });
+    else if (m[2]) out.push(readTerm(m[2]));
+  }
+  return out;
 }
 
 const FIGURE = String.raw`(\d[\d,]*(?:\.\d{1,2})?)`;

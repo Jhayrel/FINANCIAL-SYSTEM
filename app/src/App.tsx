@@ -2718,7 +2718,9 @@ export default function App() {
         go("budget");
         break;
       case "bills":
-        go("add");
+        // One bill: the form, filled in for it. Several: the Dashboard's list, where each has its Record.
+        if (finding.bills?.length === 1) recordBill(finding.bills[0]!, "dashboard");
+        else go("dashboard");
         break;
       case "debt":
         go("debt");
@@ -2743,7 +2745,7 @@ export default function App() {
   };
 
   /** A bill into the Add form, filled in and never saved: it is checked there. */
-  const recordBill = (bill: MonthBill, back: Screen): void => {
+  const recordBill = (bill: Pick<MonthBill, "item" | "category" | "amount">, back: Screen): void => {
     setIncoming({
       draft: {
         ...emptyDraft(asOf),

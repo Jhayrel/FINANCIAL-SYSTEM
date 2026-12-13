@@ -33,6 +33,8 @@ import { readAllNewestFirst } from "./readAll";
 
 /** Enough to scroll through without paging, small enough to read in one go. */
 const PAGE = 300;
+/** How many the screen is handed at first: a full page means there may be older ones. */
+export const ACTIVITY_PAGE = PAGE;
 
 const path = (uid: string): string => `users/${uid}/activity`;
 

@@ -73,6 +73,10 @@ export interface IncomeBudget {
   readonly plans: Centavos;
   /** The most the spending budget can be with the money held now: spent + safe + the plans counted in safe (rule 3). */
   readonly most: Centavos;
+  /** What the wallets can still pay this month, before any split kept for savings (`spendable`). */
+  readonly payable?: Centavos | undefined;
+  /** Kept for savings by a saved split and not moved yet: taken off the most. */
+  readonly keptBack?: Centavos | undefined;
   /** How far the budget already promises more than the money. 0 when it does not. */
   readonly over: Centavos;
   /** How much the spending budget could still rise. 0 when it cannot. */
@@ -160,8 +164,12 @@ export function incomeBudget(input: {
   const budget = plan?.spending[month - 1] ?? 0;
   const billsBudget = plan?.billsSubs[month - 1] ?? 0;
   const plans = input.spendable !== undefined && input.spendable !== null ? (input.plans ?? 0) : 0;
-  const most = spent + Math.max(0, (input.spendable ?? safe) - pending);
+  const payable = Math.max(0, input.spendable ?? safe);
+  const keptBack = Math.min(pending, payable);
+  const most = spent + payable - keptBack;
   return {
+    payable,
+    keptBack,
     year,
     month,
     setOn,
@@ -257,16 +265,43 @@ export function checkSplit(ib: IncomeBudget, split: IncomeSplit): SplitCheck {
  * allocations (18 November 2026), and the model filled the
  * gap by calling it bills.
  */
-export function mostWords(ib: Pick<IncomeBudget, "plans" | "most" | "spent" | "safe">): string {
-  const held = ib.most - ib.spent - ib.safe - ib.plans;
+export function mostWords(ib: Pick<IncomeBudget, "plans" | "most" | "spent" | "safe" | "payable" | "keptBack">): string {
+  const p = mostParts(ib);
   const parts = [
-    `${formatMoney(ib.spent)} spent`,
-    ...(held > 0 ? [`${formatMoney(held)} held for allocations`] : []),
-    ...(ib.plans > 0 ? [`${formatMoney(ib.plans)} set aside for plans`] : []),
-    `${formatMoney(ib.safe)} safe to spend`,
+    `${formatMoney(p.spent)} spent`,
+    ...(p.held > 0 ? [`${formatMoney(p.held)} held for allocations`] : []),
+    ...(p.plans > 0 ? [`${formatMoney(p.plans)} set aside for plans`] : []),
+    `${formatMoney(p.safe)} safe to spend`,
   ];
   const last = parts.pop() ?? "";
-  return parts.length > 0 ? `${parts.join(", ")} and ${last}` : last;
+  const sum = parts.length > 0 ? `${parts.join(", ")} and ${last}` : last;
+  return `${sum}${p.kept > 0 ? `, less ${formatMoney(p.kept)} kept for savings` : ""}`;
+}
+
+/**
+ * The parts of the most, each only as far as the wallets really cover it.
+ *
+ * The card listed every plan as "+" and then took the shortfall back off as
+ * "Kept for savings", a figure nobody had kept: the wallets could not cover
+ * the bills, the credit line's payment and a plan, and the plan was shown as
+ * if they could (owner's Budget screen, 14 December 2026). A plan counts for
+ * the part the wallets cover, and the rest is said as not covered yet.
+ * spent + held + plans + safe - kept = most, always.
+ */
+export function mostParts(ib: Pick<IncomeBudget, "plans" | "most" | "spent" | "safe" | "payable" | "keptBack">): {
+  readonly spent: Centavos;
+  readonly held: Centavos;
+  readonly plans: Centavos;
+  readonly plansShort: Centavos;
+  readonly safe: Centavos;
+  readonly kept: Centavos;
+} {
+  const kept = Math.max(0, ib.keptBack ?? 0);
+  const payable = ib.payable ?? Math.max(0, ib.most - ib.spent + kept);
+  const safe = Math.max(0, Math.min(ib.safe, payable));
+  const plans = Math.max(0, Math.min(ib.plans, payable - safe));
+  const held = Math.max(0, payable - safe - plans);
+  return { spent: ib.spent, held, plans, plansShort: Math.max(0, ib.plans - plans), safe, kept };
 }
 
 /**

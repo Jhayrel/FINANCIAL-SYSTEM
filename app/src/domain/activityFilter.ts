@@ -7,7 +7,28 @@
 
 import type { ActivityEvent } from "./activity";
 
-export type Period = "all" | "today" | "week" | "month" | "lastMonth" | "year";
+/** A fixed span, or one calendar month as "m:2026-11" (owner, 13 December 2026: a PDF of a month). */
+export type Period = "all" | "today" | "week" | "month" | "lastMonth" | "year" | `m:${string}`;
+
+const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/** Each calendar month the trail has events in, newest first, to pick from. */
+export function monthPeriods(events: readonly Pick<ActivityEvent, "at">[]): { readonly id: Period; readonly label: string; readonly phrase: string }[] {
+  const months = [...new Set(events.map((e) => localDay(e.at).slice(0, 7)).filter((m) => m.length === 7))].sort().reverse();
+  return months.map((m) => {
+    const label = `${MONTH_NAMES[Number(m.slice(5, 7)) - 1] ?? ""} ${m.slice(0, 4)}`;
+    return { id: `m:${m}` as Period, label, phrase: `in ${label}` };
+  });
+}
+
+/** The words for a period, picked from the fixed list or a month. */
+export function periodWords(period: Period, events: readonly Pick<ActivityEvent, "at">[] = []): { readonly label: string; readonly phrase: string } {
+  const found = [...PERIODS, ...monthPeriods(events)].find((p) => p.id === period);
+  if (found) return found;
+  const m = period.startsWith("m:") ? period.slice(2) : "";
+  const label = m ? `${MONTH_NAMES[Number(m.slice(5, 7)) - 1] ?? ""} ${m.slice(0, 4)}` : "";
+  return { label, phrase: label ? `in ${label}` : "" };
+}
 
 export const PERIODS: readonly { readonly id: Period; readonly label: string; readonly phrase: string }[] = [
   { id: "all", label: "Any time", phrase: "" },
@@ -31,6 +52,11 @@ export function periodDays(period: Period, now: Date): { readonly from: string; 
   const y = now.getFullYear();
   const m = now.getMonth();
   const day = (d: Date): string => localDay(d);
+  if (period.startsWith("m:")) {
+    const m = period.slice(2);
+    const last = new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0).getDate();
+    return { from: `${m}-01`, to: `${m}-${String(last).padStart(2, "0")}` };
+  }
   switch (period) {
     case "all":
       return null;
@@ -44,6 +70,8 @@ export function periodDays(period: Period, now: Date): { readonly from: string; 
       return { from: day(new Date(y, m - 1, 1)), to: day(new Date(y, m, 0)) };
     case "year":
       return { from: `${y}-01-01`, to: today };
+    default:
+      return null;
   }
 }
 
@@ -64,7 +92,11 @@ export function matchesSearch(e: ActivityEvent, query: string): boolean {
   if (!q) return true;
   const number = /^#?0*(\d+)$/.exec(q);
   if (number && e.recordNumber !== undefined && String(e.recordNumber) === number[1]) return true;
-  const amount = e.amount !== undefined ? `${(e.amount / 100).toFixed(2)} ${Math.round(e.amount / 100)}` : "";
+  // Pesos and centavos split in whole centavos: no float on money (CLAUDE.md section 4).
+  const amount =
+    e.amount !== undefined
+      ? `${Math.trunc(e.amount / 100)}.${String(Math.abs(e.amount) % 100).padStart(2, "0")} ${Math.trunc((e.amount + (e.amount >= 0 ? 50 : -50)) / 100)}`
+      : "";
   const text = [e.summary, e.before ?? "", e.after ?? "", e.model ?? "", e.recordNumber !== undefined ? `#${String(e.recordNumber).padStart(4, "0")}` : "", amount].join(" ").toLowerCase().replace(/,/g, "");
   // "#42" and "#0042" are the same record, written the way the app writes it.
   const norm = (w: string): string => {

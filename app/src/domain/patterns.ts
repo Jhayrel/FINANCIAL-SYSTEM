@@ -58,6 +58,8 @@ export interface Finding {
   readonly detail: string;
   /** Higher sorts first. */
   readonly weight: number;
+  /** The day the finding is about, when it is one day: the entry that ended a gap. */
+  readonly on?: IsoDate | undefined;
 }
 
 const day = 86_400_000;
@@ -547,6 +549,7 @@ export function patternFindings({ transactions, asOf, wallets }: PatternInput): 
       kind: "streak",
       detail: `${streak.days} days without a ${streak.category} entry ended on ${formatMedium(streak.brokenOn)}, with ${php(streak.amount)}.`,
       weight: 55,
+      on: streak.brokenOn,
     });
   }
 

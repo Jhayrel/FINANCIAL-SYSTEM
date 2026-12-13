@@ -93,7 +93,7 @@ import { cashFlow } from "../domain/forecast";
 import type { MonthOutlook } from "../domain/outlook";
 import { daysInMonth, getMonth, getYear, MONTH_NAMES } from "../domain/dates";
 import { PACE_FROM_DAY } from "../domain/alerts";
-import { budgetFromIncome, checkSplit, incomeBudget, overWords, WORTH_ADDING, type IncomeBudget } from "../domain/incomeBudget";
+import { budgetFromIncome, checkSplit, incomeBudget, mostParts, overWords, WORTH_ADDING, type IncomeBudget } from "../domain/incomeBudget";
 import { monthBrief, spendable } from "../domain/monthPlan";
 import { NO_DATE, plannedForBudget, viewOf, type PlannedMonth } from "../domain/planner";
 import { formatMoney, type Centavos } from "../domain/money";
@@ -2077,8 +2077,8 @@ function IncomeSplitCard({
   const check = checkSplit(view, split);
   const typed = toSpending !== null || toBills !== null || keepAside !== null;
   const sinceShort = view.setOn ? `since ${shortDay(view.setOn)}` : `in ${monthName}`;
-  // What the wallets hold for allocations: the part of the most that is neither spent, safe to spend nor plans. Below zero, savings kept back.
-  const held = view.most - view.spent - view.safe - view.plans;
+  // Each part only as far as the wallets cover it, so the column adds up with nothing made up to balance it (`mostParts`).
+  const parts = mostParts(view);
   return (
     <section className="fms-incomesplit" aria-label="Budget and your money" data-bell="money">
       {dialog}
@@ -2097,26 +2097,26 @@ function IncomeSplitCard({
           <dt>Spent this month</dt>
           <dd><Money value={view.spent} size="s" /></dd>
         </div>
-        {held > 0 && (
+        {parts.held > 0 && (
           <div>
             <dt>Held for allocations</dt>
-            <dd><Money value={held} size="s" signed /></dd>
+            <dd><Money value={parts.held} size="s" signed /></dd>
           </div>
         )}
-        {view.plans > 0 && (
+        {parts.plans > 0 && (
           <div>
             <dt>Set aside for plans</dt>
-            <dd><Money value={view.plans} size="s" signed /></dd>
+            <dd><Money value={parts.plans} size="s" signed /></dd>
           </div>
         )}
         <div>
           <dt>Safe to spend now</dt>
-          <dd><Money value={view.safe} size="s" signed /></dd>
+          <dd><Money value={parts.safe} size="s" signed /></dd>
         </div>
-        {held < 0 && (
+        {parts.kept > 0 && (
           <div>
             <dt>Kept for savings</dt>
-            <dd><Money value={held} size="s" /></dd>
+            <dd><Money value={-parts.kept} size="s" signed /></dd>
           </div>
         )}
         <div className="fms-moneysum-total">
@@ -2128,9 +2128,23 @@ function IncomeSplitCard({
           <dd><Money value={view.budget} size="s" tone={view.over > 0 ? "var(--over)" : undefined} /></dd>
         </div>
       </dl>
-      <p className="t-caption" role="status" style={{ color: view.over > 0 ? "var(--over)" : "var(--ink-2)", margin: 0 }}>
+      {parts.plansShort > 0 && (
+        <p className="t-caption" style={{ color: "var(--ink-2)", margin: 0 }}>
+          {parts.plans > 0
+            ? `${formatMoney(parts.plansShort)} of the ${formatMoney(view.plans)} for plans is not in your wallets yet: after the bills and what is due, only ${formatMoney(parts.plans)} of it is covered.`
+            : `The ${formatMoney(view.plans)} for plans is not in your wallets yet: the bills and what is due take everything they hold.`}
+        </p>
+      )}
+      {/*
+        Red only when the income still to come does not cover it: "more than
+        your money can cover" in red, then "the budget holds, no need to lower
+        it" under it, said two opposite things (14 December 2026).
+      */}
+      <p className="t-caption" role="status" style={{ color: view.over > 0 ? (view.toCome && view.toCome.toCome >= view.over ? "var(--warn)" : "var(--over)") : "var(--ink-2)", margin: 0 }}>
         {view.over > 0
-          ? `${formatMoney(view.over)} more than your money can cover.`
+          ? view.toCome && view.toCome.toCome >= view.over
+            ? `${formatMoney(view.over)} more than your wallets hold now, for income still to come.`
+            : `${formatMoney(view.over)} more than your money can cover.`
           : view.room > 0
             ? `Fits your money, with ${formatMoney(view.room)} of room to raise it.`
             : "Fits your money."}
