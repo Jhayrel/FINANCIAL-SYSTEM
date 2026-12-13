@@ -48,11 +48,12 @@ import type { MonthBill } from "../domain/budgetView";
 import { dueIsFeeAsFee, feeFixesFor, incomeQuality, netWorth, outstandingOf, positionsOf, type Debt, type DebtEffect } from "../domain/debt";
 import type { Settlement } from "../domain/settleLine";
 import { borrowedMoney, lenderNames } from "../domain/borrowed";
+import { useMediaQuery } from "./useMediaQuery";
 import { ON_BEHALF } from "../domain/debtWords";
 import { getMonth, getYear, MONTH_NAMES_SHORT, monthName } from "../domain/dates";
 import { limitLines, limitWords } from "../domain/limitAsk";
 import { formatMoney, type Centavos } from "../domain/money";
-import { aheadLabel, beforePlansLabel, carryOver, carryWords, isOpenBill, lastsWords, monthBrief, nextMonthStart, spreadWords, yesterdayOf } from "../domain/monthPlan";
+import { aheadLabel, aheadNames, beforePlansLabel, carryOver, carryWords, isOpenBill, lastsWords, monthBrief, nextMonthStart, notCoveredYet, spreadWords, yesterdayOf } from "../domain/monthPlan";
 import { kindAllocationWords } from "../domain/monthAllocation";
 import { plannedForBudget, viewOf } from "../domain/planner";
 import { monthlyTotalsForYear, spendingRanking, totalSpending } from "../domain/totals";
@@ -430,6 +431,7 @@ export function Dashboard({
                   {`Yesterday's unspent ${formatMoney(yesterday?.unspent ?? 0)} is split over these days. You can use up to ${formatMoney(carried.useToday)} of it today.`}
                 </span>
               )}
+              <Fold summary="How it is worked out">
               <div className="fms-month-lines">
                 <Line label="In your wallets" value={safe?.wallets ?? brief.wallets} />
                 <Line
@@ -443,12 +445,19 @@ export function Dashboard({
                 {/* Allocations: what is left of each this month (docs/17-ALLOCATIONS.md, A5). */}
                 {safe && (safe.reservedAllocations ?? 0) > 0 && <Line label="Set aside in allocations" value={-(safe.reservedAllocations ?? 0)} />}
                 {/* Next month's first days: the money has to last 30 days (owner, 2 December 2026). */}
-                {safe && safe.reservedAhead > 0 && <Line label={aheadLabel(safe, asOf) ?? "Due after this month"} value={-safe.reservedAhead} />}
+                {safe && safe.reservedAhead > 0 && (
+                  <Line label={`${aheadLabel(safe, asOf) ?? "Due after this month"}${aheadNames(safe) ? ` (${aheadNames(safe)})` : ""}`} value={-safe.reservedAhead} />
+                )}
+                {/* What the wallets do not hold yet: the column adds up to the line under it (14 December 2026). */}
+                {safe && notCoveredYet(safe) > 0 && (
+                  <Line label="Not covered yet, waits for money to come" value={notCoveredYet(safe)} signed tone="var(--warn)" />
+                )}
                 <Line label={safe ? `Safe to spend ${lastsWords(safe, month)}` : `Safe to spend until ${name} ends`} value={safe?.safe ?? 0} strong total />
                 {safe && safe.daysLeft > 1 && safe.safe > 0 && (
                   <Line label={`Per day from tomorrow (${safe.daysLeft - 1} ${safe.daysLeft === 2 ? "day" : "days"})`} value={safe.perDayAfter} quiet />
                 )}
               </div>
+              </Fold>
             </div>
 
             <div className="fms-month-half">
@@ -515,14 +524,10 @@ export function Dashboard({
             */}
             <Line label="Wallets" value={v.worth.wallets} />
             <Line label="Savings and reserves" value={v.worth.savings} />
-            <Line label="Owed to you" value={v.worth.owedToYou} quiet={v.worth.owedToYou === 0} />
+            {/* A line at ₱0.00 says nothing: left out until there is something to say (14 December 2026). */}
+            {v.worth.owedToYou !== 0 && <Line label="Owed to you" value={v.worth.owedToYou} />}
             {v.worth.advancedForOthers > 0 && <Line label="Paid for others, coming back" value={v.worth.advancedForOthers} />}
-            <Line
-              label="You owe"
-              value={v.worth.youOwe > 0 ? -v.worth.youOwe : 0}
-              tone={v.worth.youOwe > 0 ? "var(--flow-debt-text)" : undefined}
-              quiet={v.worth.youOwe === 0}
-            />
+            {v.worth.youOwe > 0 && <Line label="You owe" value={-v.worth.youOwe} tone="var(--flow-debt-text)" />}
             {v.worth.heldForOthers > 0 && <Line label="Held for others" value={-v.worth.heldForOthers} />}
           </div>
           {/*
@@ -596,7 +601,8 @@ export function Dashboard({
             );
           })()}
           <ul className="fms-moneylist">
-            {balances.map((w) => {
+            {/* An empty account is listed in the sidebar; here it only pushes the ones holding money apart. */}
+            {balances.filter((w) => w.balance !== 0).map((w) => {
               const below = w.balance < 0;
               const low = !below && !w.isSavings && lowBalanceThreshold > 0 && w.balance < lowBalanceThreshold;
               return (
@@ -680,11 +686,10 @@ export function Dashboard({
             What the allocations still hold: set aside like the bills above,
             spent by the entries of their kind (docs/17, A8).
           */}
+          {((safe?.allocations && safe.allocations.lines.length > 0) || (safe && safe.habits.length > 0)) && (
+          <Fold summary={safe?.allocations && safe.allocations.lines.length > 0 ? `Allocations, ${formatMoney(safe.allocations.lines.filter((l) => !l.twinOf).reduce((s, l) => s + l.held, 0))} set aside` : "What usually comes before the month ends"}>
           {safe?.allocations && safe.allocations.lines.length > 0 && (
             <div className="fms-paidlist">
-              <div className="t-label" style={{ color: "var(--ink-2)" }}>
-                Set aside in allocations
-              </div>
               <div className="fms-month-lines" style={{ marginTop: 0 }}>
                 {safe.allocations.lines
                   .filter((l) => !l.twinOf)
@@ -716,6 +721,8 @@ export function Dashboard({
                 .join(", ")}
               .
             </p>
+          )}
+          </Fold>
           )}
         </Card>
       </div>
@@ -969,5 +976,36 @@ function TrackLine({ label, spent, budget }: { label: string; spent: Centavos; b
         {budget > 0 ? ` of ${formatMoney(budget)}` : ", no budget"}
       </span>
     </div>
+  );
+}
+
+/**
+ * A part of a card that a phone opens on a tap and a computer shows open.
+ *
+ * The owner, 13 December 2026: "dont show some part if not needed like
+ * expand specially in phone". A phone's Dashboard was six screens of lines;
+ * the headline figures stay, and how each was worked out is one tap away.
+ * Once opened or closed by hand, it stays as it was left until the page
+ * reloads.
+ */
+function Fold({ summary, children }: { summary: string; children: ReactNode }) {
+  const wide = useMediaQuery("(min-width: 1024px)");
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const open = chosen ?? wide;
+  return (
+    <details
+      className="fms-fold"
+      open={open}
+      onToggle={(e) => {
+        const now = (e.currentTarget as HTMLDetailsElement).open;
+        if (now !== open) setChosen(now);
+      }}
+    >
+      <summary className="t-caption fms-fold-summary">
+        <span>{summary}</span>
+        <span className="fms-fold-mark" aria-hidden />
+      </summary>
+      {children}
+    </details>
   );
 }

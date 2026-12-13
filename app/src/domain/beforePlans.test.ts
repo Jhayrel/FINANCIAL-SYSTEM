@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { beforePlansLabel, monthBrief } from "./monthPlan";
+import { beforePlansLabel, monthBrief, notCoveredYet } from "./monthPlan";
 import { linkPayments, makePlan, type Plan } from "./planner";
 import { asksBeforePlans, asksSafeToSpend, safeWords } from "./safeAsk";
 import type { Budgets, ReferenceLists, Transaction } from "./types";
@@ -70,10 +70,14 @@ describe("safe to spend before plans", () => {
     expect(b.safe?.safe).toBe(0);
     expect(b.safe?.beforePlans?.safe).toBe(500_000);
     const said = b.warnings.join(" ");
-    expect(said).toContain("Your wallets cover the bills still to pay this month. The ₱6,000.00 held for plans is ₱1,000.00 more than is left after them, so part of it waits for money still to come.");
+    expect(said).toContain("After this month's bills, ₱5,000.00 is left: ₱1,000.00 short of the ₱6,000.00 for plans. That part waits for money still to come.");
     expect(said).not.toContain("more than your wallets hold");
     // The chat says the same.
-    expect(safeWords(b)).toContain("The ₱6,000.00 held for plans is ₱1,000.00 more than is left after them");
+    expect(safeWords(b)).toContain("₱1,000.00 short of the ₱6,000.00 for plans");
+    // The Dashboard's column adds up: wallets less everything due, plus what is not covered yet, is safe to spend.
+    const s = b.safe!;
+    expect(s.wallets - s.reservedBills - s.reservedDebt - s.reservedPlans - (s.reservedAllocations ?? 0) - s.reservedAhead + notCoveredYet(s)).toBe(s.safe);
+    expect(notCoveredYet(s)).toBe(100_000);
   });
 
   it("counts the shortfall in date order, as the Planner does: next month's first days wait too", () => {

@@ -12827,3 +12827,44 @@ button.fms-recent-row:disabled {
   border-left: 2px solid var(--warn);
   color: var(--warn);
 }
+
+/*
+ * A part of a Dashboard card a phone opens on a tap (features/Dashboard.tsx,
+ * Fold). The summary is a full-width row, 44px tall for a thumb, with a
+ * chevron drawn in CSS so it takes the text's colour; square, no shadow (D2).
+ */
+.fms-fold {
+  margin-top: var(--space-2);
+  border-top: 1px solid var(--hairline);
+}
+.fms-fold > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: 44px;
+  cursor: pointer;
+  list-style: none;
+  color: var(--ink-2);
+}
+.fms-fold > summary::-webkit-details-marker {
+  display: none;
+}
+.fms-fold > summary:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.fms-fold-mark {
+  width: 7px;
+  height: 7px;
+  margin-right: 4px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg);
+}
+.fms-fold[open] > summary .fms-fold-mark {
+  transform: rotate(-135deg);
+}
+.fms-fold > .fms-month-lines {
+  margin-top: 0;
+}

@@ -207,7 +207,7 @@ describe("safe to spend and the daily figures (A5)", () => {
     expect(b.safe!.safe).toBe(0);
     expect(b.safe!.free).toBeLessThan(0);
     // The bills are covered, so only the allocation is short, said as that (8 December 2026, docs/16-PLANNER.md "Before plans").
-    expect(b.warnings.join(" ")).toMatch(/Your wallets cover the bills still to pay this month\. The ₱[\d,.]+ held for allocations is ₱[\d,.]+ more than is left after them/);
+    expect(b.warnings.join(" ")).toMatch(/After this month's bills, ₱[\d,.]+ is left: ₱[\d,.]+ short of the ₱[\d,.]+ for allocations\./);
   });
 
   it("next month's start counts next month's allocations, whole", () => {

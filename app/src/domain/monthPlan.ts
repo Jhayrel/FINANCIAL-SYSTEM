@@ -335,8 +335,35 @@ export function shortOnlyBy(safe: Pick<SafeToSpend, "wallets" | "reservedBills" 
 export function plansShortWords(safe: Pick<SafeToSpend, "wallets" | "reservedBills" | "reservedDebt" | "reservedPlans" | "free" | "reservedAhead" | "lastsUntil"> & { readonly reservedAllocations?: Centavos | undefined }, money: (c: Centavos) => string): string {
   const held = safe.reservedPlans + (safe.reservedAllocations ?? 0);
   const noun = beforePlansLabel({ plans: safe.reservedPlans, allocations: safe.reservedAllocations ?? 0 }).replace(/^Before /, "");
-  const ahead = safe.reservedAhead > 0 ? `, and so does the ${money(safe.reservedAhead)} due by ${onDayWords(safe.lastsUntil)}` : "";
-  return `Your wallets cover the bills still to pay this month. The ${money(held)} held for ${noun} is ${money(shortOnlyBy(safe))} more than is left after them, so part of it waits for money still to come${ahead}.`;
+  const left = safe.wallets - safe.reservedBills - safe.reservedDebt;
+  /*
+   * Said in the order the money goes: the bills first, what is left, how far
+   * short the plans are. "The ₱X held for ... is ₱Y more than is left after
+   * them, so part of it waits ..." was read twice and still not understood
+   * (owner, 14 December 2026: "the calculation sometimes are so confusing").
+   */
+  const after = safe.reservedAhead > 0 ? ` That, and the ${money(safe.reservedAhead)} due by ${onDayWords(safe.lastsUntil)}, wait for money still to come.` : " That part waits for money still to come.";
+  return `After this month's bills, ${money(left)} is left: ${money(shortOnlyBy(safe))} short of the ${money(held)} for ${noun}.${after}`;
+}
+
+/**
+ * How much of what is held back the wallets do not hold yet: everything
+ * still due, less the wallets, or 0. On the Dashboard it is the line that
+ * makes the column add up to the safe to spend under it: wallets less a
+ * larger amount still due showed ₱0.00 with nothing between them (owner,
+ * 13 December 2026).
+ */
+export function notCoveredYet(safe: Pick<SafeToSpend, "free">): Centavos {
+  return safe.free < 0 ? -safe.free : 0;
+}
+
+/** What falls due after the month, by name, largest first: "Maya Credit and 3 more". */
+export function aheadNames(safe: Pick<SafeToSpend, "ahead">): string {
+  const names = [...safe.ahead].sort((a, b) => b.amount - a.amount).map((a) => a.name);
+  const unique = [...new Set(names)];
+  if (unique.length === 0) return "";
+  if (unique.length <= 2) return unique.join(" and ");
+  return `${unique[0]} and ${unique.length - 1} more`;
 }
 
 /** "Before plans and allocations", naming only what is held back. */
