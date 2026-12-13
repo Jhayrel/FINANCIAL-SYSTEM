@@ -147,6 +147,8 @@ export function reconcile(model: Draft, local: ReadEntry, reference?: ReferenceL
     draft = { ...draft, item: local.draft.item };
   }
 
+  draft = kindAsSaid(draft, local, notes, reference);
+
   /**
    * A disagreement about the figure is reported and never resolved.
    *
@@ -165,6 +167,41 @@ export function reconcile(model: Draft, local: ReadEntry, reference?: ReferenceL
   }
 
   return { draft, notes };
+}
+
+/**
+ * The kind the sentence named word for word, over the model's.
+ *
+ * The model wins on the item because the item is judgement about free text.
+ * A kind the owner named outright is not: "school contribution for thesis"
+ * names School, one of their own types, and came back as Food (11 December
+ * 2026). Only when the flows agree, so the kind belongs to the card's flow.
+ */
+export function kindAsSaid(draft: Draft, local: ReadEntry, notes: string[], reference?: ReferenceLists): Draft {
+  const said = local.named?.item ?? "";
+  if (!said || draft.flow !== local.draft.flow) return draft;
+  if (clean(draft.item) === clean(said)) return draft;
+  notes.push(draft.item.trim() ? `${said} rather than ${draft.item}: that is the kind your message named.` : `${said}, which your message named.`);
+  return { ...draft, item: said, category: categoryFor(draft.flow, said, draft.category, reference) };
+}
+
+/**
+ * Which part of a typed sentence each of the model's cards is, by amount.
+ *
+ * "50 school contribution and 20 for water" came back as two cards, and only
+ * a lone card was ever checked against the device's reading, so both kept
+ * the model's Food. Each card is paired with the part holding its figure, in
+ * order, so two parts of the same figure pair in turn; a card with no such
+ * part is left as the model read it.
+ */
+export function partsForCards(cards: readonly Draft[], parts: readonly ReadEntry[]): (ReadEntry | null)[] {
+  const taken = new Set<number>();
+  return cards.map((card) => {
+    const at = parts.findIndex((p, i) => !taken.has(i) && card.amount !== null && p.draft.amount === card.amount);
+    if (at < 0) return null;
+    taken.add(at);
+    return parts[at]!;
+  });
 }
 
 /** The item, if it is one of that kind's own; otherwise empty, so the card asks. */

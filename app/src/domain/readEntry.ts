@@ -91,7 +91,13 @@ export interface ReadEntry {
    * saying "revenue". A guess from habit may fill a blank; it may not
    * overrule anything.
    */
-  readonly named?: { readonly flow: boolean; readonly fromWallet: boolean; readonly toWallet: boolean } | undefined;
+  readonly named?: {
+    readonly flow: boolean;
+    readonly fromWallet: boolean;
+    readonly toWallet: boolean;
+    /** The one kind the sentence names word for word, or "" when it names none or several (`kindNamed`). */
+    readonly item?: string;
+  } | undefined;
 }
 
 /**
@@ -1383,8 +1389,32 @@ export function readEntry(
       flow: flowOf(text) !== null || earnsInterest,
       fromWallet: base.fromWallet !== "",
       toWallet: base.toWallet !== "",
+      item: kindNamed(text, draft.flow, reference),
     },
   };
+}
+
+/**
+ * The one kind of the owner's own that a sentence names word for word.
+ *
+ * "school contribution for thesis" names School, which is
+ * one of their spending types, and the model filed it as Food (owner, 11
+ * December 2026: "the contribution said its food but school"). A kind said
+ * in so many words is not a judgement about free text. Only one: a sentence
+ * that names two ("treat food") leaves the choice to the model, and a name
+ * inside a longer one named too ("Globe" in "Globe at Home Wifi") is that
+ * longer one.
+ */
+export function kindNamed(text: string, flow: Draft["flow"], reference: ReferenceLists): string {
+  const pool =
+    flow === "Spending"
+      ? [...reference.spendingTypes.map((t) => t.name), ...reference.bills, ...reference.subscriptions]
+      : flow === "Revenue"
+        ? reference.revenueCategories
+        : [];
+  const said = [...new Set(pool.filter((name) => name.trim() !== "" && namesCredit(text, name)))];
+  const whole = said.filter((name) => !said.some((other) => other !== name && namesCredit(other, name)));
+  return whole.length === 1 ? whole[0]! : "";
 }
 
 /**

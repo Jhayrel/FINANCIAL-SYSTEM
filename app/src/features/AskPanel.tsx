@@ -208,7 +208,7 @@ import { kindSaidForAll } from "../domain/saidForAll";
 import { modelLabel } from "../domain/modelName";
 import { formatMoney, type Centavos } from "../domain/money";
 import { describeFile, summariseFile } from "../domain/photoNote";
-import { reconcile } from "../domain/reconcile";
+import { kindAsSaid, partsForCards, reconcile } from "../domain/reconcile";
 import { readAgainst, statementAccount } from "../domain/statement";
 import { useMediaQuery } from "./useMediaQuery";
 import { ownNamesIn, senseStatementRows } from "../domain/statementSense";
@@ -4664,6 +4664,12 @@ export function AskPanel({
         ? readEntry(note, transactions, reference, asOf)
         : null;
 
+    // Several cards off one typed message: each checked against its own part (`partsForCards`).
+    const cardParts =
+      sent.length === 0 && result.proposals.length > 1 && usable.length > 1
+        ? partsForCards(result.proposals.map((p) => p.draft), usable.map((p) => p.read))
+        : [];
+
     const onDevice = result.proposals.map((proposal, i) => {
       const reading = readings[i];
       const read = reading
@@ -4679,6 +4685,12 @@ export function AskPanel({
       const day = sent.length > 0 ? pictureDay(read.draft, read.sourceRef || fromOneFile?.name || "") ?? (fromOneFile ? pictureDay(read.draft, fromOneFile.name) : null) : null;
       const base = day ? { ...read, draft: { ...read.draft, date: day.date }, adjustments: [...read.adjustments, day.note] } : read;
 
+      const part = cardParts[i];
+      if (!oneSentence && part) {
+        const notes: string[] = [];
+        const draft = kindAsSaid(base.draft, part, notes, reference);
+        return notes.length === 0 ? base : { ...base, draft, adjustments: [...base.adjustments, ...notes] };
+      }
       if (!oneSentence) return base;
 
       const agreed = reconcile(base.draft, oneSentence, reference);

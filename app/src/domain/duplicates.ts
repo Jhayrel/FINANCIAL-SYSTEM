@@ -208,7 +208,14 @@ export function duplicatesOf(
       continue;
     }
 
-    const sameDescription = agree(draft.description, row.description) && apart <= SAME_WORDS_DAYS;
+    /*
+     * Typed, the same words reach no further than the same day. "Lunch" out of
+     * Cash, typed today, was warned as a repeat of the same
+     * lunch nine days earlier (11 December 2026): a typed entry is dated the
+     * day it happened, so a match on another day is a habit, not the same
+     * purchase twice. Forgetting and typing it again carries the old date.
+     */
+    const sameDescription = agree(draft.description, row.description) && apart <= (options.typed ? nearby : SAME_WORDS_DAYS);
 
     // Far apart, with nothing in common but a figure. Every month has a 300.
     if (apart > nearby && !sameDescription) continue;

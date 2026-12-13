@@ -83,4 +83,14 @@ describe("something typed, against yesterday's", () => {
     // Read off a picture, a day out is still worth a look.
     expect(duplicatesOf(typed, [gas])).toHaveLength(1);
   });
+
+  it("is a habit, not a repeat, when the same words are days apart", () => {
+    const lunch = row(9002, "2026-09-18", "Spending", "Cash", "", 8000, 0, { item: "Food", description: "lunch" });
+    const typed = { ...card("Spending", "2026-09-27", "Cash", "", 8000, "Food"), description: "lunch" };
+    expect(duplicatesOf(typed, [lunch], { typed: true })).toEqual([]);
+    // Typed again with its own date, it is still caught.
+    expect(duplicatesOf({ ...typed, date: "2026-09-18" }, [lunch], { typed: true })).toHaveLength(1);
+    // Read off a picture, the same words a week apart are still worth a look.
+    expect(duplicatesOf(typed, [lunch])).toHaveLength(1);
+  });
 });
