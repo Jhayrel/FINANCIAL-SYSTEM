@@ -4621,6 +4621,42 @@ figure the Planner shows (`shortOnlyBy`, `plansShortWords`). The what-if
 table is in docs/16-PLANNER.md. Checked with screenshots of an invented
 ledger at desktop and phone width.
 
+### 2026-12-13 and 14: notifications, the month card, Copy, the Planner, and a what-if sweep
+
+Asked: fix what the latest backup shows, a cleaner dashboard on phone,
+clearer month figures, allocation Copy "what ifs", Skipped apart in the
+Planner, and every field and button tried.
+
+- **Notifications point at the place.** Each alert's search was checked for
+  how many rows it lands on. Wallet alerts name the wallet and month (quoted
+  when the name has spaces; search takes quoted phrases now), limit alerts
+  the kind and month, repeats the amount as `pN.NN`, a broken streak its
+  day. A bill alert opens Record payment for one bill, the Dashboard for
+  several.
+- **Activity.** Save as PDF follows all four filters and loads older changes
+  first; months are a period; "Load older changes" past the newest 300.
+- **Budget card.** Its lines come from `mostParts` and add up to "most".
+- **Dashboard.** The month column adds up: "Not covered yet" shows what waits
+  for money to come; the line due before money comes names the bills. On
+  phone the breakdown and allocations fold (`Fold`); zero rows hide.
+- **Chat.** A kind named word for word wins over the model's guess
+  (`kindNamed`, `kindAsSaid`); several cards from one message are checked
+  each against its own part.
+- **Copy from last month** (`copyPlan`, one reading for Budget and chat):
+  the same line typed again is left alone; a line removed from the month
+  stays removed; a line under the same kind with other words is asked about
+  on its own; a kind that became a bill, a closed wallet, an ended month and
+  a copy into itself are refused or left off with the reason. Put back of a
+  line stopped twice returns to the earlier stop (`laterStop`).
+- **Planner.** Skipped has its own tab; closed plans group by month
+  (`closedByMonth`).
+- **What-if sweep** on an invented ledger, every screen at 1440 and 390
+  wide: no console errors, no NaN or undefined, no dash, no sideways
+  scroll. Fixed: a comma not grouping three digits was read as a figure; an
+  unreadable amount emptied the box with the wrong reason; restore matched
+  a repeat across different kinds; removing a kind and closing an account
+  did not name the allocations still using them.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner
@@ -4702,6 +4738,12 @@ ledger at desktop and phone width.
 ---
 
 ## 7. Open, in order of what matters
+
+0. **From 13 December:** four chat problems from the latest backup (a
+   "left as it was" budget line with wrong figures, a savings question
+   answered from the wrong account, a follow-up detail not reaching a
+   pending card, a safe to spend figure quoted while it was zero), and the
+   Budget allocations card on phone.
 
 1. **Nothing above was seen working against a live model.** This includes
    the 28 September night round: whether the free models use the separate
