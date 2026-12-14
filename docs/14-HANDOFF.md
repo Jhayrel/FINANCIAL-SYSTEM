@@ -4656,6 +4656,15 @@ Planner, and every field and button tried.
   unreadable amount emptied the box with the wrong reason; restore matched
   a repeat across different kinds; removing a kind and closing an account
   did not name the allocations still using them.
+- **14 December, the four chat problems closed.** "My savings" names the
+  one account called savings (`savingsIn`), and a figure far from the
+  account in context goes to the account it sits just above. A follow-up
+  naming a wallet and an item sets both (`itemTold` in `capture.ts`). An
+  answer calling a figure safe to spend that is not the app's gets a note
+  (`safeSlip.ts`). A discarded card says "Not applied" before what it
+  offered. The Dashboard's "Not covered yet +" line became one sentence
+  (`shortfallWords`); Removed allocations fold on phone; the Planner tabs
+  fit at 390px.
 
 ## 6. What the owner has to do
 
@@ -4738,12 +4747,6 @@ Planner, and every field and button tried.
 ---
 
 ## 7. Open, in order of what matters
-
-0. **From 13 December:** four chat problems from the latest backup (a
-   "left as it was" budget line with wrong figures, a savings question
-   answered from the wrong account, a follow-up detail not reaching a
-   pending card, a safe to spend figure quoted while it was zero), and the
-   Budget allocations card on phone.
 
 1. **Nothing above was seen working against a live model.** This includes
    the 28 September night round: whether the free models use the separate
