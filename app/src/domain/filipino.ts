@@ -39,6 +39,13 @@ import { merchantHintIn } from "./merchants";
  */
 const THINGS: readonly (readonly [RegExp, string])[] = [
   [/\b(pagkain|kain|kumain|ulam|meryenda|merienda|almusal|tanghalian|hapunan)\b/i, "food"],
+  /*
+   * Merienda by name, as the owner writes them: "bought turon", "balot
+   * last night" (14 December 2026 replay). Only words their ledger files as
+   * Food every time: halo-halo, pancit and ice cream are Treat as often, so
+   * those are left to their history.
+   */
+  [/\b(turon|banana ?cue|kwek ?kwek|fishballs?|siopao|siomai|balot|balut|taho|lugaw|goto|lumpia)\b/i, "food"],
   [/\b(tricycle|traysikel|jeep|jeepney|bus|taxi|grab|angkas|pamasahe|pasahe|biyahe|byahe)\b/i, "travel"],
   [/\b(gasolina|krudo|diesel|gasoline)\b/i, "gas"],
   [/\b(tuition|matrikula|proyekto|project|libro|notebook|papel|eskwela|paaralan)\b/i, "school"],
@@ -63,8 +70,8 @@ const THINGS: readonly (readonly [RegExp, string])[] = [
   [/\b(medicine|meds|pharmacy|drugstore|clinic|vitamins?|hospital)\b/i, "health"],
   [/\b(haircut|salon|toothpaste|soap|toiletries|skincare|lotion|deodorant)\b/i, "self care"],
   [/\b(groceries|detergent|air freshener|diffuser|cleaning|dishwashing|tissue|home items?|household)\b/i, "home needs"],
-  [/\b(movie|cinema|games?|arcade|karaoke|outing)\b/i, "fun"],
-  [/\b(gift|birthday|blowout|treated|treat)\b/i, "treat"],
+  [/\b(movie|cinema|games?|arcade|karaoke|outing|night ?out|entrance fee|entrance)\b/i, "fun"],
+  [/\b(gift|birthday|blowout|treated|treating|treats?)\b/i, "treat"],
   /*
    * The names a model gives a kind the owner calls something else: Vacation
    * for their Travel (3 October 2026), Entertainment for Fun. Last, so a

@@ -313,8 +313,13 @@ function flowOf(text: string): Flow | null {
  * "gas yesterday 247 cash" lost its ₱247.00 to the 24/7 store and asked how
  * much it was (16 November 2026 battery).
  */
-const SHOP_NUMBERS = /\b(?:7[\s-]?eleven|seven[\s-]?eleven|7[\s/-]11|24[\s/-]7)\b|(?<=\b(?:at|sa|from|in|ng|the)\s+)(?:711|247)\b/gi;
-const SHOP_BARE = /\b(?:711|247)\b/g;
+/*
+ * Never a figure with centavos or thousands: "online shop 247.10" was read
+ * as PHP 10.00, the 247 taken for the store (the owner's ledger, replayed 14
+ * December 2026), and "1,247" would have been PHP 1.00.
+ */
+const SHOP_NUMBERS = /\b(?:7[\s-]?eleven|seven[\s-]?eleven|7[\s/-]11|24[\s/-]7)\b|(?<=\b(?:at|sa|from|in|ng|the)\s+)(?<![\d,.])(?:711|247)\b(?![.,]\d)/gi;
+const SHOP_BARE = /(?<![\d,.])\b(?:711|247)\b(?![.,]\d)/g;
 
 /**
  * The text without its shop numbers. A bare 711 or 247 beside another figure
@@ -929,12 +934,31 @@ export function readEntry(
     !/\b(credit|loan|utang|debt|owe)\b/i.test(text);
   const withoutIncome = (earnsInterest ? text.replace(/\b(bank )?interest\b/gi, " ") : text).replace(/\bbank interest\b/gi, " ");
 
+  /*
+   * A bill or subscription of theirs is never someone else's money: "paid
+   * 299 for office maya" is their Microsoft Office 365, and "for office" read
+   * as money held for an employer, so a subscription payment opened a debt
+   * card (their ledger, replayed 14 December 2026). Its words are set aside
+   * before the sentence is read for money that is not theirs.
+   */
+  const recurringSaid = recurringIn(
+    text,
+    [...reference.bills, ...reference.subscriptions],
+    [...new Set(transactions.filter((t) => t.type === "Spending" && (t.category === "Bills" || t.category === "Subscriptions") && t.date >= shift(asOf, -62)).map((t) => t.item))],
+  );
+  const notTheirs = recurringSaid
+    ? recurringSaid
+        .toLowerCase()
+        .split(/[^a-z0-9]+/)
+        .filter((w) => w.length >= 3)
+        .reduce((t, w) => t.replace(new RegExp(String.raw`\b${w}\b`, "gi"), " "), text)
+    : text;
   /** Money passing through for someone else, which is debt in the ledger's terms. */
-  const passing = readPassThrough(text);
+  const passing = readPassThrough(notTheirs);
   /** On someone's behalf, and what happened: advance, write off, held, released, retained. */
   const behalf = forSomeone
     ? { side: forSomeone.person.side, effect: forSomeone.effect }
-    : readBehalf(text);
+    : readBehalf(notTheirs);
 
   const readsAsDebt =
     DEBT.test(withoutIncome) || creditNamed !== undefined || CREDITED_MYSELF.test(text) || passing !== null || behalf !== null;
@@ -1083,7 +1107,7 @@ export function readEntry(
    * amount in "fee 15" and the amount is not mistaken for the fee.
    */
   // The days of a stretch are not money: "oct 9-11 travel 9500" is PHP 9,500.00, never PHP 11.00.
-  const { fee, rest } = feeIn(span ? text.replace(span.said, " ") : text);
+  const { fee: feeSaid, rest } = feeIn(span ? text.replace(span.said, " ") : text);
 
   /**
    * A figure inside the name of a thing is not an amount.
@@ -1110,9 +1134,33 @@ export function readEntry(
   for (const name of numbered) {
     const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     withoutNames = withoutNames.replace(new RegExp(escaped, "gi"), " ");
+    /*
+     * And said short: "microsoft 365 299 maya" and "Office 365 subscription
+     * 299" are how the owner writes it, and each was read as PHP 365.00 for a
+     * PHP 299.00 payment (their ledger, replayed 14 December 2026). The
+     * figure goes when a word of the same name sits right beside it.
+     */
+    const parts = name.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+    const digits = parts.filter((w) => /^\d+$/.test(w));
+    const named = parts.filter((w) => w.length >= 3 && !/\d/.test(w));
+    if (digits.length > 0 && named.length > 0) {
+      const d = digits.join("|");
+      const w = named.join("|");
+      withoutNames = withoutNames.replace(new RegExp(String.raw`\b(${w})\s+(?:${d})\b`, "gi"), "$1 ").replace(new RegExp(String.raw`\b(?:${d})\s+(${w})\b`, "gi"), " $1");
+    }
   }
 
-  const amount = amountIn(withoutNames);
+  /*
+   * A fee that is the thing paid for: "paid tuition fee 3,200 cash",
+   * "entrance fee 80", "field trip fee 12,000" (the owner's own entries,
+   * replayed 14 December 2026). Its one figure went into the fee, the amount
+   * was left blank, and answering "how much" with the same figure would have
+   * counted it twice. A fee is charged on top of an amount, so with no other
+   * figure in a spending sentence, the figure is the amount.
+   */
+  const feeIsTheThing = feeSaid > 0 && flow === "Spending" && amountIn(withoutNames) === null;
+  const fee = feeIsTheThing ? 0 : feeSaid;
+  const amount = feeIsTheThing ? feeSaid : amountIn(withoutNames);
 
   /**
    * Both ends, read from the prepositions first and only then from the
@@ -1251,7 +1299,17 @@ export function readEntry(
           [...new Set(transactions.filter((t) => t.type === "Spending" && (t.category === "Bills" || t.category === "Subscriptions") && t.date >= shift(asOf, -62)).map((t) => t.item))],
         )
       : "";
-  const statesAnItem = recurringNamed !== "" || itemsHere.some((name) => namesCredit(text, name));
+  const kindsHere = recurringNamed ? [] : kindsNamed(text, itemsHere);
+  /*
+   * Set here only when the history below would not find it: a name in
+   * another form or with a slip, or two names, where the first one wins.
+   */
+  const firstKind = kindsHere.length > 1 || (kindsHere.length === 1 && !kindsHere[0]!.exact) ? (kindsHere[0]?.name ?? "") : "";
+  if (firstKind) {
+    const others = [...new Set(kindsHere.slice(1).map((k) => k.name).filter((n) => n !== firstKind))];
+    because.push(`Booked as ${firstKind}, which you named${others.length > 0 ? ` first; you also named ${others.join(" and ")}. Check the item` : ""}.`);
+  }
+  const statesAnItem = recurringNamed !== "" || kindsHere.length > 0;
   const hint = statesAnItem ? "" : itemHintIn(text);
   const filipinoItem =
     hint && (flow === "Spending" || flow === "Revenue")
@@ -1328,7 +1386,7 @@ export function readEntry(
      * can only ever choose an item they already have: a word with no match
      * leaves the field blank exactly as before.
      */
-    ...(recurringNamed ? { item: recurringNamed } : filipinoItem ? { item: filipinoItem } : {}),
+    ...(recurringNamed ? { item: recurringNamed } : firstKind ? { item: firstKind } : filipinoItem ? { item: filipinoItem } : {}),
     ...(interestItem ? { item: interestItem, description: "Interest earned" } : {}),
     /**
      * The credit line, when the sentence named one.
@@ -1769,11 +1827,34 @@ export function readParts(
   reference: ReferenceLists,
   asOf: IsoDate,
 ): ReadEntry[] {
-  const reads = lines.map((line) => readEntry(line, transactions, reference, asOf));
-  if (lines.length < 2) return reads;
+  const read = lines.map((line) => readEntry(line, transactions, reference, asOf));
+  if (lines.length < 2) return read;
+  const accounts = [...reference.wallets, ...reference.savings];
+  /*
+   * A part that says only how much and where takes the kind of the part
+   * before it: "I received 2000 allowance in maya, then 400 in gcash" is
+   * allowance twice, and the second card asked what it was for (owner's
+   * chat, replayed 14 December 2026). Only when nothing else is said in it,
+   * so "then 50 hatdog" is never filed as the food before it.
+   */
+  const FILLER = new Set(["i", "we", "ako", "then", "and", "also", "plus", "in", "on", "to", "into", "from", "using", "via", "thru", "sa", "ng", "pesos", "peso", "php", "the", "my", "of", "it", "went", "another", "more", "again", "same"]);
+  const reads = [...read];
+  for (let i = 1; i < reads.length; i++) {
+    const r = reads[i]!;
+    const before = reads[i - 1]!;
+    if (!r.worthOffering || r.readsAsDebt || r.draft.item.trim() || r.draft.flow !== before.draft.flow || !before.draft.item.trim()) continue;
+    if (r.draft.flow !== "Spending" && r.draft.flow !== "Revenue") continue;
+    const walletWords = new Set(accounts.flatMap((a) => a.toLowerCase().split(/[^a-z0-9]+/)).filter(Boolean));
+    const own = (lines[i] ?? "")
+      .toLowerCase()
+      .replace(/[₱\d,.]+k?\b/g, " ")
+      .split(/[^a-z']+/)
+      .filter((w) => w !== "" && !FILLER.has(w) && !walletWords.has(w) && flowOf(w) === null);
+    if (own.length > 0) continue;
+    reads[i] = { ...r, draft: { ...r.draft, item: before.draft.item }, because: [...r.because, `${before.draft.item}, as the part before it.`] };
+  }
   const spends = reads.some((r) => r.worthOffering && !r.readsAsDebt && r.draft.flow === "Spending");
   if (!spends) return reads;
-  const accounts = [...reference.wallets, ...reference.savings];
   return reads.map((r, i) => {
     const line = lines[i] ?? "";
     const figure = amountIn(line);
@@ -1849,7 +1930,14 @@ export function recurringIn(
     const hits = telling.filter((w) => said.includes(` ${w} `));
     const allTelling = telling.length >= 2 && hits.length === telling.length;
     const lessLast = words.length >= 3 && said.includes(` ${words.slice(0, -1).join(" ")} `);
-    return allTelling || lessLast || (saysBill && hits.length > 0);
+    /*
+     * Two of its telling words, a figure in the name counting as one:
+     * "microsoft 365 299 maya" is Microsoft Office 365, as the owner writes it
+     * (their ledger, replayed 14 December 2026).
+     */
+    const numbered = words.filter((w) => /^\d{2,}$/.test(w) && said.includes(` ${w} `));
+    const two = hits.length + numbered.length >= 2;
+    return allTelling || lessLast || two || (saysBill && hits.length > 0);
   });
   if (fits.length === 1) return fits[0] ?? "";
   if (fits.length > 1) return "";
@@ -1860,6 +1948,63 @@ export function recurringIn(
     return telling.some((w) => said.includes(` ${w} `)) && recent.includes(name);
   });
   return paying && alive.length === 1 ? (alive[0] ?? "") : "";
+}
+
+/**
+ * Where a kind of theirs is named, as a word position, and whether it was
+ * named exactly; null when it is not named.
+ *
+ * Their own chat, replayed against what they saved (14 December 2026): "I
+ * paid 120 for foood", "80 for travle" and "900 on treating my friends at a
+ * restaurant" each missed the kind they named, the first two for a slip of
+ * the thumb and the third for "treating", so "restaurant" filed it as Food.
+ * A one-word name is also found in another form of the word (treating,
+ * traveled, repair for Repairs, never a plain plural) and with a phone slip: a letter typed twice,
+ * or two letters swapped in names of five letters or more. A slip never
+ * changes a letter, so "great" is never Treat.
+ */
+export function kindAt(text: string, name: string): { readonly at: number; readonly exact: boolean } | null {
+  const said = text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(" ").filter(Boolean);
+  const n = name.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  if (!n) return null;
+  const parts = n.split(" ");
+  for (let i = 0; i + parts.length <= said.length; i++) {
+    if (parts.every((p, k) => said[i + k] === p)) return { at: i, exact: true };
+  }
+  if (parts.length > 1 || n.length < 3) return null;
+  const stem = n.length > 4 && n.endsWith("s") ? n.slice(0, -1) : n;
+  const bare = stem.endsWith("e") ? stem.slice(0, -1) : stem;
+  // Not a plural of a plain name: "foods and games at the mall" was a Fun outing, as their ledger files it.
+  const forms = new Set([stem, `${bare}ing`, `${bare}ed`, `${stem}${stem.slice(-1)}ing`, `${stem}${stem.slice(-1)}ed`]);
+  const once = (w: string): string => w.replace(/(.)\1+/g, "$1");
+  const swapped = (w: string, v: string): boolean => {
+    if (w.length !== v.length) return false;
+    const at = [...w].findIndex((c, i) => c !== v[i]);
+    return at >= 0 && at + 1 < w.length && w[at] === v[at + 1] && w[at + 1] === v[at] && w.slice(at + 2) === v.slice(at + 2);
+  };
+  for (let i = 0; i < said.length; i++) {
+    const w = said[i]!;
+    if (forms.has(w)) return { at: i, exact: false };
+    // A letter typed twice is never another word, so short names take it too: "foood".
+    if (n.length >= 4 && w.length > n.length && (once(w) === once(n) || once(w) === once(stem))) return { at: i, exact: false };
+    if (n.length >= 5 && w.length >= 4 && (swapped(w, n) || swapped(w, stem))) return { at: i, exact: false };
+  }
+  return null;
+}
+
+/**
+ * The kinds a sentence names, first named first. "300 treat snacks in the
+ * travel cash" was filed as Travel and "spent 400 in traveling ... with fare
+ * and food" as Food; the owner saved Treat and Travel. What was bought is
+ * named first, and what it was part of comes after.
+ */
+export function kindsNamed(text: string, names: readonly string[]): { readonly name: string; readonly exact: boolean }[] {
+  const found = [...new Set(names.filter((n) => n.trim() !== ""))]
+    .map((name) => ({ name, hit: kindAt(text, name) }))
+    .filter((f): f is { name: string; hit: { at: number; exact: boolean } } => f.hit !== null);
+  // A name inside a longer one that was also named is that one: "Home Needs", not a kind called "Home".
+  const whole = found.filter((f) => !found.some((o) => o.name !== f.name && o.hit.exact && namesCredit(o.name, f.name)));
+  return whole.sort((a, b) => a.hit.at - b.hit.at || b.name.length - a.name.length).map((f) => ({ name: f.name, exact: f.hit.exact }));
 }
 
 function namesCredit(text: string, name: string): boolean {

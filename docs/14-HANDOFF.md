@@ -4678,6 +4678,20 @@ Planner, and every field and button tried.
   also clears a pending question. A budget total followed by a line
   ("9000 bills 1000") keeps both. A one-letter account name no longer
   reaches a learned lesson.
+- **14 December, the owner's database replayed.** Every typed chat message
+  was paired with what the owner then saved, and every hand-typed ledger
+  row since mid-2025 was typed back as "description amount wallet", each
+  read with only the history before it. Fixed from what that showed: a
+  kind said in another form or with a slip (`kindAt`: treating, traveled,
+  repair, foood, travle), and two kinds named, where the first wins and
+  the card names the other (`kindsNamed`); a later part saying only how
+  much and where takes the kind before it (`readParts`); a subscription's
+  own figure said short ("microsoft 365") is never the price, and its
+  name never reads as money held for an office; a store number never
+  takes a figure with centavos; a fee that is the thing paid for (tuition
+  fee, entrance fee) is the amount, not the fee. Over 767 rows: kinds 636
+  to 644 right, amounts 734 to 745, money direction 729 to 734. The replay
+  scripts stay in the scratchpad with the backup, never in the repo.
 
 ## 6. What the owner has to do
 
