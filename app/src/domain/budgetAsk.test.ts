@@ -340,3 +340,15 @@ describe("throwing a budget card away for another month (3 December 2026)", () =
     expect(swappedMonthIn("delete that entry in December", jan, "2026-12-03")).toBeNull();
   });
 });
+
+describe("the whole, then a line after its word (14 December 2026 chat run)", () => {
+  it("reads budget to 9000 bills 1000 as the month's whole with bills inside it", () => {
+    expect(readBudgetAsk("set august budget to 9000 bills 1000", reference, "2026-08-29")).toMatchObject({ month: 8, total: 900_000, billsSubs: 100_000 });
+    expect(readBudgetAsk("set the budget to 10k bills 2k", reference, "2026-08-29")).toMatchObject({ total: 1_000_000, billsSubs: 200_000 });
+  });
+
+  it("keeps each figure with the label after it when both are labelled that way", () => {
+    expect(readBudgetAsk("budget 12000 spending 2000 bills", reference, "2026-08-29")).toMatchObject({ spending: 1_200_000, billsSubs: 200_000 });
+    expect(readBudgetAsk("budget 10k spending 2k bills", reference, "2026-08-29")).toMatchObject({ spending: 1_000_000, billsSubs: 200_000 });
+  });
+});

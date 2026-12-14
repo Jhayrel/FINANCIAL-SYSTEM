@@ -40,7 +40,7 @@ import { makeDebtId } from "./debt";
 import { inferFromHistory, itemFromHistory } from "./infer";
 import { centavosInWords } from "./numberWords";
 import { readMoney } from "./proposal";
-import { formatMoney, withoutDays } from "./money";
+import { formatMoney, MAX_MONEY, withoutDays } from "./money";
 import { withoutModelNumbers } from "./modelNumbers";
 import { dayFromWords, withoutDayWords } from "./dayWords";
 import { carriesIdentifier, withoutIdentifiers } from "./identifiers";
@@ -366,6 +366,14 @@ function amountIn(text: string): number | null {
     );
   }
 
+  /*
+   * A comma that does not group three digits is a slip, never a figure:
+   * "lunch 1,0000 cash" was read as ₱1,000.00 here, from the "1,000" inside
+   * it, while the amount field refuses the same figure (13 December 2026).
+   * Refused here too, so the card asks (`amountTrouble` says why).
+   */
+  if (/\d,(?!\d{3}(?!\d))\d/.test(withoutDates)) return null;
+
   const scaled = /(?:₱|php\s*)?(\d+(?:\.\d+)?)([km])\b/i.exec(withoutDates);
   if (scaled?.[1] && scaled[2]) {
     const pesos = Number(scaled[1]) * (scaled[2].toLowerCase() === "k" ? 1_000 : 1_000_000);
@@ -400,6 +408,27 @@ function amountIn(text: string): number | null {
    * typed on purpose, and it wins.
    */
   return centavosInWords(withoutDates);
+}
+
+/**
+ * Why a figure in the sentence was not taken as the amount, or "". "spent 0",
+ * "food 1,00" and a figure with extra zeros were each met with "How much was
+ * it?" alone, as though no figure had been typed (14 December 2026 chat
+ * run). Each line ends in the question, so the chat can say it in its place.
+ */
+function amountTrouble(text: string): string {
+  const figures = withoutDays(withoutDayWords(withoutModelNumbers(withoutShopNumbers(withoutIdentifiers(text))))).match(/\d[\d,.]*\d|\d/g) ?? [];
+  const slip = figures.find((f) => /,(?!\d{3}(?!\d))/.test(f));
+  if (slip) return `"${slip}" is not a figure: a comma comes before exactly three digits, as in 1,000. Say how much it was.`;
+  /*
+   * Read before account numbers are set aside, as a run of eleven nines is
+   * one; but never a figure that starts with 0, which a phone number does.
+   */
+  const whole = withoutDays(withoutDayWords(text)).match(/\d[\d,.]*\d/g) ?? [];
+  const big = whole.find((f) => /^[1-9][\d,]*(?:\.\d+)?$/.test(f) && Number(f.replace(/,/g, "")) * 100 >= MAX_MONEY);
+  if (big) return `${big} is more than one entry can hold: ${formatMoney(MAX_MONEY - 1)} at most. Say how much it was.`;
+  if (figures.length > 0 && figures.every((f) => /^0+(?:\.0+)?$/.test(f))) return `${formatMoney(0)} is not an amount. Say how much it was.`;
+  return "";
 }
 
 const shift = (asOf: IsoDate, days: number): IsoDate => {
@@ -1149,6 +1178,8 @@ export function readEntry(
     because.push(`Read as ${formatMoney(amount)}: an amount is never below zero. Money back is a refund: say "refund ${formatMoney(amount, { symbol: false })} to cash".`);
   }
   if (amount !== null && /\d\.\d{3,}/.test(text)) because.push(`Read as ${formatMoney(amount)}: money is counted to the centavo, two places.`);
+  const trouble = amount ? "" : amountTrouble(withoutNames);
+  if (trouble) because.push(trouble);
   if (!said) {
     // Only a day that cannot be: a month and a day past its last, or a month past twelve.
     const named = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})\b/i.exec(text);
@@ -1376,7 +1407,7 @@ export function readEntry(
    * i spent this like always in a bad way" became Self Care at its usual
    * amount (10 November 2026), the figure taken from habit.
    */
-  const worthOffering = !isAdvice(text) && !talksRate(text) && (amount !== null || (Boolean(draft.item.trim()) && (itemSaid || saysItHappened(text))) || namedTransfer);
+  const worthOffering = !isAdvice(text) && !talksRate(text) && (amount !== null || (Boolean(draft.item.trim()) && (itemSaid || saysItHappened(text) || trouble !== "")) || namedTransfer);
   const spread = span && draft.flow === "Spending" && span.to > span.from;
 
   return {
@@ -1715,6 +1746,62 @@ export function splitEntries(text: string): string[] {
   return withVerb.map((part, i) =>
     i < withVerb.length - 1 && !FROM_WORD.test(part) ? `${part} ${source}` : part,
   );
+}
+
+/**
+ * The parts of one message, read together.
+ *
+ * "50 load and 100 food cash" splits into "50 load" and "100 food cash". The
+ * second reads on its own; the first has a figure and a word that is on none
+ * of the owner's lists, so it read as nothing, the split fell back to the
+ * whole sentence, and that made one Food card for the first figure: ₱50.00
+ * of Food, when food was ₱100.00 and the ₱50.00 was something else
+ * (14 December 2026).
+ *
+ * Beside a part that reads as spending, a part with a figure of its own is
+ * spending too: that is how the sentence was said. It is offered with its
+ * word kept as the description and the kind left for the owner to pick.
+ * A question, a plan or a remark is never read this way (`NOT_A_ROW`).
+ */
+export function readParts(
+  lines: readonly string[],
+  transactions: readonly Transaction[],
+  reference: ReferenceLists,
+  asOf: IsoDate,
+): ReadEntry[] {
+  const reads = lines.map((line) => readEntry(line, transactions, reference, asOf));
+  if (lines.length < 2) return reads;
+  const spends = reads.some((r) => r.worthOffering && !r.readsAsDebt && r.draft.flow === "Spending");
+  if (!spends) return reads;
+  const accounts = [...reference.wallets, ...reference.savings];
+  return reads.map((r, i) => {
+    const line = lines[i] ?? "";
+    const figure = amountIn(line);
+    if (r.worthOffering || r.readsAsDebt || figure === null || figure <= 0 || NOT_A_ROW.test(line) || isAdvice(line)) return r;
+    const again = readEntry(`spent ${line}`, transactions, reference, asOf);
+    if (!again.worthOffering || again.readsAsDebt || again.draft.flow !== "Spending" || again.draft.amount !== figure) return r;
+    const wallet = walletIn(line, accounts);
+    const walletWords = new Set(wallet.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));
+    const words = line
+      .replace(/₱|\bphp\b|\bpesos?\b|\b(?:on|for|sa|from|using)\b/gi, " ")
+      .replace(/[\d,.]+k?\b/gi, " ")
+      .replace(/[^\p{L}\s'-]/gu, " ")
+      .split(/\s+/)
+      .filter((w) => w !== "" && !walletWords.has(w.toLowerCase()))
+      .join(" ");
+    const word = words.split(" ").length <= 4 ? words : "";
+    const description = again.draft.description.trim() || again.draft.item.trim() ? again.draft.description : word;
+    return {
+      ...again,
+      draft: { ...again.draft, description },
+      because: [
+        ...again.because,
+        again.draft.item.trim()
+          ? `Read as spending, as the rest of your message was.`
+          : `Read as spending, as the rest of your message was. ${word ? `"${word}" is not one of your kinds, so pick one.` : "Pick the kind."}`,
+      ],
+    };
+  });
 }
 
 /**

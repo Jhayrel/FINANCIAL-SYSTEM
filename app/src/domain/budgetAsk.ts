@@ -130,7 +130,21 @@ export function tracksIn(said: string): { spending?: Centavos; billsSubs?: Centa
      * spent (19 October 2026).
      */
     .replace(/\bsafe[- ]to[- ]spend\b/g, "safe-figure")
-    .replace(/\b(?:already\s+spent|spent\s+so\s+far|have\s+spent|you\s+spent)\b/g, "used");
+    .replace(/\b(?:already\s+spent|spent\s+so\s+far|have\s+spent|you\s+spent)\b/g, "used")
+    /*
+     * "set august budget to 9000 bills 1000": the 9000 is the month's whole,
+     * and the bills are the figure after their word. It set bills to 9000 and
+     * spending to nothing (14 December 2026 chat run). Only when the figure
+     * after the label has no label of its own: in "budget 12000 spending 2000
+     * bills" each figure is the line after it.
+     */
+    .replace(
+      new RegExp(
+        String.raw`(\bbudget\b(?:\s+(?:to|of|is|at|na|sa))?\s*[:=]?\s*(?:₱|php\s*)?[\d,]+(?:\.\d{1,2})?k?)\s+(?=(?:the\s+|my\s+)?(?:${SPENDING_LABEL}|${BILLS_LABEL})\b(?:\s+budget)?\s*[:=]?\s*(?:to\s+|is\s+)?(?:₱|php\s*)?[\d,]+(?:\.\d{1,2})?k?(?![\d,.k])(?!\s*(?:pesos?\s*)?(?:the\s+|my\s+)?(?:${SPENDING_LABEL}|${BILLS_LABEL})\b))`,
+        "g",
+      ),
+      "$1, ",
+    );
   // Which way round the figures are written: "12000 spending 2000 bills" or "spending 9000 bills 1500".
   const figureFirst = new RegExp(String.raw`${NUM}\s*(?:pesos?\s*)?(?:the\s+|my\s+)?(?:${SPENDING_LABEL}|${BILLS_LABEL})\b`).exec(text);
   const labelFirst = new RegExp(String.raw`\b(?:${SPENDING_LABEL}|${BILLS_LABEL})\b(?:\s+budget)?\s*[:=]?\s*(?:to\s+|is\s+)?(?:₱|php\s*)?\d`).exec(text);

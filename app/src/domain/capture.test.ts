@@ -491,3 +491,31 @@ describe("amend: the item said with the wallet (9 December 2026)", () => {
     expect(amend(open, "gcash", ref, "2026-08-31")?.draft).toMatchObject({ item: "Unknown", fromWallet: "Gcash" });
   });
 });
+
+describe("amend: \"x not y\" on the item (14 December 2026 chat run)", () => {
+  const ref: ReferenceLists = { ...reference, spendingTypes: [{ name: "Food", remark: "" }, { name: "Transport", remark: "" }] };
+  const card = spend({ amount: 25_000, fromWallet: "Cash", item: "Food", description: "food" });
+  it("changes the item when the wrong half is the card's item", () => {
+    expect(amend(card, "transport not food", ref, "2026-08-31")?.draft).toMatchObject({ item: "Transport", description: "transport" });
+    expect(amend(card, "it's transport not food", ref, "2026-08-31")?.draft).toMatchObject({ item: "Transport", description: "transport" });
+  });
+  it("keeps a description the owner wrote about the thing", () => {
+    const told = { ...card, description: "lunch with friends" };
+    expect(amend(told, "transport not food", ref, "2026-08-31")?.draft).toMatchObject({ item: "Transport", description: "lunch with friends" });
+    expect(amend(told, "Transport", ref, "2026-08-31")?.draft).toMatchObject({ item: "Transport", description: "lunch with friends" });
+    expect(amend(card, "Transport", ref, "2026-08-31")?.draft).toMatchObject({ item: "Transport", description: "Transport" });
+  });
+  it("still fixes a description typo the old way", () => {
+    const typo = { ...card, description: "new lkaptop" };
+    expect(amend(typo, "new laptop not lkaptop", ref, "2026-08-31")?.draft.description).toBe("new laptop");
+  });
+});
+
+describe("applyReply: the wallet and the item in one answer (14 December 2026 chat run)", () => {
+  it("takes both from \"food cash\" when asked for the wallet", () => {
+    const d = spend({ amount: 31_000 });
+    expect(applyReply(d, "fromWallet", "food cash", reference)).toMatchObject({ fromWallet: "Cash", item: "Food" });
+    expect(applyReply(d, "fromWallet", "cash", reference)).toMatchObject({ fromWallet: "Cash", item: "" });
+    expect(applyReply({ ...d, item: "Food" }, "fromWallet", "gcash", reference)).toMatchObject({ fromWallet: "Gcash", item: "Food" });
+  });
+});

@@ -4665,6 +4665,19 @@ Planner, and every field and button tried.
   offered. The Dashboard's "Not covered yet +" line became one sentence
   (`shortfallWords`); Removed allocations fold on phone; the Planner tabs
   fit at 390px.
+- **14 December, a chat run in local mode, nine more fixed.** A message of
+  several parts where one part had a figure and a word on no list ("50 load
+  and 100 food cash") made one card for the wrong figure; the parts are now
+  read together (`readParts`) and that part is its own card, word kept,
+  kind to pick. The chat reader took "1,0000" as ₱1,000.00 while the field
+  refused it; refused here too. "spent 0", a comma slip and a figure past
+  the limit now say why the amount is asked (`amountTrouble`). "transport
+  not food" changes the item and its one-word description; a wallet note
+  for a wallet the card no longer has is hidden (`cardNotes.ts`). "Yes",
+  "apply" or "ok" on an open card names the button to press. "Discard all"
+  also clears a pending question. A budget total followed by a line
+  ("9000 bills 1000") keeps both. A one-letter account name no longer
+  reaches a learned lesson.
 
 ## 6. What the owner has to do
 

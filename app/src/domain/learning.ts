@@ -61,9 +61,18 @@ export function lessonKey(said: string, reference: ReferenceLists): string {
       .flatMap((name) => name.toLowerCase().split(/[^a-z0-9]+/))
       .filter((w) => w.length > 1),
   );
-  const words = said
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]+/g, " ")
+  /*
+   * Whole account names first: "Wallet B" left "b" behind, as the description
+   * "salary b" (14 December 2026 chat run), because one-letter words are not
+   * in the word list below.
+   */
+  const names = [...reference.wallets, ...reference.savings, ...(reference.credits ?? [])]
+    .map((name) => name.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim())
+    .filter(Boolean)
+    .sort((x, y) => y.length - x.length);
+  let flat = ` ${said.toLowerCase().replace(/[^a-z0-9\s]+/g, " ").replace(/\s+/g, " ")} `;
+  for (const name of names) flat = flat.split(` ${name} `).join(" ");
+  const words = flat
     .split(/\s+/)
     .filter((w) => w !== "" && !/\d/.test(w) && !FILLER.has(w) && !walletWords.has(w) && !DATE_WORDS.test(w));
   // A long sentence is a story, not a name, and would never match again.

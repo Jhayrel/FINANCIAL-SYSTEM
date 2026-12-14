@@ -45,3 +45,11 @@ describe("what a saved correction teaches", () => {
     expect(lessonsFrom(card({ item: "Treat" }), card({ item: "Food" }), "food 285", REFERENCE)).toEqual([]);
   });
 });
+
+describe("lessonKey drops a whole account name (14 December 2026 chat run)", () => {
+  const ref = { ...REFERENCE, wallets: ["Cash", "Wallet B"], savings: [], credits: [] };
+  it("leaves no one-letter part of a wallet behind", () => {
+    expect(lessonKey("received 2000 salary wallet b", ref)).toBe("salary");
+    expect(lessonKey("transfer 500 from wallet b to cash fee 15", ref)).not.toMatch(/\bb\b/);
+  });
+});

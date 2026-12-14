@@ -80,7 +80,7 @@ import {
   nextQuestion,
   type Blank,
 } from "../domain/capture";
-import { daysIn, readEntry, splitEntries } from "../domain/readEntry";
+import { daysIn, readEntry, readParts, splitEntries } from "../domain/readEntry";
 import { sameAsBefore, withoutAside, type RecentEntry } from "../domain/entryAside";
 import { aboutLast, discardedNamed, disputedFigure, pastedDiscarded } from "../domain/cardAgain";
 import { namedIn, partsTheModelMissed, readTotals, totalWords, withSaidItem, withoutTheTotal } from "../domain/entryTotals";
@@ -3646,7 +3646,19 @@ export function AskPanel({
       return { cardId, draft: ready.draft };
     }
     setPending({ draft: ready.draft, blank: asked.blank, settled, said: proposal.said ?? hint, first: ready.draft });
-    say({ kind: "assistant", ephemeral: true, text: asked.question, from: "this device" });
+    /*
+     * Why the item is asked, when a bill was named and set aside for its
+     * amount: "spent 20 water cash" was answered only "What was it for?"
+     * (14 December 2026 chat run), and the reason sat on no card anyone saw.
+     */
+    // And why the amount is, when a figure was typed and refused: "spent 0", "1,00", extra zeros (`amountTrouble`).
+    const whyAsked =
+      asked.blank === "item"
+        ? ready.adjustments.find((a) => / is far below what .* costs /.test(a))
+        : asked.blank === "amount"
+          ? ready.adjustments.find((a) => / Say how much it was\.$/.test(a))
+          : undefined;
+    say({ kind: "assistant", ephemeral: true, text: whyAsked ? whyAsked.replace(/ Say (?:what it was for|how much it was)\.$/, ` ${asked.question}`) : asked.question, from: "this device" });
     return null;
   };
 
@@ -4059,7 +4071,8 @@ export function AskPanel({
   const offerWordsAlone = async (note: string): Promise<void> => {
     picturesUnread.current = false;
     const parts = entriesIn(note);
-    const reads = (parts.length > 1 ? parts : [note]).map((line) => ({ line, read: readEntry(line, transactions, reference, asOf) }));
+    const lines = parts.length > 1 ? parts : [note];
+    const reads = readParts(lines, transactions, reference, asOf).map((read, i) => ({ line: lines[i] ?? "", read }));
     const usable = reads.filter((r) => r.read.worthOffering && !r.read.readsAsDebt && (r.read.draft.amount ?? 0) > 0);
     if (usable.length === 0) return;
     const drafts: Draft[] = [];
@@ -4497,13 +4510,11 @@ export function AskPanel({
      * The reverse is never done: the model returning more than the rules
      * found is the model reading better, which is what it is for.
      */
-    const partsRead =
-      sent.length === 0 && note
-        ? entriesIn(note).map((line) => ({
-            line,
-            read: fileAsSaid(readEntry(line, transactions, reference, asOf), typed?.item ?? null, typed?.aside ?? false),
-          }))
-        : [];
+    const noteParts = sent.length === 0 && note ? entriesIn(note) : [];
+    const partsRead = readParts(noteParts, transactions, reference, asOf).map((read, i) => ({
+      line: noteParts[i] ?? "",
+      read: fileAsSaid(read, typed?.item ?? null, typed?.aside ?? false),
+    }));
     // Sent to someone and handed straight back is one part here too, as it is one card above (`payback.ts`).
     const partsThrough = cashedOut(
       partsRead.map((p, i) => ({ draft: p.read.draft, confidence: "high" as const, sourceRef: `part ${i + 1}`, adjustments: p.read.because })),
@@ -6308,6 +6319,40 @@ export function AskPanel({
         log(aiEvent("answered", "add", { text: words, model: "this device" }));
         return;
       }
+    }
+    /*
+     * "yes", "add it", "apply" with an entry, budget, change, planner or
+     * allocation card the last thing said: the card's own button is named,
+     * as for a found list above. It went to the model, which once made a
+     * budget card of it (owner, 5 December 2026) and offline said only that
+     * the model was not working (14 December 2026 chat run).
+     */
+    if (
+      !as &&
+      files.length === 0 &&
+      !pending &&
+      yesCard &&
+      (isOffer(yesCard) || isBudgeting(yesCard) || isChanging(yesCard) || isSettling(yesCard)) &&
+      yesCard.state === "open" &&
+      (confirmsProposal(ruled) || /^\s*(?:ok(?:ay)?|k|apply(?:\s+it)?|confirm(?:ed)?|save(?:\s+it)?|go|go\s+ahead|sige|oo|g)\s*[.!]*\s*$/i.test(ruled))
+    ) {
+      const button = isOffer(yesCard)
+        ? "Add to ledger"
+        : isBudgeting(yesCard)
+          ? "Apply"
+          : isChanging(yesCard)
+            ? "Apply the change"
+            : isSettling(yesCard)
+              ? yesCard.action
+              : "";
+      const words = `${button ? `Press ${button} on the card above` : "Press the button on the card above"} to go ahead, or ${isSettling(yesCard) ? "Not now" : "Discard"} to drop it. A reply alone changes nothing, so nothing was done.`;
+      setDraft("");
+      emptyBox();
+      say({ kind: "you", text: note });
+      log(aiEvent("asked", "add", { text: note }));
+      say({ kind: "assistant", text: words, from: "this device", ephemeral: true });
+      log(aiEvent("answered", "add", { text: words, model: "this device" }));
+      return;
     }
     /*
      * "Can you show me here", after an answer about entries: those entries,
@@ -9434,6 +9479,8 @@ export function AskPanel({
       files.length === 0 &&
       !as &&
       !wantsDiscardOpen(note) &&
+      // "discard all" with a question open throws the cards away; it was read as the answer, a kind called "Discard all" (14 December 2026 chat run).
+      !wantsDiscardAll(note) &&
       (looksLikeAnswer(note, pending.blank) || pendingOptions.includes(note) || (pending.blank === "amount" && saysAllOfIt(note))) &&
       !(
         pending.blank === "amount" &&
@@ -11862,13 +11909,16 @@ export function AskPanel({
       return;
     }
 
-    if (openCards.length > 0 && files.length === 0 && !as && wantsDiscardAll(ruled)) {
+    if ((openCards.length > 0 || pending) && files.length === 0 && !as && wantsDiscardAll(ruled)) {
       setDraft("");
       say({ kind: "you", text: note });
       discardEveryOpen(note);
+      // The card still asking its question goes too (14 December 2026 chat run).
+      const thrown = openCards.length + (pending ? 1 : 0);
+      if (pending) setPending(null);
       say({
         kind: "assistant",
-        text: `Thrown away, all ${openCards.length} of them. Nothing was added to the ledger, so there is nothing to undo.`,
+        text: `Thrown away, ${thrown === 1 ? "the one card" : `all ${thrown} of them`}. Nothing was added to the ledger, so there is nothing to undo.`,
         from: "this device",
         ephemeral: true,
       });
@@ -13218,9 +13268,7 @@ export function AskPanel({
          * each part gets what it needs: a debt card for the borrowing, an
          * ordinary card for the transfer.
          */
-        const parts = entriesIn(note).map((line) =>
-          readEntry(line, transactions, reference, asOf),
-        );
+        const parts = readParts(entriesIn(note), transactions, reference, asOf);
         const severalParts =
           parts.length > 1 &&
           parts.filter((r) => r.readsAsDebt || r.worthOffering).length > 1;
@@ -13421,7 +13469,7 @@ export function AskPanel({
 
       if (files.length === 0 && lines.length > 1) {
         const { item: said, aside } = totalsIn(note);
-        const each = lines.map((line) => fileAsSaid(readEntry(line, transactions, reference, asOf), said, aside));
+        const each = readParts(lines, transactions, reference, asOf).map((r) => fileAsSaid(r, said, aside));
 
         /**
          * A sentence can be part debt and part not, and it was all or nothing.

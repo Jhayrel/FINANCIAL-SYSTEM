@@ -345,7 +345,16 @@ export function applyReply(
     }
     case "fromWallet": {
       const wallet = matchExact(text, accounts) || walletInside(text, accounts);
-      return wallet ? { ...draft, fromWallet: wallet } : null;
+      if (!wallet) return null;
+      /*
+       * "food cash" to "Which one did it come out of?" (14 December 2026 chat
+       * run): the wallet, and the item the entry was also missing. Only the
+       * wallet was taken, and the next question asked what it was for.
+       */
+      const at = text.toLowerCase().indexOf(wallet.toLowerCase());
+      const rest = at === -1 ? "" : `${text.slice(0, at)} ${text.slice(at + wallet.length)}`.replace(/\b(?:from|in|using|via|thru|sa|and|paid|it'?s|its)\b/gi, " ").replace(/[^\p{L}\p{N}' -]+/gu, " ").replace(/\s+/g, " ").trim();
+      const item = rest && !draft.item.trim() && (draft.flow === "Spending" || draft.flow === "Revenue") && rest.split(" ").length <= 4 ? matchItem(rest, draft.flow, draft.category, reference) : null;
+      return { ...draft, fromWallet: wallet, ...(item?.matched && item.item ? { item: item.item } : {}) };
     }
     case "toWallet": {
       /**
@@ -546,6 +555,19 @@ function itemTold(text: string, draft: Draft, reference: ReferenceLists): Amendm
   return { draft: { ...draft, item: match.item, description }, what: `Item set to ${match.item}.` };
 }
 
+/**
+ * The description, after the item changes. "spent 40 food cash" fills the
+ * description with "food"; "transport not food" made it Transport and left
+ * "food" under it, a row that says two things (14 December 2026 chat run).
+ * Only a description that is the old word alone follows the new one: words
+ * the owner wrote about the thing stay.
+ */
+function followsItem(draft: Draft, word: string, wrong?: string): string {
+  const now = draft.description.trim().toLowerCase();
+  const old = [draft.item, wrong ?? ""].map((w) => w.trim().toLowerCase()).filter(Boolean);
+  return now !== "" && old.includes(now) && word.trim() !== "" ? word.trim().slice(0, 500) : draft.description;
+}
+
 export function amend(
   draft: Draft,
   text: string,
@@ -704,6 +726,19 @@ export function amend(
   if (instead?.[1] && instead[2]) {
     const right = instead[1].trim();
     const wrong = instead[2].trim();
+    /*
+     * "transport not food" on a Food card: the item, when the wrong half is
+     * the card's item and the right half is one of the owner's. It rewrote
+     * the description to "transport" and kept Food (14 December 2026 chat run).
+     */
+    if ((draft.flow === "Spending" || draft.flow === "Revenue") && draft.item.trim()) {
+      const wrongItem = matchItem(wrong, draft.flow, draft.category, reference);
+      const rightItem = matchItem(right.replace(/^(?:it'?s|its|it\s+is|that'?s)\s+/i, ""), draft.flow, draft.category, reference);
+      if (wrongItem.matched && wrongItem.item === draft.item && rightItem.matched && rightItem.item !== draft.item) {
+        const word = right.replace(/^(?:it'?s|its|it\s+is|that'?s)\s+/i, "");
+        return { draft: { ...draft, item: rightItem.item, description: followsItem(draft, word, wrong) }, what: `${rightItem.item} instead.` };
+      }
+    }
     if (wrong && draft.description.toLowerCase().includes(wrong.toLowerCase())) {
       /**
        * The right half replaces the whole description, not the wrong word.
@@ -733,7 +768,7 @@ export function amend(
   // An item the owner already has.
   const known = itemsFor(draft.flow as Flow, draft.category, reference);
   const item = matchExact(trimmed, known);
-  if (item) return { draft: { ...draft, item }, what: `${item} instead.` };
+  if (item) return { draft: { ...draft, item, description: followsItem(draft, trimmed) }, what: `${item} instead.` };
 
   /*
    * "That's treat", "it's treat not food", "make it treat": the item, said
@@ -749,7 +784,7 @@ export function amend(
     const right = matchExact(said[1].trim(), known);
     const wrong = said[2]?.trim().toLowerCase();
     if (right && right !== draft.item && (!wrong || wrong === draft.item.trim().toLowerCase())) {
-      return { draft: { ...draft, item: right }, what: `${right} instead.` };
+      return { draft: { ...draft, item: right, description: followsItem(draft, said[1].trim(), wrong) }, what: `${right} instead.` };
     }
     /*
      * The kind with a word about the thing after it: "Thats online buy load"
@@ -775,7 +810,7 @@ export function amend(
     if (asked && !right && !leading) {
       const loose = matchItem(said[1].trim(), draft.flow, draft.category, reference);
       if (loose.matched && loose.item !== draft.item && (!wrong || wrong === draft.item.trim().toLowerCase())) {
-        return { draft: { ...draft, item: loose.item }, what: `${loose.item} instead.` };
+        return { draft: { ...draft, item: loose.item, description: followsItem(draft, said[1].trim(), wrong) }, what: `${loose.item} instead.` };
       }
     }
     if (draft.flow === "Spending" && !right) {
