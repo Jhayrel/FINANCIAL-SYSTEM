@@ -14,6 +14,8 @@
  * change, so no balance and no total moves.
  */
 
+import { covers, lineName, type AllocationLine } from "./monthAllocation";
+import type { Plan } from "./planner";
 import type { AppSettings } from "./settings";
 import type { SpendingType, StoppedItem, Transaction } from "./types";
 
@@ -116,6 +118,20 @@ export function renameInLists(lists: Lists, list: KindList, from: string, to: st
   const names = lists[list];
   const renamed = merge ? names.filter((n) => key(n) !== was) : names.map((n) => (key(n) === was ? now : n));
   return { [list]: renamed, stopped } as Partial<AppSettings>;
+}
+
+/**
+ * What still uses a kind of spending from this month on: allocations that
+ * hold money for it and plans still open on it. Removing the kind leaves
+ * them as they are, holding money, so the question says so (what-if review,
+ * 13 December 2026: it said "Nothing uses it" over a live allocation).
+ */
+export function kindUsedBy(name: string, settings: { readonly allocations?: readonly AllocationLine[] | undefined; readonly plans?: readonly Plan[] | undefined }, asOf: string): string[] {
+  const k = key(name);
+  const ym = asOf.slice(0, 7);
+  const lines = (settings.allocations ?? []).filter((l) => !l.removedOn && key(l.kind) === k && (l.month >= ym || covers(l, ym)));
+  const plans = (settings.plans ?? []).filter((p) => p.status === "open" && key(p.item) === k);
+  return [...new Set(lines.map((l) => `the ${lineName(l)} allocation`)), ...plans.map((p) => `the plan \u201c${p.title}\u201d`)];
 }
 
 /** How many rows carry a name, live and binned, whatever its case. */

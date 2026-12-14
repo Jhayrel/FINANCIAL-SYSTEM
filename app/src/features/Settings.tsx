@@ -23,6 +23,7 @@ import { Icon } from "../components/Icon";
 import { LoadingRows } from "../components/LoadingScreen";
 import { AmountInput, Field, Select, Switch, TextInput } from "../components/forms";
 import { useConfirm, type ConfirmRequest } from "../components/Confirm";
+import { covers, lineName, type AllocationLine } from "../domain/monthAllocation";
 import { whenOf, type Plan } from "../domain/planner";
 import { FREE_READS, FREE_WRITES, resetsAt, usageLevel } from "../data/usage";
 import { useUsage } from "./useUsage";
@@ -93,7 +94,7 @@ import { activityStore } from "../data/activityStore";
 import { correctionsFrom, type AiEvent } from "../domain/aiLog";
 import type { ChatMessage } from "../domain/chat";
 import { setPreference as setThemePreference } from "../theme";
-import { CATEGORY_OF, checkMove, checkRename, KIND_LIST_WORD, moveInLists, namesOn, otherList, renameInLists, rowsNamed, rowsToMove, unlistedKinds, type BillCategory, type BillList, type KindList, type MoveCheck, type RenameCheck, type Unlisted } from "../domain/kindRename";
+import { CATEGORY_OF, checkMove, checkRename, KIND_LIST_WORD, kindUsedBy, moveInLists, namesOn, otherList, renameInLists, rowsNamed, rowsToMove, unlistedKinds, type BillCategory, type BillList, type KindList, type MoveCheck, type RenameCheck, type Unlisted } from "../domain/kindRename";
 import type { Budgets, ReferenceLists, SpendingType, StoppedItem, Transaction } from "../domain/types";
 import { billStatuses, STOPPED_AFTER_DAYS, type BillStatus } from "../domain/bills";
 import { behalfFor } from "../domain/behalfFor";
@@ -266,6 +267,8 @@ export function Settings({
           <AccountsSection
             accounts={settings.accounts}
             plans={settings.plans ?? []}
+            allocations={settings.allocations ?? []}
+            asOf={asOf}
             transactions={transactions}
             onChange={(accounts) => patch({ accounts })}
             onRename={onRenameAccount}
@@ -297,6 +300,7 @@ export function Settings({
         {tab === "categories" && (
           <CategoriesSection
             settings={settings}
+            asOf={asOf}
             transactions={transactions}
             deleted={deleted}
             patch={patch}
@@ -864,6 +868,8 @@ function DatabaseUse() {
 function AccountsSection({
   accounts,
   plans = [],
+  allocations = [],
+  asOf,
   transactions,
   onChange,
   onRename,
@@ -872,6 +878,10 @@ function AccountsSection({
   accounts: readonly Account[];
   /** The Planner's plans: closing an account names the open ones that use it. */
   plans?: readonly Plan[];
+  /** Allocations paid from an account: closing it names the ones still holding money. */
+  allocations?: readonly AllocationLine[];
+  /** The app's today: the month whose allocations count. */
+  asOf?: string | undefined;
   transactions: readonly Transaction[];
   onChange: (accounts: Account[]) => void;
   onRename: (from: string, to: string) => void;
@@ -954,6 +964,8 @@ function AccountsSection({
                         account={a}
                         accounts={accounts}
                         plans={plans}
+                        allocations={allocations}
+                        asOf={asOf}
                         transactions={transactions}
                         confirm={confirm}
                         onUpdate={(part) => onChange(accounts.map((x) => (x === a ? { ...x, ...part } : x)))}
@@ -1065,6 +1077,8 @@ function AccountRow({
   account,
   accounts,
   plans = [],
+  allocations = [],
+  asOf,
   transactions,
   confirm,
   onUpdate,
@@ -1075,6 +1089,8 @@ function AccountRow({
   account: Account;
   accounts: readonly Account[];
   plans?: readonly Plan[];
+  allocations?: readonly AllocationLine[];
+  asOf?: string | undefined;
   transactions: readonly Transaction[];
   confirm: (req: ConfirmRequest) => Promise<boolean>;
   onUpdate: (part: Partial<Account>) => void;
@@ -1216,9 +1232,12 @@ function AccountRow({
     // Open plans that move money into it, or pay or move from it (P11): said, since they would point at an account closed.
     const same = (w: string | undefined): boolean => (w ?? "").trim().toLowerCase() === account.name.trim().toLowerCase();
     const using = plans.filter((p) => p.status === "open" && (same(p.into) || same(p.wallet)));
+    // Allocations paid from it this month or later: their withdraw hint would name an account closed.
+    const ym = (asOf ?? today()).slice(0, 7);
+    const paidFrom = [...new Set(allocations.filter((l) => !l.removedOn && same(l.wallet) && (l.month >= ym || covers(l, ym))).map(lineName))];
     const ok = await confirm({
       title: `Deactivate ${account.name}?`,
-      body: `It disappears from every wallet picker, so you cannot file new transactions against it. History and net worth are untouched, and you can reactivate it whenever you like.${using.length > 0 ? ` ${using.map((p) => `"${p.title}"`).join(" and ")} on the Planner ${using.length === 1 ? "uses" : "use"} it: edit ${using.length === 1 ? "it" : "them"} to pick another account, or the move cannot be recorded.` : ""}`,
+      body: `It disappears from every wallet picker, so you cannot file new transactions against it. History and net worth are untouched, and you can reactivate it whenever you like.${using.length > 0 ? ` ${using.map((p) => `"${p.title}"`).join(" and ")} on the Planner ${using.length === 1 ? "uses" : "use"} it: edit ${using.length === 1 ? "it" : "them"} to pick another account, or the move cannot be recorded.` : ""}${paidFrom.length > 0 ? ` The ${paidFrom.join(" and ")} ${paidFrom.length === 1 ? "allocation is" : "allocations are"} paid from it: edit ${paidFrom.length === 1 ? "it" : "them"} on Budget to pick another account.` : ""}`,
       confirmLabel: "Deactivate",
       tone: "danger",
     });
@@ -2027,6 +2046,7 @@ function GoalRow({
 
 function CategoriesSection({
   settings,
+  asOf,
   transactions,
   deleted,
   patch,
@@ -2034,6 +2054,7 @@ function CategoriesSection({
   onMoveKind,
 }: {
   settings: AppSettings;
+  asOf?: string | undefined;
   transactions: readonly Transaction[];
   deleted: readonly Transaction[];
   patch: (part: Partial<AppSettings>) => void;
@@ -2165,6 +2186,7 @@ function CategoriesSection({
       />
       <SpendingTypes
         types={settings.spendingTypes}
+        usedBy={(name) => kindUsedBy(name, settings, asOf ?? today())}
         onChange={(spendingTypes) => patch({ spendingTypes })}
         rename={tools("spendingTypes")}
       />
@@ -2687,10 +2709,13 @@ const NECESSITY_KEYS = Object.keys(NECESSITY_LABEL) as (keyof typeof NECESSITY_L
 
 function SpendingTypes({
   types,
+  usedBy,
   onChange,
   rename,
 }: {
   types: readonly SpendingType[];
+  /** Allocations and open plans on a kind, in words: removing it leaves them holding money. */
+  usedBy: (name: string) => string[];
   onChange: (types: SpendingType[]) => void;
   rename: RenameTools;
 }) {
@@ -2715,12 +2740,16 @@ function SpendingTypes({
 
   const remove = async (name: string): Promise<void> => {
     const n = used(name);
+    const others = usedBy(name);
+    const also = others.length > 0 ? ` ${(others.length <= 1 ? others.join("") : `${others.slice(0, -1).join(", ")} and ${others[others.length - 1]}`).replace(/^t/, "T")} ${others.length === 1 ? "uses" : "use"} it${n > 0 ? " too" : ""}, and ${others.length === 1 ? "keeps" : "keep"} holding money: remove ${others.length === 1 ? "it" : "them"} on Budget or the Planner if ${others.length === 1 ? "it is" : "they are"} not needed.` : "";
     const ok = await confirm({
       title: `Remove \u201c${name}\u201d?`,
       body:
         n > 0
-          ? `${n} transaction${n === 1 ? "" : "s"} still carry this type. They keep it and still count. You just cannot pick it for new entries. Rename it instead if you want those rows moved.`
-          : "Nothing uses it. It disappears from the picker.",
+          ? `${n} transaction${n === 1 ? "" : "s"} still carry this type. They keep it and still count. You just cannot pick it for new entries. Rename it instead if you want those rows moved.${also}`
+          : others.length > 0
+            ? `No entry uses it. It disappears from the picker.${also}`
+            : "Nothing uses it. It disappears from the picker.",
       confirmLabel: "Remove",
       tone: "danger",
     });
