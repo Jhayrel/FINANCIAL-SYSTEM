@@ -787,7 +787,7 @@ export function contextToText(c: AiContext): string {
       `Spending wallets ${php(safe.wallets)}, less bills and subscriptions still to pay ${php(safe.billsDue)}${due}${safe.debtDue > 0 ? `, debt payments due ${php(safe.debtDue)}` : ""}${(safe.plansDue ?? 0) > 0 ? ` and planned spending set aside ${php(safe.plansDue ?? 0)} (${(safe.plans ?? []).map((p) => `${p.name} ${php(p.left)} by ${p.on}`).join(", ")}, from the Planner)` : ""}${
         // What the allocations still hold: without it the sentence did not add up (the wallets less the bills was not the figure it gave), 9 November 2026.
         (safe.allocationsHeld ?? 0) > 0 ? `${safe.debtDue > 0 || (safe.plansDue ?? 0) > 0 ? "," : ""} and what the allocations still hold ${php(safe.allocationsHeld ?? 0)}` : ""
-      }${aheadSaid}: ${php(safe.safe)} is safe to spend ${lasts}.`,
+      }${aheadSaid}: ${php(safe.safe)} is safe to spend ${lasts}. That is the only figure to call safe to spend: the wallets less only some of these (the bills alone, say) is not safe to spend, and is never to be worked out or called that (8 December 2026).`,
     );
     // Plans are often made ahead of money still to come: what the wallets can do now with nothing held for them (8 December 2026).
     if (safe.beforePlans) {

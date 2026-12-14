@@ -63,3 +63,11 @@ describe("asking to fix a balance", () => {
     expect(readInvestigateAsk("fix my gcash balance", ["Cash", "Gcash", "Maya"], none)?.account).toBe("Gcash");
   });
 });
+
+describe("\"my savings\" names the savings account (8 December 2026)", () => {
+  it("is read as the account called savings", () => {
+    const accounts = ["Wallet", "Cash", "Bank (Personal savings)"];
+    const got = readInvestigateAsk("my savings is now 1503.40", accounts, () => 150_000, "2026-12-08", "Cash");
+    expect(got).toMatchObject({ account: "Bank (Personal savings)", actual: 150_340 });
+  });
+});

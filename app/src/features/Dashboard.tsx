@@ -48,12 +48,12 @@ import type { MonthBill } from "../domain/budgetView";
 import { dueIsFeeAsFee, feeFixesFor, incomeQuality, netWorth, outstandingOf, positionsOf, type Debt, type DebtEffect } from "../domain/debt";
 import type { Settlement } from "../domain/settleLine";
 import { borrowedMoney, lenderNames } from "../domain/borrowed";
-import { useMediaQuery } from "./useMediaQuery";
+import { Fold } from "../components/Fold";
 import { ON_BEHALF } from "../domain/debtWords";
 import { getMonth, getYear, MONTH_NAMES_SHORT, monthName } from "../domain/dates";
 import { limitLines, limitWords } from "../domain/limitAsk";
 import { formatMoney, type Centavos } from "../domain/money";
-import { aheadLabel, aheadNames, beforePlansLabel, carryOver, carryWords, isOpenBill, lastsWords, monthBrief, nextMonthStart, notCoveredYet, spreadWords, yesterdayOf } from "../domain/monthPlan";
+import { aheadLabel, aheadNames, beforePlansLabel, carryOver, carryWords, isOpenBill, lastsWords, monthBrief, nextMonthStart, shortfallWords, spreadWords, yesterdayOf } from "../domain/monthPlan";
 import { kindAllocationWords } from "../domain/monthAllocation";
 import { plannedForBudget, viewOf } from "../domain/planner";
 import { monthlyTotalsForYear, spendingRanking, totalSpending } from "../domain/totals";
@@ -448,11 +448,13 @@ export function Dashboard({
                 {safe && safe.reservedAhead > 0 && (
                   <Line label={`${aheadLabel(safe, asOf) ?? "Due after this month"}${aheadNames(safe) ? ` (${aheadNames(safe)})` : ""}`} value={-safe.reservedAhead} />
                 )}
-                {/* What the wallets do not hold yet: the column adds up to the line under it (14 December 2026). */}
-                {safe && notCoveredYet(safe) > 0 && (
-                  <Line label="Not covered yet, waits for money to come" value={notCoveredYet(safe)} signed tone="var(--warn)" />
-                )}
                 <Line label={safe ? `Safe to spend ${lastsWords(safe, month)}` : `Safe to spend until ${name} ends`} value={safe?.safe ?? 0} strong total />
+                {/* What the wallets do not hold yet, said in words, not as a line to add (owner, 14 December 2026). */}
+                {safe && shortfallWords(safe, formatMoney) && (
+                  <span className="t-caption" style={{ color: "var(--warn)" }}>
+                    {shortfallWords(safe, formatMoney)}
+                  </span>
+                )}
                 {safe && safe.daysLeft > 1 && safe.safe > 0 && (
                   <Line label={`Per day from tomorrow (${safe.daysLeft - 1} ${safe.daysLeft === 2 ? "day" : "days"})`} value={safe.perDayAfter} quiet />
                 )}
@@ -979,33 +981,3 @@ function TrackLine({ label, spent, budget }: { label: string; spent: Centavos; b
   );
 }
 
-/**
- * A part of a card that a phone opens on a tap and a computer shows open.
- *
- * The owner, 13 December 2026: "dont show some part if not needed like
- * expand specially in phone". A phone's Dashboard was six screens of lines;
- * the headline figures stay, and how each was worked out is one tap away.
- * Once opened or closed by hand, it stays as it was left until the page
- * reloads.
- */
-function Fold({ summary, children }: { summary: string; children: ReactNode }) {
-  const wide = useMediaQuery("(min-width: 1024px)");
-  const [chosen, setChosen] = useState<boolean | null>(null);
-  const open = chosen ?? wide;
-  return (
-    <details
-      className="fms-fold"
-      open={open}
-      onToggle={(e) => {
-        const now = (e.currentTarget as HTMLDetailsElement).open;
-        if (now !== open) setChosen(now);
-      }}
-    >
-      <summary className="t-caption fms-fold-summary">
-        <span>{summary}</span>
-        <span className="fms-fold-mark" aria-hidden />
-      </summary>
-      {children}
-    </details>
-  );
-}

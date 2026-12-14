@@ -8,7 +8,7 @@
  * was under a peso. (Figures here invented.)
  */
 
-import { sharedWord } from "./investigateAsk";
+import { savingsIn, sharedWord } from "./investigateAsk";
 import { parseAmount, type Centavos } from "./money";
 
 export interface InterestFromBalance {
@@ -67,7 +67,22 @@ export function interestFromBalance(
    */
   const told0 = Math.max(0, ...[...text.matchAll(/(?:₱|php\s*)?(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)/gi)].map((m) => parseAmount(m[1] ?? "") ?? 0));
   const near = told0 > 0 ? accounts.filter((a) => { const l = balanceOf(a); return l > 0 && told0 >= l && told0 - l <= Math.max(10_000, Math.floor(l / 20)); }) : [];
-  const named = accountIn(text, accounts) || (inContext && accounts.includes(inContext) && /\b(?:balance|holds?|now)\b/i.test(text) ? inContext : "") || (near.length === 1 && /\b(?:balance|holds?|now)\b/i.test(text) ? near[0]! : "");
+  /*
+   * "my savings is now (a figure) see how much interest it gained" (owner, 8
+   * December 2026), straight after a cash entry: it was checked against Cash,
+   * thousands away, not the savings account it plainly named. "Savings" names
+   * the one account called that. The account talked about wins only when the
+   * figure could be its balance; one other account the figure sits just above
+   * comes first.
+   */
+  const balanceTold = /\b(?:balance|holds?|now)\b/i.test(text);
+  const ctx = balanceTold && inContext && accounts.includes(inContext) ? inContext : "";
+  const named =
+    accountIn(text, accounts) ||
+    savingsIn(text, accounts) ||
+    (ctx && (near.length === 0 || near.includes(ctx)) ? ctx : "") ||
+    (near.length === 1 && balanceTold ? near[0]! : "") ||
+    ctx;
   if (!named) return null;
   // The balance said: a figure with centavos, or the biggest figure in the sentence.
   const figures = [...text.matchAll(/(?:₱|php\s*)?(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)/gi)]

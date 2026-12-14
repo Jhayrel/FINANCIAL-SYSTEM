@@ -6,7 +6,8 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { beforePlansLabel, monthBrief, notCoveredYet } from "./monthPlan";
+import { formatMoney } from "./money";
+import { beforePlansLabel, monthBrief, notCoveredYet, shortfallWords } from "./monthPlan";
 import { linkPayments, makePlan, type Plan } from "./planner";
 import { asksBeforePlans, asksSafeToSpend, safeWords } from "./safeAsk";
 import type { Budgets, ReferenceLists, Transaction } from "./types";
@@ -74,10 +75,13 @@ describe("safe to spend before plans", () => {
     expect(said).not.toContain("more than your wallets hold");
     // The chat says the same.
     expect(safeWords(b)).toContain("₱1,000.00 short of the ₱6,000.00 for plans");
-    // The Dashboard's column adds up: wallets less everything due, plus what is not covered yet, is safe to spend.
+    // The Dashboard says the shortfall in words under its column: wallets less everything due, short by what is not covered yet.
     const s = b.safe!;
     expect(s.wallets - s.reservedBills - s.reservedDebt - s.reservedPlans - (s.reservedAllocations ?? 0) - s.reservedAhead + notCoveredYet(s)).toBe(s.safe);
     expect(notCoveredYet(s)).toBe(100_000);
+    expect(shortfallWords(s, formatMoney)).toBe("Your wallets are ₱1,000.00 short of everything due this month. That part waits for money still to come.");
+    expect(shortfallWords({ ...s, free: 0 }, formatMoney)).toBe("");
+    expect(shortfallWords({ ...s, reservedAhead: 5_000, lastsUntil: "2026-12-12" }, formatMoney)).toContain("short of everything due by December 12.");
   });
 
   it("counts the shortfall in date order, as the Planner does: next month's first days wait too", () => {

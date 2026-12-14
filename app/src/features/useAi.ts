@@ -24,6 +24,8 @@ import { buildChatContext } from "../domain/aiChatContext";
 import { figuresIn, saidAsFigures, untracedFigures, untracedNote } from "../domain/aiFigures";
 import { resolveCalcs } from "../domain/aiCalc";
 import { fitNote } from "../domain/dayFit";
+import { safeFiguresGiven, safeNote } from "../domain/safeSlip";
+import { lastsWords } from "../domain/monthPlan";
 import { formatMoney, toCentavos } from "../domain/money";
 import { cacheKey, readCache, writeCache } from "../domain/aiCache";
 import { offlineAnswer } from "../domain/aiOffline";
@@ -374,8 +376,14 @@ export function useAi({
        * be real and the sum between them wrong (owner, 17 November 2026,
        * `sumCheck.ts`).
        */
+      // A figure called safe to spend that is not one the app gave as safe (8 December 2026, `safeSlip.ts`).
+      const safeGiven = context.safe ? safeFiguresGiven(`${given}\n${workedHere}`) : [];
       const daySlip = (text: string): string =>
-        [task === "chat" && day ? fitNote(text, day, formatMoney) : "", task === "chat" ? sumNote(text) : ""].filter(Boolean).join("\n\n");
+        [
+          task === "chat" && day ? fitNote(text, day, formatMoney) : "",
+          task === "chat" ? sumNote(text) : "",
+          task === "chat" && context.safe ? safeNote(text, safeGiven, toCentavos(context.safe.safe), lastsWords({ lastsUntil: context.safe.lastsUntil ?? null }), formatMoney) : "",
+        ].filter(Boolean).join("\n\n");
       /*
        * One second look, when figures the app did not work out remain
        * (Chain-of-Verification, Dhuliawala et al., 2023: draft, check, then

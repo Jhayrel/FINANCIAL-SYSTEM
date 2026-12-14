@@ -767,6 +767,10 @@
   .fms-linetabs {
     gap: 0 var(--space-3);
   }
+  /* The count sits closer to its word, so Removed is not cut at 390px. */
+  .fms-linetabs .fms-linetab {
+    gap: var(--space-1);
+  }
 }
 
 .fms-linetab {

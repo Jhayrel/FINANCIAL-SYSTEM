@@ -96,6 +96,13 @@ function figuresIn(text: string): { value: Centavos; index: number }[] {
   return out;
 }
 
+/** "my savings", "savings account", "ipon": the one account named for savings, when there is exactly one. */
+export function savingsIn(text: string, accounts: readonly string[]): string {
+  if (!/\b(?:savings?|ipon)\b/i.test(text)) return "";
+  const saving = accounts.filter((a) => /\bsavings?\b/i.test(a));
+  return saving.length === 1 ? saving[0]! : "";
+}
+
 /** The account a sentence names: the longest name first, whole words only. */
 function accountIn(text: string, accounts: readonly string[]): string {
   const flat = ` ${text.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
@@ -171,7 +178,7 @@ export function readInvestigateAsk(
 ): InvestigateAsk | null {
   const text = said;
   const matchedOn = asOf ? matchedOnIn(said, asOf) : null;
-  const named = accountIn(text, accounts);
+  const named = accountIn(text, accounts) || savingsIn(text, accounts);
   const figuresSaid = figuresIn(text.replace(NOT_MONEY, (m) => " ".repeat(m.length)));
   const account = named
     ? sharedWord(named, accounts, figuresSaid.length === 1 ? (figuresSaid[0]?.value ?? null) : null, recorded, inContext)

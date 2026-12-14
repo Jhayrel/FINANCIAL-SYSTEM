@@ -526,6 +526,26 @@ export function statesBalance(text: string): boolean {
   return /\b(?:balance|bal|natitira|laman)\b/i.test(text) && /\d/.test(text) && !/\b(?:pay|paid|bayad)\b[^.]{0,20}\bbalance\b/i.test(text);
 }
 
+/** Words around an item said to a card, which are not the item: "replace it with", "paid in", "it's". */
+const AROUND_ITEM =
+  /\b(?:replace|change|make|set|put|update|fix|edit|it|its|it'?s|this|that|the|entry|card|with|to|into|as|is|was|instead|and|also|please|pls|paid|from|using|via|in|by|on|item|category|type|kind|one|po|lang)\b/gi;
+
+/**
+ * The item a short follow-up names, matched to the owner's own list, or null.
+ * The description takes the words when it held nothing of the owner's yet.
+ */
+function itemTold(text: string, draft: Draft, reference: ReferenceLists): Amendment | null {
+  if (draft.flow !== "Spending" && draft.flow !== "Revenue") return null;
+  const said = text.replace(AROUND_ITEM, " ").replace(/[^\p{L}\p{N}' -]+/gu, " ").replace(/\s+/g, " ").trim();
+  if (!said || said.split(" ").length > 4) return null;
+  const match = matchItem(said, draft.flow, draft.category, reference);
+  if (!match.matched || !match.item) return null;
+  const blank = !draft.description.trim() || /^unspecified\b/i.test(draft.description.trim());
+  const description = blank && said.toLowerCase() !== match.item.toLowerCase() ? said : draft.description;
+  if (match.item === draft.item && description === draft.description) return null;
+  return { draft: { ...draft, item: match.item, description }, what: `Item set to ${match.item}.` };
+}
+
 export function amend(
   draft: Draft,
   text: string,
@@ -634,10 +654,22 @@ export function amend(
   // A wallet named on its own, or with a correcting phrase around it.
   const wallet = matchExact(trimmed, accounts) || walletInside(trimmed, accounts);
   if (wallet) {
-    return draft.flow === "Revenue"
-      ? { draft: { ...draft, toWallet: wallet }, what: `Into ${wallet} instead.` }
-      : { draft: { ...draft, fromWallet: wallet }, what: `From ${wallet} instead.` };
+    const moved: Amendment =
+      draft.flow === "Revenue"
+        ? { draft: { ...draft, toWallet: wallet }, what: `Into ${wallet} instead.` }
+        : { draft: { ...draft, fromWallet: wallet }, what: `From ${wallet} instead.` };
+    /*
+     * "treat food cash" and "replace it with treat food cash", to a card
+     * booked as Unknown from Cash (owner, 9 December 2026): only the wallet
+     * was read, so the card came back unchanged three times and was thrown
+     * away. What the sentence says besides the wallet is read as the item.
+     */
+    const at = trimmed.toLowerCase().indexOf(wallet.toLowerCase());
+    const rest = at === -1 ? "" : `${trimmed.slice(0, at)} ${trimmed.slice(at + wallet.length)}`;
+    const item = itemTold(rest, moved.draft, reference);
+    return item ? { draft: item.draft, what: `${item.what} ${moved.what}` } : moved;
   }
+
 
   /**
    * A fee, before the amount.
@@ -760,7 +792,8 @@ export function amend(
     }
   }
 
-  return null;
+  // "treat food", "replace it with treat": the item alone, said to the card, when nothing above read it.
+  return /\d|\bnot\b/i.test(trimmed) ? null : itemTold(trimmed, draft, reference);
 }
 
 /**

@@ -7,6 +7,7 @@
  * Every change goes through App's one path (`handleAllocation`), which checks
  * it again and keeps it in Activity, so this screen and the chat agree.
  */
+import { Fold } from "../components/Fold";
 import { useMemo, useState } from "react";
 
 import { AmountInput, Field, TextInput } from "../components/forms";
@@ -287,9 +288,8 @@ export function AllocationsCard({
 
         {removed.length > 0 && (
           <div className="fms-alloc-removed">
-            <span className="t-label" style={{ color: "var(--ink-2)" }}>
-              Removed
-            </span>
+            {/* One tap away on a phone; the list is for putting one back (owner, 13 December 2026: "hide unneeded parts"). */}
+            <Fold summary={`Removed (${removed.length})`}>
             <ul className="fms-alloc-removedlist">
               {removed.map((l) => (
                 <li key={l.id} className="fms-alloc-removedrow">
@@ -303,6 +303,7 @@ export function AllocationsCard({
                 </li>
               ))}
             </ul>
+            </Fold>
           </div>
         )}
       </div>

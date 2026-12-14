@@ -1319,14 +1319,14 @@ function cardWords(turn: Turn, state: StoredCard["state"]): string {
   }
   if (isChanging(turn)) {
     const words = turn.plan.rows.map(changeWords).join("; ");
-    return `${state === "applied" ? "Changed" : state === "discarded" ? "Left as it was" : "A change to saved entries"}${words ? `: ${words}` : "."}`;
+    return `${state === "applied" ? "Changed" : state === "discarded" ? "Left as it was" : "A change to saved entries"}${words ? `${state === "discarded" ? ". Not applied" : ""}: ${words}` : "."}`;
   }
-  if (isBudgeting(turn)) return `${state === "applied" ? "Budget set" : state === "discarded" ? "Budget left as it was" : "Budget change"}: ${turn.plan.words}`;
+  if (isBudgeting(turn)) return `${state === "applied" ? "Budget set" : state === "discarded" ? "Budget left as it was. Not applied" : "Budget change"}: ${turn.plan.words}`;
   if (isExporting(turn)) return `${state === "applied" ? "File saved" : state === "discarded" ? "File not saved" : "File offered"}: ${turn.ask.said}`;
-  if (isSettling(turn) && turn.planner) return `${state === "applied" ? "Planner, done" : state === "discarded" ? "Planner, left as it was" : "Planner"}: ${turn.words}`;
-  if (isSettling(turn) && turn.allocation) return `${state === "applied" ? "Allocation, done" : state === "discarded" ? "Allocation, left as it was" : "Allocation"}: ${turn.words}`;
-  if (isSettling(turn) && turn.detail) return `${state === "applied" ? "Changed" : state === "discarded" ? "Left as it was" : "To change"}: ${turn.words}`;
-  if (isSettling(turn)) return `${state === "applied" ? "Cleared" : state === "discarded" ? "Left as it was" : "To clear"}: ${turn.words}`;
+  if (isSettling(turn) && turn.planner) return `${state === "applied" ? "Planner, done" : state === "discarded" ? "Planner left as it was. Not applied" : "Planner"}: ${turn.words}`;
+  if (isSettling(turn) && turn.allocation) return `${state === "applied" ? "Allocation, done" : state === "discarded" ? "Allocation left as it was. Not applied" : "Allocation"}: ${turn.words}`;
+  if (isSettling(turn) && turn.detail) return `${state === "applied" ? "Changed" : state === "discarded" ? "Left as it was. Not applied" : "To change"}: ${turn.words}`;
+  if (isSettling(turn)) return `${state === "applied" ? "Cleared" : state === "discarded" ? "Left as it was. Not applied" : "To clear"}: ${turn.words}`;
   return "";
 }
 
@@ -12759,7 +12759,7 @@ export function AskPanel({
 
       log(
         aiEvent("answered", "add", {
-          text: `Found ${candidates.length} row${candidates.length === 1 ? "" : "s"} to ${recall.action === "restore" ? "restore" : "bin"}.`,
+          text: `Found ${candidates.length} row${candidates.length === 1 ? "" : "s"} to ${recall.action === "restore" ? "restore" : recall.action === "edit" ? "edit" : "bin"}.`,
           model: "this device",
         }),
       );

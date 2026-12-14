@@ -36,3 +36,28 @@ describe("earned is income, not interest, unless a balance is told (owner's // n
     expect(interestFromBalance("my maya is now 1210.50, how much did i earn", accounts, gcash)).toEqual({ account: "Maya", told: 121050, ledger: 120000, gap: 1050 });
   });
 });
+
+describe("\"my savings\" names the savings account (8 December 2026)", () => {
+  const accounts = ["Wallet", "Cash", "Bank (Personal savings)", "Credit"];
+  const held: Record<string, number> = { Wallet: 40_000, Cash: 20_000, "Bank (Personal savings)": 150_000 };
+  const balanceOf = (a: string): number => held[a] ?? 0;
+
+  it("checks the savings account, not the cash talked about before", () => {
+    const got = interestFromBalance("my savings is now 1503.40 see how much interest it gained", accounts, balanceOf, "Cash");
+    expect(got).toEqual({ account: "Bank (Personal savings)", told: 150_340, ledger: 150_000, gap: 340 });
+  });
+
+  it("takes the one account the figure sits just above over one it could not be", () => {
+    const got = interestFromBalance("its 1503.40 now see how much interest", accounts, balanceOf, "Cash");
+    expect(got?.account).toBe("Bank (Personal savings)");
+  });
+
+  it("keeps the account talked about when the figure fits it", () => {
+    expect(interestFromBalance("its 203.00 now, the interest", accounts, balanceOf, "Cash")?.account).toBe("Cash");
+  });
+
+  it("two savings accounts: savings alone names neither", () => {
+    const two = [...accounts, "Other savings"];
+    expect(interestFromBalance("my savings is now 9999.00 interest", two, balanceOf)).toBeNull();
+  });
+});

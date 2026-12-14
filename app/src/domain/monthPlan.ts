@@ -357,6 +357,19 @@ export function notCoveredYet(safe: Pick<SafeToSpend, "free">): Centavos {
   return safe.free < 0 ? -safe.free : 0;
 }
 
+/**
+ * The shortfall, said as one sentence under the Dashboard's column, in place
+ * of a "+" line that made the column add up and was read as money from
+ * nowhere (owner, 14 December 2026: "Not covered yet ... Where this come
+ * from?"). "" when the wallets hold everything due.
+ */
+export function shortfallWords(safe: Pick<SafeToSpend, "free" | "reservedAhead" | "lastsUntil">, money: (c: Centavos) => string): string {
+  const short = notCoveredYet(safe);
+  if (short <= 0) return "";
+  const by = safe.reservedAhead > 0 && safe.lastsUntil ? `by ${onDayWords(safe.lastsUntil)}` : "this month";
+  return `Your wallets are ${money(short)} short of everything due ${by}. That part waits for money still to come.`;
+}
+
 /** What falls due after the month, by name, largest first: "Maya Credit and 3 more". */
 export function aheadNames(safe: Pick<SafeToSpend, "ahead">): string {
   const names = [...safe.ahead].sort((a, b) => b.amount - a.amount).map((a) => a.name);

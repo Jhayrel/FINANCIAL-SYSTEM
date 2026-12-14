@@ -462,3 +462,32 @@ describe("a wallet said again when asked what it was for", () => {
     expect(applyReply(spend({ amount: 10000 }), "item", "cash, food", reference)).toMatchObject({ fromWallet: "Cash", item: "Food" });
   });
 });
+
+describe("amend: the item said with the wallet (9 December 2026)", () => {
+  const ref: ReferenceLists = { ...reference, spendingTypes: [{ name: "Food", remark: "" }, { name: "Treat", remark: "" }, { name: "Unknown", remark: "" }] };
+  const open = spend({ date: "2026-08-30", amount: 31_000, fromWallet: "Cash", item: "Unknown", description: "unspecified spending" });
+
+  it("takes the item and keeps the wallet when both are said", () => {
+    const got = amend(open, "treat food cash", ref, "2026-08-31");
+    expect(got?.draft).toMatchObject({ item: "Treat", fromWallet: "Cash", description: "treat food", amount: 31_000 });
+    expect(got?.what).toBe("Item set to Treat. From Cash instead.");
+  });
+
+  it("reads the same through \"replace it with\"", () => {
+    expect(amend(open, "replace it with treat food cash", ref, "2026-08-31")?.draft).toMatchObject({ item: "Treat", fromWallet: "Cash" });
+  });
+
+  it("takes the item alone", () => {
+    expect(amend(open, "it's treat", ref, "2026-08-31")?.draft.item).toBe("Treat");
+  });
+
+  it("keeps a description the owner already wrote", () => {
+    const written = { ...open, description: "cake for mum" };
+    expect(amend(written, "treat", ref, "2026-08-31")?.draft).toMatchObject({ item: "Treat", description: "cake for mum" });
+  });
+
+  it("leaves words that are no item, and \"x not y\", to the other readings", () => {
+    expect(amend(open, "thanks", ref, "2026-08-31")).toBeNull();
+    expect(amend(open, "gcash", ref, "2026-08-31")?.draft).toMatchObject({ item: "Unknown", fromWallet: "Gcash" });
+  });
+});
