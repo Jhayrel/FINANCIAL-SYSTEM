@@ -22,6 +22,10 @@ describe("a pair saved twice, marked real", () => {
     const found = repeats([draw("a", 10), draw("b", 11)]);
     expect(found).toHaveLength(1);
     expect(found[0]?.detail).toContain('say "keep #0011 as it is"');
+    // Both are real, from where the notice opens: the later one is kept (owner, 15 December 2026).
+    expect(found[0]?.detail).toContain("press Both are real");
+    expect(found[0]?.keepIds).toEqual(["b"]);
+    expect(repeats([draw("a", 10), draw("b", 11), draw("c", 12)])[0]?.keepIds).toEqual(["b", "c"]);
   });
 
   it("explains it in the chat, then offers the keep card", () => {

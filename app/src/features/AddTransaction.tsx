@@ -1963,6 +1963,8 @@ export function AddTransaction({
    */
   const showFrom = draft.flow === "Debt" ? debtSide === "out" : needs(draft.flow, "fromWallet");
   const showTo = draft.flow === "Debt" ? debtSide === "in" : needs(draft.flow, "toWallet");
+  /** Description shares a line with the one wallet field: Paid from, From, or Received into. */
+  const pairsDescription = !draft.behalf && (draft.flow === "Spending" || draft.flow === "Transfer" ? showFrom : draft.flow === "Revenue" ? showTo && !showFrom : false);
   const showCategory = needs(draft.flow, "category") && categories.length > 1;
   const showItem = needs(draft.flow, "item");
   const showFee = needs(draft.flow, "fee");
@@ -2517,6 +2519,12 @@ export function AddTransaction({
               {(needs(draft.flow, "description") || Boolean(draft.behalf)) && (
                 <Field
                   label="Description"
+                  /*
+                   * Beside the wallet on a wide form: one line each, they left
+                   * the Add screen taller than a 1080px screen with the AI off
+                   * (owner, 15 December 2026: "it also scrolls").
+                   */
+                  half={pairsDescription}
                   aside={
                     descriptionIdea && !draft.description ? (
                       <button
@@ -2554,6 +2562,7 @@ export function AddTransaction({
               {showFrom && (
                 <Field
                   label={draft.flow === "Transfer" ? "From" : "Paid from"}
+                  half={pairsDescription}
                   required={draft.flow !== "Debt" || debtSide === "out"}
                   error={errorFor("fromWallet")}
                   aside={usualLink(smart.fromWallet?.value, draft.fromWallet, (v) => set("fromWallet", v), undefined, smart.fromWallet?.why)}
@@ -2572,6 +2581,7 @@ export function AddTransaction({
               {showTo && (
                 <Field
                   label={draft.flow === "Transfer" ? "To" : draft.flow === "Debt" ? "Lands in" : "Received into"}
+                  half={pairsDescription && draft.flow === "Revenue"}
                   required={draft.flow !== "Debt" || debtSide === "in"}
                   error={errorFor("toWallet")}
                   aside={
@@ -2586,7 +2596,7 @@ export function AddTransaction({
                         "Am I moving this or sending it away" first, because it is
                         the answer that changes what the entry means.
                       */}
-                      <div className="fms-choicerow" role="radiogroup" aria-label="Where the money goes">
+                      <div className={onAddDebt ? "fms-choicerow fms-choicerow--3" : "fms-choicerow"} role="radiogroup" aria-label="Where the money goes">
                         {[
                           { out: false, label: "To my own account" },
                           { out: true, label: "To someone else" },

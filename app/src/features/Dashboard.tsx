@@ -53,7 +53,7 @@ import { ON_BEHALF } from "../domain/debtWords";
 import { getMonth, getYear, MONTH_NAMES_SHORT, monthName } from "../domain/dates";
 import { limitLines, limitWords } from "../domain/limitAsk";
 import { formatMoney, type Centavos } from "../domain/money";
-import { aheadLabel, aheadNames, beforePlansLabel, carryOver, carryWords, isOpenBill, lastsWords, monthBrief, nextMonthStart, shortfallWords, spreadWords, yesterdayOf } from "../domain/monthPlan";
+import { aheadLabel, aheadNames, BILLS_ONLY_LABEL, carryOver, carryWords, isOpenBill, lastsWords, monthBrief, nextMonthStart, notHeldWords, spreadWords, yesterdayOf } from "../domain/monthPlan";
 import { kindAllocationWords } from "../domain/monthAllocation";
 import { plannedForBudget, viewOf } from "../domain/planner";
 import { monthlyTotalsForYear, spendingRanking, totalSpending } from "../domain/totals";
@@ -319,7 +319,7 @@ export function Dashboard({
       lines: [
         `${name} ${year}, ${brief.daysLeft} days left.`,
         safe
-          ? `Safe to spend today ${formatMoney(safe.perDay)} (today's share ${formatMoney(safe.todayShare)}, ${formatMoney(safe.spentToday)} spent today). Safe ${lastsWords(safe, month)} ${formatMoney(safe.safe)}: wallets ${formatMoney(safe.wallets)}, less bills and subscriptions still to pay ${formatMoney(safe.reservedBills)}, debt payments due ${formatMoney(safe.reservedDebt)}${safe.reservedPlans > 0 ? `, plans set aside ${formatMoney(safe.reservedPlans)}` : ""}${(safe.reservedAllocations ?? 0) > 0 ? `, allocations set aside ${formatMoney(safe.reservedAllocations ?? 0)}` : ""}${safe.reservedAhead > 0 ? `, due after ${name} ends ${formatMoney(safe.reservedAhead)}` : ""}. From tomorrow ${formatMoney(safe.perDayAfter)} a day.${safe.beforePlans ? ` ${beforePlansLabel(safe.beforePlans)}, for spending that waits on money still to come: ${formatMoney(safe.beforePlans.perDay)} today, ${formatMoney(safe.beforePlans.safe)} ${lastsWords(safe, month)}.` : ""} ${carryWords(safe, yesterday, formatMoney).join(" ")}${next ? ` From 1 ${monthName(next.month)}: ${formatMoney(next.perDay)} a day over ${next.days} days, if you keep to today's figure until then and nothing comes in.` : ""}`
+          ? `Safe to spend today ${formatMoney(safe.perDay)} (today's share ${formatMoney(safe.todayShare)}, ${formatMoney(safe.spentToday)} spent today). Safe ${lastsWords(safe, month)} ${formatMoney(safe.safe)}: wallets ${formatMoney(safe.wallets)}, less bills and subscriptions still to pay ${formatMoney(safe.reservedBills)}, debt payments due ${formatMoney(safe.reservedDebt)}${safe.reservedPlans > 0 ? `, plans set aside ${formatMoney(safe.reservedPlans)}` : ""}${(safe.reservedAllocations ?? 0) > 0 ? `, allocations set aside ${formatMoney(safe.reservedAllocations ?? 0)}` : ""}${safe.reservedAhead > 0 ? `, due after ${name} ends ${formatMoney(safe.reservedAhead)}` : ""}. From tomorrow ${formatMoney(safe.perDayAfter)} a day.${safe.beforePlans ? ` ${BILLS_ONLY_LABEL}: ${formatMoney(safe.beforePlans.perDay)} today, ${formatMoney(safe.beforePlans.safe)} until ${name} ends, holding back none of ${notHeldWords(safe, formatMoney)}.` : ""} ${carryWords(safe, yesterday, formatMoney).join(" ")}${next ? ` From 1 ${monthName(next.month)}: ${formatMoney(next.perDay)} a day over ${next.days} days, if you keep to today's figure until then and nothing comes in.` : ""}`
           : "",
         noBudget
           ? `No budget set for ${name}. Spent ${formatMoney(t.combined.spent)}.`
@@ -367,7 +367,23 @@ export function Dashboard({
               */}
               {(() => {
                 const bp = safe?.beforePlans && safe.beforePlans.safe > 0 ? safe.beforePlans : null;
-                const heldFor = bp ? beforePlansLabel(bp).replace(/^Before /, "") : "";
+                const notHeld = safe ? notHeldWords(safe, formatMoney) : "";
+                const main = !safe
+                  ? ""
+                  : safe.overToday > 0
+                    ? `${formatMoney(safe.spentToday)} spent today, not counting bills: ${formatMoney(safe.overToday)} over today's ${formatMoney(safe.todayShare)}.`
+                    : safe.spentToday > 0
+                      ? `${formatMoney(safe.spentToday)} of today's ${formatMoney(safe.todayShare)} spent.`
+                      : safe.safe === 0
+                        ? bp
+                          ? ""
+                          : "Nothing is left after what is still to pay."
+                        : `${formatMoney(safe.safe)} split over ${spreadWords(safe)}, including today.`;
+                // The bills-only figure, said once: what it holds and what it does not (owner, 15 December 2026). The shortfall was said three times on one card.
+                const billsOnly =
+                  bp && safe
+                    ? `${formatMoney(bp.perDay)} holds back ${name}'s bills only, not ${notHeld}. ${safe.safe === 0 ? "Those wait for money still to come." : `Spending past ${formatMoney(safe.perDay)} today uses that money.`}`
+                    : "";
                 return (
                   <>
                     <div className="fms-month-figs">
@@ -380,28 +396,14 @@ export function Dashboard({
                       {bp && (
                         <div className="fms-month-fig">
                           <span className="t-label" style={{ color: "var(--ink-2)" }}>
-                            {`${beforePlansLabel(bp)}, today`}
+                            {`${BILLS_ONLY_LABEL}, today`}
                           </span>
                           <Money value={bp.perDay} size="l" />
                         </div>
                       )}
                     </div>
                     <span className="t-caption" style={{ color: safe && safe.overToday > 0 ? "var(--over)" : "var(--ink-3)" }}>
-                      {!safe
-                        ? ""
-                        : safe.overToday > 0
-                          ? `${formatMoney(safe.spentToday)} spent today, not counting bills: ${formatMoney(safe.overToday)} over today's ${formatMoney(safe.todayShare)}.`
-                          : safe.spentToday > 0
-                            ? `${formatMoney(safe.spentToday)} of today's ${formatMoney(safe.todayShare)} spent.`
-                            : safe.safe === 0
-                              ? bp
-                                ? `The ${formatMoney(bp.held)} for ${heldFor} takes everything after the bills.`
-                                : "Nothing is left after what is still to pay."
-                              : `${formatMoney(safe.safe)} split over ${spreadWords(safe)}, including today.`}
-                      {bp &&
-                        ` ${safe && safe.perDay > 0 ? `Past ${formatMoney(safe.perDay)}, up to ${formatMoney(bp.perDay)}` : `Up to ${formatMoney(bp.perDay)}`} today still covers the bills, but uses ${heldFor === "plans" ? "plan" : heldFor === "allocations" ? "allocated" : "plan and allocated"} money until more comes in.${
-                          safe && safe.daysLeft > 1 && bp.perDayAfter !== bp.perDay ? ` ${formatMoney(bp.perDayAfter)} a day from tomorrow.` : ""
-                        }`}
+                      {[main, billsOnly].filter(Boolean).join(" ")}
                     </span>
                   </>
                 );
@@ -449,12 +451,7 @@ export function Dashboard({
                   <Line label={`${aheadLabel(safe, asOf) ?? "Due after this month"}${aheadNames(safe) ? ` (${aheadNames(safe)})` : ""}`} value={-safe.reservedAhead} />
                 )}
                 <Line label={safe ? `Safe to spend ${lastsWords(safe, month)}` : `Safe to spend until ${name} ends`} value={safe?.safe ?? 0} strong total />
-                {/* What the wallets do not hold yet, said in words, not as a line to add (owner, 14 December 2026). */}
-                {safe && shortfallWords(safe, formatMoney) && (
-                  <span className="t-caption" style={{ color: "var(--warn)" }}>
-                    {shortfallWords(safe, formatMoney)}
-                  </span>
-                )}
+                {/* What the wallets do not hold yet is said once, in the notes under the card: here it was the third time (owner, 15 December 2026). */}
                 {safe && safe.daysLeft > 1 && safe.safe > 0 && (
                   <Line label={`Per day from tomorrow (${safe.daysLeft - 1} ${safe.daysLeft === 2 ? "day" : "days"})`} value={safe.perDayAfter} quiet />
                 )}

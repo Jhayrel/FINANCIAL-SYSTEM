@@ -44,7 +44,7 @@ import { addDays, dayInWords, daysBetween, daysInMonth, getMonth, getYear, local
 import { financeAlerts, burnRate, daysLeft, dailyAllowance, PACE_FROM_DAY } from "./alerts";
 import { costOf, incomeOf, spendingRanking, monthTotals } from "./totals";
 import { formatMoney, toCentavos, toPesos } from "./money";
-import { beforePlansLabel, carryWords, ifNothingMoreToday, isOpenBill, lastsWords, monthBrief, nextMonthStart, onDayWords, weekAhead, yesterdayOf } from "./monthPlan";
+import { BILLS_ONLY_LABEL, notHeldWords, carryWords, ifNothingMoreToday, isOpenBill, lastsWords, monthBrief, nextMonthStart, onDayWords, weekAhead, yesterdayOf } from "./monthPlan";
 import { borrowedMoney, lenderNames } from "./borrowed";
 import { paceWords, spanWords } from "./monthAllocation";
 import type { Account } from "./accounts";
@@ -288,8 +288,8 @@ export interface AiContext {
     readonly monthDaysLeft?: number;
     /** What falls due after the month ends and by `lastsUntil`, already out of `safe`, and each. */
     readonly aheadDue?: number;
-    /** Safe to spend with no plan or allocation held back (`SafeToSpend.beforePlans`). Absent when none is. */
-    readonly beforePlans?: { readonly label: string; readonly added: number; readonly safe: number; readonly today: number; readonly perDayAfter: number } | undefined;
+    /** Safe to spend holding back only this month's bills and debt payments (`SafeToSpend.beforePlans`), over the month's days left. Absent when it holds back nothing safe to spend does not. */
+    readonly beforePlans?: { readonly label: string; readonly notHeld: string; readonly added: number; readonly safe: number; readonly today: number; readonly perDayAfter: number } | undefined;
     readonly ahead?: readonly { readonly name: string; readonly kind: string; readonly amount: number; readonly on: string }[];
     readonly budgetLeft: number | null;
     readonly budgetPerDay: number | null;
@@ -628,7 +628,7 @@ export function buildContext(input: ContextInput): AiContext {
         daysLeft: safe.daysLeft,
         lastsUntil: safe.lastsUntil,
         monthDaysLeft: safe.monthDaysLeft,
-        ...(safe.beforePlans ? { beforePlans: { label: beforePlansLabel(safe.beforePlans), added: pesos(safe.beforePlans.held), safe: pesos(safe.beforePlans.safe), today: pesos(safe.beforePlans.perDay), perDayAfter: pesos(safe.beforePlans.perDayAfter) } } : {}),
+        ...(safe.beforePlans ? { beforePlans: { label: BILLS_ONLY_LABEL, notHeld: notHeldWords(safe, (c) => formatMoney(c).replace("₱", "PHP ")), added: pesos(safe.beforePlans.held), safe: pesos(safe.beforePlans.safe), today: pesos(safe.beforePlans.perDay), perDayAfter: pesos(safe.beforePlans.perDayAfter) } } : {}),
         ...(safe.reservedAhead > 0 ? { aheadDue: pesos(safe.reservedAhead), ahead: safe.ahead.map((a) => ({ name: a.name, kind: a.kind, amount: pesos(a.amount), on: a.dueOn })) } : {}),
         budgetLeft: safe.budgetLeft === null ? null : pesos(safe.budgetLeft),
         budgetPerDay: safe.budgetPerDay === null ? null : pesos(safe.budgetPerDay),
@@ -793,7 +793,7 @@ export function contextToText(c: AiContext): string {
     if (safe.beforePlans) {
       const bp = safe.beforePlans;
       lines.push(
-        `${bp.label}, today, for when the owner asks what is usable without the plans or allocations (often made ahead of money still to come): ${php(bp.today)} today${safe.daysLeft > 1 ? `, ${php(bp.perDayAfter)} a day from tomorrow` : ""}, with the ${php(bp.added)} set aside for them not held back (${php(bp.safe)} ${lasts}). Lead with the day's figure, as the Dashboard does ("${bp.label}, today"). If it is asked what happens when the plans are paid before money comes in: the bills stay covered only while spending keeps to safe to spend. Say it beside safe to spend, never instead of it: safe to spend is still ${php(safe.safe)}, and spending past it uses money meant for a plan.`,
+        `${BILLS_ONLY_LABEL}, today, for when the owner asks what is usable without the plans, allocations or what falls due next month: ${php(bp.today)} today${(safe.monthDaysLeft ?? safe.daysLeft) > 1 ? `, ${php(bp.perDayAfter)} a day from tomorrow` : ""}, to the end of the month. It holds back this month's bills and debt payments and nothing else, not ${bp.notHeld} (${php(bp.safe)} to the month's end). Lead with the day's figure, as the Dashboard does ("${BILLS_ONLY_LABEL}, today"). If it is asked what happens when it is spent: this month's bills stay covered, but what it does not hold waits for money still to come. Say it beside safe to spend, never instead of it: safe to spend is still ${php(safe.safe)}.`,
       );
     }
     if (safe.monthDaysLeft !== undefined && safe.daysLeft > safe.monthDaysLeft && safe.lastsUntil) {

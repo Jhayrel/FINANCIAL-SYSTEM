@@ -8049,8 +8049,12 @@ button.fms-recent-row:disabled {
   min-width: 0;
 }
 
+/*
+ * Straight under the bar, not pinned to the column's foot: with "How it is
+ * worked out" open beside it, the Spent column showed a tall empty gap above
+ * its lines (owner, 15 December 2026: "ugly ui").
+ */
 .fms-month-half > .fms-month-lines {
-  margin-top: auto;
   padding-top: var(--space-3);
 }
 
@@ -12877,4 +12881,52 @@ button.fms-recent-row:disabled {
 }
 .fms-fold > .fms-month-lines {
   margin-top: 0;
+}
+
+/*
+ * The notice that opened a Database search, in one line above the rows
+ * (owner, 15 December 2026: a notice "redirect me to this section like it
+ * doesnt even relate"). In the flow, never over the rows it points at.
+ */
+.fms-dbnotice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-5);
+  border-bottom: 1px solid var(--hairline);
+}
+.fms-dbnotice-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 260px;
+}
+.fms-dbnotice-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+@media (max-width: 640px) {
+  .fms-dbnotice {
+    padding: var(--space-3) var(--space-4);
+  }
+}
+
+/*
+ * Add, with the AI off, on a computer: as tall as the screen, not taller.
+ * The three answers to "where does it go" sat on two lines, and the fields
+ * were a little further apart than they need be; together they put Save
+ * below a 1080px screen (owner, 15 December 2026: "it also scrolls").
+ */
+@container entry (min-width: 560px) {
+  .fms-choicerow--3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1024px) {
+  .fms-entry--nochat .fms-fields {
+    row-gap: var(--space-3);
+  }
 }

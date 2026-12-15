@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 
 import { formatMoney } from "./money";
-import { beforePlansLabel, monthBrief, notCoveredYet, shortfallWords } from "./monthPlan";
+import { beforePlansLabel, monthBrief, notCoveredYet, notHeldWords, shortfallWords } from "./monthPlan";
 import { linkPayments, makePlan, type Plan } from "./planner";
 import { asksBeforePlans, asksSafeToSpend, safeWords } from "./safeAsk";
 import type { Budgets, ReferenceLists, Transaction } from "./types";
@@ -27,7 +27,8 @@ describe("safe to spend before plans", () => {
     const safe = brief([plan()]).safe;
     expect(safe?.safe).toBe(300_000);
     expect(safe?.reservedPlans).toBe(200_000);
-    expect(safe?.beforePlans).toEqual({ plans: 200_000, allocations: 0, held: 200_000, safe: 500_000, perDay: Math.floor(500_000 / 30), perDayAfter: Math.floor(500_000 / 30) });
+    // Over the 17 days left in November, not the 30-day window: nothing of December is held here (15 December 2026).
+    expect(safe?.beforePlans).toEqual({ plans: 200_000, allocations: 0, ahead: 0, held: 200_000, safe: 500_000, perDay: Math.floor(500_000 / 17), perDayAfter: Math.floor(500_000 / 17) });
   });
 
   it("is absent when nothing is held back, so every screen shows what it did before", () => {
@@ -95,6 +96,30 @@ describe("safe to spend before plans", () => {
     expect(b.warnings.join(" ")).toContain("not the ₱500.00 that falls due after it");
   });
 
+  it("shows when next month's first days take everything, holding this month's bills alone", () => {
+    // The owner's December, in invented figures: allocations set aside, and a loan due early next month bigger than what is left.
+    const power = row({ id: "power2", date: "2026-10-16", category: "Bills", item: "Power", amount: 20_000, total: 20_000 });
+    const plansLate = plan({ id: "plan-loan", title: "Loan", amount: 490_000, due: "2026-12-05" });
+    const ref = { ...reference([plansLate]), bills: ["Power"] } as ReferenceLists;
+    const b = monthBrief({ transactions: [income, power], reference: ref, budgets: {} as Budgets, debts: [], year: 2026, month: 11, asOf: "2026-11-14" });
+    const s = b.safe!;
+    expect(s.safe).toBe(0);
+    const bp = s.beforePlans!;
+    // Wallets less November's bills only, spread over November's 17 days.
+    expect(bp.safe).toBe(s.wallets - s.reservedBills - s.reservedDebt);
+    expect(bp.perDay).toBe(Math.floor(bp.safe / 17));
+    expect(bp.held).toBe(s.reservedPlans + (s.reservedAllocations ?? 0) + s.reservedAhead);
+    expect(notHeldWords(s, formatMoney)).toBe("the ₱4,900.00 for plans");
+  });
+
+  it("names what it does not hold, in order", () => {
+    const words = (o: { plans: number; allocations: number; ahead: number }) =>
+      notHeldWords({ lastsUntil: "2027-01-09", beforePlans: { ...o, held: 1, safe: 1, perDay: 0, perDayAfter: 0 } }, formatMoney);
+    expect(words({ plans: 0, allocations: 65_000, ahead: 450_000 })).toBe("the ₱650.00 in allocations and the ₱4,500.00 due by January 9");
+    expect(words({ plans: 10_000, allocations: 65_000, ahead: 450_000 })).toBe("the ₱100.00 for plans, the ₱650.00 in allocations and the ₱4,500.00 due by January 9");
+    expect(words({ plans: 0, allocations: 0, ahead: 450_000 })).toBe("the ₱4,500.00 due by January 9");
+  });
+
   it("names only what is held back", () => {
     expect(beforePlansLabel({ plans: 1, allocations: 0 })).toBe("Before plans");
     expect(beforePlansLabel({ plans: 0, allocations: 1 })).toBe("Before allocations");
@@ -109,8 +134,7 @@ describe("asked in the chat", () => {
       expect(asksSafeToSpend(q)).toBe(true);
     }
     const words = safeWords(brief([plan()]));
-    expect(words).toContain("- Before plans, today: ₱166.66");
-    expect(words).toContain("if the ₱2,000.00 set aside for plans waits for money still to come (₱5,000.00 until");
+    expect(words).toContain("- Bills only, today: ₱294.11, ₱294.11 a day from tomorrow to November's end, holding back November's bills and nothing else: not the ₱2,000.00 for plans");
   });
 
   it("leaves plan changes and plan lists alone", () => {

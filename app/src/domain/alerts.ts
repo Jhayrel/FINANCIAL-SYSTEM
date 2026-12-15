@@ -95,6 +95,20 @@ export interface Alert {
    * lead to database only", pointing nowhere).
    */
   readonly bills?: readonly { readonly item: string; readonly category: "Bills" | "Subscriptions"; readonly amount: Centavos }[] | undefined;
+  /**
+   * A wallet to top up: the bell opens the Add form as a transfer into it,
+   * never saved. "Cash is running low" opened the Database searching
+   * "Cash 2026-12", which the owner could not connect to the warning
+   * (15 December 2026: "it redirect me to this section like it doesnt even
+   * relate"). The warning says to top it up, so its button does that.
+   */
+  readonly topUp?: string | undefined;
+  /**
+   * Entries the owner can keep as they are from where the notice opens:
+   * "If each is real" had only a sentence to type in the chat (owner,
+   * 15 December 2026: "what if the entry is real"). Every row but the first.
+   */
+  readonly keepIds?: readonly string[] | undefined;
 }
 
 /** A figure as the Database search reads an exact amount ("p120.00"), worked in whole centavos. */
@@ -595,7 +609,8 @@ export function financeAlerts(input: AlertInput): Alert[] {
           ? `${money(balance)} left, below your ${money(lowBalanceThreshold)} minimum, and it was last used on ${formatMedium(lastOut!)}. Top it up before the next payment from it.`
           : `${money(balance)} left since ${formatMedium(wentUnder!)}. If you keep it low on purpose, this warning clears on its own.`,
         weight: usedSince ? 55 : 25,
-        query: walletMonthQuery(account.name, asOf),
+        topUp: account.name,
+        actionLabel: `Top up ${account.name}`,
       });
     }
   }
@@ -1133,7 +1148,8 @@ export function financeAlerts(input: AlertInput): Alert[] {
       level: "warn",
       area: "review",
       title: `${what}, ${money(first.total)}, saved ${rows.length === 2 ? "twice" : `${rows.length} times`} on ${formatMedium(first.date)}`,
-      detail: `Records ${numbers.join(", ")} are the same kind, amount and item on the same day. If one was saved again by mistake, move it to the bin. If each is real, say "keep ${last} as it is" in the chat and this stops being said.`,
+      detail: `Records ${numbers.join(", ")} are the same kind, amount and item on the same day. If one was saved again by mistake, move it to the bin. If each is real, press Both are real (or say "keep ${last} as it is" in the chat) and this stops being said.`,
+      keepIds: rows.slice(1).map((r) => r.id),
       weight: 62,
       // Both rows, by their day and figure: a record number alone showed one of the two.
       query: `${first.date} ${amountTerm(first.total)}`,

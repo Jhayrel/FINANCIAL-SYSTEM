@@ -202,18 +202,24 @@ export interface SafeToSpend {
 }
 
 /**
- * `SafeToSpend.beforePlans`, with its day figures: a plan or allocation paid
- * today is spending today here, since nothing was held back for it. Plans and
- * allocations among next month's first days (`ahead`) are added back too, so
- * nothing of either is held. Bills and debt payments stay held.
+ * `SafeToSpend.beforePlans`, with its day figures: what the wallets hold
+ * after this month's bills and debt payments alone, over the days left in
+ * the month. Plans and allocations are not held, nor is anything due among
+ * next month's first days (`ahead`), so a plan or allocation paid today is
+ * spending today here. The owner, 15 December 2026: "where the daily safe to
+ * spend that doesn't include plans or etc like before?" It still held next
+ * month's dues, so it vanished whenever those took everything.
  */
 export interface BeforePlans {
-  /** Plans held back, this month's and next month's first days', added back. */
+  /** Plans held back in safe to spend, this month's and next month's first days', not held here. */
   readonly plans: Centavos;
-  /** Allocations held back, the same way. */
+  /** Allocations, the same way. */
   readonly allocations: Centavos;
-  /** The two together. */
+  /** Bills and debt payments among next month's first days, not held here. */
+  readonly ahead: Centavos;
+  /** The three together: what safe to spend holds that this does not. */
   readonly held: Centavos;
+  /** Wallets less this month's bills and debt payments still to pay. */
   readonly safe: Centavos;
   readonly perDay: Centavos;
   readonly perDayAfter: Centavos;
@@ -384,6 +390,23 @@ export function beforePlansLabel(before: Pick<BeforePlans, "plans" | "allocation
   const plans = before.plans > 0;
   const allocations = before.allocations > 0;
   return plans && allocations ? "Before plans and allocations" : allocations ? "Before allocations" : "Before plans";
+}
+
+/** The day figure that holds back only this month's bills (`SafeToSpend.beforePlans`), named the same on every screen and in the chat. */
+export const BILLS_ONLY_LABEL = "Bills only";
+
+/**
+ * What `beforePlans` does not hold, in words: "the ₱650.00 in allocations
+ * and the ₱4,500.00 due by January 9". Invented figures.
+ */
+export function notHeldWords(safe: Pick<SafeToSpend, "lastsUntil"> & { readonly beforePlans?: BeforePlans | undefined }, money: (c: Centavos) => string): string {
+  const bp = safe.beforePlans;
+  if (!bp) return "";
+  const parts: string[] = [];
+  if (bp.plans > 0) parts.push(`the ${money(bp.plans)} for plans`);
+  if (bp.allocations > 0) parts.push(`the ${money(bp.allocations)} in allocations`);
+  if (bp.ahead > 0) parts.push(`the ${money(bp.ahead)} due by ${onDayWords(safe.lastsUntil)}`);
+  return parts.length <= 1 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
 }
 
 /** A bill still to pay this month: late, due soon, or due. */
@@ -914,13 +937,15 @@ export function monthBrief(input: {
         const aheadOf = (kind: AheadDue["kind"]) => ahead.filter((a) => a.kind === kind).reduce((s, a) => s + a.amount, 0);
         const plans = reservedPlans + aheadOf("plan");
         const allocs = reservedAllocations + aheadOf("allocation");
-        const held = plans + allocs;
+        const aheadDues = reservedAhead - aheadOf("plan") - aheadOf("allocation");
+        const held = plans + allocs + aheadDues;
         if (held <= 0) return {};
         const before = free + held;
-        // Nothing to say when the bills alone take everything: it would be 0 too, beside a warning that says why.
+        // Nothing to say when this month's bills alone take everything: it would be 0 too, beside a warning that says why.
         if (before <= 0) return {};
-        const d = dayFigures(before, spentToday + plansCovered + (allocations?.coveredToday ?? 0), windowDays);
-        return { beforePlans: { plans, allocations: allocs, held, safe: before, perDay: d.perDay, perDayAfter: d.perDayAfter } };
+        // Over the month's days, not the 30-day window: nothing of next month is held here.
+        const d = dayFigures(before, spentToday + plansCovered + (allocations?.coveredToday ?? 0), daysLeft);
+        return { beforePlans: { plans, allocations: allocs, ahead: aheadDues, held, safe: before, perDay: d.perDay, perDayAfter: d.perDayAfter } };
       })(),
     };
   }

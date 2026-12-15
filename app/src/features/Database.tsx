@@ -32,7 +32,7 @@ import { formatShort, getYear } from "../domain/dates";
 import { inPeriod, matchesSearch, parseSearch, PERIODS, type Period } from "../domain/search";
 import { yearsCovered } from "../domain/year";
 import { checkIntegrity, type Issue } from "../domain/integrity";
-import { explainFlag, firstSentence, flagSummary } from "../domain/reviewExplain";
+import { explainFlag, firstSentence, flagSummary, keptAsIs } from "../domain/reviewExplain";
 import type { ReferenceLists, Transaction, TransactionType } from "../domain/types";
 import { accountGroups, type Account } from "../domain/accounts";
 import type { Debt } from "../domain/debt";
@@ -80,6 +80,7 @@ export function Database({
   onDeleteMany,
   onEdit,
   onKeep,
+  notice,
   asOf,
   debts = [],
   reference,
@@ -101,10 +102,18 @@ export function Database({
   onEdit?: (row: Transaction) => void;
   /** Saves flagged rows as they are with a note, which moves no money (`reviewExplain.ts`). */
   onKeep?: ((rows: Transaction[]) => void) | undefined;
+  /**
+   * The notice that opened this search, said in one line above the rows so
+   * they read as what it is about, with Both are real when it asks whether
+   * entries are repeats (owner, 15 December 2026).
+   */
+  notice?: { readonly title: string; readonly detail: string; readonly keepIds?: readonly string[] | undefined } | undefined;
   /** Today, for the Today, Yesterday, Last 7 days and This month shortcuts. */
   asOf: string;
 }) {
   const [query, setQuery] = useState(initialQuery);
+  const [noticeOn, setNoticeOn] = useState(Boolean(notice));
+  const toKeep = useMemo(() => (notice?.keepIds ?? []).map((id) => transactions.find((t) => t.id === id)).filter((t): t is Transaction => t !== undefined), [notice, transactions]);
   const behalfIds = useMemo(() => new Set(debts.filter((d) => d.form === "pass-through").map((d) => d.id)), [debts]);
   const onBehalf = (t: Transaction): boolean => t.type === "Debt" && t.debtId !== undefined && behalfIds.has(t.debtId);
   const badge = (t: Transaction) => <FlowBadge flow={TONE[t.type]} label={onBehalf(t) ? ON_BEHALF : undefined} />;
@@ -616,6 +625,32 @@ export function Database({
         padded={false}
         action={<CountChip>{transactions.length.toLocaleString()} records</CountChip>}
       >
+        {notice && noticeOn && (
+          <div className="fms-dbnotice" role="note">
+            <div className="fms-dbnotice-text">
+              <span className="t-label">{notice.title}</span>
+              <span className="t-caption" style={{ color: "var(--ink-3)" }}>
+                {notice.detail}
+              </span>
+            </div>
+            <div className="fms-dbnotice-actions">
+              {onKeep && toKeep.length > 0 && (
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    onKeep(toKeep.map(keptAsIs));
+                    setNoticeOn(false);
+                  }}
+                >
+                  {toKeep.length === 1 ? "Both are real" : "All are real"}
+                </Button>
+              )}
+              <Button size="sm" variant="ghost" ariaLabel="Close this note" onClick={() => setNoticeOn(false)}>
+                Close
+              </Button>
+            </div>
+          </div>
+        )}
         <div className="fms-dbtools">
           <SearchInput
             value={query}

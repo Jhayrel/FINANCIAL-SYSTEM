@@ -246,7 +246,13 @@ export default function App() {
   const goRef = useRef<(id: Screen, place?: GoPlace) => void>(() => {});
   const [dbFilter, setDbFilter] = useState<"all" | "flagged">("all");
   /** A search another screen opened the Database with, such as a kind of spending on Budget. */
-  const [dbQuery, setDbQuery] = useState<{ query: string; at: number } | null>(null);
+  /**
+   * A search the Database opens with, and the notice that sent it there when
+   * one did: shown above the rows, so they read as what the notice is about
+   * (owner, 15 December 2026: "it redirect me to this section like it doesnt
+   * even relate").
+   */
+  const [dbQuery, setDbQuery] = useState<{ query: string; at: number; notice?: { title: string; detail: string; keepIds?: readonly string[] | undefined } } | null>(null);
   /** Where Insights opens when another screen sends the owner there: a month, a year, a kind's entries. */
   const [insightsAt, setInsightsAt] = useState<{ to: InsightsAt; at: number } | null>(null);
   /**
@@ -2680,7 +2686,7 @@ export default function App() {
   const openAlert = (finding: Finding): void => {
     openAlertScreen(finding);
     // Opened as a search of the Database: the rows shown are what it is about, so none is singled out.
-    setBellNote({ id: finding.id, title: finding.title, detail: finding.detail, at: Date.now(), rows: Boolean(finding.query) && !finding.id.startsWith("bills-") && !finding.id.startsWith("debt-below-zero") && !finding.id.startsWith("firestore-usage") });
+    setBellNote({ id: finding.id, title: finding.title, detail: finding.detail, at: Date.now(), rows: (Boolean(finding.query) || Boolean(finding.topUp)) && !finding.id.startsWith("bills-") && !finding.id.startsWith("debt-below-zero") && !finding.id.startsWith("firestore-usage") });
   };
   const openAlertScreen = (finding: Finding): void => {
     const feeRow = finding.feeFixId ? transactions.find((t) => t.id === finding.feeFixId) : undefined;
@@ -2707,10 +2713,17 @@ export default function App() {
       go("dashboard");
       return;
     }
+    // A wallet running low: the transfer into it, filled in and never saved, since topping it up is what the notice asks.
+    if (finding.topUp) {
+      setIncoming({ draft: { ...emptyDraft(asOf), flow: "Transfer", toWallet: finding.topUp }, at: Date.now() });
+      go("add");
+      setReturnTo("dashboard");
+      return;
+    }
     if (finding.query) {
       go("database");
       setDbFilter("all");
-      setDbQuery({ query: finding.query, at: Date.now() });
+      setDbQuery({ query: finding.query, at: Date.now(), notice: { title: finding.title, detail: finding.detail, keepIds: finding.keepIds } });
       return;
     }
     switch (finding.area) {
@@ -3055,6 +3068,7 @@ export default function App() {
               reference={reference}
               accounts={settings.accounts}
               initialQuery={dbQuery?.query}
+              notice={dbQuery?.notice}
               onDelete={handleDelete}
               onDeleteMany={handleDeleteMany}
               onEdit={startEditing}

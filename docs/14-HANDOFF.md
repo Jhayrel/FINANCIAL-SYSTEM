@@ -4692,6 +4692,22 @@ Planner, and every field and button tried.
   fee, entrance fee) is the amount, not the fee. Over 767 rows: kinds 636
   to 644 right, amounts 734 to 745, money direction 729 to 734. The replay
   scripts stay in the scratchpad with the backup, never in the repo.
+- **15 December, the bills-only day figure back, notices that lead
+  somewhere, and Add without scrolling.** The second day figure on the
+  month card (`SafeToSpend.beforePlans`, now named "Bills only") holds back
+  this month's bills and debt payments and nothing else, spread over the
+  month's days left. It had held next month's first days too, so it
+  vanished whenever those took everything (owner: "where the daily safe to
+  spend that doesn't include plans or etc like before?"). What it leaves
+  out is said once (`notHeldWords`); the shortfall had been said three
+  times on one card, and the Spent column no longer pins its lines to the
+  foot. "Cash is running low" now opens a transfer into Cash, filled in and
+  never saved (`Alert.topUp`), instead of a Database search the owner could
+  not connect to it. A notice that opens the Database says itself above the
+  rows, and "saved twice" offers Both are real there (`Alert.keepIds`, the
+  same note as "keep #N as it is"). On Add with the AI off, Description
+  shares a line with the wallet and the three "where it goes" answers share
+  one, so a transfer with a fee fits a 1080px screen without scrolling.
 
 ## 6. What the owner has to do
 
