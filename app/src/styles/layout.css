@@ -8118,6 +8118,13 @@ button.fms-recent-row:disabled {
   color: var(--ink-2);
 }
 
+/* The same list as the card's own body, with no rule above it: Financial health, Settings' memory. */
+.fms-month-notes--plain {
+  margin: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
 /* Next month, one line under both halves of the month card. */
 .fms-month-next {
   margin: var(--space-4) 0 0;

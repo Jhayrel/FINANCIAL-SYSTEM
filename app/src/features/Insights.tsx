@@ -1270,7 +1270,7 @@ export function Insights({
       {healthLines.length === 0 ? (
         <EmptyState message="Not enough recorded yet to say." />
       ) : (
-        <ul className="fms-month-notes">
+        <ul className="fms-month-notes fms-month-notes--plain">
           {healthLines.map((line) => (
             <li key={line} className="t-body">
               {line}

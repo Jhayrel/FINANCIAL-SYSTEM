@@ -4737,6 +4737,9 @@ Planner, and every field and button tried.
   are 10 minutes or more apart, or when one was saved before the other
   happened (`apartWhy`); over the owner's ledger that clears 24 of 28
   groups, and the card says why the rest are flagged.
+  Settings, AI, shows "What it remembers", the same pinned memory the
+  model is sent. Trend charts put their axis on round steps (`niceTop`),
+  and Financial health says "none of it" rather than "0%".
 
 ## 6. What the owner has to do
 

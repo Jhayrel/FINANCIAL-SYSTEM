@@ -239,7 +239,12 @@ export function healthWords(health: MoneyHealth, months = WINDOW_MONTHS): string
   }
 
   if (health.straightOut !== null) {
-    out.push(`On average, ${pct(health.straightOut)} of the money you received was spent again within two days.`);
+    // "0% of it" says nothing a sentence cannot (Insights, 17 December 2026).
+    out.push(
+      pct(health.straightOut) === "0%"
+        ? "None of the money you received was spent again within two days: it stayed in your accounts first."
+        : `On average, ${pct(health.straightOut)} of the money you received was spent again within two days.`,
+    );
   }
 
   return out;

@@ -124,6 +124,19 @@ function HiddenTable({
  * tick is meaningless anyway: there is no such thing as a quarter of a
  * centavo.
  */
+/**
+ * The axis top, raised to where four steps land on round figures: 0, 250,
+ * 500, 750, 1,000, not 0, 238, 475, 713, 950 (Insights, 17 December 2026:
+ * "the charting, the trends"). Steps are 1, 2, 2.5 or 5 of a power of ten.
+ */
+export function niceTop(max: Centavos, count = 4): Centavos {
+  if (max <= count) return Math.max(1, max);
+  const raw = max / count;
+  const power = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * power).find((v) => v >= raw) ?? raw;
+  return Math.round(step) * count;
+}
+
 function ticks(max: Centavos, count = 4): Centavos[] {
   if (max <= 0) return [0];
   const step = max / count;
@@ -427,7 +440,7 @@ export function AreaChart({
 
   const shown = series.filter((s) => !off.has(s.name));
   const all = series.flatMap((s) => s.values);
-  const max = Math.max(1, ...shown.flatMap((s) => s.values));
+  const max = niceTop(Math.max(1, ...shown.flatMap((s) => s.values)));
   const single = labels.length < 2;
   const step = single ? 0 : innerW / (labels.length - 1);
   const every = Math.max(1, Math.ceil(labels.length / Math.max(1, Math.floor(innerW / LABEL_ROOM))));
@@ -622,7 +635,7 @@ export function BarChart({
   const innerW = Math.max(1, W - padL - padR);
   const innerH = H - padB - padT;
 
-  const max = Math.max(1, ...budget, ...actual);
+  const max = niceTop(Math.max(1, ...budget, ...actual));
   const slot = innerW / Math.max(1, labels.length);
   const barW = Math.max(2, Math.min(18, slot * 0.34));
   const every = Math.max(1, Math.ceil(labels.length / Math.max(1, Math.floor(innerW / LABEL_ROOM))));

@@ -89,6 +89,7 @@ import {
 } from "../domain/settings";
 import { formatAmount, formatMoney, type Centavos } from "../domain/money";
 import { chatStore } from "../data/chatStore";
+import { keepInMind } from "../domain/memory";
 import { aiLogHealth, aiLogStore } from "../data/aiLogStore";
 import { activityStore } from "../data/activityStore";
 import { correctionsFrom, type AiEvent } from "../domain/aiLog";
@@ -3803,6 +3804,8 @@ function AiSection({
         )}
       </Group>
 
+      <AiMemoryGroup uid={signedInUid} transactions={transactions} />
+
       <AiLearningGroup uid={signedInUid} reference={reference} />
 
       <AiHistoryGroup uid={signedInUid} />
@@ -4872,6 +4875,62 @@ function AiHistoryGroup({ uid }: { uid: string | null }) {
  * Never the picture: a photo is a megabyte and a document is capped at one,
  * so an image would be the least useful byte in the database.
  */
+/**
+ * What the assistant keeps in mind, as it is sent with every question
+ * (`keepInMind`): money said to be coming and whether it came, what to
+ * save, how to judge "can I afford it", plans and corrections. The owner,
+ * 17 December 2026: "add a memory to ai like it will know our
+ * conversations ... also fix the ai settings memory". Read from the saved
+ * conversation, so Clear this view does not take it away.
+ */
+function AiMemoryGroup({ uid, transactions }: { uid: string | null; transactions: readonly Transaction[] }) {
+  const [saved, setSaved] = useState<readonly ChatMessage[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    chatStore(uid)
+      .recent()
+      .then((found) => {
+        if (live) setSaved(found);
+      })
+      .catch(() => {
+        if (live) setSaved([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, [uid]);
+  const asOf = today();
+  const lines = useMemo(() => {
+    if (!saved) return null;
+    const block = keepInMind(saved, [], asOf, transactions);
+    return block
+      .split("\n")
+      .filter((l) => l.startsWith("- "))
+      .map((l) => l.slice(2).replace(/\bPHP\s?(?=\d)/g, "₱"));
+  }, [saved, asOf, transactions]);
+  return (
+    <Group title="What it remembers" hint="Worked out from what you typed in the chat, and sent with every question">
+      {lines === null ? (
+        <p className="t-caption" style={{ margin: 0, color: "var(--ink-3)" }}>
+          Reading the conversation.
+        </p>
+      ) : lines.length === 0 ? (
+        <p className="t-caption" style={{ margin: 0, color: "var(--ink-3)" }}>
+          Nothing yet. Tell it in the chat, for example "I expect 5000 allowance on Sunday" or "remember that I get paid on the 15th".
+        </p>
+      ) : (
+        <ul className="fms-month-notes fms-month-notes--plain">
+          {lines.map((l) => (
+            <li key={l} className="t-caption">
+              {l}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Group>
+  );
+}
+
 function AiLearningGroup({
   uid,
   reference,
