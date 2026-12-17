@@ -382,7 +382,12 @@ export function Dashboard({
                 // The bills-only figure, said once: what it holds and what it does not (owner, 15 December 2026). The shortfall was said three times on one card.
                 const billsOnly =
                   bp && safe
-                    ? `${formatMoney(bp.perDay)} holds back ${name}'s bills only, not ${notHeld}. ${safe.safe === 0 ? "Those wait for money still to come." : `Spending past ${formatMoney(safe.perDay)} today uses that money.`}`
+                    ? /*
+                       * What it is, then what it leaves out. "₱X holds back
+                       * December's bills only" was not understood (owner,
+                       * 17 December 2026: "I dont get the bills only today").
+                       */
+                      `Bills only is what you could spend a day until ${name} ends if only ${name}'s bills were kept back. It does not keep back ${notHeld}, so ${safe.safe === 0 ? "spending it leaves those waiting for money still to come" : `spending past ${formatMoney(safe.perDay)} a day uses that money`}.`
                     : "";
                 return (
                   <>
@@ -454,6 +459,21 @@ export function Dashboard({
                 {/* What the wallets do not hold yet is said once, in the notes under the card: here it was the third time (owner, 15 December 2026). */}
                 {safe && safe.daysLeft > 1 && safe.safe > 0 && (
                   <Line label={`Per day from tomorrow (${safe.daysLeft - 1} ${safe.daysLeft === 2 ? "day" : "days"})`} value={safe.perDayAfter} quiet />
+                )}
+                {/* The bills-only figure worked out the same way, under it (owner, 17 December 2026). */}
+                {safe?.beforePlans && safe.beforePlans.safe > 0 && (
+                  <>
+                    <Line
+                      label={`Bills only: wallets less ${name}'s ${safe.reservedDebt > 0 ? "bills and debt payments" : "bills"}`}
+                      value={safe.beforePlans.safe}
+                    />
+                    <Line
+                      label={`Bills only, today (${safe.monthDaysLeft} ${safe.monthDaysLeft === 1 ? "day" : "days"} left in ${name})`}
+                      value={safe.beforePlans.perDay}
+                      strong
+                      total
+                    />
+                  </>
                 )}
               </div>
               </Fold>
