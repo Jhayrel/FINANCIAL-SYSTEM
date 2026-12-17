@@ -44,6 +44,7 @@ import { addDays, dayInWords, daysBetween, daysInMonth, getMonth, getYear, local
 import { financeAlerts, burnRate, daysLeft, dailyAllowance, PACE_FROM_DAY } from "./alerts";
 import { costOf, incomeOf, spendingRanking, monthTotals } from "./totals";
 import { formatMoney, toCentavos, toPesos } from "./money";
+import { monthNeeds, needsWords } from "./monthNeeds";
 import { BILLS_ONLY_LABEL, notHeldWords, carryWords, ifNothingMoreToday, isOpenBill, lastsWords, monthBrief, nextMonthStart, onDayWords, weekAhead, yesterdayOf } from "./monthPlan";
 import { borrowedMoney, lenderNames } from "./borrowed";
 import { paceWords, spanWords } from "./monthAllocation";
@@ -289,6 +290,8 @@ export interface AiContext {
     /** What falls due after the month ends and by `lastsUntil`, already out of `safe`, and each. */
     readonly aheadDue?: number;
     /** Safe to spend holding back only this month's bills and debt payments (`SafeToSpend.beforePlans`), over the month's days left. Absent when it holds back nothing safe to spend does not. */
+    /** The month's needs, step by step (`monthNeeds.ts`), as lines. */
+    readonly ladder?: string | undefined;
     readonly beforePlans?: { readonly label: string; readonly notHeld: string; readonly added: number; readonly safe: number; readonly today: number; readonly perDayAfter: number } | undefined;
     readonly ahead?: readonly { readonly name: string; readonly kind: string; readonly amount: number; readonly on: string }[];
     readonly budgetLeft: number | null;
@@ -628,6 +631,10 @@ export function buildContext(input: ContextInput): AiContext {
         daysLeft: safe.daysLeft,
         lastsUntil: safe.lastsUntil,
         monthDaysLeft: safe.monthDaysLeft,
+        ...(() => {
+          const n = monthNeeds(brief);
+          return n ? { ladder: needsWords(n, (c) => formatMoney(c).replace("₱", "PHP "), new Set(), monthName(month)) } : {};
+        })(),
         ...(safe.beforePlans ? { beforePlans: { label: BILLS_ONLY_LABEL, notHeld: notHeldWords(safe, (c) => formatMoney(c).replace("₱", "PHP ")), added: pesos(safe.beforePlans.held), safe: pesos(safe.beforePlans.safe), today: pesos(safe.beforePlans.perDay), perDayAfter: pesos(safe.beforePlans.perDayAfter) } } : {}),
         ...(safe.reservedAhead > 0 ? { aheadDue: pesos(safe.reservedAhead), ahead: safe.ahead.map((a) => ({ name: a.name, kind: a.kind, amount: pesos(a.amount), on: a.dueOn })) } : {}),
         budgetLeft: safe.budgetLeft === null ? null : pesos(safe.budgetLeft),
@@ -789,6 +796,12 @@ export function contextToText(c: AiContext): string {
         (safe.allocationsHeld ?? 0) > 0 ? `${safe.debtDue > 0 || (safe.plansDue ?? 0) > 0 ? "," : ""} and what the allocations still hold ${php(safe.allocationsHeld ?? 0)}` : ""
       }${aheadSaid}: ${php(safe.safe)} is safe to spend ${lasts}. That is the only figure to call safe to spend: the wallets less only some of these (the bills alone, say) is not safe to spend, and is never to be worked out or called that (8 December 2026).`,
     );
+    // Every part on its own, so "with and without allocations" and "how much do I need" are read, never worked out (17 December 2026).
+    if (safe.ladder) {
+      lines.push(
+        `What the month needs, step by step, worked out by the app. Use these lines when asked how much the month needs, what is left with or without allocations, plans, subscriptions or what falls due next month, or where money coming in should go: never leave a part out, and never add or subtract them yourself.\n${safe.ladder}`,
+      );
+    }
     // Plans are often made ahead of money still to come: what the wallets can do now with nothing held for them (8 December 2026).
     if (safe.beforePlans) {
       const bp = safe.beforePlans;

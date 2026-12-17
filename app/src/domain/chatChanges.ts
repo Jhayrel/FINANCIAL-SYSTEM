@@ -226,7 +226,7 @@ export function readEditAsk(text: string, reference: ReferenceLists, asOf: IsoDa
   // An amount: "to 1,200", "should be 1200", "make it 1200", "1200 instead".
   const amountTo =
     // "edit #3948 amount 0.27", "edit the last entry with 1000 not 1050" (19 October 2026).
-    /\b(?:to|should be|must be|make it|it was|was actually|instead of \S+ it'?s|amount(?:\s+(?:to|of|is|=|:))?|with)\s+((?:₱|php\s*)?\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|(?:₱|php\s*)?\d+(?:\.\d{1,2})?)\b/i.exec(rest) ??
+    /\b(?:to|should be|must be|make it|it was|was actually|instead of \S+ it'?s|amount(?:\s+(?:to|of|is|=|:))?|with)\s+((?:₱|php\s*)?\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|(?:₱|php\s*)?\d+(?:\.\d{1,2})?)\b(?!\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\b)/i.exec(rest) ??
     /\b((?:₱|php\s*)?\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|(?:₱|php\s*)?\d+(?:\.\d{1,2})?)\s+instead\b/i.exec(rest);
   if (amountTo?.[1]) {
     const value = money(amountTo[1]);
@@ -246,6 +246,25 @@ export function readEditAsk(text: string, reference: ReferenceLists, asOf: IsoDa
     }
   }
 
+  /*
+   * "edit that entry that was december 14", "make it yesterday": the entry
+   * just talked about, and the day it should have. With no "date ... to" it
+   * read no change and loaded the entry into the form, where nothing had
+   * changed (owner, 17 December 2026: "make this work"). Pointed at by
+   * "that entry", "this one", "the last entry" or "it", so "edit the gas on
+   * december 14" still finds the gas of that day. The latest entry is the
+   * one meant; one already on that day is said to read that way.
+   */
+  if (!change.wallet && change.amount === undefined && !change.date && !change.item && !change.description) {
+    const pointed = /\b(?:that|this|the\s+last|my\s+last|the\s+latest)\s+(?:entry|one|record|transaction|row)\b|\b(?:edit|change|make|set)\s+it\b/i.test(text);
+    const dated = /\b(?:was|is|it|should\s+be|should\s+have\s+been|to|dated|date|on|for|into|as)\s+(?:on\s+|dated\s+)?((?:20\d{2}-\d{2}-\d{2})|(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2})|(?:\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*)|yesterday|today)\b/i.exec(text);
+    const day = dated?.[1] ? dayWord(dated[1].replace(/^(\d{1,2})\s+([a-z]+)$/i, "$2 $1"), asOf) : null;
+    // "The last entry" is the newest in the ledger; "that entry" and "it" are the one the chat just showed (`target: "that"`, resolved by the chat).
+    if (pointed && day) return { target: /\b(?:last|latest)\b/i.test(text) ? "latest" : "that", all: false, change: { date: day.day } };
+    // "#0049 that was august 14": the chat puts the number in for "that entry" when it just saved one.
+    const named = /#\s*(\d{1,5})\b/.exec(text);
+    if (named?.[1] && day) return { target: `#${Number(named[1])}`, all: false, change: { date: day.day } };
+  }
   if (!change.wallet && change.amount === undefined && !change.date && !change.item && !change.description) return null;
 
   const target = rest

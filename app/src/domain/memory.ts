@@ -18,6 +18,8 @@ import { goesByBalance } from "./affordAsk";
 import { expectedIncomeIn, savingsGoalIn } from "./budgetAdvice";
 import { formatMoney } from "./money";
 import { localDay } from "./dates";
+import { expectedLines, expectedSaid, expectedState } from "./expected";
+import type { Transaction } from "./types";
 
 /** Lines the app writes about itself, which say nothing the ledger does not. */
 const BOOKKEEPING =
@@ -158,7 +160,7 @@ const money = (c: number): string => formatMoney(c).replace(/^₱/, "PHP ");
  * Only the owner's own words become facts. Nothing is inferred about them,
  * and a developer note ("//...") is never one.
  */
-export function keepInMind(saved: readonly ChatMessage[], onScreen: readonly Spoken[], asOf?: string): string {
+export function keepInMind(saved: readonly ChatMessage[], onScreen: readonly Spoken[], asOf?: string, transactions?: readonly Transaction[]): string {
   const theirs = [...saved]
     .filter((m) => m.role === "you" && m.text.trim() !== "" && !m.text.trim().startsWith("//"))
     .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
@@ -171,7 +173,17 @@ export function keepInMind(saved: readonly ChatMessage[], onScreen: readonly Spo
   ];
 
   const facts: string[] = [];
-  const income = said.find((m) => expectedIncomeIn(m.text) !== null);
+  /*
+   * Money said to be coming, each with its day and whether the ledger shows
+   * it arrived (`expected.ts`, 17 December 2026). With the ledger at hand
+   * this replaces the one newest income line below.
+   */
+  const coming =
+    transactions && asOf
+      ? expectedState(expectedSaid(said.map((m) => ({ text: m.text, day: m.day === "today" ? asOf : m.day })), asOf), transactions, asOf)
+      : [];
+  facts.push(...expectedLines(coming, money));
+  const income = coming.length > 0 ? undefined : said.find((m) => expectedIncomeIn(m.text) !== null);
   if (income) facts.push(`They expect about ${money(expectedIncomeIn(income.text) ?? 0)} coming in (${income.day}: "${short(income.text, 110)}").`);
   const goal = said.find((m) => savingsGoalIn(m.text) !== null);
   if (goal) facts.push(`They want to keep ${money(savingsGoalIn(goal.text) ?? 0)} aside to save (${goal.day}).`);

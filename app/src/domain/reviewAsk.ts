@@ -10,7 +10,7 @@
  */
 import { checkIntegrity, KEPT_NOTE, type Issue } from "./integrity";
 import { explainFlag, keptAsIs, type FlagExplained } from "./reviewExplain";
-import { savedTwice } from "./alerts";
+import { apartWhy, savedTwice } from "./alerts";
 import { formatMedium } from "./dates";
 import type { IsoDate, Transaction } from "./types";
 
@@ -91,6 +91,19 @@ export function reviewRowAnswer(
       flagged: false,
       words: `${no(row)} is marked real with one press, and ${numbersInWords(twins)} stop being called saved twice. Check your statement for ${on} first: if it shows each of them, this is the right choice.`,
       keep: { rows: [{ before: row, after: keptAsIs(row) }], note: `Marked real: your statement shows each of ${numbersInWords(twins)}. Only a note is added; no amount changes.` },
+    };
+  }
+  /*
+   * Alike another entry that day, but shown apart by the ledger itself
+   * (`apartWhy`): said, so "why is it not flagged" has its answer (owner,
+   * 17 December 2026: "they are legit").
+   */
+  const twin = issues.length === 0 ? transactions.find((t) => t.id !== row.id && !t.partOf && t.date === row.date && t.type === row.type && t.total === row.total && t.item.trim().toLowerCase() === row.item.trim().toLowerCase() && (t.debtId ?? "") === (row.debtId ?? "") && (t.debtEffect ?? "") === (row.debtEffect ?? "")) : undefined;
+  const apart = twin ? apartWhy(row, twin) : null;
+  if (twin && apart && !ask.keep) {
+    return {
+      flagged: false,
+      words: `${no(row)} is not flagged. It matches ${no(twin)} in kind, amount and day, but ${apart.charAt(0).toLowerCase()}${apart.slice(1)} So the app counts both as real. If one was a repeat after all, move it to the bin.`,
     };
   }
   if (issues.length === 0) {

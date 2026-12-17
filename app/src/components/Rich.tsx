@@ -19,7 +19,18 @@
 
 import { readRich } from "../domain/richText";
 
-export function Rich({ text, size = "t-caption" }: { text: string; size?: "t-caption" | "t-body" }) {
+/**
+ * "PHP 1,250.40" as the app writes money everywhere else, "₱1,250.40". The
+ * model is given figures as PHP and writes them back that way (owner's
+ * screenshots, 17 December 2026). Shown only: the words checked against the
+ * ledger are left as they came.
+ */
+export function withPeso(text: string): string {
+  return text.replace(/\bPHP\s?(?=[\u2212-]?\d)/g, "₱");
+}
+
+export function Rich({ text: given, size = "t-caption" }: { text: string; size?: "t-caption" | "t-body" }) {
+  const text = withPeso(given);
   const blocks = readRich(text);
 
   // Nothing parsed: show it exactly as it came, rather than nothing at all.

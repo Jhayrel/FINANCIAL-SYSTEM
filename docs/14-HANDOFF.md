@@ -4708,6 +4708,35 @@ Planner, and every field and button tried.
   same note as "keep #N as it is"). On Add with the AI off, Description
   shares a line with the wallet and the three "where it goes" answers share
   one, so a transfer with a fee fits a 1080px screen without scrolling.
+- **17 December, what the month needs, money said to be coming, and repeats
+  the app can tell apart.** `domain/monthNeeds.ts` lays safe to spend out as
+  steps: the wallets, less bills, subscriptions, debt payments,
+  allocations, plans and what falls due early next month, each with what is
+  left and a day figure. Built from `SafeToSpend` alone, so the last step is
+  safe to spend to the centavo and the debt step is Bills only; a sweep of
+  every day from 1 November to 31 January on the owner's backup found no
+  difference. Insights opens the month with it as "What December needs",
+  each part with a tick to see the figure without it, and the Dashboard's
+  "How it is worked out" is the same view, so the two never disagree. The
+  month card says under each figure what it keeps back. The chat answers
+  three money questions on the device, every part counted: "how much do I
+  need this month (without allocations)", "with my 1,250.40 what can I
+  cover" (`coverWith.ts`; it had been saved as a spending entry with the
+  model out of reach) and "I expect 5000 on Sunday, where will it go"; the
+  model had left out what falls due by January 15. The same steps go to the
+  model with every safe-to-spend question and in its briefing. Money said
+  to be coming is remembered with its day (`expected.ts`), matched to the
+  revenue entry that brings it, pinned in the model's memory as arrived,
+  late or not yet, and when it is saved the chat says "You mentioned on
+  ... It came in" with the month worked out again. "wrong, you forgot some
+  parts" answers the question before it again instead of starting an
+  entry. Try again no longer leaves the question twice after a reload. "Edit
+  that entry that was december 14" changes the date of the entry the chat
+  just saved, or asks which one. Repeats: two alike entries on one day are
+  not flagged when they are in different accounts, when their stated times
+  are 10 minutes or more apart, or when one was saved before the other
+  happened (`apartWhy`); over the owner's ledger that clears 24 of 28
+  groups, and the card says why the rest are flagged.
 
 ## 6. What the owner has to do
 

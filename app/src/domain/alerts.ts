@@ -1148,7 +1148,7 @@ export function financeAlerts(input: AlertInput): Alert[] {
       level: "warn",
       area: "review",
       title: `${what}, ${money(first.total)}, saved ${rows.length === 2 ? "twice" : `${rows.length} times`} on ${formatMedium(first.date)}`,
-      detail: `Records ${numbers.join(", ")} are the same kind, amount and item on the same day. If one was saved again by mistake, move it to the bin. If each is real, press Both are real (or say "keep ${last} as it is" in the chat) and this stops being said.`,
+      detail: `Records ${numbers.join(", ")} are the same kind, amount and item on the same day. ${sameWhy(rows)} If one was saved again by mistake, move it to the bin. If each is real, press Both are real (or say "keep ${last} as it is" in the chat) and this stops being said.`,
       keepIds: rows.slice(1).map((r) => r.id),
       weight: 62,
       // Both rows, by their day and figure: a record number alone showed one of the two.
@@ -1263,7 +1263,103 @@ export function savedTwice(transactions: readonly Transaction[], asOf: IsoDate):
     const key = [t.date, t.type, t.total, t.item.trim().toLowerCase(), t.debtId ?? "", t.debtEffect ?? ""].join("|");
     sameDay.set(key, [...(sameDay.get(key) ?? []), t]);
   }
-  return [...sameDay.values()].filter((rows) => rows.length >= 2);
+  /*
+   * Only the entries nothing shows apart. Two alike that the ledger itself
+   * proves were two (`apartWhy`) are not asked about: the owner's two Maya
+   * Credit purchases of one day stayed in the bell though the first was
+   * saved twelve hours before the second happened (owner, 17 December 2026:
+   * "they are legit ... make the system smart to analyze"). The rest are
+   * grouped by which of them could be the same entry.
+   */
+  return [...sameDay.values()].flatMap((rows) => (rows.length < 2 ? [] : notApart(rows)));
+}
+
+/** Rows that could be one entry saved twice: joined when nothing shows a pair apart. Groups of two or more. */
+function notApart(rows: readonly Transaction[]): Transaction[][] {
+  const group = rows.map((_, i) => i);
+  const root = (i: number): number => (group[i] === i ? i : (group[i] = root(group[i]!)));
+  for (let i = 0; i < rows.length; i += 1) {
+    for (let j = i + 1; j < rows.length; j += 1) {
+      if (apartWhy(rows[i]!, rows[j]!) === null) group[root(j)] = root(i);
+    }
+  }
+  const by = new Map<number, Transaction[]>();
+  rows.forEach((r, i) => by.set(root(i), [...(by.get(root(i)) ?? []), r]));
+  return [...by.values()].filter((g) => g.length >= 2);
+}
+
+/** Minutes, the time a ledger row is close enough to be the same moment. */
+const SAME_MOMENT_MINUTES = 10;
+/** Manila, where every date in the ledger is: UTC+8 all year. */
+const MANILA_MS = 8 * 3_600_000;
+
+/** "at 12:36", "at 9:05 pm" in an entry's notes or description: when it happened, as minutes after midnight. */
+export function statedMinutes(t: Pick<Transaction, "notes" | "description">): number | null {
+  const m = /\bat\s+(\d{1,2}):(\d{2})\s*(am|pm|a\.m\.|p\.m\.)?/i.exec(`${t.notes ?? ""} ${t.description ?? ""}`);
+  if (!m) return null;
+  let h = Number(m[1]);
+  const min = Number(m[2]);
+  const half = m[3]?.toLowerCase().replace(/\./g, "");
+  if (half === "pm" && h < 12) h += 12;
+  if (half === "am" && h === 12) h = 0;
+  return h < 24 && min < 60 ? h * 60 + min : null;
+}
+
+/** When an entry was saved, from its id ("t-1795193102179-1"), or null for an id that does not say. */
+export function savedAtMs(t: Pick<Transaction, "id">): number | null {
+  const m = /^t-(\d{12,14})-/.exec(t.id);
+  return m ? Number(m[1]) : null;
+}
+
+/** "12:45 am". */
+const clockWords = (minutes: number): string => {
+  const h = Math.floor(minutes / 60);
+  return `${h % 12 === 0 ? 12 : h % 12}:${String(minutes % 60).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`;
+};
+
+const no4 = (t: Transaction): string => `#${String(t.recordNumber).padStart(4, "0")}`;
+
+/**
+ * What shows two entries alike on one day were two, in words, or null when
+ * nothing does and either could be the other saved again:
+ *   different accounts       the money moved in different places;
+ *   times far apart          each note says when, and the times differ;
+ *   saved before it happened one was saved before the time the other says,
+ *                            so it cannot be a second copy of it.
+ * A description worded differently proves nothing: the same purchase is
+ * often typed once by hand and once from a screenshot.
+ */
+export function apartWhy(a: Transaction, b: Transaction): string | null {
+  if (a.fromWallet !== b.fromWallet || a.toWallet !== b.toWallet) return `${no4(a)} and ${no4(b)} moved money in different accounts.`;
+  const ta = statedMinutes(a);
+  const tb = statedMinutes(b);
+  if (ta !== null && tb !== null) {
+    return Math.abs(ta - tb) >= SAME_MOMENT_MINUTES ? `${no4(a)} says ${clockWords(ta)} and ${no4(b)} says ${clockWords(tb)}.` : null;
+  }
+  for (const [x, y, ty] of [[a, b, tb], [b, a, ta]] as const) {
+    const saved = savedAtMs(x);
+    if (saved === null || ty === null) continue;
+    const happened = Date.parse(`${y.date}T00:00:00Z`) - MANILA_MS + ty * 60_000;
+    if (saved < happened - SAME_MOMENT_MINUTES * 60_000) {
+      const savedOn = new Date(saved + MANILA_MS).toISOString();
+      const savedMinutes = Number(savedOn.slice(11, 13)) * 60 + Number(savedOn.slice(14, 16));
+      const day = savedOn.slice(0, 10) === y.date ? "" : ` on ${formatMedium(savedOn.slice(0, 10) as IsoDate)}`;
+      return `${no4(x)} was saved at ${clockWords(savedMinutes)}${day}, before ${no4(y)} happened at ${clockWords(ty)}.`;
+    }
+  }
+  return null;
+}
+
+/** Why entries alike on one day look like one saved again, when the ledger says more than that they match. */
+export function sameWhy(rows: readonly Transaction[]): string {
+  const times = rows.map(statedMinutes);
+  if (times.every((m) => m !== null) && new Set(times).size === 1) return `Both say ${clockWords(times[0]!)}, so one is most likely the same entry saved again.`;
+  const saved = rows.map(savedAtMs).filter((m): m is number => m !== null);
+  if (saved.length === rows.length) {
+    const gap = Math.round((Math.max(...saved) - Math.min(...saved)) / 60_000);
+    if (gap < 60) return `They were saved ${gap <= 1 ? "a minute" : `${gap} minutes`} apart, which is how one entry saved twice usually looks.`;
+  }
+  return "Nothing in them says when each happened, so the app cannot tell.";
 }
 /** PHP 50.00: under this, income under a debt's name is a reward, not borrowing. */
 const BORROWING_FLOOR: Centavos = 5_000;

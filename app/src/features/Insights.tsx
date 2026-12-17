@@ -33,6 +33,8 @@
  * top of these figures, never instead of them.
  */
 
+import { MonthNeedsView } from "./MonthNeeds";
+import { monthNeeds } from "../domain/monthNeeds";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import {
@@ -455,6 +457,7 @@ export function Insights({
     [brief.phase, reference.plans, transactions, asOf],
   );
   const safe = brief.safe;
+  const needs = useMemo(() => monthNeeds(brief), [brief]);
   const nowSafe = now.safe;
   const maxDay = Math.max(1, ...days.spent.values());
   const open = brief.bills.bills.filter(isOpenBill);
@@ -1315,6 +1318,17 @@ export function Insights({
 
   const monthCards = (
     <>
+      {/*
+        What the month needs, first: every part safe to spend keeps back,
+        each with what is left after it, and a tick to leave one out (owner,
+        17 December 2026: "a real insight like how much money I need to cover
+        this month ... with allocation, without allocation").
+      */}
+      {needs && (
+        <Card title={`What ${name} needs`} subtitle="Your wallets, less each part still to pay. Untick a part to see the figure without it.">
+          <MonthNeedsView needs={needs} name={name} />
+        </Card>
+      )}
       {/*
         The Planner first, under the calendar, with its own button: below the
         month in brief it was a screen's height down and not seen (owner, 2

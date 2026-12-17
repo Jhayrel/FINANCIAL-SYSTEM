@@ -53,7 +53,9 @@ import { ON_BEHALF } from "../domain/debtWords";
 import { getMonth, getYear, MONTH_NAMES_SHORT, monthName } from "../domain/dates";
 import { limitLines, limitWords } from "../domain/limitAsk";
 import { formatMoney, type Centavos } from "../domain/money";
-import { aheadLabel, aheadNames, BILLS_ONLY_LABEL, carryOver, carryWords, isOpenBill, lastsWords, monthBrief, nextMonthStart, notHeldWords, spreadWords, yesterdayOf } from "../domain/monthPlan";
+import { BILLS_ONLY_LABEL, carryOver, carryWords, isOpenBill, lastsWords, monthBrief, nextMonthStart, notHeldWords, onDayWords, spreadWords, yesterdayOf } from "../domain/monthPlan";
+import { monthNeeds } from "../domain/monthNeeds";
+import { MonthNeedsView } from "./MonthNeeds";
 import { kindAllocationWords } from "../domain/monthAllocation";
 import { plannedForBudget, viewOf } from "../domain/planner";
 import { monthlyTotalsForYear, spendingRanking, totalSpending } from "../domain/totals";
@@ -205,6 +207,7 @@ export function Dashboard({
   const over = !noBudget && t.combined.remaining < 0;
   const elapsed = (brief.daysInMonth - brief.daysLeft + 1) / brief.daysInMonth;
   const safe = brief.safe;
+  const needs = useMemo(() => monthNeeds(brief), [brief]);
   const carried = safe ? carryOver(safe, yesterday) : null;
   const name = monthName(month);
   const previous = monthName(month === 1 ? 12 : month - 1);
@@ -387,7 +390,7 @@ export function Dashboard({
                        * December's bills only" was not understood (owner,
                        * 17 December 2026: "I dont get the bills only today").
                        */
-                      `Bills only is what you could spend a day until ${name} ends if only ${name}'s bills were kept back. It does not keep back ${notHeld}, so ${safe.safe === 0 ? "spending it leaves those waiting for money still to come" : `spending past ${formatMoney(safe.perDay)} a day uses that money`}.`
+                      `${BILLS_ONLY_LABEL} leaves ${notHeld} unpaid: ${safe.safe === 0 ? "spending it leaves those for money still to come" : `spending past ${formatMoney(safe.perDay)} a day uses that money`}.`
                     : "";
                 return (
                   <>
@@ -397,6 +400,8 @@ export function Dashboard({
                           Safe to spend today
                         </span>
                         <Money value={safe?.perDay ?? 0} size="xl" tone={(safe?.perDay ?? 0) === 0 ? "var(--over)" : undefined} />
+                        {/* What each figure keeps back, in a line under it (owner, 17 December 2026: "make sure everything is easy to understand"). */}
+                        {safe && bp && <span className="t-caption fms-month-fig-hint">{`Keeps back everything due by ${onDayWords(safe.lastsUntil)}`}</span>}
                       </div>
                       {bp && (
                         <div className="fms-month-fig">
@@ -404,6 +409,7 @@ export function Dashboard({
                             {`${BILLS_ONLY_LABEL}, today`}
                           </span>
                           <Money value={bp.perDay} size="l" />
+                          <span className="t-caption fms-month-fig-hint">{`Keeps back only ${name}'s ${safe && safe.reservedDebt > 0 ? "bills and debt payments" : "bills"}`}</span>
                         </div>
                       )}
                     </div>
@@ -438,45 +444,16 @@ export function Dashboard({
                   {`Yesterday's unspent ${formatMoney(yesterday?.unspent ?? 0)} is split over these days. You can use up to ${formatMoney(carried.useToday)} of it today.`}
                 </span>
               )}
-              <Fold summary="How it is worked out">
-              <div className="fms-month-lines">
-                <Line label="In your wallets" value={safe?.wallets ?? brief.wallets} />
-                <Line
-                  label="Bills and subscriptions to pay"
-                  value={safe && safe.reservedBills > 0 ? -safe.reservedBills : 0}
-                  quiet={!safe || safe.reservedBills === 0}
-                />
-                {safe && safe.reservedDebt > 0 && <Line label="Debt payments due" value={-safe.reservedDebt} />}
-                {/* The Planner's plans counted this month (docs/16-PLANNER.md, P5). */}
-                {safe && safe.reservedPlans > 0 && <Line label="Set aside for plans" value={-safe.reservedPlans} />}
-                {/* Allocations: what is left of each this month (docs/17-ALLOCATIONS.md, A5). */}
-                {safe && (safe.reservedAllocations ?? 0) > 0 && <Line label="Set aside in allocations" value={-(safe.reservedAllocations ?? 0)} />}
-                {/* Next month's first days: the money has to last 30 days (owner, 2 December 2026). */}
-                {safe && safe.reservedAhead > 0 && (
-                  <Line label={`${aheadLabel(safe, asOf) ?? "Due after this month"}${aheadNames(safe) ? ` (${aheadNames(safe)})` : ""}`} value={-safe.reservedAhead} />
-                )}
-                <Line label={safe ? `Safe to spend ${lastsWords(safe, month)}` : `Safe to spend until ${name} ends`} value={safe?.safe ?? 0} strong total />
-                {/* What the wallets do not hold yet is said once, in the notes under the card: here it was the third time (owner, 15 December 2026). */}
-                {safe && safe.daysLeft > 1 && safe.safe > 0 && (
-                  <Line label={`Per day from tomorrow (${safe.daysLeft - 1} ${safe.daysLeft === 2 ? "day" : "days"})`} value={safe.perDayAfter} quiet />
-                )}
-                {/* The bills-only figure worked out the same way, under it (owner, 17 December 2026). */}
-                {safe?.beforePlans && safe.beforePlans.safe > 0 && (
-                  <>
-                    <Line
-                      label={`Bills only: wallets less ${name}'s ${safe.reservedDebt > 0 ? "bills and debt payments" : "bills"}`}
-                      value={safe.beforePlans.safe}
-                    />
-                    <Line
-                      label={`Bills only, today (${safe.monthDaysLeft} ${safe.monthDaysLeft === 1 ? "day" : "days"} left in ${name})`}
-                      value={safe.beforePlans.perDay}
-                      strong
-                      total
-                    />
-                  </>
-                )}
-              </div>
-              </Fold>
+              {/*
+                How it is worked out: the same steps as Insights' "What the
+                month needs", ticks and all, so both screens say one thing
+                (owner, 17 December 2026: "sync it to the system").
+              */}
+              {needs ? (
+                <Fold summary="How it is worked out">
+                  <MonthNeedsView needs={needs} name={name} compact />
+                </Fold>
+              ) : null}
             </div>
 
             <div className="fms-month-half">

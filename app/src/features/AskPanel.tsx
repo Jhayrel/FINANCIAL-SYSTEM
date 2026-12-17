@@ -164,6 +164,11 @@ import { categoryLimits, monthBills } from "../domain/budgetView";
 import { debtWalletDirection, emptyDraft, itemsFor, withDebtEffect } from "../domain/entry";
 import { allPaidScope, correctsWhatWasSaid, detectIntent, entriesInside, isAdvice, isBudgetCommand, isEssay, isPlan, isQuestion, meantInstead, notMeantIn, plainlyDone, sayInstead, saysItHappened, saysItWasAQuestion, saysItWasAStatement, wantsThoseEntries, type Intent } from "../domain/intent";
 import { isOpenBill, monthBrief, spendable } from "../domain/monthPlan";
+import { expectedSaid, expectedState } from "../domain/expected";
+import { savedAtMs } from "../domain/alerts";
+import { localDay } from "../domain/dates";
+import { asksWhatCovers, billsOnlyAsked, coverWith, coverWords, dueThings } from "../domain/coverWith";
+import { asksMonthNeeds, asksWhereIncomingGoes, incomingWords, leftOutIn, monthNeeds, needsWords, saysAnswerWasWrong, whereIncomingGoes, type NeedKey } from "../domain/monthNeeds";
 import { addsTheCard, asksPlanOpinion, planOpinion, priceSaid, readPlanCardChange, wishOpinion, type PlanOpinionFacts } from "../domain/planCard";
 import { pictureDay } from "../domain/pictureDay";
 import { asksToUseAi, quickAnswer, readQuickAsk } from "../domain/quickAsk";
@@ -1039,7 +1044,32 @@ function rebuildThread(all: readonly ChatMessage[], since: string | null): Turn[
       ...(failedBefore ? { retry: failedBefore } : {}),
     });
   }
-  return rebuilt;
+  return withoutRetried(rebuilt);
+}
+
+/**
+ * Try again leaves its question once. The record keeps everything said, so
+ * the question, its failed answer and the question asked again all came
+ * back on the next load or live update, the same words twice in a row
+ * (owner, 17 December 2026: "if I click try again it should try again, not
+ * re send 2 messages"). A question with a failed answer, asked again later,
+ * goes with that answer; the same words said twice with nothing between
+ * them are one.
+ */
+export function withoutRetried(turns: readonly Turn[]): Turn[] {
+  const drop = new Set<number>();
+  for (let i = 1; i < turns.length; i += 1) {
+    const t = turns[i];
+    const before = turns[i - 1];
+    if (!t || !before || before.kind !== "you" || !("text" in before)) continue;
+    const q = (before as Said).text;
+    if (t.kind === "assistant" && "retry" in t && t.retry === q && turns.slice(i + 1).some((x) => x.kind === "you" && (x as Said).text === q)) {
+      drop.add(i - 1);
+      drop.add(i);
+    }
+    if (t.kind === "you" && (t as Said).text === q && q.trim() !== "") drop.add(i - 1);
+  }
+  return turns.filter((_, k) => !drop.has(k));
 }
 
 function turnFromCard(card: StoredCard): Turn {
@@ -1972,6 +2002,48 @@ export function AskPanel({
     setTurns((prev) => prev.map((t) => (isOffer(t) && settledNow.has(t.cardId) ? (settledNow.get(t.cardId) ?? t) : t)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [turns, transactions]);
+
+  /*
+   * Money said to be coming has come: a revenue entry just saved, here or in
+   * the form, that meets what the owner said was on its way (`expected.ts`).
+   * The chat says so, and what the month looks like with it in (owner, 17
+   * December 2026: "the 5000 arrived in your account, this is the things I
+   * can help you"). Only an entry saved in the last ten minutes, and each
+   * once, so an old arrival never greets again.
+   */
+  useEffect(() => {
+    const said = [
+      ...savedChat.current.filter((m) => m.role === "you").map((m) => ({ text: m.text, day: localDay(m.at) })),
+      ...turns.filter((t): t is Said => t.kind === "you").map((t) => ({ text: t.text, day: asOf })),
+    ];
+    const states = expectedState(expectedSaid(said, asOf), transactions, asOf);
+    const fresh = states.filter((st) => st.arrived && Date.now() - (savedAtMs(st.arrived) ?? 0) < 10 * 60_000);
+    if (fresh.length === 0) return;
+    let greeted: string[] = [];
+    try {
+      greeted = JSON.parse(localStorage.getItem("fms.greetedArrivals") ?? "[]") as string[];
+    } catch {
+      greeted = [];
+    }
+    const due = fresh.filter((st) => st.arrived && !greeted.includes(st.arrived.id));
+    if (due.length === 0) return;
+    try {
+      localStorage.setItem("fms.greetedArrivals", JSON.stringify([...greeted, ...due.map((st) => st.arrived!.id)].slice(-50)));
+    } catch {
+      /* Without storage it may greet again after a reload; nothing is lost. */
+    }
+    const brief = monthBrief({ transactions: reportRows, reference, budgets, debts, year: Number(asOf.slice(0, 4)), month: Number(asOf.slice(5, 7)), asOf });
+    const needs = monthNeeds(brief);
+    for (const st of due) {
+      const row = st.arrived!;
+      const head = `You mentioned on ${formatMedium(st.saidOn)} that ${formatMoney(st.amount)} was coming${st.on ? ` on ${formatMedium(st.on)}` : ""}. **It came in: #${String(row.recordNumber).padStart(4, "0")}, ${formatMoney(row.total)} into ${row.toWallet || "your wallet"}.**`;
+      const after = needs ? `With it in your wallets:\n\n${needsWords(needs, formatMoney, new Set(), MONTH_NAMES[Number(asOf.slice(5, 7)) - 1] ?? "This month")}` : "";
+      const words = [head, after, "Ask what it covers, how much is safe a day, or to plan where it goes."].filter(Boolean).join("\n\n");
+      say({ kind: "assistant", text: words, from: "this device" });
+      log(aiEvent("answered", "add", { text: words, model: "this device" }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transactions]);
 
   /**
    * Escape closes the picture.
@@ -5661,7 +5733,7 @@ export function AskPanel({
             return lines ? text.replace(lines, "").replace(/\n{3,}/g, "\n\n").trim() : text;
           },
           // What it must not forget: what they told it, and this conversation in outline (domain/memory.ts).
-          pinned: keepInMind(savedChat.current, turns.filter(isSaid).map((t) => ({ role: t.kind, text: t.text })).concat([{ role: "you" as const, text: question }]), asOf),
+          pinned: keepInMind(savedChat.current, turns.filter(isSaid).map((t) => ({ role: t.kind, text: t.text })).concat([{ role: "you" as const, text: question }]), asOf, transactions),
           signal: control.signal,
           // Figures asked to be made up are not flagged as untraced (`useAi.ts`).
           ...(asksInvented(question) ? { madeUp: true } : {}),
@@ -6182,7 +6254,8 @@ export function AskPanel({
       return prev.filter((_, k) => !drop.has(k));
     });
     log(aiEvent("asked", "add", { text: `Try again: ${question}`.slice(0, 400) }));
-    void send(question);
+    // Only what they typed: a note the app added for the model ("(They say ...)") is never sent as theirs.
+    void send(question.split("\n(")[0] ?? question);
   };
 
   const tapSend = (text: string, as?: Intent): void => {
@@ -6354,6 +6427,73 @@ export function AskPanel({
       log(aiEvent("answered", "add", { text: words, model: "this device" }));
       return;
     }
+    /*
+     * Money questions worked out whole on this device, so no part is left
+     * out (`monthNeeds.ts`, `coverWith.ts`): where money coming in goes, what
+     * a sum covers, and what the month needs, with or without each part.
+     * The owner, 17 December 2026: "make sure the ai help me actually".
+     */
+    const needsAnswer = (leftOut: ReadonlySet<NeedKey>): string | null => {
+      const brief = monthBrief({ transactions: reportRows, reference, budgets, debts, year: Number(asOf.slice(0, 4)), month: Number(asOf.slice(5, 7)), asOf });
+      const needs = monthNeeds(brief);
+      return needs ? needsWords(needs, formatMoney, leftOut, (MONTH_NAMES[Number(asOf.slice(5, 7)) - 1] ?? "This month")) : null;
+    };
+    const moneyAnswer = (text: string): string | null => {
+      const brief = monthBrief({ transactions: reportRows, reference, budgets, debts, year: Number(asOf.slice(0, 4)), month: Number(asOf.slice(5, 7)), asOf });
+      const needs = monthNeeds(brief);
+      const coming = asksWhereIncomingGoes(text, asOf);
+      if (coming && needs) return incomingWords(whereIncomingGoes(needs, coming.amount, coming.on), formatMoney, formatMedium, needs.lastsUntil);
+      const sum = asksWhatCovers(text);
+      if (sum !== null) {
+        const owed = dueThings(brief).filter((t) => !billsOnlyAsked(text) || t.kind === "bill" || t.kind === "debt" || t.kind === "ahead");
+        return coverWords(coverWith(sum, owed), formatMoney, formatMedium);
+      }
+      if (asksMonthNeeds(text) && needs) return needsWords(needs, formatMoney, leftOutIn(text), (MONTH_NAMES[Number(asOf.slice(5, 7)) - 1] ?? "This month"));
+      return null;
+    };
+    const deviceAnswer = files.length === 0 && !as && !/^\s*\/\//.test(note) ? moneyAnswer(note) : null;
+    if (deviceAnswer !== null) {
+      setDraft("");
+      emptyBox();
+      if (pending) setPending(null);
+      say({ kind: "you", text: note });
+      log(aiEvent("asked", "add", { text: note }));
+      say({ kind: "assistant", text: deviceAnswer, from: "this device" });
+      log(aiEvent("answered", "add", { text: deviceAnswer, model: "this device" }));
+      return;
+    }
+    /*
+     * "wrong you forget some parts", straight after an answer: the question
+     * before it answered again, never a new entry. It went to the entry
+     * reader as "Working out the entry" (owner, 17 December 2026). What the
+     * device works out whole is said again from the figures; anything else
+     * goes back to the model with the owner's words beside it.
+     */
+    const lastSaid = [...turns].reverse().find((t) => t.kind === "assistant" || t.kind === "you");
+    if (files.length === 0 && !as && !pending && lastSaid?.kind === "assistant" && saysAnswerWasWrong(note)) {
+      const before = [...turns].reverse().find((t): t is Said => t.kind === "you" && !saysAnswerWasWrong(t.text) && !/^\s*\/\//.test(t.text) && t.text.trim() !== "");
+      if (before) {
+        setDraft("");
+        emptyBox();
+        say({ kind: "you", text: note });
+        log(aiEvent("asked", "add", { text: note }));
+        const again = moneyAnswer(before.text) ?? (asksSafeToSpend(before.text) || asksMonthNeeds(before.text) ? needsAnswer(new Set()) : null);
+        if (again !== null) {
+          const words = `Worked out again from your figures, every part counted:\n\n${again}`;
+          say({ kind: "assistant", text: words, from: "this device" });
+          log(aiEvent("answered", "add", { text: words, model: "this device" }));
+          return;
+        }
+        setBusy(true);
+        try {
+          await askQuestion(`${before.text}\n(They say the answer above was wrong or left something out: "${note}". Answer again from the figures, with every part counted, and say what was missing.)`, false);
+        } finally {
+          setBusy(false);
+        }
+        return;
+      }
+    }
+
     /*
      * "Can you show me here", after an answer about entries: those entries,
      * on a list to open, edit or bin (`shownHere.ts`). It was answered with
@@ -7171,7 +7311,12 @@ export function AskPanel({
       const carry = brief.safe && (yesterdayAsked || asksCarryOver(question)) ? carryWords(brief.safe, yesterdayOf({ transactions: reportRows, reference, budgets, debts, year: Number(asOf.slice(0, 4)), month: Number(asOf.slice(5, 7)), asOf }), formatMoney).join(" ") : "";
       // "What happens to it when next month sets in?" is answered first (25 October 2026).
       const nextAsked = brief.safe && asksNextMonth(question, asOf) ? nextMonthWords(nextMonthStart({ transactions: reportRows, reference, budgets, debts, asOf }, brief.safe)) : "";
-      const words = [nextAsked, over, ifNotYesterday, carry, safeWords(brief, rateIn(question), ownMoney), heldWords].filter(Boolean).join("\n\n");
+      // Every part the month keeps back, step by step, so an answer never leaves one out (17 December 2026).
+      const ladder = (() => {
+        const needs = monthNeeds(brief);
+        return needs ? `What the month needs, step by step:\n${needsWords(needs, formatMoney, leftOutIn(question), MONTH_NAMES[Number(asOf.slice(5, 7)) - 1] ?? "This month")}` : "";
+      })();
+      const words = [nextAsked, over, ifNotYesterday, carry, safeWords(brief, rateIn(question), ownMoney), heldWords, ladder].filter(Boolean).join("\n\n");
       setBusy(true);
       try {
         await askQuestion(
@@ -7893,6 +8038,12 @@ export function AskPanel({
       return;
     }
 
+    /*
+     * "With my 1,250.40 what can I cover only": which of what is due that sum
+     * pays, due order, and what is left (`coverWith.ts`). With the model out
+     * of reach it was read as a ₱1,250.40 spending entry (owner, 17 December
+     * 2026). Worked out here, from the lists safe to spend holds back.
+     */
     // "Don't count the trip plan in safe to spend" is a change to a plan, not the safe-to-spend question.
     const editsAPlanCount = /\bplan\b/i.test(note) && /\b(?:count|counted|counting|set\s+aside)\b/i.test(note);
     // "What happens next month": the From 1 figures, which this answer leads with (`asksNextMonth`).
@@ -10972,7 +11123,19 @@ export function AskPanel({
         setDraft("");
         say({ kind: "you", text: note });
         log(aiEvent("asked", "add", { text: note }));
-        const plan = planEdit(editAsk, transactions, reference, debts, asOf);
+        /*
+         * "that entry", "it": the entry this chat last saved, never the
+         * newest in the ledger, which may be another one (17 December 2026).
+         * Asked when the chat has shown none.
+         */
+        const shown = editAsk.target === "that" ? [...turns].reverse().find((t): t is Offered => t.kind === "proposal" && t.state === "added" && t.recordNumber !== undefined)?.recordNumber : undefined;
+        if (editAsk.target === "that" && shown === undefined) {
+          const reply = "Which entry? Say its record number, as in #0482 to december 14, or find it in the Database and press Edit.";
+          say({ kind: "assistant", text: reply, from: "this device" });
+          log(aiEvent("answered", "add", { text: reply, model: "this device" }));
+          return;
+        }
+        const plan = planEdit(shown === undefined ? editAsk : { ...editAsk, target: `#${shown}` }, transactions, reference, debts, asOf);
         if (plan.rows.length === 0) {
           const reply =
             plan.refused.length > 0

@@ -9258,6 +9258,126 @@ button.fms-recent-row:disabled {
   }
 }
 
+.fms-month-fig-hint {
+  color: var(--ink-3);
+}
+
+/* ── What the month needs (Insights, `MonthNeeds.tsx`) ───────────────── */
+
+.fms-needs {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.fms-needs-head {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-4);
+  padding: var(--space-4);
+  background: var(--surface-sunk);
+}
+
+.fms-needs-head > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.fms-needs-hint {
+  color: var(--ink-3);
+}
+
+.fms-needs-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 2px solid var(--ink);
+}
+
+.fms-needs-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 7.5rem 7.5rem 6.5rem;
+  gap: var(--space-3);
+  align-items: center;
+  min-height: 44px;
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.fms-needs-row > .num,
+.fms-needs-row > span:not(.fms-needs-what) {
+  text-align: right;
+}
+
+.fms-needs-row--start {
+  color: var(--ink-2);
+}
+
+.fms-needs-row--start > span:first-child {
+  text-align: left;
+}
+
+.fms-needs-what {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.fms-needs-what .fms-check input {
+  width: 20px;
+  height: 20px;
+}
+
+.fms-needs-names {
+  color: var(--ink-3);
+  padding-left: calc(20px + var(--space-2));
+  overflow-wrap: anywhere;
+}
+
+.fms-needs-left {
+  display: grid;
+  justify-items: end;
+  gap: 0;
+}
+
+.fms-needs-row.is-out .fms-needs-what .t-body {
+  color: var(--ink-3);
+  text-decoration: line-through;
+}
+
+.fms-needs-end {
+  margin: 0;
+}
+
+/* A phone: the three figures stack, and each step puts its figures under its name. */
+@container (max-width: 599px) {
+  .fms-needs-head {
+    gap: var(--space-2);
+    padding: var(--space-3);
+  }
+
+  .fms-needs-head .fms-needs-hint {
+    display: none;
+  }
+
+  .fms-needs-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    row-gap: var(--space-1);
+  }
+
+  .fms-needs-what {
+    grid-column: 1 / -1;
+  }
+
+  .fms-needs-row--start {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .fms-needs-row--start > span:empty {
+    display: none;
+  }
+}
+
 .fms-safe-hero {
   display: grid;
   gap: 2px;
