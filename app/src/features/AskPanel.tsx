@@ -88,7 +88,7 @@ import { cashWallet, slipsIn, withdrawalSource } from "../domain/withdrawal";
 import { cardAccount, cardSlipsIn } from "../domain/cardSlip";
 import { checkCardSlips, refusalWords } from "../domain/proposal";
 import { readReceipt } from "../domain/receipt";
-import { Rich } from "../components/Rich";
+import { Rich, withPeso } from "../components/Rich";
 import {
   talksArithmetic,
   saysLatestIsWrong,
@@ -113,7 +113,6 @@ import {
   chartDirection,
   chartAsText,
   chartInWords,
-  chartLabel,
   isChartFollowUp,
   groupingOf,
   windowOf,
@@ -843,6 +842,14 @@ const isSaid = (t: Turn): t is Said => t.kind === "you" || t.kind === "assistant
  * show. Not one about cooking that happens to say "my budget 500", which was
  * offered a chart (21 October 2026).
  */
+/**
+ * A figure on a chart drawn in the chat, written the way every answer and
+ * screen writes money ("₱1,250.40"). It said "PHP 1,250.40" over an answer
+ * saying "₱1,250.40", and the two read as different results (owner, 17
+ * December 2026). `chartLabel` keeps "PHP" for the words handed to the model.
+ */
+const chartMoney = (c: number): string => formatMoney(c);
+
 const aboutMoney = (q: string): boolean =>
   /\b(?:spend\w*|spent|expens\w*|gastos|gastusin|income|earn\w*|revenue|received|bills?|subscriptions?|where (?:did )?(?:my |the )?money)\b/i.test(q) &&
   !/\b(?:recipes?|cook\w*|luto\w*|lutuin)\b/i.test(q);
@@ -9863,7 +9870,19 @@ export function AskPanel({
              * be asked (owner, 9 November 2026). A question about cooking with
              * "my budget 500" in it is not one to draw (21 October 2026).
              */
-            if (chartHelps(question, hint, justShown) && (presentationFor(question) === "chart" || aboutMoney(question) || measureOf(hint) !== null)) return chartsFor(question, hint, null);
+            /*
+             * The situation decides, not a word in the message: when the
+             * model read the question as one a picture answers (a split, a
+             * ranking, a trend, a comparison) and said what to draw, that
+             * reading counts as much as a money word would. "can you show me
+             * revenu this year by category" had no word the rules knew, and
+             * the model's own "draw by category, income" was dropped (owner,
+             * 17 December 2026: "it will decide base on situation not on a
+             * keyword"). One figure, a yes or no, and advice still get none:
+             * `chartHelps` and the model's own empty draw say so.
+             */
+            const modelSawOne = Boolean(routed?.draw?.by || routed?.draw?.money);
+            if (chartHelps(question, hint, justShown) && (presentationFor(question) === "chart" || aboutMoney(question) || measureOf(hint) !== null || modelSawOne)) return chartsFor(question, hint, null);
             return [];
           })();
       return charts.filter((c) => !recent.includes(c.title));
@@ -12381,8 +12400,8 @@ export function AskPanel({
       !/\?\s*$/.test(note);
     const writtenHint =
       files.length === 0 && !as && !aboutADebt && !besideDebt && (presentation === "text" || (!followUp && !narrows)) && presentation !== "chart" &&
-      /\b(?:spend|spent|spending|expenses?|gastos|income|incoming|earn\w*|revenue|money (?:went|go)|subscriptions?|bills)\b/i.test(note) &&
-      (bareSubject || /\b(?:summary|summari[sz]e|overview|breakdown|break down|detailed|details|list|show|where|what did i|vs\.?|versus|compared?)\b/i.test(note))
+      /\b(?:spend|spent|spending|expenses?|gastos|income|incoming|earn\w*|revenue|money (?:went|go)|subscriptions?|bills)\b/i.test(ruled) &&
+      (bareSubject || /\b(?:summary|summari[sz]e|overview|breakdown|break down|detailed|details|list|show|where|what did i|vs\.?|versus|compared?)\b/i.test(ruled))
         ? (localHint(ruled, credits) ?? { by: "item" })
         : null;
     if (writtenHint && !measureOf(writtenHint)) {
@@ -12408,8 +12427,9 @@ export function AskPanel({
          * words were asked for ("Summary my spending", then "In pie", 21
          * October 2026), when it is still offered.
          */
-        const drawNow = presentation === "either" && !noPicture(note) && !asksForProse(note);
-        if (!noPicture(note) && !drawNow) offerAfter.current = ruled;
+        // One row is said, never drawn as a single bar, the same as a chart asked for by name.
+        const drawNow = presentation === "either" && !noPicture(note) && !asksForProse(note) && table.rows.length >= 2;
+        if (!noPicture(note) && !drawNow && table.rows.length >= 2) offerAfter.current = ruled;
         // A pie or a chart said next draws this table, offered or not ("In pie" drew the kinds instead, 21 October 2026).
         drawnNext.current = { question: asked, at: Date.now() };
         /*
@@ -12423,10 +12443,21 @@ export function AskPanel({
           return `To group the smaller ones, the rows after the largest 8 come to ${php(sum)} (${after.length + c.othersCount} rows, ${after.reduce((x, r) => x + r.count, 0)} entries).`;
         };
         const rests = [restOf(table), out ? restOf(out) : ""].filter(Boolean).join(" ");
+        /*
+         * With the chart drawn above, the rows are on screen: the words
+         * explain them rather than list them a second time (owner, 17
+         * December 2026: "it didnt explain the chart"). Asked in words, with
+         * no chart, the rows are the answer and are listed.
+         */
+        const drawnHere = drawNow ? chartsFor(ruled, writtenHint, null) : [];
+        const how =
+          drawnHere.length > 0
+            ? "The chart drawn above your answer shows every one of these rows: do not list them again. Explain what they show, in a few sentences, as the note about the chart says."
+            : `Answer in words with them: lead with what matters most, then the rows they asked for, with each one's share.${rests ? ` ${rests}` : ""}`;
         await answerWithModel(
-          `The figures the message asks about, worked out by the app from the ledger, every row. Answer in words with them: lead with what matters most, then the rows they asked for, with each one's share. Do no arithmetic of your own.${rests ? ` ${rests}` : ""}\n${words}`,
+          `The figures the message asks about, worked out by the app from the ledger, every row. ${how} Do no arithmetic of your own.\n${words}`,
           words,
-          drawNow ? chartsFor(ruled, writtenHint, null) : [],
+          drawnHere,
         );
         return;
       }
@@ -12549,8 +12580,22 @@ export function AskPanel({
        * 2026 sweep).
        */
       const measureToFlow = shown?.measure !== undefined && namesDirection;
+      /*
+       * "and by month" after a chart of one month: the months of the year,
+       * said so. Its one month, by month, was drawn day by day instead,
+       * which is not what was asked (17 December 2026 sweep).
+       */
+      const shownWindow = shown ? windowOf(shownTitle.split(", ").pop() ?? "", asOf) : null;
+      const monthsOfOne =
+        !namesPeriod &&
+        /\b(?:by|per)\s+months?\b|\bmonthly\b/i.test(ruled) &&
+        shownWindow !== null &&
+        shownWindow.from.slice(0, 7) === shownWindow.to.slice(0, 7);
+      const overYear = monthsOfOne ? `${shownWindow?.name ?? "That"} is one month, so this is each month of ${asOf.slice(0, 4)}.` : "";
       const carriedTitle = !shown || snapshot || measureToFlow
         ? ruled
+        : monthsOfOne
+          ? `${ruled} ${title.split(",")[0] ?? ""} this year`
         : !namesPeriod
           ? `${ruled} ${title}`
           : followUp && !saysGrouping
@@ -12652,12 +12697,26 @@ export function AskPanel({
        * One bar is not a chart. The same window by item, when that has more
        * than one; otherwise nothing is drawn and the words say it.
        */
+      /*
+       * Kept to be said in words when nothing else is drawn: "income this year
+       * by category" after a spending chart had one row, Salary, and was told
+       * nothing was received (17 December 2026 sweep).
+       */
+      const singles = drawn.filter(oneBar);
       drawn = drawn.flatMap((c) => {
         if (!oneBar(c)) return [c];
         if (c.by === "item") return [];
         const again = chartsFor(`${c.asked ?? askedNow} by item`, null, null).filter((x) => !oneBar(x));
         return again;
       });
+      if (drawn.length === 0 && singles.length > 0) {
+        setDraft("");
+        say({ kind: "you", text: note });
+        const read = singles.map((c) => `${c.title}: ${withPeso(chartReading(c))}`).join(" ");
+        say({ kind: "assistant", text: `${read} One row is not worth a chart, so it is said here.`, from: "this device" });
+        log(aiEvent("answered", "insights", { text: `One row, said instead of drawn: ${read} Asked: ${note}`, model: "this device" }));
+        return;
+      }
       // Asked again, the same charts are not drawn twice: said where they are (`drawnAlready`).
       if (drawn.length > 0 && drawn.every(drawnAlready)) {
         setDraft("");
@@ -12694,7 +12753,7 @@ export function AskPanel({
       }
       setDraft("");
       say({ kind: "you", text: note });
-      if (widened) say({ kind: "assistant", text: widened, from: "this device" });
+      if (widened || overYear) say({ kind: "assistant", text: widened || overYear, from: "this device" });
       for (const chart of drawn) drawChart(chart);
 
       const measure = measureOf(hint);
@@ -16898,14 +16957,14 @@ function ChartRead({ chart, at }: { chart: Chart; at: number | null }) {
     return (
       <p className="t-micro fms-chartread">
         <span className="fms-chartread-label">{row.label}</span>
-        <span className="fms-proposalmoney fms-chartread-money">{chartLabel(row.value)}</span>
+        <span className="fms-proposalmoney fms-chartread-money">{chartMoney(row.value)}</span>
         <span className="fms-chartread-of">
           {chart.by === "day"
             ? budget > 0
-              ? `spent by then, against a steady pace of ${chartLabel(budget)}`
+              ? `spent by then, against a steady pace of ${chartMoney(budget)}`
               : "spent by then"
             : budget > 0
-              ? `of ${chartLabel(budget)}, ${gap >= 0 ? `${chartLabel(gap)} left` : `${chartLabel(-gap)} over`}`
+              ? `of ${chartMoney(budget)}, ${gap >= 0 ? `${chartMoney(gap)} left` : `${chartMoney(-gap)} over`}`
               : "with no budget set"}
         </span>
       </p>
@@ -16916,7 +16975,7 @@ function ChartRead({ chart, at }: { chart: Chart; at: number | null }) {
     return (
       <p className="t-micro fms-chartread">
         <span className="fms-chartread-label">{row.label}</span>
-        <span className="fms-proposalmoney fms-chartread-money">{chartLabel(row.value)}</span>
+        <span className="fms-proposalmoney fms-chartread-money">{chartMoney(row.value)}</span>
         <span className="fms-chartread-of">{`${share} of what is still to come`}</span>
       </p>
     );
@@ -16926,7 +16985,7 @@ function ChartRead({ chart, at }: { chart: Chart; at: number | null }) {
     return (
       <p className="t-micro fms-chartread">
         <span className="fms-chartread-label">{row.label}</span>
-        <span className="fms-proposalmoney fms-chartread-money">{chartLabel(row.value)}</span>
+        <span className="fms-proposalmoney fms-chartread-money">{chartMoney(row.value)}</span>
         <span className="fms-chartread-of">{`${share} of what the spending wallets hold`}</span>
       </p>
     );
@@ -16937,9 +16996,9 @@ function ChartRead({ chart, at }: { chart: Chart; at: number | null }) {
     return (
       <p className="t-micro fms-chartread">
         <span className="fms-chartread-label">{row.label}</span>
-        <span className="fms-proposalmoney fms-chartread-money">{chartLabel(row.value)}</span>
+        <span className="fms-proposalmoney fms-chartread-money">{chartMoney(row.value)}</span>
         <span className="fms-chartread-of">
-          {`spent of ${chartLabel(holds)}, ${row.value > holds ? `${chartLabel(row.value - holds)} over` : `${chartLabel(holds - row.value)} left`}${row.count > 0 ? `, ${row.count} ${row.count === 1 ? "entry" : "entries"}` : ""}`}
+          {`spent of ${chartMoney(holds)}, ${row.value > holds ? `${chartMoney(row.value - holds)} over` : `${chartMoney(holds - row.value)} left`}${row.count > 0 ? `, ${row.count} ${row.count === 1 ? "entry" : "entries"}` : ""}`}
         </span>
       </p>
     );
@@ -16949,11 +17008,11 @@ function ChartRead({ chart, at }: { chart: Chart; at: number | null }) {
     return (
       <p className="t-micro fms-chartread">
         <span className="fms-chartread-label">{row.label}</span>
-        <span className="fms-proposalmoney fms-chartread-money">{chartLabel(row.value)}</span>
+        <span className="fms-proposalmoney fms-chartread-money">{chartMoney(row.value)}</span>
         <span className="fms-chartread-of">
           {chart.by === "item"
             ? `in a usual month, ${share} of the forecast`
-            : `forecast, against ${chartLabel(row.previous ?? 0)} a usual month brings in: ${(row.previous ?? 0) >= row.value ? `${chartLabel((row.previous ?? 0) - row.value)} to spare` : `${chartLabel(row.value - (row.previous ?? 0))} short`}`}
+            : `forecast, against ${chartMoney(row.previous ?? 0)} a usual month brings in: ${(row.previous ?? 0) >= row.value ? `${chartMoney((row.previous ?? 0) - row.value)} to spare` : `${chartMoney(row.value - (row.previous ?? 0))} short`}`}
         </span>
       </p>
     );
@@ -16963,7 +17022,7 @@ function ChartRead({ chart, at }: { chart: Chart; at: number | null }) {
     return (
       <p className="t-micro fms-chartread">
         <span className="fms-chartread-label">{row.label}</span>
-        <span className="fms-proposalmoney fms-chartread-money">{chartLabel(row.value)}</span>
+        <span className="fms-proposalmoney fms-chartread-money">{chartMoney(row.value)}</span>
         <span className="fms-chartread-of">
           {chart.measure === "owed" ? "owed" : "held"} {levelWhen(chart, row.label)}
           {chart.by === "wallet" && chart.total > 0 && row.value > 0 ? `, ${share} of what these accounts hold` : ""}
@@ -16978,11 +17037,11 @@ function ChartRead({ chart, at }: { chart: Chart; at: number | null }) {
     return (
       <p className="t-micro fms-chartread">
         <span className="fms-chartread-label">{row.label}</span>
-        <span className="fms-proposalmoney fms-chartread-money">{chartLabel(row.value)}</span>
+        <span className="fms-proposalmoney fms-chartread-money">{chartMoney(row.value)}</span>
         <span className="fms-chartread-of">
           {moved === 0
             ? `the same as ${chart.against.name}`
-            : `${chartLabel(Math.abs(moved))} ${moved > 0 ? "more" : "less"} than ${chart.against.name}, ${was === 0 ? "which had none" : `which was ${chartLabel(was)}`}`}
+            : `${chartMoney(Math.abs(moved))} ${moved > 0 ? "more" : "less"} than ${chart.against.name}, ${was === 0 ? "which had none" : `which was ${chartMoney(was)}`}`}
         </span>
       </p>
     );
@@ -16991,7 +17050,7 @@ function ChartRead({ chart, at }: { chart: Chart; at: number | null }) {
   return (
     <p className="t-micro fms-chartread">
       <span className="fms-chartread-label">{row.label}</span>
-      <span className="fms-proposalmoney fms-chartread-money">{chartLabel(row.value)}</span>
+      <span className="fms-proposalmoney fms-chartread-money">{chartMoney(row.value)}</span>
       <span className="fms-chartread-of">
         {share} of the total, {row.count} {row.count === 1 ? "entry" : "entries"}
       </span>
@@ -17047,22 +17106,22 @@ function ChartView({ chart }: { chart: Chart }) {
           {chart.title}
         </span>
         <span className="t-micro fms-proposalmoney" style={{ color: "var(--ink-3)" }}>
-          {(chart.measure === "balance" || chart.measure === "owed") && chart.by !== "wallet" ? `Now ${chartLabel(chart.total)}` : chartLabel(chart.total)}
+          {(chart.measure === "balance" || chart.measure === "owed") && chart.by !== "wallet" ? `Now ${chartMoney(chart.total)}` : chartMoney(chart.total)}
         </span>
       </div>
 
       {/* What the chart says, in a sentence worked out from its own rows (`chartAsk.ts`). */}
-      {chartReading(chart) && <p className="t-caption fms-chartsays">{chartReading(chart)}</p>}
+      {chartReading(chart) && <p className="t-caption fms-chartsays">{withPeso(chartReading(chart))}</p>}
 
       {chart.against && (
         <p className="t-micro fms-chartkey">
           <span className="fms-chartkey-entry">
             <span className="fms-chartkey-swatch" style={{ background: toneOf(chart) }} aria-hidden />
-            {chart.against.now}: <span className="fms-proposalmoney">{chartLabel(chart.total)}</span>
+            {chart.against.now}: <span className="fms-proposalmoney">{chartMoney(chart.total)}</span>
           </span>
           <span className="fms-chartkey-entry">
             <span className="fms-chartkey-swatch fms-chartkey-swatch--before" aria-hidden />
-            {chart.measure === "budget" ? "Budget" : chart.against.name}: <span className="fms-proposalmoney">{chartLabel(chart.against.total)}</span>
+            {chart.measure === "budget" ? "Budget" : chart.against.name}: <span className="fms-proposalmoney">{chartMoney(chart.against.total)}</span>
           </span>
         </p>
       )}
@@ -17126,20 +17185,20 @@ function ChartView({ chart }: { chart: Chart }) {
                 </span>
               )}
               <span className="t-micro fms-chartvalue fms-proposalmoney">
-                {chartLabel(r.value)}
+                {chartMoney(r.value)}
                 {chart.against && (
                   <span className="fms-chartbefore">
                     {chart.measure === "budget"
                       ? r.previous
-                        ? ` of ${chartLabel(r.previous)}`
+                        ? ` of ${chartMoney(r.previous)}`
                         : " no budget"
                       : chart.measure === "forecast"
-                        ? ` of ${chartLabel(r.previous ?? 0)} in`
+                        ? ` of ${chartMoney(r.previous ?? 0)} in`
                         : chart.measure === "allocation"
-                          ? ` of ${chartLabel(r.previous ?? 0)}`
+                          ? ` of ${chartMoney(r.previous ?? 0)}`
                           : chart.fromAnswer
-                            ? ` vs ${chartLabel(r.previous ?? 0)}`
-                            : ` was ${chartLabel(r.previous ?? 0)}`}
+                            ? ` vs ${chartMoney(r.previous ?? 0)}`
+                            : ` was ${chartMoney(r.previous ?? 0)}`}
                   </span>
                 )}
               </span>
@@ -17151,7 +17210,7 @@ function ChartView({ chart }: { chart: Chart }) {
 
       <ChartRead chart={chart} at={at} />
 
-      {chart.scope ? <p className="t-micro fms-proposalfrom">{chart.scope}</p> : null}
+      {chart.scope ? <p className="t-micro fms-proposalfrom">{withPeso(chart.scope)}</p> : null}
       <p className="t-micro fms-proposalfrom">
         {chart.measure === "budget"
           ? "Spending as the budget counts it: spending, bills, subscriptions, fees and interest. Worked out on this device."
@@ -17177,7 +17236,7 @@ function ChartView({ chart }: { chart: Chart }) {
           : chart.measure === "allocation"
           ? " Full colour marks an allocation spent past what it holds."
           : chart.kind === "bars" && overTime(chart.by)
-          ? ` Full colour marks the ${chart.by === "day" ? "days" : chart.by === "week" ? "weeks" : chart.by === "year" ? "years" : "months"} above the average of ${chartLabel(Math.round(chart.total / Math.max(chart.rows.length, 1)))}.`
+          ? ` Full colour marks the ${chart.by === "day" ? "days" : chart.by === "week" ? "weeks" : chart.by === "year" ? "years" : "months"} above the average of ${chartMoney(Math.round(chart.total / Math.max(chart.rows.length, 1)))}.`
           : ""}
       </p>
     </div>
@@ -17305,7 +17364,7 @@ function PieView({
           {pieFigure(at !== null ? (slices[at]?.value ?? chart.total) : chart.total)}
         </text>
         <text x={centre} y={centre + 17} className="fms-pieunit" textAnchor="middle">
-          {at !== null ? `${slices[at]?.percent ?? 0}% of the total` : "PHP in total"}
+          {at !== null ? `${slices[at]?.percent ?? 0}% of the total` : "in total"}
         </text>
       </svg>
 
@@ -17324,7 +17383,7 @@ function PieView({
               <span className="fms-pieswatch" style={{ background: s.colour }} aria-hidden />
               <span className="fms-pielabel">{s.label}</span>
               <span className="fms-piefigure fms-proposalmoney">
-                {s.percent} · {chartLabel(s.value)}
+                {s.percent} · {chartMoney(s.value)}
               </span>
             </button>
           </li>
@@ -17343,7 +17402,7 @@ function shortLabel(label: string, sameYear: boolean): string {
 
 /** A figure for the middle of a donut: centavos below ten thousand pesos, whole pesos above. */
 function pieFigure(centavos: number): string {
-  const text = chartLabel(centavos).replace("PHP ", "");
+  const text = chartMoney(centavos).replace("PHP ", "");
   return centavos >= 1_000_000 ? text.replace(/\.\d{2}$/, "") : text;
 }
 
@@ -17525,7 +17584,7 @@ function LineView({
               onClick={() => pin(i)}
             >
               <span className="fms-pielabel" title={p.label}>{shortLabel(p.label, sameYear)}</span>
-              <span className="fms-piefigure fms-proposalmoney">{chartLabel(p.value)}</span>
+              <span className="fms-piefigure fms-proposalmoney">{chartMoney(p.value)}</span>
             </button>
           </li>
         )))}

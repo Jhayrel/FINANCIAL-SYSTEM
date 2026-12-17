@@ -110,13 +110,23 @@ describe("buildChart", () => {
     expect(buildChart("chart", [], ASOF)).toBeNull();
   });
 
-  it("keeps a chart short, and says how many it left out", () => {
+  it("keeps bars short by folding the smallest into one Other bar, so they still add up to the total", () => {
     const many = Array.from({ length: 20 }, (_, i) =>
       row({ item: `Thing ${i}`, amount: (i + 1) * 1000, total: (i + 1) * 1000 }),
     );
     const chart = buildChart("chart", many, ASOF);
-    expect(chart?.rows.length).toBe(8);
-    expect(chart?.othersCount).toBe(12);
+    expect(chart?.rows.length).toBe(12);
+    expect(chart?.rows[11]?.label).toBe("Other (9)");
+    expect(chart?.othersCount).toBe(0);
+    expect(chart?.rows.reduce((s, r) => s + r.value, 0)).toBe(chart?.total);
+  });
+
+  it("shows every row up to twelve, with nothing left off (owner, 17 December 2026)", () => {
+    const twelve = Array.from({ length: 12 }, (_, i) => row({ item: `Thing ${i}`, amount: (i + 1) * 1000, total: (i + 1) * 1000 }));
+    const chart = buildChart("chart", twelve, ASOF);
+    expect(chart?.rows.map((r) => r.label)).not.toContain("Other (1)");
+    expect(chart?.rows.length).toBe(12);
+    expect(chart?.othersCount).toBe(0);
   });
 
   /** A transfer between your own wallets is not spending; only its fee is. */

@@ -13,11 +13,16 @@ import { spendingTrackByKind } from "./kinds";
 import {
   checkAdd,
   checkMoveTo,
+  entriesCategory,
+  entryTargets,
   impactLines,
   kindImpact,
+  limitsAfterEntries,
+  moveEntriesRows,
   moveRowsBetween,
   moveTargets,
   moveToLists,
+  moveEntriesWords,
   moveWords,
   removeFromList,
   removeTargets,
@@ -26,6 +31,7 @@ import {
   rowsBetween,
   unlistedKinds,
 } from "./kindRename";
+import { canUndo, undoBudgets, undoRecord, undoRows, undoSettings, undoWords } from "./kindUndo";
 import type { AllocationLine } from "./monthAllocation";
 import type { Plan } from "./planner";
 import { monthTotals } from "./totals";
@@ -206,8 +212,8 @@ describe("removing a kind", () => {
     expect(leave).toContain("Kinds on no list");
     expect(leave).toContain("Its limit on Budget stays");
     expect(leave).toContain("keep holding money");
-    const into = removeWords("spendingTypes", fun, "Leisure").join(" ");
-    expect(into).toContain("Its 4 entries will carry the name Leisure, and count there.");
+    const into = removeWords("spendingTypes", fun, { name: "Leisure", list: "spendingTypes" }).join(" ");
+    expect(into).toContain("will carry the name Leisure and count there.");
     expect(into).toContain("will hold money for Leisure");
     const water = kindImpact("Water", { live: ledger, binned, budgets, settings }, "2026-12-17");
     expect(removeWords("bills", water, null)).toContain("Its stop goes with it.");
@@ -295,5 +301,162 @@ describe("moving a kind to another list", () => {
     const sideways = checkMoveTo(lists, "bills", "subscriptions", "Internet");
     if (!sideways.ok) throw new Error("expected a move");
     expect(moveWords(sideways, water, 2).join(" ")).toContain("share one budget line");
+  });
+});
+
+describe("moving a kind of spending's entries into another", () => {
+  const fun = kindImpact("Fun", { live: ledger, binned, budgets, settings }, "2026-12-17");
+
+  it("kept: only the entries move, the kind stays with its limit and what holds money for it", () => {
+    const moved = renameItem(ledger, "Fun", "Leisure");
+    expect(moved.filter((t) => t.item === "Leisure")).toHaveLength(3);
+    // Still Spending: no budget line and no month total moves.
+    expect(moved.filter((t) => t.item === "Leisure").every((t) => t.category === "Spending")).toBe(true);
+    expect(monthTotals(moved, 2026, 11)).toEqual(monthTotals(ledger, 2026, 11));
+    const words = moveEntriesWords(fun, { name: "Leisure", list: "spendingTypes" }, true, "spendingTypes").join(" ");
+    expect(words).toContain("Its 4 entries, the ones in the bin too, will carry the name Leisure and count there.");
+    expect(words).toContain("Fun stays on Spending types with no entries");
+    expect(words).toContain("Its limit on Budget stays with Fun.");
+    expect(words).toContain("keep holding money for Fun");
+  });
+
+  it("taken off: a merge, and the limit and plans follow the entries", () => {
+    const words = moveEntriesWords(fun, { name: "Leisure", list: "spendingTypes" }, false, "spendingTypes").join(" ");
+    expect(words).toContain("Fun comes off Spending types");
+    expect(words).toContain("joins Leisure's");
+    expect(words).toContain("will hold money for Leisure");
+  });
+});
+
+
+describe("moving a kind's entries into a kind on another list", () => {
+  it("offers its own list first, then the other spending lists, never a worked-out kind; income only to income", () => {
+    const into = entryTargets(lists, "subscriptions", "Music app");
+    expect(into[0]).toEqual({ name: "Internet", list: "bills" });
+    expect(into.map((t) => t.list)).toEqual(["bills", "bills", "spendingTypes", "spendingTypes", "spendingTypes", "spendingTypes"]);
+    expect(into.some((t) => t.name === "Money Send")).toBe(false);
+    expect(entryTargets(lists, "spendingTypes", "Fun")[0]?.list).toBe("spendingTypes");
+    expect(entryTargets(lists, "revenueCategories", "Allowance")).toEqual([{ name: "Sideline", list: "revenueCategories" }]);
+  });
+
+  it("refiles only payments, and only when the lists differ", () => {
+    expect(entriesCategory("spendingTypes", "spendingTypes")).toBeNull();
+    expect(entriesCategory("revenueCategories", "revenueCategories")).toBeNull();
+    expect(entriesCategory("bills", "spendingTypes")).toBe("Spending");
+    expect(entriesCategory("spendingTypes", "subscriptions")).toBe("Subscriptions");
+    const moved = moveEntriesRows(ledger, "Gym", "Internet", "Bills");
+    const gym = moved.filter((t, i) => t !== ledger[i]);
+    expect(gym).toHaveLength(3);
+    expect(gym.every((t) => t.item === "Internet")).toBe(true);
+    // The payment is refiled; the row with no category and the income keep theirs.
+    expect(gym.map((t) => t.category)).toEqual(["Bills", "", "Revenue"]);
+  });
+
+  it("changes no month total, only which line it counts on", () => {
+    const moved = moveEntriesRows(ledger, "Internet", "Food", "Spending");
+    const before = monthTotals(ledger, 2026, 11);
+    const after = monthTotals(moved, 2026, 11);
+    expect(after.total).toBe(before.total);
+    expect(after.bills).toBe(before.bills - 99_900);
+  });
+
+  it("limits: kept stays, into a spending type follows, into a bill comes off", () => {
+    expect(limitsAfterEntries(budgets, "Fun", "Leisure", "spendingTypes", true).years).toEqual([]);
+    const follow = limitsAfterEntries(budgets, "Fun", "Leisure", "spendingTypes", false);
+    expect(follow.budgets["2026"]?.categories).toHaveProperty("Leisure");
+    expect(follow.budgets["2026"]?.categories).not.toHaveProperty("Fun");
+    const off = limitsAfterEntries(budgets, "Fun", "Internet", "bills", false);
+    expect(off.budgets["2026"]?.categories).not.toHaveProperty("Fun");
+    expect(off.budgets["2026"]?.categories).not.toHaveProperty("Internet");
+  });
+
+  it("says where they count now", () => {
+    const internet = kindImpact("Internet", { live: ledger, binned, budgets, settings }, "2026-12-17");
+    const words = moveEntriesWords(internet, { name: "Food", list: "spendingTypes" }, true, "bills").join(" ");
+    expect(words).toContain("everyday spending under Food");
+    expect(words).toContain("no longer expected each month");
+  });
+});
+
+describe("undoing the last change", () => {
+  const all = { ...lists, plans, allocations };
+
+  it("puts back a merge across lists exactly, plans, allocations and limits too", () => {
+    const after = limitsAfterEntries(budgets, "Fun", "Internet", "bills", false);
+    const patch = removeFromList(lists, "spendingTypes", "Fun");
+    const undo = undoRecord({
+      what: "Moved Fun's entries into Internet",
+      at: "2026-12-17T10:00:00Z",
+      change: { kind: "name", from: "Fun", to: "Internet", plansFollow: true, toCategory: "Bills" },
+      rows: [...ledger, ...binned],
+      settings: all,
+      listsPatch: patch,
+      budgets,
+      budgetsAfter: after.budgets,
+    });
+    expect(undo.rows).toHaveLength(4);
+    expect(undo.plans.map((p) => p.id)).toEqual(["p1", "p2"]);
+    expect(undo.allocations.map((a) => a.id)).toEqual(["a1"]);
+
+    const moved = moveEntriesRows(ledger, "Fun", "Internet", "Bills");
+    const back = undoRows(moved, undo);
+    expect(back.restored).toBe(3);
+    expect(back.skipped).toBe(0);
+    expect(back.rows).toEqual(ledger);
+
+    const nowSettings = { ...all, ...patch, plans: plans.map((p) => ({ ...p, item: "Internet" })), allocations: allocations.map((a) => ({ ...a, kind: "Internet" })) };
+    expect(canUndo(undo, nowSettings).ok).toBe(true);
+    const restored = undoSettings(nowSettings, undo);
+    expect(restored.spendingTypes).toEqual(lists.spendingTypes);
+    expect(restored.plans?.map((p) => p.item)).toEqual(["Fun", "Fun"]);
+    expect(restored.allocations?.[0]?.kind).toBe("Fun");
+
+    const limitsBack = undoBudgets(after.budgets, undo);
+    expect(limitsBack.kept).toEqual([]);
+    expect(limitsBack.budgets).toEqual(budgets);
+    expect(undoWords(undo).join(" ")).toContain("No amount or date changes.");
+  });
+
+  it("skips a row edited since, and keeps a limit set since", () => {
+    const after = renameLimitKind(budgets, "Fun", "Leisure");
+    const undo = undoRecord({
+      what: "Merged Fun into Leisure",
+      at: "2026-12-17T10:00:00Z",
+      change: { kind: "name", from: "Fun", to: "Leisure", plansFollow: true },
+      rows: ledger,
+      settings: all,
+      listsPatch: removeFromList(lists, "spendingTypes", "Fun"),
+      budgets,
+      budgetsAfter: after.budgets,
+    });
+    const moved = renameItem(ledger, "Fun", "Leisure");
+    const edited = moved.map((t) => (t.id === ledger[0]?.id ? { ...t, item: "Food" } : t));
+    const back = undoRows(edited, undo);
+    expect(back.restored).toBe(2);
+    expect(back.skipped).toBe(1);
+    expect(back.rows.find((t) => t.id === ledger[0]?.id)?.item).toBe("Food");
+
+    const changed: Budgets = { ...after.budgets, "2027": { ...after.budgets["2027"]!, categories: { Leisure: limit([2]) } } };
+    const limitsBack = undoBudgets(changed, undo);
+    expect(limitsBack.kept).toEqual(["2027"]);
+    expect(limitsBack.years).toEqual(["2026"]);
+    expect(limitsBack.budgets["2027"]?.categories).toEqual({ Leisure: limit([2]) });
+  });
+
+  it("refuses as a whole when the lists changed since", () => {
+    const undo = undoRecord({
+      what: "Renamed Gym",
+      at: "2026-12-17T10:00:00Z",
+      change: { kind: "name", from: "Gym", to: "Fitness", plansFollow: true },
+      rows: ledger,
+      settings: all,
+      listsPatch: renameInLists(lists, "spendingTypes", "Gym", "Fitness"),
+      budgets,
+      budgetsAfter: renameLimitKind(budgets, "Gym", "Fitness").budgets,
+    });
+    const since = { ...all, ...renameInLists(lists, "spendingTypes", "Gym", "Fitness"), bills: ["Internet"] };
+    const check = canUndo(undo, since);
+    expect(check.ok).toBe(false);
+    if (!check.ok) expect(check.reason).toContain("Nothing was changed.");
   });
 });

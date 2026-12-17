@@ -14,6 +14,7 @@
  * change, so no balance and no total moves.
  */
 
+import { dropLimitKind, renameLimitKind } from "./budgetView";
 import { covers, lineName, type AllocationLine } from "./monthAllocation";
 import type { Plan } from "./planner";
 import type { AppSettings } from "./settings";
@@ -535,22 +536,17 @@ export function removeTargets(lists: Lists, list: KindList, name: string): strin
 }
 
 /** What removing does, for the choice in the dialog. `into` is the kind its entries move to, or null to leave them. */
-export function removeWords(list: KindList, impact: KindImpact, into: string | null): string[] {
+export function removeWords(list: KindList, impact: KindImpact, into: EntryTarget | null): string[] {
+  if (into) {
+    const lines = moveEntriesWords(impact, into, false, list);
+    if (isRecurringList(list) && impact.stopped) lines.splice(lines.length - 1, 0, "Its stop goes with it.");
+    return lines;
+  }
   const lines: string[] = [`It comes off ${LIST_TITLE[list]}, and new entries cannot pick it.`];
   const any = impact.entries + impact.binned;
-  if (into) {
-    lines.push(
-      any > 0
-        ? `Its ${entriesWord(any)} will carry the name ${into}, and count there.`
-        : `Nothing to move: no entry uses it.`,
-    );
-    if (impact.limitMonths > 0) lines.push(`Its limit on Budget joins ${into}'s, where ${into} has none.`);
-    if (impact.usedBy.length > 0) lines.push(`${listWords(impact.usedBy).replace(/^t/, "T")} will hold money for ${into}.`);
-  } else {
-    if (any > 0) lines.push(`Its ${entriesWord(any)} keep the name and still count in every total. They show under Kinds on no list until you move them.`);
-    if (impact.limitMonths > 0) lines.push("Its limit on Budget stays, and still counts those entries. Remove it on Budget if it is not needed.");
-    if (impact.usedBy.length > 0) lines.push(`${listWords(impact.usedBy).replace(/^t/, "T")} ${impact.usedBy.length === 1 ? "keeps" : "keep"} holding money. Remove ${impact.usedBy.length === 1 ? "it" : "them"} on Budget or the Planner if not needed.`);
-  }
+  if (any > 0) lines.push(`Its ${entriesWord(any)} keep the name and still count in every total. They show under Kinds on no list until you move them.`);
+  if (impact.limitMonths > 0) lines.push("Its limit on Budget stays, and still counts those entries. Remove it on Budget if it is not needed.");
+  if (impact.usedBy.length > 0) lines.push(`${listWords(impact.usedBy).replace(/^t/, "T")} ${impact.usedBy.length === 1 ? "keeps" : "keep"} holding money. Remove ${impact.usedBy.length === 1 ? "it" : "them"} on Budget or the Planner if not needed.`);
   if (isRecurringList(list)) {
     lines.push(impact.stopped ? "Its stop goes with it." : "It is no longer expected, so safe to spend stops holding money back for it. To keep it listed but not expected, press Stop instead.");
   }
@@ -564,4 +560,107 @@ export function removeFromList(lists: Lists, list: KindList, name: string): Part
   const stopped = lists.stopped.filter((s) => key(s.name) !== k);
   if (list === "spendingTypes") return { spendingTypes: lists.spendingTypes.filter((t) => key(t.name) !== k), stopped };
   return { [list]: lists[list].filter((n) => key(n) !== k), stopped } as Partial<AppSettings>;
+}
+
+/*
+ * Moving a kind's entries into another kind. The owner, 17 December 2026:
+ * "so fix the move under spending", then, on a stopped subscription of
+ * odd online payments: "what if like I can connect it to spending like
+ * other spending ... I can link it properly and it will update all". The
+ * entries take the other kind's name and, when it is on another list, that
+ * list's category, so every screen counts them where they now belong. A
+ * kind of income moves into another kind of income only. Kept, the old
+ * kind stays on its list, empty, with its limits, allocations and plans;
+ * taken off, it is a merge and those follow the entries.
+ */
+
+/** Entries of `from` moved into `to`, a kind on `toList`; the old kind kept or taken off. */
+export interface EntriesMove {
+  readonly from: string;
+  readonly to: string;
+  readonly fromList: KindList;
+  readonly toList: KindList;
+  readonly keep: boolean;
+}
+
+/** A kind entries can move into, and the list it is on. */
+export interface EntryTarget {
+  readonly name: string;
+  readonly list: KindList;
+}
+
+/** Where `name`'s entries can go: its own list first, then the other spending lists. Income stays income. */
+export function entryTargets(lists: Lists, list: KindList, name: string): EntryTarget[] {
+  const k = key(name);
+  const order: KindList[] = list === "revenueCategories" ? ["revenueCategories"] : [list, ...MOVE_LISTS.filter((l) => l !== list)];
+  return order.flatMap((l) => namesOn(lists, l).filter((n) => key(n) !== k && !DERIVED.has(key(n))).map((n) => ({ name: n, list: l })));
+}
+
+/** The category entries take, moving from `from` into a kind on `to`: none when it stays on the same list or is income. */
+export function entriesCategory(from: KindList, to: KindList): MoveCategory | null {
+  if (from === to || from === "revenueCategories" || to === "revenueCategories") return null;
+  return LIST_CATEGORY[to];
+}
+
+/** Whether a row is a payment whose category follows its kind (`filedAs`, any of the three). */
+const followsKind = (t: Transaction): boolean =>
+  (t.type === "Spending" || (t.type === "Debt" && t.debtEffect === "writeoff")) && (t.category === "Bills" || t.category === "Subscriptions" || t.category === "Spending");
+
+/**
+ * Every row of `from`, live or binned, renamed `to`, and filed under
+ * `category` when given. A row with no category, or one that is not a
+ * payment (income under the same name, say), keeps its category.
+ */
+export function moveEntriesRows<T extends Transaction>(rows: readonly T[], from: string, to: string, category: MoveCategory | null): T[] {
+  const k = key(from);
+  const now = to.trim();
+  if (!now) return [...rows];
+  return rows.map((t) => {
+    if (key(t.item) !== k) return t;
+    const cat = category && followsKind(t) ? category : t.category;
+    return t.item === now && cat === t.category ? t : { ...t, item: now, category: cat };
+  });
+}
+
+/**
+ * The limits once entries move. Kept, nothing moves: the kind stays with
+ * its limits. Taken off: into a kind of spending they follow, as a rename;
+ * into a bill or subscription they come off, since a limit on a bill reads
+ * nothing (`dropLimitKind`).
+ */
+export function limitsAfterEntries(budgets: Budgets, from: string, to: string, toList: KindList, keep: boolean): { readonly budgets: Budgets; readonly years: readonly string[] } {
+  if (keep) return { budgets, years: [] };
+  return isRecurringList(toList) ? dropLimitKind(budgets, from) : renameLimitKind(budgets, from, to);
+}
+
+export function moveEntriesWords(impact: KindImpact, into: EntryTarget, keep: boolean, fromList: KindList): string[] {
+  const any = impact.entries + impact.binned;
+  const there = into.name;
+  const cat = entriesCategory(fromList, into.list);
+  const lines: string[] = [
+    any > 0
+      ? `Its ${entriesWord(any)}${impact.binned > 0 ? ", the ones in the bin too," : ""} will carry the name ${there} and count there.`
+      : "No entry uses it, so there is nothing to move.",
+  ];
+  if (any > 0 && cat) {
+    if (isRecurringList(into.list) && !isRecurringList(fromList)) lines.push(`They become payments of ${there} on ${LIST_TITLE[into.list]}: counted on the bills budget line, not everyday spending. ${there}'s next one is expected a month after its latest payment, which may now be one of these.`);
+    else if (!isRecurringList(into.list)) lines.push(`They become everyday spending under ${there}: off the bills budget line, so no longer expected each month.`);
+    else lines.push(`They count under ${LIST_TITLE[into.list]}. Bills and subscriptions share one budget line, so no budget moves. ${there}'s next one is expected a month after its latest payment, which may now be one of these.`);
+  } else if (any > 0 && fromList === into.list && fromList !== "revenueCategories" && isRecurringList(fromList)) {
+    lines.push(`${there}'s next one is expected a month after its latest payment, which may now be one of these.`);
+  }
+  const usedBy = listWords(impact.usedBy).replace(/^t/, "T");
+  if (keep) {
+    lines.push(`${impact.name} stays on ${LIST_TITLE[fromList]} with no entries, ready for new ones.`);
+    if (impact.limitMonths > 0) lines.push(`Its limit on Budget stays with ${impact.name}.`);
+    if (impact.usedBy.length > 0) lines.push(`${usedBy} ${impact.usedBy.length === 1 ? "keeps" : "keep"} holding money for ${impact.name}.`);
+  } else {
+    lines.push(`${impact.name} comes off ${LIST_TITLE[fromList]}, and new entries cannot pick it.`);
+    if (impact.limitMonths > 0) {
+      lines.push(isRecurringList(into.list) ? `Its limit on Budget comes off: ${there} is budgeted on the bills line.` : `Its limit on Budget joins ${there}'s, where ${there} has none.`);
+    }
+    if (impact.usedBy.length > 0) lines.push(`${usedBy} will hold money for ${there}.`);
+  }
+  lines.push(cat ? "Amounts and dates do not change, so no balance or month total moves." : "No amount or date changes, so no balance, budget line or month total moves: only which kind counts them.");
+  return lines;
 }

@@ -1265,6 +1265,26 @@ export function chartReading(chart: Chart): string {
 }
 
 /**
+ * What the model is told when a chart sits above its answer.
+ *
+ * The owner, 17 December 2026, on a chart of the month's spending with an
+ * answer under it that said the chart's headline again and listed its twelve
+ * rows: "they have the same result but look its not the same and it didnt
+ * explain the chart". The rows are on screen, so the words explain them:
+ * what is counted, what stands out and why, and what it means now.
+ */
+export function chartNote(count: number): string {
+  const it = count === 1 ? "this chart" : "these charts";
+  const its = count === 1 ? "Its" : "Their";
+  return [
+    `The app drew ${it} just above your answer, from the ledger. ${its} figures are correct and are exactly what the owner is looking at.`,
+    `The owner can already see every row, so never list the rows again and never repeat the headline sentence written under ${count === 1 ? "it" : "them"}: explain ${count === 1 ? "it" : "them"} instead, in two to four sentences.`,
+    "Say what it counts (which entries are in it, and what is not: transfers between their own accounts, borrowing, money held for someone else), what stands out and why (how many entries make up the largest rows, and whether each is a bill, a subscription, a debt payment or everyday spending, going by Their settings), and what it means for them now, against the budget or what is left this month when those figures are given.",
+    "Use the chart's own names and figures, quote a figure only to make a point the chart does not already show, never describe a different chart, and never say a chart cannot be drawn.",
+  ].join(" ");
+}
+
+/**
  * The charts drawn for a question, as figures the model must answer with.
  *
  * "your description and the chart doesnt match fix the chart" (5 September
@@ -1275,7 +1295,7 @@ export function chartReading(chart: Chart): string {
 export function chartsWorked(charts: readonly Chart[], inWordsOf: (c: Chart) => string): string {
   if (charts.length === 0) return "";
   return [
-    `The app drew ${charts.length === 1 ? "this chart" : "these charts"} just above your answer, from the ledger. ${charts.length === 1 ? "Its" : "Their"} figures are correct and are what the owner is looking at: answer with them, refer to the chart where it helps, never describe a different chart, and never say a chart cannot be drawn.`,
+    chartNote(charts.length),
     ...charts.map((c) => `${c.title}: ${inWordsOf(c)} ${chartReading(c)}${c.scope ? ` ${c.scope}` : ""}`.trim()),
   ].join("\n");
 }

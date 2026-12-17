@@ -200,6 +200,8 @@ const MONTHS = [
 
 /** More than this in a 280px column is a list, not a chart. */
 const MOST_ROWS = 8;
+/** Bars in a split: every row up to this many, the rest folded into one "Other" bar. */
+const BAR_ROWS = 12;
 
 const monthOf = (date: IsoDate): string => date.slice(0, 7);
 
@@ -1947,6 +1949,24 @@ export function buildChart(
   let kept: [string, { value: number; count: number }][] =
     overTime(by) ? all : all.slice(0, most);
   let folded = 0;
+  /*
+   * Bars show every row up to twelve, and past that the smallest share one
+   * "Other" bar, so the bars add up to the total in the title and in the
+   * words beside them. Eight bars with "4 smaller left off" sat over an
+   * answer listing all twelve, and the two read as different results (owner,
+   * 17 December 2026: "they have the same result but look its not the same").
+   */
+  if (kind !== "pie" && !overTime(by) && most === MOST_ROWS) {
+    if (all.length <= BAR_ROWS) kept = all;
+    else {
+      const rest = all.slice(BAR_ROWS - 1);
+      kept = [
+        ...all.slice(0, BAR_ROWS - 1),
+        [`Other (${rest.length})`, { value: rest.reduce((s, [, g]) => s + g.value, 0), count: rest.reduce((s, [, g]) => s + g.count, 0) }],
+      ];
+      folded = rest.length;
+    }
+  }
   if (kind === "pie" && all.length > PIE_SLICES) {
     /*
      * Over time, the largest periods keep their slices, in date order, and the

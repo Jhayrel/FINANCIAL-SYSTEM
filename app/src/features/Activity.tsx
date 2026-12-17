@@ -15,6 +15,7 @@ import { FilterChip } from "../components/FilterChip";
 import { LoadingRows } from "../components/LoadingScreen";
 import { ACTIVITY_PAGE, activityStore } from "../data/activityStore";
 import { saveFile } from "../data/download";
+import { trailSavedNote } from "../domain/savedNote";
 import type { ActivityEvent, Actor } from "../domain/activity";
 import { factChanges, readRow } from "../domain/activityRead";
 import { eventDetails, trailFilename, trailSummary } from "../domain/activityExport";
@@ -118,6 +119,9 @@ function iconFor(action: string): IconName {
   if (action === "transaction.purge") return "bin";
   if (action.startsWith("ai.")) return "ai";
   if (action.startsWith("plan.")) return "planner";
+  if (action.startsWith("allocation.") || action === "budget.update") return "budget";
+  // A copy saved, sent or brought back: a document, not a setting.
+  if (action.startsWith("data.") || action === "backup.restore") return "statements";
   return "settings";
 }
 
@@ -284,6 +288,8 @@ export function Activity({
       restored: count((e) => e.action === "transaction.restore"),
       settings: count((e) => e.action.startsWith("settings.")),
       budget: count((e) => e.action === "budget.update" || e.action.startsWith("allocation.")),
+      planner: count((e) => e.action.startsWith("plan.")),
+      data: count((e) => e.action.startsWith("data.") || e.action === "backup.restore" || e.action === "transaction.purge"),
       assistant: count((e) => e.actor === "ai"),
       days: new Set(list.map((e) => dayOf(e.at))).size,
       since: list[list.length - 1]?.at,
@@ -314,7 +320,7 @@ export function Activity({
         .filter(Boolean)
         .join(", ");
       const bytes = await activityPdf({ events: chosen, showing, issuedTo: ownerName, issuedAt: new Date() });
-      saveFile(trailFilename(trailSummary(chosen)), bytes as BlobPart, "application/pdf");
+      saveFile(trailFilename(trailSummary(chosen)), bytes as BlobPart, "application/pdf", trailSavedNote(chosen.length, showing));
     } catch (e) {
       setPdfFailed(`The PDF could not be made (${(e as Error).message || "no reason given"}). Reload the page and try again; nothing in the trail is affected.`);
     } finally {
@@ -516,7 +522,9 @@ export function Activity({
                   // One row, because it is one filter: two rows lit up together.
                   ["binned", "Binned or restored", summary.binned + summary.restored, "bin"],
                   ["budget", "Budget changed", summary.budget, "budget"],
+                  ["planner", "Planner", summary.planner, "planner"],
                   ["settings", "Settings changed", summary.settings, "settings"],
+                  ["data", "Saved, backed up or restored", summary.data, "statements"],
                 ] as const
               ).map(([id, label, n, icon]) => (
                 <li key={label}>

@@ -25,7 +25,7 @@
  * portal puts the dialog where it belongs however it was placed.
  */
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { Button } from "./primitives";
@@ -37,6 +37,12 @@ export interface ConfirmRequest {
   readonly confirmLabel?: string;
   readonly cancelLabel?: string;
   readonly tone?: "normal" | "danger";
+  /**
+   * A word the owner types before the confirm button works, for a change
+   * that cannot be reversed by doing the opposite (Settings, Categories:
+   * moving one kind's entries into another). Any case, spaces trimmed.
+   */
+  readonly typeToConfirm?: string | undefined;
 }
 
 interface Pending extends ConfirmRequest {
@@ -79,6 +85,11 @@ function ConfirmDialog({
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const confirmButton = useRef<HTMLDivElement>(null);
+  const typed = useRef<HTMLInputElement>(null);
+  const typedId = useId();
+  const [word, setWord] = useState("");
+  const must = request.typeToConfirm?.trim();
+  const ready = !must || word.trim().toLowerCase() === must.toLowerCase();
 
   // Escape always cancels. Tab is kept inside the panel so a keyboard user
   // cannot end up operating the page behind the dialog.
@@ -110,7 +121,8 @@ function ConfirmDialog({
     };
 
     document.addEventListener("keydown", onKey);
-    confirmButton.current?.querySelector("button")?.focus();
+    if (typed.current) typed.current.focus();
+    else confirmButton.current?.querySelector("button")?.focus();
     return () => {
       document.removeEventListener("keydown", onKey);
       // Style guide §3.11: focus goes back to whatever opened the dialog.
@@ -142,11 +154,36 @@ function ConfirmDialog({
           </div>
         )}
 
+        {must && (
+          <div className="fms-dialog-type">
+            <label htmlFor={typedId} className="t-label">
+              Type <strong>{must}</strong> to go ahead
+            </label>
+            <input
+              id={typedId}
+              ref={typed}
+              className="fms-input t-body"
+              value={word}
+              autoComplete="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              onChange={(e) => setWord(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && ready) {
+                  e.preventDefault();
+                  onSettle(true);
+                }
+              }}
+            />
+          </div>
+        )}
+
         <div className="fms-dialog-actions">
           <Button onClick={() => onSettle(false)}>{request.cancelLabel ?? "Cancel"}</Button>
           <span ref={confirmButton} className="fms-dialog-confirm">
             <Button
               variant={request.tone === "danger" ? "danger" : "primary"}
+              disabled={!ready}
               onClick={() => onSettle(true)}
             >
               {request.confirmLabel ?? "OK"}

@@ -95,7 +95,9 @@ import { activityStore } from "../data/activityStore";
 import { correctionsFrom, type AiEvent } from "../domain/aiLog";
 import type { ChatMessage } from "../domain/chat";
 import { setPreference as setThemePreference } from "../theme";
-import { checkAdd, checkMoveTo, checkRename, entriesWord, impactLines, kindImpact, KIND_LIST_WORD, LIST_CATEGORY, LIST_TITLE, moveTargets as kindMoveTargets, moveToLists, moveWords, namesOn, removeFromList, removeTargets, removeWords, renameInLists, rowsBetween, rowsNamed, unlistedKinds, type AddCheck, type KindImpact, type KindList, type MoveCategory, type MoveList, type MoveToCheck, type RenameCheck, type Unlisted } from "../domain/kindRename";
+import { canUndo, loadUndo, saveUndo, undoRecord, undoWords, type KindChange, type KindUndo, type UndoResult } from "../domain/kindUndo";
+import { dropLimitKind, renameLimitKind } from "../domain/budgetView";
+import { checkAdd, checkMoveTo, checkRename, entriesWord, impactLines, isRecurringList, kindImpact, KIND_LIST_WORD, moveEntriesWords, entryTargets as kindEntryTargets, entriesCategory, limitsAfterEntries, type EntryTarget, type EntriesMove, LIST_CATEGORY, LIST_TITLE, moveTargets as kindMoveTargets, moveToLists, moveWords, namesOn, removeFromList, removeWords, renameInLists, rowsBetween, rowsNamed, unlistedKinds, type AddCheck, type KindImpact, type KindList, type MoveCategory, type MoveList, type MoveToCheck, type RenameCheck, type Unlisted } from "../domain/kindRename";
 import type { Budgets, ReferenceLists, SpendingType, Transaction } from "../domain/types";
 import { billStatuses, STOPPED_AFTER_DAYS, type BillStatus } from "../domain/bills";
 import { behalfFor } from "../domain/behalfFor";
@@ -137,6 +139,8 @@ export function Settings({
   onRenameAccount,
   onRenameItem,
   onMoveKind,
+  onMoveEntries,
+  onUndoKind,
   onExport,
   onBackup,
   onSaveBackup,
@@ -168,6 +172,10 @@ export function Settings({
   onRenameItem: (from: string, to: string) => void;
   /** A kind moved between Bills, Subscriptions and Spending types: its rows follow (App's `handleMoveKind`). */
   onMoveKind?: ((name: string, from: MoveCategory, to: MoveCategory) => void) | undefined;
+  /** A kind's entries moved into another kind, on any list (App's `handleMoveEntries`). */
+  onMoveEntries?: ((move: EntriesMove) => void) | undefined;
+  /** The last category change put back (App's `handleUndoKind`). */
+  onUndoKind?: ((undo: KindUndo) => UndoResult) | undefined;
   onExport: () => void;
   onBackup: () => Promise<BackupOutcome>;
   onSaveBackup: (file: BackupFile) => void;
@@ -308,6 +316,8 @@ export function Settings({
             patch={patch}
             onRenameItem={onRenameItem}
             onMoveKind={onMoveKind}
+            onMoveEntries={onMoveEntries}
+            onUndoKind={onUndoKind}
           />
         )}
 
@@ -2055,6 +2065,8 @@ function CategoriesSection({
   patch,
   onRenameItem,
   onMoveKind,
+  onMoveEntries,
+  onUndoKind,
 }: {
   settings: AppSettings;
   asOf?: string | undefined;
@@ -2064,6 +2076,8 @@ function CategoriesSection({
   patch: (part: Partial<AppSettings>) => void;
   onRenameItem: (from: string, to: string) => void;
   onMoveKind?: ((name: string, from: MoveCategory, to: MoveCategory) => void) | undefined;
+  onMoveEntries?: ((move: EntriesMove) => void) | undefined;
+  onUndoKind?: ((undo: KindUndo) => UndoResult) | undefined;
 }) {
   /*
    * Every list renames the same way, and a rename reaches every row that
@@ -2077,12 +2091,33 @@ function CategoriesSection({
     [settings.accounts, settings.credits],
   );
   const everyRow = useMemo(() => [...transactions, ...deleted], [transactions, deleted]);
+  /*
+   * Undo for the last change (`domain/kindUndo.ts`). The owner, 17 December
+   * 2026: "if I click it like I cannot turn it back?". Every change below is
+   * remembered exactly, before it is applied, and kept on this device until
+   * the next one.
+   */
+  const [undo, setUndo] = useState<KindUndo | null>(() => loadUndo());
+  const [undoNote, setUndoNote] = useState<string | null>(null);
+  const remember = (what: string, change: KindChange, listsPatch: Partial<AppSettings>, budgetsAfter: Budgets = budgets): void => {
+    const u = undoRecord({ what, at: new Date().toISOString(), change, rows: everyRow, settings, listsPatch, budgets, budgetsAfter });
+    saveUndo(u);
+    setUndo(u);
+    setUndoNote(null);
+  };
+  /** Rows renamed and the lists changed, remembered first: a rename, a merge, or entries moved and the kind taken off. */
+  const renameNow = (list: KindList, from: string, to: string, what: string): void => {
+    const listsPatch = renameInLists(settings, list, from, to);
+    remember(what, { kind: "name", from, to, plansFollow: true }, listsPatch, renameLimitKind(budgets, from, to).budgets);
+    onRenameItem(from, to);
+    patch(listsPatch);
+  };
   const tools = (list: KindList): RenameTools => ({
     check: (from, to) => checkRename(settings, list, from, to, others),
     rows: (name) => rowsNamed(everyRow, name),
     apply: (from, to) => {
-      onRenameItem(from, to);
-      patch(renameInLists(settings, list, from, to));
+      const merge = checkRename(settings, list, from, to, others);
+      renameNow(list, from, to, merge.ok && merge.merge ? `Merged "${from}" into "${to}"` : `Renamed "${from}" to "${to}"`);
     },
   });
   const unlisted = useMemo(() => unlistedKinds(transactions, settings), [transactions, settings]);
@@ -2136,31 +2171,98 @@ function CategoriesSection({
     rename: tools(list),
     impact: (name) => kindImpact(name, { live: transactions, binned: deleted, budgets, settings }, asOf ?? today()),
     add: (name) => checkAdd(settings, list, name, others, everyRow),
-    removeTargets: (name) => removeTargets(settings, list, name),
+    entryTargets: (name) => kindEntryTargets(settings, list, name),
     remove: (name, into) => {
-      if (into) {
-        // A merge, as a rename onto a name already there: rows, limits, plans, allocations and learning follow.
-        onRenameItem(name, into);
-        patch(renameInLists(settings, list, name, into));
-      } else patch(removeFromList(settings, list, name));
+      // Into another kind: a merge, so rows, limits, plans, allocations and learning follow.
+      if (into) entriesNow(list, name, into, false, `Removed "${name}" and moved its entries into "${into.name}"`);
+      else {
+        const listsPatch = removeFromList(settings, list, name);
+        remember(`Removed "${name}" from ${LIST_TITLE[list]}`, { kind: "lists" }, listsPatch);
+        patch(listsPatch);
+      }
     },
     // A Move on the bills and subscriptions only: a kind of spending comes in through Add on Bills (`checkAdd`).
-    moveTargets: onMoveKind && (list === "bills" || list === "subscriptions") ? kindMoveTargets(list) : [],
+    // Bills and subscriptions move to each other only: a bill no longer paid is stopped, never made everyday spending.
+    moveTargets: onMoveKind && isRecurringList(list) ? kindMoveTargets(list).filter(isRecurringList) : [],
     moveHere: (name, from) => {
       if (!onMoveKind || list === "revenueCategories") return;
-      onMoveKind(name, LIST_CATEGORY[from], LIST_CATEGORY[list]);
-      patch(moveToLists(settings, from, list, name));
+      moveNow(name, from, list);
     },
     moveHereCheck: (name, from) => (list === "revenueCategories" || !onMoveKind ? { ok: false, reason: "Income has one list." } : checkMoveTo(settings, from, list, name)),
     moveHereRows: (name, from) => rowsBetween(everyRow, name, LIST_CATEGORY[from]),
+    // Any kind can move its entries: kept, only the rows; taken off, a merge.
+    moveEntries: onMoveEntries ? (name, into, keep) => entriesNow(list, name, into, keep, keep ? `Moved the entries of "${name}" into "${into.name}"` : `Moved the entries of "${name}" into "${into.name}" and took "${name}" off`) : undefined,
     moveCheck: (name, to) => (list === "revenueCategories" ? { ok: false, reason: "Income has one list, so it stays here." } : checkMoveTo(settings, list, to, name)),
     moveRows: (name) => (list === "revenueCategories" ? 0 : rowsBetween(everyRow, name, LIST_CATEGORY[list])),
     move: (name, to) => {
       if (list === "revenueCategories") return;
-      onMoveKind?.(name, LIST_CATEGORY[list], LIST_CATEGORY[to]);
-      patch(moveToLists(settings, list, to, name));
+      moveNow(name, list, to);
     },
   });
+
+  /**
+   * A kind's entries moved into another kind, remembered first. Taken off
+   * on its own list: the proven rename path (a merge). Otherwise App moves
+   * the rows, with the other list's category when it is on another list
+   * (`handleMoveEntries`), and the kind comes off its list when not kept.
+   */
+  function entriesNow(list: KindList, name: string, into: EntryTarget, keep: boolean, what: string): void {
+    if (!keep && into.list === list) {
+      renameNow(list, name, into.name, what);
+      return;
+    }
+    const toCategory = entriesCategory(list, into.list);
+    const listsPatch = keep ? {} : removeFromList(settings, list, name);
+    remember(what, { kind: "name", from: name, to: into.name, plansFollow: !keep, toCategory }, listsPatch, limitsAfterEntries(budgets, name, into.name, into.list, keep).budgets);
+    onMoveEntries?.({ from: name, to: into.name, fromList: list, toList: into.list, keep });
+    if (!keep) patch(listsPatch);
+  }
+
+  /** A kind moved between lists, its rows with it, remembered first. */
+  function moveNow(name: string, from: MoveList, to: MoveList): void {
+    const listsPatch = moveToLists(settings, from, to, name);
+    const a = LIST_CATEGORY[from];
+    const b = LIST_CATEGORY[to];
+    remember(`Moved "${name}" from ${LIST_TITLE[from]} to ${LIST_TITLE[to]}`, { kind: "category", name, from: a, to: b }, listsPatch, a === "Spending" && b !== "Spending" ? dropLimitKind(budgets, name).budgets : budgets);
+    onMoveKind?.(name, a, b);
+    patch(listsPatch);
+  }
+
+  /** Undo, asked first with what it puts back, then applied by App (`handleUndoKind`). */
+  const { confirm: confirmUndo, dialog: undoDialog } = useConfirm();
+  const runUndo = async (): Promise<void> => {
+    if (!undo || !onUndoKind) return;
+    const can = canUndo(undo, settings);
+    if (!can.ok) {
+      setUndoNote(can.reason);
+      return;
+    }
+    const ok = await confirmUndo({
+      title: `Undo: ${undo.what}?`,
+      body: (
+        <ul className="fms-kindsheet-then t-body">
+          {undoWords(undo).map((w) => (
+            <li key={w}>{w}</li>
+          ))}
+        </ul>
+      ),
+      confirmLabel: "Undo it",
+      tone: "normal",
+    });
+    if (!ok) return;
+    const result = onUndoKind(undo);
+    if (!result.ok) {
+      setUndoNote(result.reason);
+      return;
+    }
+    saveUndo(null);
+    setUndo(null);
+    setUndoNote(
+      `Undone: ${undo.what}. ${result.restored === 1 ? "1 entry" : `${result.restored.toLocaleString()} entries`} put back${
+        result.skipped > 0 ? `, ${result.skipped} left as they were because they were edited since` : ""
+      }${result.kept.length > 0 ? `. Limits in ${result.kept.join(", ")} were changed since, so they stay` : ""}.`,
+    );
+  };
 
   const stop = (name: string): void =>
     patch({ stopped: [...settings.stopped.filter((x) => !sameName(x.name, name)), { name, since: today() }] });
@@ -2168,6 +2270,43 @@ function CategoriesSection({
 
   return (
     <>
+      {undoDialog}
+      {(undo || undoNote) && (
+        <div className="fms-undo" role="status">
+          <span className="fms-undo-text">
+            {undo && <span className="t-body">Last change: {undo.what}</span>}
+            {undo && (
+              <span className="t-caption" style={{ color: "var(--ink-3)" }}>
+                {formatMedium(undo.at.slice(0, 10))}, {undo.rows.length === 1 ? "1 entry" : `${undo.rows.length.toLocaleString()} entries`} changed. Undo puts it back as it was.
+              </span>
+            )}
+            {undoNote && (
+              <span className="t-caption" style={{ color: "var(--ink-2)" }}>
+                {undoNote}
+              </span>
+            )}
+          </span>
+          <span className="fms-undo-actions">
+            {undo && onUndoKind && (
+              <Button size="sm" onClick={() => void runUndo()}>
+                Undo
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="secondary"
+              ariaLabel="Hide this"
+              onClick={() => {
+                saveUndo(null);
+                setUndo(null);
+                setUndoNote(null);
+              }}
+            >
+              {undo ? "Keep it" : "OK"}
+            </Button>
+          </span>
+        </div>
+      )}
       <StringList
         title="Bills"
         singular="Bill"
@@ -2217,7 +2356,10 @@ function CategoriesSection({
         kinds={unlisted}
         settings={settings}
         others={others}
-        onMove={onRenameItem}
+        onMove={(from, to) => {
+          remember(`Moved "${from}" into "${to}"`, { kind: "name", from, to, plansFollow: true }, {}, renameLimitKind(budgets, from, to).budgets);
+          onRenameItem(from, to);
+        }}
         onPutOnList={(u) =>
           patch(
             u.list === "spendingTypes"
@@ -2237,10 +2379,10 @@ interface KindTools {
   /** What uses the kind: entries, limits, allocations, plans, a stop. */
   readonly impact: (name: string) => KindImpact;
   readonly add: (name: string) => AddCheck;
-  /** Other names on the same list its entries can move into on removal. */
-  readonly removeTargets: (name: string) => string[];
+  /** The kinds its entries can move into: its own list first, then the other spending lists. */
+  readonly entryTargets: (name: string) => EntryTarget[];
   /** Off the list; its entries into `into`, or left under the old name when null. */
-  readonly remove: (name: string, into: string | null) => void;
+  readonly remove: (name: string, into: EntryTarget | null) => void;
   /** The lists it can move to: none for income, or with no way to move rows. */
   readonly moveTargets: readonly MoveList[];
   readonly moveCheck: (name: string, to: MoveList) => MoveToCheck;
@@ -2251,6 +2393,8 @@ interface KindTools {
   readonly moveHere: (name: string, from: MoveList) => void;
   readonly moveHereCheck: (name: string, from: MoveList) => MoveToCheck;
   readonly moveHereRows: (name: string, from: MoveList) => number;
+  /** Its entries into another kind, on any list they can belong to, the kind kept or taken off. */
+  readonly moveEntries?: ((name: string, into: EntryTarget, keep: boolean) => void) | undefined;
 }
 
 /** How a list's kinds are renamed: checked, counted and applied everywhere (`domain/kindRename.ts`). */
@@ -2317,10 +2461,13 @@ function useRename(tools: RenameTools, confirm: ReturnType<typeof useConfirm>["c
           ? `${from} comes off the list. Its budget limits, allocations and plans join ${c.to}, and ${c.to} keeps its own stop or lack of one.`
           : "Its budget limits, allocations, plans, a stop and what the assistant learned follow the new name.",
         "Amounts and dates do not change, so no balance or total moves.",
+        UNDO_LINE,
       ]
         .filter(Boolean)
         .join(" "),
       confirmLabel: c.merge ? "Merge" : "Rename",
+      // A merge mixes two kinds' entries for good: the name is typed first.
+      typeToConfirm: c.merge && n > 0 ? from : undefined,
     });
     if (!ok) return;
     tools.apply(from, c.to);
@@ -2340,13 +2487,31 @@ function useRename(tools: RenameTools, confirm: ReturnType<typeof useConfirm>["c
   return { editing, draft, error, begin, cancel, type, preview, save, keys };
 }
 
+/** Said in every dialog that changes a kind, so the way back is known before pressing. */
+const UNDO_LINE = "Changed your mind after? Undo at the top of Categories puts it back.";
+
 /** In a Remove dialog, the choice that keeps the entries under the old name. */
 const LEAVE_THEM = "Leave them as they are";
 
+/** A target's name in a picker, grouped under the list it is on. */
+const targetGroups = (targets: readonly EntryTarget[], verb: string): Record<string, string> =>
+  Object.fromEntries(targets.map((t) => [t.name, `${verb} ${LIST_TITLE[t.list]}`]));
+
+/** The plain list of facts or outcomes a dialog shows. */
+function Lines({ lines, tone }: { lines: readonly string[]; tone: "facts" | "then" }) {
+  return (
+    <ul className={tone === "facts" ? "fms-kindsheet-facts t-body" : "fms-kindsheet-then t-caption"}>
+      {lines.map((l) => (
+        <li key={l}>{l}</li>
+      ))}
+    </ul>
+  );
+}
+
 /**
- * The body of the Remove dialog: what uses the kind, where its entries go,
- * and what that choice does, said again as it changes. The pick is kept in
- * `pick` so the caller reads it once the dialog closes.
+ * The body of the Remove dialog: what uses the kind, where its entries go
+ * (any kind they can belong to, grouped by list), and what that choice
+ * does, said again as it changes. The pick is kept in `pick` for the caller.
  */
 function RemoveChoice({
   facts,
@@ -2355,147 +2520,261 @@ function RemoveChoice({
   pick,
 }: {
   facts: readonly string[];
-  targets: readonly string[];
-  words: (into: string | null) => string[];
-  pick: { current: string | null };
+  targets: readonly EntryTarget[];
+  words: (into: EntryTarget | null) => string[];
+  pick: { current: EntryTarget | null };
 }) {
-  const [into, setInto] = useState<string | null>(pick.current);
+  const [into, setInto] = useState<EntryTarget | null>(pick.current);
   const choose = (v: string): void => {
-    const next = v === LEAVE_THEM ? null : v;
+    const next = targets.find((t) => t.name === v) ?? null;
     pick.current = next;
     setInto(next);
   };
   return (
     <div className="fms-kindsheet">
-      <ul className="fms-kindsheet-facts t-body">
-        {facts.map((f) => (
-          <li key={f}>{f}</li>
-        ))}
-      </ul>
+      <Lines lines={facts} tone="facts" />
       {targets.length > 0 && (
         <div className="fms-kindsheet-pick">
           <span className="t-label">Its entries</span>
           <Select
-            value={into ?? LEAVE_THEM}
-            options={[LEAVE_THEM, ...targets]}
-            groups={Object.fromEntries(targets.map((t) => [t, "Move them into"]))}
+            value={into?.name ?? LEAVE_THEM}
+            options={[LEAVE_THEM, ...targets.map((t) => t.name)]}
+            groups={targetGroups(targets, "Move them into")}
             ariaLabel="Where its entries go"
             onChange={choose}
           />
         </div>
       )}
       <p className="t-label fms-kindsheet-head">What happens</p>
-      <ul className="fms-kindsheet-then t-caption">
-        {words(into).map((w) => (
-          <li key={w}>{w}</li>
-        ))}
-      </ul>
+      <Lines lines={words(into)} tone="then" />
     </div>
   );
 }
 
-/** The body of the Move dialog: where to, and what moving there does. */
+/** What a Move moves: the kind itself to the other list, or its entries into another kind. */
+type MovePick = { mode: "list" | "entries"; to: MoveList | null; into: EntryTarget | null; keep: boolean };
+
+/**
+ * The body of the Move dialog. A bill or subscription can move itself to
+ * the other list; any kind can move its entries into another kind, on any
+ * list they can belong to, kept or taken off afterwards.
+ */
 function MoveChoice({
-  targets,
-  words,
+  name,
+  listTargets,
+  entryTargets,
+  listWords,
+  entryWords,
   pick,
 }: {
-  targets: readonly MoveList[];
-  words: (to: MoveList) => string[];
-  pick: { current: MoveList };
+  name: string;
+  listTargets: readonly MoveList[];
+  entryTargets: readonly EntryTarget[];
+  listWords: (to: MoveList) => string[];
+  entryWords: (into: EntryTarget, keep: boolean) => string[];
+  pick: MovePick;
 }) {
-  const [to, setTo] = useState<MoveList>(pick.current);
+  const [mode, setMode] = useState(pick.mode);
+  const [to, setTo] = useState(pick.to);
+  const [into, setInto] = useState(pick.into);
+  const [keep, setKeep] = useState(pick.keep);
+  const both = listTargets.length > 0 && entryTargets.length > 0;
   return (
     <div className="fms-kindsheet">
-      <div className="fms-kindsheet-pick">
-        <span className="t-label" id="fms-move-to">Move to</span>
-        <div className="fms-segmented fms-kindsheet-seg" role="radiogroup" aria-labelledby="fms-move-to">
-          {targets.map((t) => (
-            <button
-              key={t}
-              type="button"
-              role="radio"
-              aria-checked={t === to}
-              className="fms-seg t-body"
-              onClick={() => {
-                pick.current = t;
-                setTo(t);
-              }}
-            >
-              {LIST_TITLE[t]}
-            </button>
-          ))}
+      {both && (
+        <div className="fms-kindsheet-pick">
+          <span className="t-label" id="fms-move-what">What to move</span>
+          <div className="fms-segmented fms-kindsheet-seg" role="radiogroup" aria-labelledby="fms-move-what">
+            {(["list", "entries"] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                role="radio"
+                aria-checked={m === mode}
+                className="fms-seg t-body"
+                onClick={() => {
+                  pick.mode = m;
+                  setMode(m);
+                }}
+              >
+                {m === "list" ? `${name} itself` : "Its entries"}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
-      <p className="t-label fms-kindsheet-head">What happens</p>
-      <ul className="fms-kindsheet-then t-caption">
-        {words(to).map((w) => (
-          <li key={w}>{w}</li>
-        ))}
-      </ul>
+      )}
+      {mode === "list" && listTargets.length > 1 && (
+        <div className="fms-kindsheet-pick">
+          <span className="t-label" id="fms-move-to">Move to</span>
+          <div className="fms-segmented fms-kindsheet-seg" role="radiogroup" aria-labelledby="fms-move-to">
+            {listTargets.map((t) => (
+              <button
+                key={t}
+                type="button"
+                role="radio"
+                aria-checked={t === to}
+                className="fms-seg t-body"
+                onClick={() => {
+                  pick.to = t;
+                  setTo(t);
+                }}
+              >
+                {LIST_TITLE[t]}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {mode === "entries" && (
+        <>
+          <div className="fms-kindsheet-pick">
+            <span className="t-label">Move its entries into</span>
+            <Select
+              value={into?.name ?? ""}
+              placeholder="Pick a kind"
+              options={entryTargets.map((t) => t.name)}
+              groups={targetGroups(entryTargets, "On")}
+              ariaLabel={`The kind ${name}'s entries go to`}
+              onChange={(v) => {
+                const next = entryTargets.find((t) => t.name === v) ?? null;
+                pick.into = next;
+                setInto(next);
+              }}
+            />
+          </div>
+          <div className="fms-kindsheet-pick">
+            <span className="t-label" id="fms-move-after">Afterwards</span>
+            <div className="fms-segmented fms-kindsheet-seg" role="radiogroup" aria-labelledby="fms-move-after">
+              {[true, false].map((k) => (
+                <button
+                  key={String(k)}
+                  type="button"
+                  role="radio"
+                  aria-checked={k === keep}
+                  className="fms-seg t-body"
+                  onClick={() => {
+                    pick.keep = k;
+                    setKeep(k);
+                  }}
+                >
+                  {k ? `Keep ${name}` : `Take ${name} off`}
+                </button>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+      {(mode === "list" ? to !== null : into !== null) && (
+        <>
+          <p className="t-label fms-kindsheet-head">What happens</p>
+          <Lines lines={mode === "list" && to ? listWords(to) : into ? entryWords(into, keep) : []} tone="then" />
+        </>
+      )}
     </div>
   );
 }
 
 /**
  * Remove and Move for one list, each a dialog that says what uses the kind
- * and what the action does to it before anything changes.
+ * and what the action does to it before anything changes. Anything that
+ * mixes one kind's entries into another asks a second time, with the name
+ * typed: once mixed, the two look the same (owner, 17 December 2026: "can
+ * you make a really strict validation"). Undo covers it either way.
  */
 function useKindActions(k: KindTools, confirm: ReturnType<typeof useConfirm>["confirm"]) {
   const facts = (impact: KindImpact): string[] => impactLines(impact, formatMoney, formatMedium);
 
+  /** The second, typed confirm before entries are moved or left on no list. */
+  const sure = (name: string, title: string, lines: readonly string[], label: string, danger: boolean): Promise<boolean> =>
+    confirm({
+      title,
+      body: <Lines lines={[...lines, UNDO_LINE]} tone="then" />,
+      confirmLabel: label,
+      tone: danger ? "danger" : "normal",
+      typeToConfirm: name,
+    });
+
   const remove = async (name: string): Promise<void> => {
     const impact = k.impact(name);
-    const connected = impact.entries + impact.binned > 0 || impact.limitMonths > 0 || impact.usedBy.length > 0;
-    const pick = { current: null as string | null };
+    const any = impact.entries + impact.binned;
+    const connected = any > 0 || impact.limitMonths > 0 || impact.usedBy.length > 0;
+    const targets = connected ? k.entryTargets(name) : [];
+    const pick = { current: null as EntryTarget | null };
     const ok = await confirm({
       title: `Remove \u201c${name}\u201d?`,
-      body: (
-        <RemoveChoice
-          facts={facts(impact)}
-          targets={connected ? k.removeTargets(name) : []}
-          words={(into) => removeWords(k.list, impact, into)}
-          pick={pick}
-        />
-      ),
-      confirmLabel: "Remove",
-      tone: "danger",
+      body: <RemoveChoice facts={facts(impact)} targets={targets} words={(into) => removeWords(k.list, impact, into)} pick={pick} />,
+      confirmLabel: any > 0 ? "Next" : "Remove",
+      tone: any > 0 ? "normal" : "danger",
     });
-    if (ok) k.remove(name, pick.current);
+    if (!ok) return;
+    const into = pick.current;
+    if (any > 0) {
+      const again = await sure(
+        name,
+        into ? `Move ${entriesWord(any)} into \u201c${into.name}\u201d and remove \u201c${name}\u201d?` : `Remove \u201c${name}\u201d and leave its ${entriesWord(any)}?`,
+        removeWords(k.list, impact, into),
+        "Remove",
+        true,
+      );
+      if (!again) return;
+    }
+    k.remove(name, into);
   };
 
   const move = async (name: string): Promise<void> => {
-    const first = k.moveTargets[0];
-    if (!first) return;
     const impact = k.impact(name);
+    const any = impact.entries + impact.binned;
+    const entryTargets = k.moveEntries && any > 0 ? k.entryTargets(name) : [];
+    const listTargets = k.moveTargets;
+    if (listTargets.length === 0 && entryTargets.length === 0) return;
     const rows = k.moveRows(name);
-    const pick = { current: first };
-    const words = (to: MoveList): string[] => {
+    const listWords = (to: MoveList): string[] => {
       const c = k.moveCheck(name, to);
-      return c.ok ? moveWords(c, impact, rows) : [c.reason];
+      return c.ok ? [...moveWords(c, impact, rows), UNDO_LINE] : [c.reason];
     };
+    const pick: MovePick = { mode: listTargets.length > 0 ? "list" : "entries", to: listTargets[0] ?? null, into: null, keep: true };
     const ok = await confirm({
       title: `Move \u201c${name}\u201d`,
       body: (
         <div className="fms-kindsheet">
-          <ul className="fms-kindsheet-facts t-body">
-            {facts(impact).map((f) => (
-              <li key={f}>{f}</li>
-            ))}
-          </ul>
-          <MoveChoice targets={k.moveTargets} words={words} pick={pick} />
+          <Lines lines={facts(impact)} tone="facts" />
+          <MoveChoice
+            name={name}
+            listTargets={listTargets}
+            entryTargets={entryTargets}
+            listWords={listWords}
+            entryWords={(into, keep) => moveEntriesWords(impact, into, keep, k.list)}
+            pick={pick}
+          />
         </div>
       ),
       confirmLabel: "Move",
       tone: "normal",
     });
     if (!ok) return;
-    const c = k.moveCheck(name, pick.current);
-    if (!c.ok) {
-      await confirm({ title: `${name} cannot move`, body: c.reason, confirmLabel: "OK" });
+    if (pick.mode === "list") {
+      if (!pick.to) return;
+      const c = k.moveCheck(name, pick.to);
+      if (!c.ok) {
+        await confirm({ title: `${name} cannot move`, body: c.reason, confirmLabel: "OK" });
+        return;
+      }
+      k.move(name, pick.to);
       return;
     }
-    k.move(name, pick.current);
+    const into = pick.into;
+    if (!into || !entryTargets.some((t) => t.name === into.name)) {
+      await confirm({ title: "Nothing moved", body: "Pick the kind its entries go into, then press Move.", confirmLabel: "OK" });
+      return;
+    }
+    const again = await sure(
+      name,
+      `Move ${entriesWord(any)} of \u201c${name}\u201d into \u201c${into.name}\u201d?`,
+      moveEntriesWords(impact, into, pick.keep, k.list),
+      "Move them",
+      false,
+    );
+    if (again) k.moveEntries?.(name, into, pick.keep);
   };
 
   /** Bringing a name on another list onto this one, from Add: a fixed destination, so no choice. */
@@ -2510,17 +2789,9 @@ function useKindActions(k: KindTools, confirm: ReturnType<typeof useConfirm>["co
       title: `Move \u201c${c.name}\u201d to ${LIST_TITLE[c.to]}?`,
       body: (
         <div className="fms-kindsheet">
-          <ul className="fms-kindsheet-facts t-body">
-            {facts(impact).map((f) => (
-              <li key={f}>{f}</li>
-            ))}
-          </ul>
+          <Lines lines={facts(impact)} tone="facts" />
           <p className="t-label fms-kindsheet-head">What happens</p>
-          <ul className="fms-kindsheet-then t-caption">
-            {moveWords(c, impact, k.moveHereRows(name, from)).map((w) => (
-              <li key={w}>{w}</li>
-            ))}
-          </ul>
+          <Lines lines={[...moveWords(c, impact, k.moveHereRows(name, from)), UNDO_LINE]} tone="then" />
         </div>
       ),
       confirmLabel: `Move to ${LIST_TITLE[c.to]}`,
@@ -2530,7 +2801,10 @@ function useKindActions(k: KindTools, confirm: ReturnType<typeof useConfirm>["co
     return ok;
   };
 
-  return { remove, move, moveHere };
+  /** Whether a kind has anything Move can do. */
+  const canMove = (name: string): boolean => k.moveTargets.length > 0 || (!!k.moveEntries && k.rename.rows(name) > 0 && k.entryTargets(name).length > 0);
+
+  return { remove, move, moveHere, canMove };
 }
 
 /**
@@ -2853,7 +3127,7 @@ function StringList({
               </span>
             </td>
             <td>
-              <span className={`fms-rowactions ${recurring && kind.moveTargets.length > 0 ? "fms-rowactions--four" : "fms-rowactions--three"}`}>
+              <span className={`fms-rowactions ${recurring && actions.canMove(v) ? "fms-rowactions--four" : "fms-rowactions--three"}`}>
                 <Button size="sm" variant="secondary" ariaLabel={`Rename ${v}`} onClick={() => renaming.begin(v)}>
                   Rename
                 </Button>
@@ -2867,8 +3141,8 @@ function StringList({
                       Stop
                     </Button>
                   ))}
-                {kind.moveTargets.length > 0 && (
-                  <Button size="sm" ariaLabel={`Move ${v} to another list`} onClick={() => void actions.move(v)}>
+                {actions.canMove(v) && (
+                  <Button size="sm" ariaLabel={`Move ${v} or its entries`} onClick={() => void actions.move(v)}>
                     Move
                   </Button>
                 )}
@@ -3079,8 +3353,8 @@ function SpendingTypes({
                     <Button size="sm" variant="secondary" ariaLabel={`Rename ${t.name}`} onClick={() => renaming.begin(t.name)}>
                       Rename
                     </Button>
-                    {kind.moveTargets.length > 0 && (
-                      <Button size="sm" ariaLabel={`Move ${t.name} to another list`} onClick={() => void actions.move(t.name)}>
+                    {actions.canMove(t.name) && (
+                      <Button size="sm" ariaLabel={`Move ${t.name} or its entries`} onClick={() => void actions.move(t.name)}>
                         Move
                       </Button>
                     )}

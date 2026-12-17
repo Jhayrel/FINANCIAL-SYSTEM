@@ -4740,34 +4740,69 @@ Planner, and every field and button tried.
   Settings, AI, shows "What it remembers", the same pinned memory the
   model is sent. Trend charts put their axis on round steps (`niceTop`),
   and Financial health says "none of it" rather than "0%".
-- **17 December, categories say what they touch, and one Move.** Settings,
-  Categories asked nothing useful before a change (owner: "what if I remove
-  it and what will happen to the connected entries? Or renamed it?"). Now
-  Remove, Move and Rename open with what uses the kind (`kindImpact`): its
-  entries live and in the bin, their money and dates, the months with a
-  limit on Budget, the allocations and open plans holding money for it,
-  and a stop. Remove asks where its entries go: into another kind on the
-  same list (a merge, so limits, plans, allocations and learning follow),
-  or left under the old name, still counted, under Kinds on no list.
-  "To subscriptions" and "To bills" became one Move (owner: "just say move
-  then choose where to move"), between Bills, Subscriptions and Spending
-  types, with what that changes said for the list picked: whether safe to
-  spend expects it, which budget line counts it, and that a kind of
-  spending turned bill loses its limits (`dropLimitKind`; a limit on a bill
-  reads nothing). Only rows filed under the list it leaves change category
-  (`moveRowsBetween`); rows with no category and income are left. Income
-  has one list, so it has no Move. Kinds of spending have no Move either
-  (owner, on Food offered to Bills: "The spending type, why its bills and
-  subscription"): a kind of spending that is really a monthly bill comes
-  in through Add on Bills, which offers "Move it here" for a name already
-  on another spending list (`checkAdd`, `from`). Add refuses with a reason instead of
-  doing nothing: a name already there, on another list, an account's, or
-  one the app works out. Counts read "17 entries", not "17". Two fixes
-  underneath: merging a stopped bill into a running one stopped the
-  running one, and a rename left a limit kept under other capitals (e.g.
-  "fun" in another year) on a name no entry used. On the owner's backup,
-  every kind moved to every list it can go to, merged and moved back
-  changed no month total and restored every row.
+- **17 December, categories say what they touch, move anywhere, and undo.**
+  Settings, Categories asked nothing useful before a change (owner: "what
+  if I remove it and what will happen to the connected entries? Or renamed
+  it?"). Now Remove, Move and Rename open with what uses the kind
+  (`kindImpact`): its entries live and in the bin, their money and dates,
+  the months with a limit on Budget, the allocations and open plans holding
+  money for it, and a stop.
+  - **Move** (owner: "just say move then choose where to move") has two
+    parts. The kind itself moves only between Bills and Subscriptions
+    (owner, on Food and Spotify offered other lists: "thats wrong"); a
+    kind of spending that is really a bill comes in through Add on Bills,
+    which offers "Move it here" (`checkAdd`, `from`). Its entries move into
+    any kind on any spending list, income into income only
+    (`entryTargets`; owner: "I can link it properly and it will update
+    all"). Into another list, each payment takes that list's category
+    (`moveEntriesRows`), so Budget, the Dashboard, statements and safe to
+    spend count it where it now belongs. Afterwards the old kind is kept
+    or taken off. Taken off is a merge: plans and allocations follow the
+    name, limits follow into a kind of spending and come off into a bill
+    (`limitsAfterEntries`), and the assistant's learning points at the new
+    kind. Remove offers the same targets.
+  - **Strict and reversible** (owner: "if I click it like I cannot turn it
+    back?"). Anything that mixes entries asks twice, and the second time
+    the name has to be typed (`typeToConfirm` on `Confirm`). Every change
+    is remembered exactly as made (`kindUndo.ts`): each row by id with what
+    it was and became, the lists, the plans, allocations and limits it
+    renamed. Undo at the top of Categories puts back only what is still as
+    the change left it, skips and says anything edited since, and refuses
+    as a whole if the lists changed since.
+  - Add refuses with a reason instead of doing nothing. Counts read "17
+    entries". Fixed underneath: merging a stopped bill into a running one
+    stopped the running one, and a rename left a limit under other
+    capitals on a name no entry used.
+  - On the owner's backup: every kind, every list move, merge and entry
+    move (89 of them, every list pair) changed no month total and no
+    amount, date or wallet, and Undo restored every row exactly.
+- **17 December, every file saved is on the trail.** Owner: "add more like
+  every button press like export as pdf". Only backups, uploads and the
+  whole-system CSV were recorded. Now every file the app hands out goes
+  through `saveFile` with a line for the trail (`savedNote.ts`): statements
+  and plan sheets as PDF or CSV from Statements or from the chat, the
+  Activity PDF, backups. Recorded once the file is actually saved, so one
+  left waiting is not. Signing in and out are recorded too. Activity's At a
+  glance gained Planner and "Saved, backed up or restored" rows, and data
+  events show a document icon instead of the settings one. Not recorded,
+  on purpose: opening screens, filters and dialogs, which change nothing.
+- **17 December, the chart and the words say one thing.** Owner, on a chart
+  of the month beside an answer listing all its rows: "they have the same
+  result but look its not the same and it didnt explain the chart". Bars
+  now show every row up to twelve and fold the rest into one "Other" bar,
+  so they add up to the total (was eight, "4 smaller left off"). Chart
+  figures read ₱ like everything else. With a chart drawn, the model is
+  told the rows are on screen and to explain them instead of listing them
+  (`chartNote`): what is counted, what stands out and why, what it means
+  now. Whether to draw is decided by the shape of the answer, not a word
+  (owner: "base on situation not on a keyword"): the model's own reading
+  that a picture helps now counts, and "revenu", "category" and
+  "breakdown" are read through typos. One row is said, never drawn as a
+  single bar; it was "nothing was received" after a spending chart. "and
+  by month" after one month draws the year's months and says so.
+- **17 December, Dashboard "How it is worked out".** The steps laid out by
+  the page's width, not their own, so in half a card each name was a word
+  wide. `.fms-needs` is now its own container.
 
 ## 6. What the owner has to do
 

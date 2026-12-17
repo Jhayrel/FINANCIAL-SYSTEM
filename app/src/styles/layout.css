@@ -2610,6 +2610,21 @@
 .fms-kindsheet-seg .fms-seg { flex: 1 1 0; min-height: 44px; padding: 0 var(--space-3); }
 .fms-kind-count { white-space: nowrap; }
 .fms-addnote { display: grid; gap: var(--space-2); justify-items: start; }
+.fms-dialog-type { display: grid; gap: var(--space-2); }
+.fms-undo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  margin-bottom: var(--space-4);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+.fms-undo-text { display: grid; gap: 2px; min-width: 0; flex: 1 1 220px; }
+.fms-undo-actions { display: flex; gap: var(--space-2); }
 
 .fms-dialog {
   width: min(440px, 100%);
@@ -9295,6 +9310,12 @@ button.fms-recent-row:disabled {
 .fms-needs {
   display: grid;
   gap: var(--space-4);
+  /*
+   * Its own width decides the layout, not the page's: on the Dashboard it
+   * sits in half a card, where the four columns left each name a word wide
+   * ("Early next / month, by / January 15"), 17 December 2026.
+   */
+  container-type: inline-size;
 }
 
 .fms-needs-head {

@@ -76,6 +76,14 @@ const COMMAND_WORDS = [
   "spending",
   "expenses",
   "compare",
+  /*
+   * "can you show me revenu this year by category" was answered in words with
+   * no chart: no rule knew "revenu" (owner, 17 December 2026).
+   */
+  "revenue",
+  "category",
+  "categories",
+  "breakdown",
 ] as const;
 
 /** Real words one keystroke from a command word, which mean themselves. */
@@ -93,6 +101,8 @@ const REAL_WORDS = new Set([
   "expense",
   "expanses",
   "incomes",
+  "revenues",
+  "categorys",
   "compared",
   "compares",
   "allocated",

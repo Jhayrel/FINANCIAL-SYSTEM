@@ -28,6 +28,7 @@ import { accountGroups, type Account } from "../domain/accounts";
 import type { Debt } from "../domain/debt";
 import { buildSheet, periodLabel, type SheetLine } from "../domain/statementSheet";
 import { buildPlanSheet, planSheetCsv, planSheetFilename } from "../domain/planSheet";
+import { sheetSavedNote } from "../domain/savedNote";
 import { NO_DATE, type Plan } from "../domain/planner";
 import { canFilter, filterChoices } from "../domain/statementFilter";
 import { cashWallet } from "../domain/withdrawal";
@@ -307,12 +308,12 @@ export function Statements({
 
   const downloadCsv = (): void => {
     if (type === "plans") {
-      saveFile(planSheetFilename(sheet, "csv"), planSheetCsv(sheet), "text/csv;charset=utf-8");
+      saveFile(planSheetFilename(sheet, "csv"), planSheetCsv(sheet), "text/csv;charset=utf-8", sheetSavedNote(sheet, "csv", { plans: true }));
       return;
     }
     const statement = statementNow();
     const csv = exporting === "budget" && sheet.budget ? budgetToCsv(sheet.budget) : statementToCsv(statement, exporting === "both" ? sheet.budget : null);
-    saveFile(named(statementFilename(statement, "csv", sheet.subject)), csv, "text/csv;charset=utf-8");
+    saveFile(named(statementFilename(statement, "csv", sheet.subject)), csv, "text/csv;charset=utf-8", sheetSavedNote(sheet, "csv", { part: exporting }));
   };
 
   const downloadPdf = async (): Promise<void> => {
@@ -321,7 +322,12 @@ export function Statements({
     try {
       const { statementPdf } = await import("../pdf/statementPdf");
       const bytes = await statementPdf({ sheet, issuedTo: issued.to, issuedBy: issued.by, issuedAt: new Date(), part: exporting });
-      saveFile(type === "plans" ? planSheetFilename(sheet, "pdf") : named(statementFilename(statementNow(), "pdf", sheet.subject)), bytes as BlobPart, "application/pdf");
+      saveFile(
+        type === "plans" ? planSheetFilename(sheet, "pdf") : named(statementFilename(statementNow(), "pdf", sheet.subject)),
+        bytes as BlobPart,
+        "application/pdf",
+        type === "plans" ? sheetSavedNote(sheet, "pdf", { plans: true }) : sheetSavedNote(sheet, "pdf", { part: exporting }),
+      );
     } catch (e) {
       setFailed(
         `The PDF could not be made (${(e as Error).message || "no reason given"}). The CSV has the same rows; try the PDF again after reloading the page.`,

@@ -35,7 +35,7 @@ import { readShownNotes, rememberNote } from "./data/shownNotes";
 import { spendNoteFor } from "./domain/spendNote";
 import { phraseNote } from "./data/aiClient";
 import { Notifications } from "./components/Notifications";
-import { dropWaitingFile, onWaitingFile, saveFile, saveWaitingFile, type WaitingFile } from "./data/download";
+import { dropWaitingFile, onFileSaved, onWaitingFile, saveFile, saveWaitingFile, type WaitingFile } from "./data/download";
 import { holdUpdates, useUpdateAvailable } from "./data/updateCheck";
 import { useBackToClose, useScreenHistory } from "./data/backButton";
 import { Icon, type IconName } from "./components/Icon";
@@ -60,7 +60,8 @@ import { financeAlerts, type Alert as Finding } from "./domain/alerts";
 import { bellNeedles } from "./domain/bellTarget";
 import { billStatuses } from "./domain/bills";
 import { dropLimitKind, renameLimitKind, type MonthBill } from "./domain/budgetView";
-import { moveRowsBetween, type MoveCategory } from "./domain/kindRename";
+import { entriesCategory, limitsAfterEntries, moveEntriesRows, moveRowsBetween, type EntriesMove, type MoveCategory } from "./domain/kindRename";
+import { canUndo, undoBudgets, undoRows, undoSettings, type KindUndo, type UndoResult } from "./domain/kindUndo";
 import { formatMoney, type Centavos } from "./domain/money";
 import { costOf } from "./domain/totals";
 import { totalSavingsBalance, totalWalletBalance, walletBalance, walletBalances } from "./domain/balances";
@@ -69,6 +70,7 @@ import { Planner } from "./features/Planner";
 import { asSaving, coveredByEdit, isSave, linkPayments, misfiledSaving, paidSoFar, paysDebt, paysPlan, renamePlans, reopenPlan, type Plan } from "./domain/planner";
 import { goalInStep, type GoalForPlan } from "./domain/planGoal";
 import { planSheetCsv, planSheetFilename, planSheetForAsk } from "./domain/planSheet";
+import { sheetSavedNote, trailSavedNote } from "./domain/savedNote";
 import { NO_OWNER, ownerChanges, ownerName as nameOfOwner } from "./domain/owner";
 import { spreadCovered } from "./domain/covers";
 import { eventDay, trailFilename, trailSummary } from "./domain/activityExport";
@@ -1732,6 +1734,88 @@ export default function App() {
   };
 
   /**
+   * A kind's entries moved into another kind (Settings, Categories, Move or
+   * Remove). Every row of it, live and in the bin, takes the other kind's
+   * name and, when that kind is on another list, that list's category, so
+   * the Budget screen, the Dashboard, the statements and safe to spend all
+   * count them where they now belong (`moveEntriesRows`). Kept, the old kind
+   * stays with its limits, plans and allocations. Taken off, it is a merge:
+   * its plans and allocations follow the name (the Settings change right
+   * after), its limits follow or come off (`limitsAfterEntries`), and what
+   * the assistant learned under it points at the new kind.
+   */
+  const handleMoveEntries = (m: EntriesMove): void => {
+    const category = entriesCategory(m.fromList, m.toList);
+    if (!m.keep) {
+      pendingItemRenames.current.push([m.from, m.to]);
+      const limits = limitsAfterEntries(budgets, m.from, m.to, m.toList, false);
+      if (limits.years.length > 0) {
+        setBudgets(limits.budgets);
+        const uid = cloud.uid;
+        if (uid) {
+          for (const key of limits.years) {
+            const plan = limits.budgets[key];
+            if (plan) track(saveBudget(uid, key, plan), "budget");
+          }
+        }
+      }
+      void aiLogStore(cloud.uid ?? null)
+        .record(aiEvent("edited", "add", { field: "item", proposed: m.from, corrected: m.to, text: "Merged in Settings" }))
+        .catch(() => {});
+    }
+    const live = moveEntriesRows(transactions, m.from, m.to, category);
+    const binned = moveEntriesRows(deleted, m.from, m.to, category);
+    const changed: Transaction[] = [
+      ...live.filter((t, i) => t !== transactions[i]),
+      ...binned.filter((t, i) => t !== deleted[i]),
+    ];
+    const n = changed.length === 1 ? "1 entry" : `${changed.length.toLocaleString()} entries`;
+    record(settingsChanged(`Moved the entries of "${m.from}" into "${m.to}"${category ? ` on ${category === "Spending" ? "Spending types" : category}` : ""}: ${n} now carry the name ${m.to}${m.keep ? `, and "${m.from}" stays on the list` : `, and "${m.from}" came off the list`}`));
+    if (changed.length === 0) return;
+    setTransactions(live);
+    setDeleted(binned);
+    push((l, progress) => l.saveMany(changed, progress), changed.length, { rows: changed });
+  };
+
+  /**
+   * The last category change put back (Settings, Categories, Undo;
+   * `domain/kindUndo.ts`). Only what is still as the change left it: a row
+   * edited since, or a limit set since, is kept and said. Refused whole when
+   * the lists changed since, rather than undo that too.
+   */
+  const handleUndoKind = (undo: KindUndo): UndoResult => {
+    const can = canUndo(undo, settings);
+    if (!can.ok) return can;
+    const live = undoRows(transactions, undo);
+    const binned = undoRows(deleted, undo);
+    const changed: Transaction[] = [
+      ...live.rows.filter((t, i) => t !== transactions[i]),
+      ...binned.rows.filter((t, i) => t !== deleted[i]),
+    ];
+    const limits = undoBudgets(budgets, undo);
+    if (limits.years.length > 0) {
+      setBudgets(limits.budgets);
+      const uid = cloud.uid;
+      if (uid) {
+        for (const key of limits.years) {
+          const plan = limits.budgets[key];
+          if (plan) track(saveBudget(uid, key, plan), "budget");
+        }
+      }
+    }
+    setSettings((s) => undoSettings(s, undo));
+    const restored = live.restored + binned.restored;
+    const skipped = live.skipped + binned.skipped;
+    record(settingsChanged(`Undid: ${undo.what}. ${restored === 1 ? "1 entry" : `${restored.toLocaleString()} entries`} put back${skipped > 0 ? `, ${skipped} kept as edited since` : ""}`));
+    if (changed.length > 0) {
+      setTransactions(live.rows);
+      setDeleted(binned.rows);
+      push((l, progress) => l.saveMany(changed, progress), changed.length, { rows: changed });
+    }
+    return { ok: true, restored, skipped, kept: limits.kept };
+  };
+
+  /**
    * Purge exists only in local mode. Against Firestore the rules deny `delete`
    * outright, so there is no way to lose a money record, and offering a
    * button that always fails would be worse than not offering it.
@@ -1764,7 +1848,47 @@ export default function App() {
 
   /** Download a blob without leaving the page. */
   /** Saved now, or kept for one more tap when making it outlasted the tap (`data/download.ts`). */
-  const download = (name: string, body: BlobPart, mime: string): "saved" | "waiting" => saveFile(name, body, mime);
+  const download = (name: string, body: BlobPart, mime: string, note?: string | null): "saved" | "waiting" => saveFile(name, body, mime, note);
+  /*
+   * Every file that reaches this device goes on the trail, wherever it was
+   * asked for: Statements, Activity, the chat, a backup. Recorded once it is
+   * actually saved, so a file left waiting and never saved is not there.
+   * A backup file is JSON; everything else the app hands out is an export.
+   */
+  const recordRef = useRef(record);
+  recordRef.current = record;
+  useEffect(
+    () => onFileSaved((f) => recordRef.current(dataTaken(f.type.startsWith("application/json") ? "data.backup" : "data.export", f.note))),
+    [],
+  );
+
+  /*
+   * Signing in and out, on the trail too. Signing in is recorded once the
+   * owner's account is ready (the trail is theirs to write to), and only
+   * when it was this device's button, not a session the browser restored.
+   * Signing out is written and waited for first: once signed out, the trail
+   * can no longer be written to.
+   */
+  const signingIn = useRef(false);
+  const signInHere = async (): Promise<void> => {
+    signingIn.current = true;
+    try {
+      await cloud.signIn();
+    } catch (e) {
+      signingIn.current = false;
+      throw e;
+    }
+  };
+  useEffect(() => {
+    if (!cloud.uid || !signingIn.current) return;
+    signingIn.current = false;
+    recordRef.current(settingsChanged("Signed in on this device."));
+  }, [cloud.uid]);
+  const signOutHere = async (): Promise<void> => {
+    const uid = cloud.uid;
+    if (uid) await activityStore(uid).record(settingsChanged("Signed out on this device.")).catch(() => {});
+    await cloud.signOut();
+  };
   // A file finished after the tap that asked for it: said, with one button to save it.
   const [waitingFile, setWaitingFile] = useState<WaitingFile | null>(null);
   useEffect(() => onWaitingFile(setWaitingFile), []);
@@ -1803,9 +1927,8 @@ export default function App() {
    */
   /** The backup file saved to this device, said, and kept in Activity. */
   const saveBackupFile = (file: BackupFile): void => {
-    download(file.name, file.body, "application/json");
+    download(file.name, file.body, "application/json", `${file.said.replace(/\.$/, "")}, as a file on this device.`);
     flash(file.said);
-    record(dataTaken("data.backup", `${file.said.replace(/\.$/, "")}, as a file on this device.`));
   };
 
   const handleBackup = async (): Promise<BackupOutcome> => {
@@ -2032,7 +2155,7 @@ export default function App() {
           const { activityPdf } = await import("./pdf/activityPdf");
           const showing = ask.fromDate && ask.toDate ? `everything from ${formatMedium(ask.fromDate)} to ${formatMedium(ask.toDate)}` : "everything kept";
           const bytes = await activityPdf({ events, showing, issuedTo: theOwner, issuedAt: new Date() });
-          if (download(trailFilename(trailSummary(events)), bytes as BlobPart, "application/pdf") === "waiting") return;
+          if (download(trailFilename(trailSummary(events)), bytes as BlobPart, "application/pdf", trailSavedNote(events.length, showing, "chat")) === "waiting") return;
           flash(`Saved the record of what happened as a PDF: ${events.length.toLocaleString()} ${events.length === 1 ? "change" : "changes"}.`);
         })
         .catch((e: unknown) => flash(`The PDF could not be made (${(e as Error).message}). Activity on the menu can save the same record.`));
@@ -2043,7 +2166,7 @@ export default function App() {
     if (ask.type === "plans") {
       const sheet = planSheetForAsk(settings.plans ?? [], { transactions, accounts: settings.accounts, asOf }, ask);
       if (ask.format === "csv") {
-        download(planSheetFilename(sheet, "csv"), planSheetCsv(sheet), "text/csv;charset=utf-8");
+        download(planSheetFilename(sheet, "csv"), planSheetCsv(sheet), "text/csv;charset=utf-8", sheetSavedNote(sheet, "csv", { plans: true, from: "chat" }));
         flash(`Saved ${sheet.lines.length.toLocaleString()} ${sheet.lines.length === 1 ? "plan" : "plans"} as a spreadsheet.`);
         return;
       }
@@ -2051,7 +2174,7 @@ export default function App() {
       void import("./pdf/statementPdf")
         .then(({ statementPdf }) => statementPdf({ sheet, issuedTo: issued.to, issuedBy: issued.by, issuedAt: new Date() }))
         .then((bytes) => {
-          if (download(planSheetFilename(sheet, "pdf"), bytes as BlobPart, "application/pdf") === "waiting") return;
+          if (download(planSheetFilename(sheet, "pdf"), bytes as BlobPart, "application/pdf", sheetSavedNote(sheet, "pdf", { plans: true, from: "chat" })) === "waiting") return;
           flash(sheet.lines.length === 0 ? "Nothing is planned in that period, so the statement says so." : `Saved the plans as a PDF: ${sheet.lines.length.toLocaleString()} ${sheet.lines.length === 1 ? "plan" : "plans"}.`);
         })
         .catch((e: unknown) => flash(`The PDF could not be made (${(e as Error).message}). Statements on the menu can save the same plans as CSV.`));
@@ -2069,7 +2192,7 @@ export default function App() {
     });
     const count = statement.rows.length;
     if (ask.format === "csv") {
-      download(statementFilename(statement), statementToCsv(statement, sheet.budget), "text/csv;charset=utf-8");
+      download(statementFilename(statement), statementToCsv(statement, sheet.budget), "text/csv;charset=utf-8", sheetSavedNote(sheet, "csv", { part: sheet.budget ? "both" : "statement", from: "chat" }));
       flash(
         count === 0
           ? "That period has no entries, so the sheet has only its headings."
@@ -2083,7 +2206,7 @@ export default function App() {
     void import("./pdf/statementPdf")
       .then(({ statementPdf }) => statementPdf({ sheet, issuedTo: issued.to, issuedBy: issued.by, issuedAt: new Date() }))
       .then((bytes) => {
-        if (download(statementFilename(statement, "pdf"), bytes as BlobPart, "application/pdf") === "waiting") return;
+        if (download(statementFilename(statement, "pdf"), bytes as BlobPart, "application/pdf", sheetSavedNote(sheet, "pdf", { from: "chat" })) === "waiting") return;
         flash(
           count === 0
             ? "That period has no entries, so the statement says so and nothing follows."
@@ -2100,9 +2223,9 @@ export default function App() {
       `financial-management-system-${asOf}.csv`,
       systemToCsv(systemState(), new Date().toISOString()),
       "text/csv;charset=utf-8",
+      `Exported the whole system as CSV: ${transactions.length.toLocaleString()} transactions, every setting and every budget.`,
     );
     flash("Exported the whole system as CSV.");
-    record(dataTaken("data.export", `Exported the whole system as CSV: ${transactions.length.toLocaleString()} transactions, every setting and every budget.`));
   };
 
   /**
@@ -2637,7 +2760,7 @@ export default function App() {
   }, []);
 
   if (cloud.configured && cloud.auth.status !== "ready") {
-    return <SignIn auth={cloud.auth} onSignIn={cloud.signIn} onSignOut={cloud.signOut} />;
+    return <SignIn auth={cloud.auth} onSignIn={signInHere} onSignOut={cloud.signOut} />;
   }
 
   /**
@@ -3274,7 +3397,7 @@ export default function App() {
               onAddTransactions={handleSave}
               signedInUid={cloud.auth.status === "ready" ? cloud.auth.uid : undefined}
               signedInAs={cloud.auth.status === "ready" ? cloud.auth.email : undefined}
-              onSignOut={cloud.configured ? cloud.signOut : undefined}
+              onSignOut={cloud.configured ? signOutHere : undefined}
               ledgerSource={cloud.uid ? ledgerSource : undefined}
               uploading={uploading}
               onUpload={cloud.uid ? () => void handleUpload() : undefined}
@@ -3314,6 +3437,8 @@ export default function App() {
               onRenameAccount={(from, to) => handleRename("account", from, to)}
               onRenameItem={(from, to) => handleRename("item", from, to)}
               onMoveKind={handleMoveKind}
+              onMoveEntries={handleMoveEntries}
+              onUndoKind={handleUndoKind}
               onExport={handleExport}
             />
           )}
