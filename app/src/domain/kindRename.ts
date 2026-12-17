@@ -356,7 +356,8 @@ export function impactLines(impact: KindImpact, money: (c: Centavos) => string, 
 
 export type AddCheck =
   | { readonly ok: true; readonly name: string; readonly entries: number }
-  | { readonly ok: false; readonly reason: string };
+  /** `from`: it is on another list it can be moved from, as it is spelled there (`name`). */
+  | { readonly ok: false; readonly reason: string; readonly from?: MoveList; readonly name?: string };
 
 /**
  * Whether a new name can go on `list`. Adding used to do nothing, silently,
@@ -375,6 +376,27 @@ export function checkAdd(
   if (!now) return { ok: false, reason: "Type a name first." };
   const there = namesOn(lists, list).find((n) => key(n) === key(now));
   if (there) return { ok: false, reason: `${there} is on this list already.` };
+  /*
+   * On another of the spending lists: a name is on one list only, but a kind
+   * of spending that turned out to be a monthly bill (an Internet first
+   * typed as spending) can be moved here, its entries with it. 17 December
+   * 2026: a Move on every kind of spending offered Food to the bills, which
+   * is never meant, so this is the one way in.
+   */
+  if (list !== "revenueCategories") {
+    for (const other of MOVE_LISTS) {
+      if (other === list) continue;
+      const spelled = namesOn(lists, other).find((n) => key(n) === key(now));
+      if (spelled) {
+        return {
+          ok: false,
+          reason: `${spelled} is one of your ${KIND_LIST_WORD[other]} already, and a name is on one list only. If it belongs on ${LIST_TITLE[list]}, move it here and its entries come with it.`,
+          from: other,
+          name: spelled,
+        };
+      }
+    }
+  }
   const c = checkRename(lists, list, "", now, others);
   if (!c.ok) return c;
   return { ok: true, name: c.to, entries: rowsNamed(rows, now) };

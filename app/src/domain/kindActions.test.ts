@@ -141,6 +141,17 @@ describe("adding a kind", () => {
     expect(checkAdd(lists, "spendingTypes", "Spending", others)).toMatchObject({ ok: false });
   });
 
+  it("a name on another spending list is offered as a move here, never added twice", () => {
+    expect(checkAdd(lists, "bills", "food", others)).toMatchObject({ ok: false, from: "spendingTypes", name: "Food" });
+    expect(checkAdd(lists, "subscriptions", "Internet", others)).toMatchObject({ ok: false, from: "bills", name: "Internet" });
+    expect(checkAdd(lists, "spendingTypes", "water", others)).toMatchObject({ ok: false, from: "bills", name: "Water" });
+    // Income and spending never trade names.
+    const income = checkAdd(lists, "revenueCategories", "Food", others);
+    expect(income.ok).toBe(false);
+    expect(income).not.toHaveProperty("from");
+    expect(checkAdd(lists, "bills", "Allowance", others)).not.toHaveProperty("from");
+  });
+
   it("takes a new name, and says how many rows already carry it", () => {
     const rows = [row({ item: "Snacks" }), row({ item: "snacks" })];
     expect(checkAdd(lists, "spendingTypes", "  Snacks  ", others, rows)).toEqual({ ok: true, name: "Snacks", entries: 2 });

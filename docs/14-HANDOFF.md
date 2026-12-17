@@ -4756,7 +4756,11 @@ Planner, and every field and button tried.
   spending turned bill loses its limits (`dropLimitKind`; a limit on a bill
   reads nothing). Only rows filed under the list it leaves change category
   (`moveRowsBetween`); rows with no category and income are left. Income
-  has one list, so it has no Move. Add refuses with a reason instead of
+  has one list, so it has no Move. Kinds of spending have no Move either
+  (owner, on Food offered to Bills: "The spending type, why its bills and
+  subscription"): a kind of spending that is really a monthly bill comes
+  in through Add on Bills, which offers "Move it here" for a name already
+  on another spending list (`checkAdd`, `from`). Add refuses with a reason instead of
   doing nothing: a name already there, on another list, an account's, or
   one the app works out. Counts read "17 entries", not "17". Two fixes
   underneath: merging a stopped bill into a running one stopped the

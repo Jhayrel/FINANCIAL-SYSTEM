@@ -2144,7 +2144,15 @@ function CategoriesSection({
         patch(renameInLists(settings, list, name, into));
       } else patch(removeFromList(settings, list, name));
     },
-    moveTargets: onMoveKind ? kindMoveTargets(list) : [],
+    // A Move on the bills and subscriptions only: a kind of spending comes in through Add on Bills (`checkAdd`).
+    moveTargets: onMoveKind && (list === "bills" || list === "subscriptions") ? kindMoveTargets(list) : [],
+    moveHere: (name, from) => {
+      if (!onMoveKind || list === "revenueCategories") return;
+      onMoveKind(name, LIST_CATEGORY[from], LIST_CATEGORY[list]);
+      patch(moveToLists(settings, from, list, name));
+    },
+    moveHereCheck: (name, from) => (list === "revenueCategories" || !onMoveKind ? { ok: false, reason: "Income has one list." } : checkMoveTo(settings, from, list, name)),
+    moveHereRows: (name, from) => rowsBetween(everyRow, name, LIST_CATEGORY[from]),
     moveCheck: (name, to) => (list === "revenueCategories" ? { ok: false, reason: "Income has one list, so it stays here." } : checkMoveTo(settings, list, to, name)),
     moveRows: (name) => (list === "revenueCategories" ? 0 : rowsBetween(everyRow, name, LIST_CATEGORY[list])),
     move: (name, to) => {
@@ -2239,6 +2247,10 @@ interface KindTools {
   /** Rows filed under this list's category that a move would change, live and in the bin. */
   readonly moveRows: (name: string) => number;
   readonly move: (name: string, to: MoveList) => void;
+  /** A name on another spending list brought onto this one, its rows with it. */
+  readonly moveHere: (name: string, from: MoveList) => void;
+  readonly moveHereCheck: (name: string, from: MoveList) => MoveToCheck;
+  readonly moveHereRows: (name: string, from: MoveList) => number;
 }
 
 /** How a list's kinds are renamed: checked, counted and applied everywhere (`domain/kindRename.ts`). */
@@ -2486,7 +2498,39 @@ function useKindActions(k: KindTools, confirm: ReturnType<typeof useConfirm>["co
     k.move(name, pick.current);
   };
 
-  return { remove, move };
+  /** Bringing a name on another list onto this one, from Add: a fixed destination, so no choice. */
+  const moveHere = async (name: string, from: MoveList): Promise<boolean> => {
+    const c = k.moveHereCheck(name, from);
+    if (!c.ok) {
+      await confirm({ title: `${name} cannot move`, body: c.reason, confirmLabel: "OK" });
+      return false;
+    }
+    const impact = k.impact(name);
+    const ok = await confirm({
+      title: `Move \u201c${c.name}\u201d to ${LIST_TITLE[c.to]}?`,
+      body: (
+        <div className="fms-kindsheet">
+          <ul className="fms-kindsheet-facts t-body">
+            {facts(impact).map((f) => (
+              <li key={f}>{f}</li>
+            ))}
+          </ul>
+          <p className="t-label fms-kindsheet-head">What happens</p>
+          <ul className="fms-kindsheet-then t-caption">
+            {moveWords(c, impact, k.moveHereRows(name, from)).map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+        </div>
+      ),
+      confirmLabel: `Move to ${LIST_TITLE[c.to]}`,
+      tone: "normal",
+    });
+    if (ok) k.moveHere(c.name, from);
+    return ok;
+  };
+
+  return { remove, move, moveHere };
 }
 
 /**
@@ -2494,9 +2538,9 @@ function useKindActions(k: KindTools, confirm: ReturnType<typeof useConfirm>["co
  * silence: a name already on the list, on another list, an account's, or
  * one the app works out itself. Rows already carrying the name join it.
  */
-function useAddKind(k: KindTools, onAdd: (name: string) => void) {
+function useAddKind(k: KindTools, onAdd: (name: string) => void, moveHere?: (name: string, from: MoveList) => Promise<boolean>) {
   const [adding, setAdding] = useState("");
-  const [note, setNote] = useState<{ text: string; bad: boolean } | null>(null);
+  const [note, setNote] = useState<{ text: string; bad: boolean; from?: MoveList; name?: string } | null>(null);
   const type = (v: string): void => {
     setAdding(v);
     setNote(null);
@@ -2504,7 +2548,7 @@ function useAddKind(k: KindTools, onAdd: (name: string) => void) {
   const add = (): void => {
     const c = k.add(adding);
     if (!c.ok) {
-      setNote({ text: c.reason, bad: true });
+      setNote({ text: c.reason, bad: true, ...(c.from && c.name && moveHere ? { from: c.from, name: c.name } : {}) });
       return;
     }
     onAdd(c.name);
@@ -2517,9 +2561,28 @@ function useAddKind(k: KindTools, onAdd: (name: string) => void) {
   };
   const caption =
     note === null ? null : (
-      <p className="t-caption" role={note.bad ? "alert" : "status"} style={{ margin: "var(--space-2) 0 0", color: note.bad ? "var(--over)" : "var(--ink-3)" }}>
-        {note.text}
-      </p>
+      <div className="fms-addnote">
+        <p className="t-caption" role={note.bad ? "alert" : "status"} style={{ margin: "var(--space-2) 0 0", color: note.bad ? "var(--over)" : "var(--ink-3)" }}>
+          {note.text}
+        </p>
+        {note.from && note.name && moveHere && (
+          <Button
+            size="sm"
+            onClick={() => {
+              const { from, name } = note;
+              if (!from || !name) return;
+              void moveHere(name, from).then((moved) => {
+                if (moved) {
+                  setAdding("");
+                  setNote(null);
+                }
+              });
+            }}
+          >
+            {`Move ${note.name} here`}
+          </Button>
+        )}
+      </div>
     );
   return { adding, type, add, caption };
 }
@@ -2664,7 +2727,7 @@ function StringList({
   const { confirm, dialog } = useConfirm();
   const renaming = useRename(kind.rename, confirm);
   const actions = useKindActions(kind, confirm);
-  const adder = useAddKind(kind, (name) => onChange([...values, name]));
+  const adder = useAddKind(kind, (name) => onChange([...values, name]), actions.moveHere);
 
   /*
    * Stop and Start again changed what safe to spend holds back on one tap,
@@ -2912,7 +2975,7 @@ function SpendingTypes({
   const renaming = useRename(kind.rename, confirm);
   const actions = useKindActions(kind, confirm);
   // The derived two are refused by the check (`checkAdd`), with the reason said.
-  const adder = useAddKind(kind, (name) => onChange([...types, { name, remark: "" }]));
+  const adder = useAddKind(kind, (name) => onChange([...types, { name, remark: "" }]), actions.moveHere);
 
   const used = kind.rename.rows;
 
