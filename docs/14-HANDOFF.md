@@ -4740,6 +4740,30 @@ Planner, and every field and button tried.
   Settings, AI, shows "What it remembers", the same pinned memory the
   model is sent. Trend charts put their axis on round steps (`niceTop`),
   and Financial health says "none of it" rather than "0%".
+- **17 December, categories say what they touch, and one Move.** Settings,
+  Categories asked nothing useful before a change (owner: "what if I remove
+  it and what will happen to the connected entries? Or renamed it?"). Now
+  Remove, Move and Rename open with what uses the kind (`kindImpact`): its
+  entries live and in the bin, their money and dates, the months with a
+  limit on Budget, the allocations and open plans holding money for it,
+  and a stop. Remove asks where its entries go: into another kind on the
+  same list (a merge, so limits, plans, allocations and learning follow),
+  or left under the old name, still counted, under Kinds on no list.
+  "To subscriptions" and "To bills" became one Move (owner: "just say move
+  then choose where to move"), between Bills, Subscriptions and Spending
+  types, with what that changes said for the list picked: whether safe to
+  spend expects it, which budget line counts it, and that a kind of
+  spending turned bill loses its limits (`dropLimitKind`; a limit on a bill
+  reads nothing). Only rows filed under the list it leaves change category
+  (`moveRowsBetween`); rows with no category and income are left. Income
+  has one list, so it has no Move. Add refuses with a reason instead of
+  doing nothing: a name already there, on another list, an account's, or
+  one the app works out. Counts read "17 entries", not "17". Two fixes
+  underneath: merging a stopped bill into a running one stopped the
+  running one, and a rename left a limit kept under other capitals (e.g.
+  "fun" in another year) on a name no entry used. On the owner's backup,
+  every kind moved to every list it can go to, merged and moved back
+  changed no month total and restored every row.
 
 ## 6. What the owner has to do
 

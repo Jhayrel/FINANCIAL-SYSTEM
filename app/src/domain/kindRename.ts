@@ -17,7 +17,8 @@
 import { covers, lineName, type AllocationLine } from "./monthAllocation";
 import type { Plan } from "./planner";
 import type { AppSettings } from "./settings";
-import type { SpendingType, StoppedItem, Transaction } from "./types";
+import type { Centavos } from "./money";
+import type { Budgets, SpendingType, StoppedItem, Transaction } from "./types";
 
 export type KindList = "bills" | "subscriptions" | "revenueCategories" | "spendingTypes";
 
@@ -75,7 +76,7 @@ export function checkRename(
   for (const other of Object.keys(KIND_LIST_WORD) as KindList[]) {
     if (other === list) continue;
     if (namesOn(lists, other).some((n) => key(n) === key(now))) {
-      return { ok: false, reason: `${namesOn(lists, other).find((n) => key(n) === key(now))} is already one of your ${KIND_LIST_WORD[other]}. A name is on one list only, or its rows would count twice.` };
+      return { ok: false, reason: `${namesOn(lists, other).find((n) => key(n) === key(now))} is already one of your ${KIND_LIST_WORD[other]}. A name is on one list only, or its entries would count twice.` };
     }
   }
   const merge = key(now) !== key(from) && namesOn(lists, list).some((n) => key(n) === key(now));
@@ -86,7 +87,8 @@ export function checkRename(
 
 /**
  * The lists after the rename: the name changed in place, or taken off when
- * it merged into one already there. A stop follows the name. A kind of
+ * it merged into one already there. A stop follows a renamed name; on a
+ * merge it goes, and the kind merged into keeps its own. A kind of
  * spending merged keeps the target's note and mark, or takes the old one's
  * where the target has none.
  */
@@ -98,7 +100,8 @@ export function renameInLists(lists: Lists, list: KindList, from: string, to: st
   const stopped: StoppedItem[] = [];
   for (const s of lists.stopped) {
     if (key(s.name) !== was) stopped.push(s);
-    else if (!lists.stopped.some((t) => key(t.name) === key(now))) stopped.push({ ...s, name: now });
+    // A merge keeps the target's own state: a stopped kind merged into a running one must not stop it.
+    else if (!merge && !lists.stopped.some((t) => key(t.name) === key(now))) stopped.push({ ...s, name: now });
   }
 
   if (list === "spendingTypes") {
@@ -247,4 +250,296 @@ export function rowsToMove(rows: readonly Transaction[], name: string, to: BillC
   const k = key(name);
   const was: BillCategory = to === "Bills" ? "Subscriptions" : "Bills";
   return rows.filter((t) => filedUnder(t, k, was)).length;
+}
+
+// ── What a kind is connected to, before anything changes ──────────────────
+
+/*
+ * The owner, 17 December 2026, on Settings, Categories: "what if I remove it
+ * and what will happen to the connected entries? Or renamed it? Like would
+ * it affect the entries?". Every action on a kind says first what it
+ * touches: its entries (live and in the bin), the budget limits keyed by
+ * it, the allocations and open plans that hold money for it, and a stop on
+ * it. Nothing here changes anything; it only counts.
+ */
+
+
+export interface KindImpact {
+  readonly name: string;
+  /** Entries in the ledger that carry the name. */
+  readonly entries: number;
+  /** Entries in the bin that carry it, restorable, so they follow too. */
+  readonly binned: number;
+  /** Money on the live entries, spending and income alike, for scale only. */
+  readonly total: Centavos;
+  readonly first: string;
+  readonly last: string;
+  /** Months, over every year, with a limit on Budget under this name. */
+  readonly limitMonths: number;
+  /** Allocations and open plans that hold money for it, in words. */
+  readonly usedBy: readonly string[];
+  readonly stopped: boolean;
+}
+
+export const entriesWord = (n: number): string => (n === 1 ? "1 entry" : `${n.toLocaleString()} entries`);
+
+/** Months with a limit under this name, whatever its case, over every year. */
+export function limitMonthsFor(budgets: Budgets, name: string): number {
+  const k = key(name);
+  let months = 0;
+  for (const plan of Object.values(budgets)) {
+    for (const [kind, amounts] of Object.entries(plan.categories ?? {})) {
+      if (key(kind) === k) months += amounts.filter((v) => v > 0).length;
+    }
+  }
+  return months;
+}
+
+export function kindImpact(
+  name: string,
+  data: {
+    readonly live: readonly Transaction[];
+    readonly binned: readonly Transaction[];
+    readonly budgets: Budgets;
+    readonly settings: Pick<AppSettings, "stopped" | "allocations" | "plans">;
+  },
+  asOf: string,
+): KindImpact {
+  const k = key(name);
+  const mine = data.live.filter((t) => key(t.item) === k);
+  let total = 0;
+  let first = "";
+  let last = "";
+  for (const t of mine) {
+    total += t.amount;
+    if (!first || t.date < first) first = t.date;
+    if (t.date > last) last = t.date;
+  }
+  return {
+    name: name.trim(),
+    entries: mine.length,
+    binned: data.binned.filter((t) => key(t.item) === k).length,
+    total,
+    first,
+    last,
+    limitMonths: limitMonthsFor(data.budgets, name),
+    usedBy: kindUsedBy(name, data.settings, asOf),
+    stopped: data.settings.stopped.some((s) => key(s.name) === k),
+  };
+}
+
+/** "the Food allocation, the plan "Rice" and 2 more", for a sentence. */
+export function listWords(items: readonly string[]): string {
+  if (items.length <= 1) return items.join("");
+  if (items.length <= 3) return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+  return `${items.slice(0, 2).join(", ")} and ${items.length - 2} more`;
+}
+
+/** What uses the kind, one line each, for the top of a dialog. */
+export function impactLines(impact: KindImpact, money: (c: Centavos) => string, day: (iso: string) => string): string[] {
+  const lines: string[] = [];
+  if (impact.entries === 0 && impact.binned === 0) lines.push("No entry uses it.");
+  else if (impact.entries > 0) {
+    const span = impact.first === impact.last ? `on ${day(impact.last)}` : `from ${day(impact.first)} to ${day(impact.last)}`;
+    lines.push(`${entriesWord(impact.entries)} use it, ${money(impact.total)} in all, ${span}${impact.binned > 0 ? `, and ${impact.binned} in the bin` : ""}.`);
+  } else lines.push(`Only ${entriesWord(impact.binned)} in the bin ${impact.binned === 1 ? "uses" : "use"} it.`);
+  if (impact.limitMonths > 0) lines.push(`It has a limit on Budget in ${impact.limitMonths === 1 ? "1 month" : `${impact.limitMonths} months`}.`);
+  if (impact.usedBy.length > 0) {
+    const words = listWords(impact.usedBy);
+    lines.push(`${words.charAt(0).toUpperCase()}${words.slice(1)} ${impact.usedBy.length === 1 ? "holds" : "hold"} money for it.`);
+  }
+  if (impact.stopped) lines.push("It is stopped, so it is not expected.");
+  return lines;
+}
+
+// ── Adding a kind ─────────────────────────────────────────────────────────
+
+export type AddCheck =
+  | { readonly ok: true; readonly name: string; readonly entries: number }
+  | { readonly ok: false; readonly reason: string };
+
+/**
+ * Whether a new name can go on `list`. Adding used to do nothing, silently,
+ * for a name already there, and took a name another list had, which counted
+ * its rows twice. `entries` says how many rows already carry it, on no list
+ * until now, so the owner knows they join it.
+ */
+export function checkAdd(
+  lists: Lists,
+  list: KindList,
+  name: string,
+  others: { readonly accounts: readonly string[]; readonly credits: readonly string[] },
+  rows: readonly Transaction[] = [],
+): AddCheck {
+  const now = name.trim().replace(/\s+/g, " ");
+  if (!now) return { ok: false, reason: "Type a name first." };
+  const there = namesOn(lists, list).find((n) => key(n) === key(now));
+  if (there) return { ok: false, reason: `${there} is on this list already.` };
+  const c = checkRename(lists, list, "", now, others);
+  if (!c.ok) return c;
+  return { ok: true, name: c.to, entries: rowsNamed(rows, now) };
+}
+
+// ── Moving a kind between Bills, Subscriptions and Spending types ─────────
+
+/*
+ * The owner, 17 December 2026: "the 'to subscription' 'to bills' fix the
+ * logic ... just say move then choose where to move". One Move, with the
+ * list chosen, for every list on the spending side. A bill that stopped
+ * being monthly becomes a kind of spending; a kind of spending that turned
+ * into a monthly bill becomes a bill. Income has one list, so it never
+ * moves. The name stays, so allocations, plans and what the assistant
+ * learned follow it without a change.
+ */
+
+export type MoveList = "bills" | "subscriptions" | "spendingTypes";
+export type MoveCategory = "Bills" | "Subscriptions" | "Spending";
+
+export const LIST_CATEGORY: Readonly<Record<MoveList, MoveCategory>> = { bills: "Bills", subscriptions: "Subscriptions", spendingTypes: "Spending" };
+
+/** The list as Settings titles it. */
+export const LIST_TITLE: Readonly<Record<KindList, string>> = {
+  bills: "Bills",
+  subscriptions: "Subscriptions",
+  revenueCategories: "Revenue categories",
+  spendingTypes: "Spending types",
+};
+
+const MOVE_LISTS: readonly MoveList[] = ["bills", "subscriptions", "spendingTypes"];
+
+export const isRecurringList = (list: KindList): boolean => list === "bills" || list === "subscriptions";
+
+/** Where a kind on `from` can move. */
+export function moveTargets(from: KindList): MoveList[] {
+  return from === "revenueCategories" ? [] : MOVE_LISTS.filter((l) => l !== from);
+}
+
+export type MoveToCheck =
+  | { readonly ok: true; readonly from: MoveList; readonly to: MoveList; readonly name: string; readonly already: boolean }
+  | { readonly ok: false; readonly reason: string };
+
+export function checkMoveTo(lists: Lists, from: MoveList, to: MoveList, name: string): MoveToCheck {
+  const k = key(name);
+  if (!k) return { ok: false, reason: "Pick a kind to move." };
+  if (from === to) return { ok: false, reason: `It is on ${LIST_TITLE[to]} already.` };
+  const spelled = namesOn(lists, from).find((n) => key(n) === k);
+  if (!spelled) return { ok: false, reason: `${name.trim()} is not on ${LIST_TITLE[from]}.` };
+  if (DERIVED.has(k)) return { ok: false, reason: `${spelled} is worked out from where the money went, so it stays where it is.` };
+  return { ok: true, from, to, name: spelled, already: namesOn(lists, to).some((n) => key(n) === k) };
+}
+
+/**
+ * The lists after the move: off `from`, on `to` once, spelled as it was. A
+ * kind of spending keeps its note and mark if it ever comes back; moved off
+ * the kinds of spending they go, since a bill has neither. A stop means "no
+ * longer expected", which only a bill or subscription can be, so it goes
+ * when the name becomes a kind of spending.
+ */
+export function moveToLists(lists: Lists, from: MoveList, to: MoveList, name: string): Partial<AppSettings> {
+  const k = key(name);
+  const spelled = namesOn(lists, from).find((n) => key(n) === k) ?? name.trim();
+  const out: Record<string, unknown> = {};
+  if (from === "spendingTypes") out.spendingTypes = lists.spendingTypes.filter((t) => key(t.name) !== k);
+  else out[from] = lists[from].filter((n) => key(n) !== k);
+  if (to === "spendingTypes") {
+    out.spendingTypes = lists.spendingTypes.some((t) => key(t.name) === k)
+      ? (out.spendingTypes as SpendingType[] | undefined) ?? [...lists.spendingTypes]
+      : [...((out.spendingTypes as SpendingType[] | undefined) ?? lists.spendingTypes), { name: spelled, remark: "" }];
+    out.stopped = lists.stopped.filter((s) => key(s.name) !== k);
+  } else {
+    out[to] = lists[to].some((n) => key(n) === k) ? [...lists[to]] : [...lists[to], spelled];
+  }
+  return out as Partial<AppSettings>;
+}
+
+/** Whether a row is one of this name's payments filed under `was`. */
+const filedAs = (t: Transaction, k: string, was: MoveCategory): boolean =>
+  key(t.item) === k && t.category === was && (t.type === "Spending" || (t.type === "Debt" && t.debtEffect === "writeoff"));
+
+/**
+ * Every payment of `name` filed under `from`'s category now under `to`'s.
+ * Only rows filed under the list it leaves move: a row filed somewhere else
+ * already, or with no category at all (64 historical rows), is left as it is.
+ */
+export function moveRowsBetween<T extends Transaction>(rows: readonly T[], name: string, from: MoveCategory, to: MoveCategory): T[] {
+  const k = key(name);
+  if (from === to) return [...rows];
+  return rows.map((t) => (filedAs(t, k, from) ? { ...t, category: to } : t));
+}
+
+export function rowsBetween(rows: readonly Transaction[], name: string, from: MoveCategory): number {
+  const k = key(name);
+  return rows.filter((t) => filedAs(t, k, from)).length;
+}
+
+/**
+ * What a move changes, in sentences, for the dialog: the entries, what safe
+ * to spend expects, the budget line, a limit and a stop. No amount or date
+ * changes, so no balance and no month total moves; only where it counts.
+ */
+export function moveWords(c: Extract<MoveToCheck, { ok: true }>, impact: KindImpact, rowsMoving: number): string[] {
+  const there = LIST_TITLE[c.to];
+  const lines: string[] = [];
+  lines.push(
+    rowsMoving === 0
+      ? "No entry is filed under it yet, so only the lists change."
+      : `Its ${entriesWord(rowsMoving)}${impact.binned > 0 ? ", the ones in the bin too," : ""} will count under ${there}.`,
+  );
+  const wasRecurring = isRecurringList(c.from);
+  const nowRecurring = isRecurringList(c.to);
+  if (wasRecurring && nowRecurring) lines.push("It stays expected each month, and bills and subscriptions share one budget line, so no budget moves.");
+  if (wasRecurring && !nowRecurring) {
+    lines.push("It is no longer expected each month, so safe to spend stops holding money back for it, and it leaves the bills budget line for everyday spending, where it can have a limit.");
+    if (impact.stopped) lines.push("Its stop comes off: only bills and subscriptions are expected.");
+  }
+  if (!wasRecurring && nowRecurring) {
+    lines.push("It becomes expected one month after its last payment, so safe to spend holds money back for it, and it moves from everyday spending to the bills budget line.");
+    if (impact.limitMonths > 0) lines.push(`Its limit on Budget (${impact.limitMonths === 1 ? "1 month" : `${impact.limitMonths} months`}) comes off: bills are budgeted as one line, so a limit on one would read nothing.`);
+  }
+  if (impact.usedBy.length > 0) lines.push(`${listWords(impact.usedBy).replace(/^t/, "T")} ${impact.usedBy.length === 1 ? "keeps" : "keep"} going by its name.`);
+  if (c.already) lines.push(`It is on ${there} already, so it stays there once.`);
+  lines.push("Amounts and dates do not change, so no balance or month total moves.");
+  return lines;
+}
+
+/**
+ * Removing a kind: where its entries can go instead, the other names on the
+ * same list. Picking one moves them in (a merge, as a rename onto it); not
+ * picking one leaves them under the old name, still counted, on no list.
+ */
+export function removeTargets(lists: Lists, list: KindList, name: string): string[] {
+  const k = key(name);
+  return namesOn(lists, list).filter((n) => key(n) !== k && !DERIVED.has(key(n)));
+}
+
+/** What removing does, for the choice in the dialog. `into` is the kind its entries move to, or null to leave them. */
+export function removeWords(list: KindList, impact: KindImpact, into: string | null): string[] {
+  const lines: string[] = [`It comes off ${LIST_TITLE[list]}, and new entries cannot pick it.`];
+  const any = impact.entries + impact.binned;
+  if (into) {
+    lines.push(
+      any > 0
+        ? `Its ${entriesWord(any)} will carry the name ${into}, and count there.`
+        : `Nothing to move: no entry uses it.`,
+    );
+    if (impact.limitMonths > 0) lines.push(`Its limit on Budget joins ${into}'s, where ${into} has none.`);
+    if (impact.usedBy.length > 0) lines.push(`${listWords(impact.usedBy).replace(/^t/, "T")} will hold money for ${into}.`);
+  } else {
+    if (any > 0) lines.push(`Its ${entriesWord(any)} keep the name and still count in every total. They show under Kinds on no list until you move them.`);
+    if (impact.limitMonths > 0) lines.push("Its limit on Budget stays, and still counts those entries. Remove it on Budget if it is not needed.");
+    if (impact.usedBy.length > 0) lines.push(`${listWords(impact.usedBy).replace(/^t/, "T")} ${impact.usedBy.length === 1 ? "keeps" : "keep"} holding money. Remove ${impact.usedBy.length === 1 ? "it" : "them"} on Budget or the Planner if not needed.`);
+  }
+  if (isRecurringList(list)) {
+    lines.push(impact.stopped ? "Its stop goes with it." : "It is no longer expected, so safe to spend stops holding money back for it. To keep it listed but not expected, press Stop instead.");
+  }
+  lines.push("No amount or date changes, so no balance moves.");
+  return lines;
+}
+
+/** The lists after removing `name` from `list`, whatever its case, with any stop on it. Its rows are not touched. */
+export function removeFromList(lists: Lists, list: KindList, name: string): Partial<AppSettings> {
+  const k = key(name);
+  const stopped = lists.stopped.filter((s) => key(s.name) !== k);
+  if (list === "spendingTypes") return { spendingTypes: lists.spendingTypes.filter((t) => key(t.name) !== k), stopped };
+  return { [list]: lists[list].filter((n) => key(n) !== k), stopped } as Partial<AppSettings>;
 }

@@ -2590,6 +2590,26 @@
  * next, and on a short landscape phone that pushed the buttons off the bottom
  * of a box with no way to scroll to them.
  */
+/* ══ What a kind is connected to (Settings, Categories: Remove and Move) ═══
+   Facts first, then the choice, then what that choice does, said again as
+   it changes. Plain lists: the dialog is already the frame. */
+
+.fms-kindsheet { display: grid; gap: var(--space-3); }
+.fms-kindsheet-facts,
+.fms-kindsheet-then {
+  margin: 0;
+  padding-left: 1.1em;
+  display: grid;
+  gap: var(--space-1);
+}
+.fms-kindsheet-facts { color: var(--ink); }
+.fms-kindsheet-then { color: var(--ink-2); }
+.fms-kindsheet-head { margin: var(--space-1) 0 0; color: var(--ink-3); }
+.fms-kindsheet-pick { display: grid; gap: var(--space-2); }
+.fms-kindsheet-seg { display: flex; width: 100%; box-sizing: border-box; }
+.fms-kindsheet-seg .fms-seg { flex: 1 1 0; min-height: 44px; padding: 0 var(--space-3); }
+.fms-kind-count { white-space: nowrap; }
+
 .fms-dialog {
   width: min(440px, 100%);
   max-height: calc(100dvh - var(--space-8));

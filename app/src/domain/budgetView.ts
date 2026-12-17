@@ -482,20 +482,48 @@ export function renameLimitKind(
   const next: Record<string, BudgetYear> = { ...budgets };
   const years: string[] = [];
   for (const [year, plan] of Object.entries(budgets)) {
-    const moving = plan.categories?.[was];
-    if (!moving) continue;
+    // Whatever its case: a limit kept under "food" is Food's (`renameItem` matches the same way).
+    const stored = plan.categories?.[was] ? was : Object.keys(plan.categories ?? {}).find((n) => n.trim().toLowerCase() === was.toLowerCase() && n !== now);
+    const moving = stored === undefined ? undefined : plan.categories?.[stored];
+    if (!moving || stored === undefined) continue;
     const categories: Record<string, Amounts> = {};
     for (const [name, amounts] of Object.entries(plan.categories ?? {})) {
-      if (name !== was) categories[name] = amounts;
+      if (name !== stored) categories[name] = amounts;
     }
     const kept = categories[now];
     categories[now] = kept ? (kept.map((v, i) => (v > 0 ? v : (moving[i] ?? 0))) as unknown as Amounts) : moving;
     const revisions: Record<string, readonly BudgetRevision[]> = {};
     for (const [month, list] of Object.entries(plan.revisions ?? {})) {
       const moved = !kept || (kept[Number(month) - 1] ?? 0) === 0;
-      revisions[month] = moved ? list.map((r) => (r.what === "limit" && r.name === was ? { ...r, name: now } : r)) : list;
+      revisions[month] = moved ? list.map((r) => (r.what === "limit" && r.name === stored ? { ...r, name: now } : r)) : list;
     }
     next[year] = { ...plan, categories, ...(plan.revisions ? { revisions } : {}) };
+    years.push(year);
+  }
+  return { budgets: next, years };
+}
+
+/**
+ * A kind of spending moved to the bills or subscriptions in Settings: its
+ * limits come off every year. Bills are budgeted as one line and followed
+ * one by one, so a limit under a bill's name reads PHP 0.00 forever
+ * (`limitable`, 7 October 2026 limits audit). The change history stays as
+ * it was: it is a record. Whatever its case.
+ */
+export function dropLimitKind(budgets: Budgets, name: string): { readonly budgets: Budgets; readonly years: readonly string[] } {
+  const k = name.trim().toLowerCase();
+  if (!k) return { budgets, years: [] };
+  const next: Record<string, BudgetYear> = { ...budgets };
+  const years: string[] = [];
+  for (const [year, plan] of Object.entries(budgets)) {
+    const names = Object.keys(plan.categories ?? {});
+    if (!names.some((n) => n.trim().toLowerCase() === k)) continue;
+    const categories: Record<string, Amounts> = {};
+    for (const [n, amounts] of Object.entries(plan.categories ?? {})) {
+      if (n.trim().toLowerCase() !== k) categories[n] = amounts;
+    }
+    const { categories: _gone, ...tracks } = plan;
+    next[year] = Object.keys(categories).length > 0 ? { ...tracks, categories } : tracks;
     years.push(year);
   }
   return { budgets: next, years };

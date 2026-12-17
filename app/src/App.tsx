@@ -59,8 +59,8 @@ import { asAmountAndFees, isPartOf, netWorth, owedChange, parentOf, partOf, posi
 import { financeAlerts, type Alert as Finding } from "./domain/alerts";
 import { bellNeedles } from "./domain/bellTarget";
 import { billStatuses } from "./domain/bills";
-import { renameLimitKind, type MonthBill } from "./domain/budgetView";
-import { moveRows, type BillCategory } from "./domain/kindRename";
+import { dropLimitKind, renameLimitKind, type MonthBill } from "./domain/budgetView";
+import { moveRowsBetween, type MoveCategory } from "./domain/kindRename";
 import { formatMoney, type Centavos } from "./domain/money";
 import { costOf } from "./domain/totals";
 import { totalSavingsBalance, totalWalletBalance, walletBalance, walletBalances } from "./domain/balances";
@@ -1679,7 +1679,7 @@ export default function App() {
        * one, so what the assistant learned under the old name follows it
        * (`correctionsFrom`). 3 October 2026: every list can be renamed now.
        */
-      record(settingsChanged(`Renamed the kind "${from}" to "${to}": ${changed.length === 1 ? "1 row" : `${changed.length.toLocaleString()} rows`} now carry the new name`));
+      record(settingsChanged(`Renamed the kind "${from}" to "${to}": ${changed.length === 1 ? "1 entry" : `${changed.length.toLocaleString()} entries`} now carry the new name`));
       void aiLogStore(cloud.uid ?? null)
         .record(aiEvent("edited", "add", { field: "item", proposed: from, corrected: to, text: "Renamed in Settings" }))
         .catch(() => {});
@@ -1692,20 +1692,39 @@ export default function App() {
   };
 
   /**
-   * A bill moved to subscriptions, or back (Settings, Categories): every row
-   * of it, live and in the bin, takes the new list's category, so the Budget
-   * screen, the Dashboard and the statements all count it under the list it
-   * is on (`moveRows`). Settings changes the two lists itself, straight after.
+   * A kind moved between Bills, Subscriptions and Spending types (Settings,
+   * Categories, Move): every row of it filed under the list it leaves, live
+   * and in the bin, takes the new list's category, so the Budget screen, the
+   * Dashboard and the statements all count it where it now is
+   * (`moveRowsBetween`). Settings changes the lists itself, straight after.
    * Only the category changes on a row; no money moves.
+   *
+   * A kind of spending that becomes a bill or subscription loses its limits:
+   * bills are budgeted as one line, so a limit on one would read nothing
+   * (`dropLimitKind`). The dialog said so before the owner pressed Move.
    */
-  const handleMoveKind = (name: string, to: BillCategory): void => {
-    const live = moveRows(transactions, name, to);
-    const binned = moveRows(deleted, name, to);
+  const handleMoveKind = (name: string, from: MoveCategory, to: MoveCategory): void => {
+    if (from === "Spending" && to !== "Spending") {
+      const dropped = dropLimitKind(budgets, name);
+      if (dropped.years.length > 0) {
+        setBudgets(dropped.budgets);
+        const uid = cloud.uid;
+        if (uid) {
+          for (const key of dropped.years) {
+            const plan = dropped.budgets[key];
+            if (plan) track(saveBudget(uid, key, plan), "budget");
+          }
+        }
+      }
+    }
+    const live = moveRowsBetween(transactions, name, from, to);
+    const binned = moveRowsBetween(deleted, name, from, to);
     const changed: Transaction[] = [
       ...live.filter((t, i) => t !== transactions[i]),
       ...binned.filter((t, i) => t !== deleted[i]),
     ];
-    record(settingsChanged(`Moved "${name}" to ${to}: ${changed.length === 1 ? "1 row" : `${changed.length.toLocaleString()} rows`} now count under ${to}`));
+    const where = to === "Spending" ? "everyday spending" : to;
+    record(settingsChanged(`Moved "${name}" from ${from === "Spending" ? "Spending types" : from} to ${to === "Spending" ? "Spending types" : to}: ${changed.length === 1 ? "1 entry" : `${changed.length.toLocaleString()} entries`} now count under ${where}`));
     if (changed.length === 0) return;
     setTransactions(live);
     setDeleted(binned);

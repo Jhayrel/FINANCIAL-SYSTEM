@@ -95,8 +95,8 @@ import { activityStore } from "../data/activityStore";
 import { correctionsFrom, type AiEvent } from "../domain/aiLog";
 import type { ChatMessage } from "../domain/chat";
 import { setPreference as setThemePreference } from "../theme";
-import { CATEGORY_OF, checkMove, checkRename, KIND_LIST_WORD, kindUsedBy, moveInLists, namesOn, otherList, renameInLists, rowsNamed, rowsToMove, unlistedKinds, type BillCategory, type BillList, type KindList, type MoveCheck, type RenameCheck, type Unlisted } from "../domain/kindRename";
-import type { Budgets, ReferenceLists, SpendingType, StoppedItem, Transaction } from "../domain/types";
+import { checkAdd, checkMoveTo, checkRename, entriesWord, impactLines, kindImpact, KIND_LIST_WORD, LIST_CATEGORY, LIST_TITLE, moveTargets as kindMoveTargets, moveToLists, moveWords, namesOn, removeFromList, removeTargets, removeWords, renameInLists, rowsBetween, rowsNamed, unlistedKinds, type AddCheck, type KindImpact, type KindList, type MoveCategory, type MoveList, type MoveToCheck, type RenameCheck, type Unlisted } from "../domain/kindRename";
+import type { Budgets, ReferenceLists, SpendingType, Transaction } from "../domain/types";
 import { billStatuses, STOPPED_AFTER_DAYS, type BillStatus } from "../domain/bills";
 import { behalfFor } from "../domain/behalfFor";
 
@@ -166,8 +166,8 @@ export function Settings({
   onChange: (next: AppSettings) => void;
   onRenameAccount: (from: string, to: string) => void;
   onRenameItem: (from: string, to: string) => void;
-  /** A bill or subscription moved to the other list: its rows follow (App's `handleMoveKind`). */
-  onMoveKind?: ((name: string, to: BillCategory) => void) | undefined;
+  /** A kind moved between Bills, Subscriptions and Spending types: its rows follow (App's `handleMoveKind`). */
+  onMoveKind?: ((name: string, from: MoveCategory, to: MoveCategory) => void) | undefined;
   onExport: () => void;
   onBackup: () => Promise<BackupOutcome>;
   onSaveBackup: (file: BackupFile) => void;
@@ -304,6 +304,7 @@ export function Settings({
             asOf={asOf}
             transactions={transactions}
             deleted={deleted}
+            budgets={budgets as Budgets}
             patch={patch}
             onRenameItem={onRenameItem}
             onMoveKind={onMoveKind}
@@ -2050,6 +2051,7 @@ function CategoriesSection({
   asOf,
   transactions,
   deleted,
+  budgets,
   patch,
   onRenameItem,
   onMoveKind,
@@ -2058,9 +2060,10 @@ function CategoriesSection({
   asOf?: string | undefined;
   transactions: readonly Transaction[];
   deleted: readonly Transaction[];
+  budgets: Budgets;
   patch: (part: Partial<AppSettings>) => void;
   onRenameItem: (from: string, to: string) => void;
-  onMoveKind?: ((name: string, to: BillCategory) => void) | undefined;
+  onMoveKind?: ((name: string, from: MoveCategory, to: MoveCategory) => void) | undefined;
 }) {
   /*
    * Every list renames the same way, and a rename reaches every row that
@@ -2122,22 +2125,38 @@ function CategoriesSection({
   }, [transactions, settings.bills, settings.subscriptions, settings.credits]);
 
   /*
-   * Moving one to the other list: its rows first, then the lists, the order
-   * a rename uses. Counted before anything changes, for the confirm.
+   * What Add, Remove and Move do to one list, each checked and counted
+   * before anything changes (`domain/kindRename.ts`). The owner, 17 December
+   * 2026: "what if I remove it and what will happen to the connected
+   * entries? Or renamed it? ... just say move then choose where to move".
+   * Rows change first and the lists straight after, the order a rename uses.
    */
-  const mover = (from: BillList): MoveTools => ({
-    rows: (name) => rowsToMove(everyRow, name, CATEGORY_OF[otherList(from)]),
-    check: (name) => checkMove(settings, from, name),
-    apply: (name) => {
-      onMoveKind?.(name, CATEGORY_OF[otherList(from)]);
-      patch(moveInLists(settings, from, name));
+  const kinds = (list: KindList): KindTools => ({
+    list,
+    rename: tools(list),
+    impact: (name) => kindImpact(name, { live: transactions, binned: deleted, budgets, settings }, asOf ?? today()),
+    add: (name) => checkAdd(settings, list, name, others, everyRow),
+    removeTargets: (name) => removeTargets(settings, list, name),
+    remove: (name, into) => {
+      if (into) {
+        // A merge, as a rename onto a name already there: rows, limits, plans, allocations and learning follow.
+        onRenameItem(name, into);
+        patch(renameInLists(settings, list, name, into));
+      } else patch(removeFromList(settings, list, name));
+    },
+    moveTargets: onMoveKind ? kindMoveTargets(list) : [],
+    moveCheck: (name, to) => (list === "revenueCategories" ? { ok: false, reason: "Income has one list, so it stays here." } : checkMoveTo(settings, list, to, name)),
+    moveRows: (name) => (list === "revenueCategories" ? 0 : rowsBetween(everyRow, name, LIST_CATEGORY[list])),
+    move: (name, to) => {
+      if (list === "revenueCategories") return;
+      onMoveKind?.(name, LIST_CATEGORY[list], LIST_CATEGORY[to]);
+      patch(moveToLists(settings, list, to, name));
     },
   });
 
   const stop = (name: string): void =>
     patch({ stopped: [...settings.stopped.filter((x) => !sameName(x.name, name)), { name, since: today() }] });
   const start = (name: string): void => patch({ stopped: settings.stopped.filter((x) => !sameName(x.name, name)) });
-  const forget = (name: string): StoppedItem[] => settings.stopped.filter((x) => !sameName(x.name, name));
 
   return (
     <>
@@ -2147,7 +2166,7 @@ function CategoriesSection({
         hint="Recurring. Expected one month after the last payment. Stop any you no longer pay; their history stays."
         values={settings.bills}
         onChange={(bills) => patch({ bills })}
-        rename={tools("bills")}
+        kind={kinds("bills")}
         recurring={{
           statuses,
           theirs,
@@ -2155,8 +2174,6 @@ function CategoriesSection({
           onStop: stop,
           onStart: start,
           onKeepHere: (name) => patch({ subscriptions: settings.subscriptions.filter((x) => !sameName(x, name)) }),
-          onRemove: (name, bills) => patch({ bills, stopped: forget(name) }),
-          ...(onMoveKind ? { move: mover("bills") } : {}),
         }}
       />
       <StringList
@@ -2165,7 +2182,7 @@ function CategoriesSection({
         hint="Expected the same way as bills, and part of the same budget. Stop any you cancelled; their history stays."
         values={settings.subscriptions}
         onChange={(subscriptions) => patch({ subscriptions })}
-        rename={tools("subscriptions")}
+        kind={kinds("subscriptions")}
         recurring={{
           statuses,
           theirs,
@@ -2173,8 +2190,6 @@ function CategoriesSection({
           onStop: stop,
           onStart: start,
           onKeepHere: (name) => patch({ bills: settings.bills.filter((x) => !sameName(x, name)) }),
-          onRemove: (name, subscriptions) => patch({ subscriptions, stopped: forget(name) }),
-          ...(onMoveKind ? { move: mover("subscriptions") } : {}),
         }}
       />
       <StringList
@@ -2183,13 +2198,12 @@ function CategoriesSection({
         hint="Sources of money in"
         values={settings.revenueCategories}
         onChange={(revenueCategories) => patch({ revenueCategories })}
-        rename={tools("revenueCategories")}
+        kind={kinds("revenueCategories")}
       />
       <SpendingTypes
         types={settings.spendingTypes}
-        usedBy={(name) => kindUsedBy(name, settings, asOf ?? today())}
         onChange={(spendingTypes) => patch({ spendingTypes })}
-        rename={tools("spendingTypes")}
+        kind={kinds("spendingTypes")}
       />
       <UnlistedKinds
         kinds={unlisted}
@@ -2208,12 +2222,23 @@ function CategoriesSection({
   );
 }
 
-/** How a bill moves to subscriptions or back: checked, its rows counted, and applied (`domain/kindRename.ts`). */
-interface MoveTools {
-  readonly check: (name: string) => MoveCheck;
-  /** Rows that will change category, live and in the bin. */
-  readonly rows: (name: string) => number;
-  readonly apply: (name: string) => void;
+/** Everything one list can do to a kind, each checked and counted first (`domain/kindRename.ts`). */
+interface KindTools {
+  readonly list: KindList;
+  readonly rename: RenameTools;
+  /** What uses the kind: entries, limits, allocations, plans, a stop. */
+  readonly impact: (name: string) => KindImpact;
+  readonly add: (name: string) => AddCheck;
+  /** Other names on the same list its entries can move into on removal. */
+  readonly removeTargets: (name: string) => string[];
+  /** Off the list; its entries into `into`, or left under the old name when null. */
+  readonly remove: (name: string, into: string | null) => void;
+  /** The lists it can move to: none for income, or with no way to move rows. */
+  readonly moveTargets: readonly MoveList[];
+  readonly moveCheck: (name: string, to: MoveList) => MoveToCheck;
+  /** Rows filed under this list's category that a move would change, live and in the bin. */
+  readonly moveRows: (name: string) => number;
+  readonly move: (name: string, to: MoveList) => void;
 }
 
 /** How a list's kinds are renamed: checked, counted and applied everywhere (`domain/kindRename.ts`). */
@@ -2224,7 +2249,7 @@ interface RenameTools {
   readonly apply: (from: string, to: string) => void;
 }
 
-const rowsWord = (n: number): string => (n === 1 ? "1 row" : `${n.toLocaleString()} rows`);
+const rowsWord = entriesWord;
 
 /**
  * Renaming one kind in place: the name typed over, checked as it is typed,
@@ -2254,8 +2279,9 @@ function useRename(tools: RenameTools, confirm: ReturnType<typeof useConfirm>["c
     const n = tools.rows(from);
     const typed = draft.trim();
     const c = typed && typed !== from.trim() ? tools.check(from, typed) : null;
+    if (c && !c.ok) return c.reason;
     if (c && c.ok && c.merge) return `Merges into ${c.to}: ${n > 0 ? `its ${rowsWord(n)} move there` : "nothing to move"}, and ${from} comes off the list.`;
-    return n > 0 ? `Renaming rewrites ${rowsWord(n)}, in the ledger and the bin.` : "Nothing uses it yet, so only the list changes.";
+    return n > 0 ? `${rowsWord(n)} take the new name, the ones in the bin too. Amounts and dates stay.` : "No entry uses it yet, so only the list changes.";
   };
 
   const save = async (from: string): Promise<void> => {
@@ -2273,9 +2299,11 @@ function useRename(tools: RenameTools, confirm: ReturnType<typeof useConfirm>["c
       title: c.merge ? `Merge \u201c${from}\u201d into \u201c${c.to}\u201d?` : `Rename \u201c${from}\u201d to \u201c${c.to}\u201d?`,
       body: [
         n > 0
-          ? `${rowsWord(n)} will carry the name ${c.to}, in the ledger and the bin, with its budget limits and anything stopped.`
-          : "Nothing uses it yet, so only the list changes.",
-        c.merge ? `${from} comes off the list.` : "",
+          ? `${rowsWord(n)} will carry the name ${c.to}, the ones in the bin too.`
+          : "No entry uses it yet, so only the list changes.",
+        c.merge
+          ? `${from} comes off the list. Its budget limits, allocations and plans join ${c.to}, and ${c.to} keeps its own stop or lack of one.`
+          : "Its budget limits, allocations, plans, a stop and what the assistant learned follow the new name.",
         "Amounts and dates do not change, so no balance or total moves.",
       ]
         .filter(Boolean)
@@ -2298,6 +2326,202 @@ function useRename(tools: RenameTools, confirm: ReturnType<typeof useConfirm>["c
   };
 
   return { editing, draft, error, begin, cancel, type, preview, save, keys };
+}
+
+/** In a Remove dialog, the choice that keeps the entries under the old name. */
+const LEAVE_THEM = "Leave them as they are";
+
+/**
+ * The body of the Remove dialog: what uses the kind, where its entries go,
+ * and what that choice does, said again as it changes. The pick is kept in
+ * `pick` so the caller reads it once the dialog closes.
+ */
+function RemoveChoice({
+  facts,
+  targets,
+  words,
+  pick,
+}: {
+  facts: readonly string[];
+  targets: readonly string[];
+  words: (into: string | null) => string[];
+  pick: { current: string | null };
+}) {
+  const [into, setInto] = useState<string | null>(pick.current);
+  const choose = (v: string): void => {
+    const next = v === LEAVE_THEM ? null : v;
+    pick.current = next;
+    setInto(next);
+  };
+  return (
+    <div className="fms-kindsheet">
+      <ul className="fms-kindsheet-facts t-body">
+        {facts.map((f) => (
+          <li key={f}>{f}</li>
+        ))}
+      </ul>
+      {targets.length > 0 && (
+        <div className="fms-kindsheet-pick">
+          <span className="t-label">Its entries</span>
+          <Select
+            value={into ?? LEAVE_THEM}
+            options={[LEAVE_THEM, ...targets]}
+            groups={Object.fromEntries(targets.map((t) => [t, "Move them into"]))}
+            ariaLabel="Where its entries go"
+            onChange={choose}
+          />
+        </div>
+      )}
+      <p className="t-label fms-kindsheet-head">What happens</p>
+      <ul className="fms-kindsheet-then t-caption">
+        {words(into).map((w) => (
+          <li key={w}>{w}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** The body of the Move dialog: where to, and what moving there does. */
+function MoveChoice({
+  targets,
+  words,
+  pick,
+}: {
+  targets: readonly MoveList[];
+  words: (to: MoveList) => string[];
+  pick: { current: MoveList };
+}) {
+  const [to, setTo] = useState<MoveList>(pick.current);
+  return (
+    <div className="fms-kindsheet">
+      <div className="fms-kindsheet-pick">
+        <span className="t-label" id="fms-move-to">Move to</span>
+        <div className="fms-segmented fms-kindsheet-seg" role="radiogroup" aria-labelledby="fms-move-to">
+          {targets.map((t) => (
+            <button
+              key={t}
+              type="button"
+              role="radio"
+              aria-checked={t === to}
+              className="fms-seg t-body"
+              onClick={() => {
+                pick.current = t;
+                setTo(t);
+              }}
+            >
+              {LIST_TITLE[t]}
+            </button>
+          ))}
+        </div>
+      </div>
+      <p className="t-label fms-kindsheet-head">What happens</p>
+      <ul className="fms-kindsheet-then t-caption">
+        {words(to).map((w) => (
+          <li key={w}>{w}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * Remove and Move for one list, each a dialog that says what uses the kind
+ * and what the action does to it before anything changes.
+ */
+function useKindActions(k: KindTools, confirm: ReturnType<typeof useConfirm>["confirm"]) {
+  const facts = (impact: KindImpact): string[] => impactLines(impact, formatMoney, formatMedium);
+
+  const remove = async (name: string): Promise<void> => {
+    const impact = k.impact(name);
+    const connected = impact.entries + impact.binned > 0 || impact.limitMonths > 0 || impact.usedBy.length > 0;
+    const pick = { current: null as string | null };
+    const ok = await confirm({
+      title: `Remove \u201c${name}\u201d?`,
+      body: (
+        <RemoveChoice
+          facts={facts(impact)}
+          targets={connected ? k.removeTargets(name) : []}
+          words={(into) => removeWords(k.list, impact, into)}
+          pick={pick}
+        />
+      ),
+      confirmLabel: "Remove",
+      tone: "danger",
+    });
+    if (ok) k.remove(name, pick.current);
+  };
+
+  const move = async (name: string): Promise<void> => {
+    const first = k.moveTargets[0];
+    if (!first) return;
+    const impact = k.impact(name);
+    const rows = k.moveRows(name);
+    const pick = { current: first };
+    const words = (to: MoveList): string[] => {
+      const c = k.moveCheck(name, to);
+      return c.ok ? moveWords(c, impact, rows) : [c.reason];
+    };
+    const ok = await confirm({
+      title: `Move \u201c${name}\u201d`,
+      body: (
+        <div className="fms-kindsheet">
+          <ul className="fms-kindsheet-facts t-body">
+            {facts(impact).map((f) => (
+              <li key={f}>{f}</li>
+            ))}
+          </ul>
+          <MoveChoice targets={k.moveTargets} words={words} pick={pick} />
+        </div>
+      ),
+      confirmLabel: "Move",
+      tone: "normal",
+    });
+    if (!ok) return;
+    const c = k.moveCheck(name, pick.current);
+    if (!c.ok) {
+      await confirm({ title: `${name} cannot move`, body: c.reason, confirmLabel: "OK" });
+      return;
+    }
+    k.move(name, pick.current);
+  };
+
+  return { remove, move };
+}
+
+/**
+ * Adding a kind, checked as it is typed and refused with a reason, never in
+ * silence: a name already on the list, on another list, an account's, or
+ * one the app works out itself. Rows already carrying the name join it.
+ */
+function useAddKind(k: KindTools, onAdd: (name: string) => void) {
+  const [adding, setAdding] = useState("");
+  const [note, setNote] = useState<{ text: string; bad: boolean } | null>(null);
+  const type = (v: string): void => {
+    setAdding(v);
+    setNote(null);
+  };
+  const add = (): void => {
+    const c = k.add(adding);
+    if (!c.ok) {
+      setNote({ text: c.reason, bad: true });
+      return;
+    }
+    onAdd(c.name);
+    setAdding("");
+    setNote(
+      c.entries > 0
+        ? { text: `Added ${c.name}. ${entriesWord(c.entries)} already ${c.entries === 1 ? "carries" : "carry"} the name and now count under it.`, bad: false }
+        : null,
+    );
+  };
+  const caption =
+    note === null ? null : (
+      <p className="t-caption" role={note.bad ? "alert" : "status"} style={{ margin: "var(--space-2) 0 0", color: note.bad ? "var(--over)" : "var(--ink-3)" }}>
+        {note.text}
+      </p>
+    );
+  return { adding, type, add, caption };
 }
 
 /**
@@ -2418,10 +2642,6 @@ interface Recurring {
   readonly onStart: (name: string) => void;
   /** Take it out of the other list, keeping it in this one. */
   readonly onKeepHere: (name: string) => void;
-  /** Removed from this list, with any stop on it forgotten. */
-  readonly onRemove: (name: string, values: string[]) => void;
-  /** Moved to the other list, its rows with it. */
-  readonly move?: MoveTools;
 }
 
 function StringList({
@@ -2430,7 +2650,7 @@ function StringList({
   hint,
   values,
   onChange,
-  rename,
+  kind,
   recurring,
 }: {
   title: string;
@@ -2438,19 +2658,13 @@ function StringList({
   hint: string;
   values: readonly string[];
   onChange: (values: string[]) => void;
-  rename: RenameTools;
+  kind: KindTools;
   recurring?: Recurring;
 }) {
-  const [adding, setAdding] = useState("");
   const { confirm, dialog } = useConfirm();
-  const renaming = useRename(rename, confirm);
-
-  const add = (): void => {
-    const name = adding.trim();
-    if (!name || values.some((v) => v.toLowerCase() === name.toLowerCase())) return;
-    onChange([...values, name]);
-    setAdding("");
-  };
+  const renaming = useRename(kind.rename, confirm);
+  const actions = useKindActions(kind, confirm);
+  const adder = useAddKind(kind, (name) => onChange([...values, name]));
 
   /*
    * Stop and Start again changed what safe to spend holds back on one tap,
@@ -2483,50 +2697,6 @@ function StringList({
     if (ok) recurring.onKeepHere(v);
   };
 
-  const remove = async (v: string): Promise<void> => {
-    const ok = await confirm({
-      title: `Remove \u201c${v}\u201d?`,
-      body: `It disappears from the ${singular.toLowerCase()} list and stops being predicted. Transactions already filed under it keep the name and still count, on no list. To move them, rename it instead.${
-        recurring ? " To keep it listed but no longer expected, press Stop instead." : ""
-      }`,
-      confirmLabel: "Remove",
-      tone: "danger",
-    });
-    if (!ok) return;
-    const left = values.filter((x) => x !== v);
-    if (recurring) recurring.onRemove(v, left);
-    else onChange(left);
-  };
-
-  /*
-   * Moving it to the other list, with what that changes said first. Bills and
-   * subscriptions share one budget line, so no total moves: only which of
-   * the two it counts under, everywhere.
-   */
-  const moveTo = async (v: string): Promise<void> => {
-    const move = recurring?.move;
-    if (!recurring || !move) return;
-    const check = move.check(v);
-    const there = recurring.other.title;
-    if (!check.ok) {
-      await confirm({ title: `${v} cannot move`, body: check.reason, confirmLabel: "OK" });
-      return;
-    }
-    const n = move.rows(v);
-    const ok = await confirm({
-      title: `Move “${v}” to ${there}?`,
-      body: `${
-        n === 0
-          ? "No entries are filed under it yet."
-          : `Its ${n === 1 ? "1 entry" : `${n.toLocaleString()} entries`}, the ones in the bin too, will count under ${there}.`
-      } Nothing else on them changes, and no total moves: bills and subscriptions share one budget line.${
-        check.already ? ` It is already on ${there} as well, so it stays listed there once.` : ""
-      }`,
-      confirmLabel: `Move to ${there}`,
-    });
-    if (ok) move.apply(v);
-  };
-
   const statusOf = (v: string): BillStatus | undefined => recurring?.statuses.get(v.trim().toLowerCase());
   const running = recurring ? values.filter((v) => !statusOf(v)?.stopped) : values;
   const stopped = recurring ? values.filter((v) => statusOf(v)?.stopped) : [];
@@ -2534,9 +2704,17 @@ function StringList({
   /** When it was last paid, and anything worth knowing about it. */
   const aboutIt = (v: string): React.ReactNode => {
     const b = statusOf(v);
-    if (!recurring || !b) return null;
+    const n = kind.rename.rows(v);
+    const count = n === 0 ? "No entries yet" : entriesWord(n);
+    if (!recurring || !b) {
+      return (
+        <span className="fms-recurring-about">
+          <span className="t-caption" style={{ color: "var(--ink-3)" }}>{count}</span>
+        </span>
+      );
+    }
     const inOther = recurring.other.values.some((x) => sameName(x, v));
-    const last = b.lastPaid ? `Last paid ${formatMedium(b.lastPaid)}, ${formatMoney(b.lastAmount)}` : "Never paid";
+    const last = b.lastPaid ? `Last paid ${formatMedium(b.lastPaid)}, ${formatMoney(b.lastAmount)}. ${count}` : `Never paid. ${count}`;
     return (
       <span className="fms-recurring-about">
         <span className="t-caption" style={{ color: "var(--ink-3)" }}>
@@ -2612,7 +2790,7 @@ function StringList({
               </span>
             </td>
             <td>
-              <span className={`fms-rowactions ${recurring?.move ? "fms-rowactions--four" : "fms-rowactions--three"}`}>
+              <span className={`fms-rowactions ${recurring && kind.moveTargets.length > 0 ? "fms-rowactions--four" : "fms-rowactions--three"}`}>
                 <Button size="sm" variant="secondary" ariaLabel={`Rename ${v}`} onClick={() => renaming.begin(v)}>
                   Rename
                 </Button>
@@ -2626,12 +2804,12 @@ function StringList({
                       Stop
                     </Button>
                   ))}
-                {recurring?.move && (
-                  <Button size="sm" ariaLabel={`Move ${v} to ${recurring.other.title}`} onClick={() => void moveTo(v)}>
-                    {`To ${recurring.other.title.toLowerCase()}`}
+                {kind.moveTargets.length > 0 && (
+                  <Button size="sm" ariaLabel={`Move ${v} to another list`} onClick={() => void actions.move(v)}>
+                    Move
                   </Button>
                 )}
-                <Button size="sm" variant="danger" ariaLabel={`Remove ${v}`} onClick={() => void remove(v)}>
+                <Button size="sm" variant="danger" ariaLabel={`Remove ${v}`} onClick={() => void actions.remove(v)}>
                   Remove
                 </Button>
               </span>
@@ -2666,10 +2844,23 @@ function StringList({
 
       <div className="fms-addrow">
         <span className="fms-grow">
-          <TextInput value={adding} onChange={setAdding} placeholder={`Add a ${singular.toLowerCase()}`} />
+          <TextInput
+            value={adder.adding}
+            onChange={adder.type}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                adder.add();
+              }
+            }}
+            placeholder={`Add a ${singular.toLowerCase()}`}
+            ariaLabel={`Add a ${singular.toLowerCase()}`}
+            maxLength={80}
+          />
         </span>
-        <Button onClick={add} disabled={!adding.trim()}>Add</Button>
+        <Button onClick={adder.add} disabled={!adder.adding.trim()}>Add</Button>
       </div>
+      {adder.caption}
     </Group>
   );
 }
@@ -2710,52 +2901,23 @@ const NECESSITY_KEYS = Object.keys(NECESSITY_LABEL) as (keyof typeof NECESSITY_L
 
 function SpendingTypes({
   types,
-  usedBy,
   onChange,
-  rename,
+  kind,
 }: {
   types: readonly SpendingType[];
-  /** Allocations and open plans on a kind, in words: removing it leaves them holding money. */
-  usedBy: (name: string) => string[];
   onChange: (types: SpendingType[]) => void;
-  rename: RenameTools;
+  kind: KindTools;
 }) {
-  const [adding, setAdding] = useState("");
   const { confirm, dialog } = useConfirm();
-  const renaming = useRename(rename, confirm);
+  const renaming = useRename(kind.rename, confirm);
+  const actions = useKindActions(kind, confirm);
+  // The derived two are refused by the check (`checkAdd`), with the reason said.
+  const adder = useAddKind(kind, (name) => onChange([...types, { name, remark: "" }]));
 
-  const used = rename.rows;
+  const used = kind.rename.rows;
 
   /** The list you can edit. The derived two are not part of it. */
   const shown = types.filter((t) => !isDerived(t.name));
-
-  const add = (): void => {
-    const name = adding.trim();
-    if (!name || types.some((t) => t.name.toLowerCase() === name.toLowerCase())) return;
-    // Typing one of the derived names back in would create a type that never
-    // gets picked, because the Add screen sets those itself.
-    if (isDerived(name)) return;
-    onChange([...types, { name, remark: "" }]);
-    setAdding("");
-  };
-
-  const remove = async (name: string): Promise<void> => {
-    const n = used(name);
-    const others = usedBy(name);
-    const also = others.length > 0 ? ` ${(others.length <= 1 ? others.join("") : `${others.slice(0, -1).join(", ")} and ${others[others.length - 1]}`).replace(/^t/, "T")} ${others.length === 1 ? "uses" : "use"} it${n > 0 ? " too" : ""}, and ${others.length === 1 ? "keeps" : "keep"} holding money: remove ${others.length === 1 ? "it" : "them"} on Budget or the Planner if ${others.length === 1 ? "it is" : "they are"} not needed.` : "";
-    const ok = await confirm({
-      title: `Remove \u201c${name}\u201d?`,
-      body:
-        n > 0
-          ? `${n} transaction${n === 1 ? "" : "s"} still carry this type. They keep it and still count. You just cannot pick it for new entries. Rename it instead if you want those rows moved.${also}`
-          : others.length > 0
-            ? `No entry uses it. It disappears from the picker.${also}`
-            : "Nothing uses it. It disappears from the picker.",
-      confirmLabel: "Remove",
-      tone: "danger",
-    });
-    if (ok) onChange(types.filter((x) => x.name !== name));
-  };
 
   return (
     <Group
@@ -2773,7 +2935,7 @@ function SpendingTypes({
             <th>What counts as this</th>
             {/* Marked kinds make the discretionary share on Insights mean something. */}
             <th style={{ width: 150 }}>Need</th>
-            <th className="fms-th-right fms-shrink">Rows</th>
+            <th className="fms-th-right fms-shrink">Entries</th>
             <th className="fms-shrink" />
           </tr>
         </thead>
@@ -2801,7 +2963,7 @@ function SpendingTypes({
                     {NECESSITY_LABEL[t.necessity ?? "unmarked"]}
                   </td>
                   <td className="fms-td-right">
-                    <span className="t-num-s" style={{ color: "var(--ink-3)" }}>{rows || "0"}</span>
+                    <span className="t-caption" style={{ color: "var(--ink-3)" }}>{entriesWord(rows)}</span>
                   </td>
                   <td>
                     <span className="fms-rowactions fms-rowactions--three">
@@ -2847,14 +3009,19 @@ function SpendingTypes({
                   />
                 </td>
                 <td className="fms-td-right">
-                  <span className="t-num-s" style={{ color: "var(--ink-3)" }}>{rows || "0"}</span>
+                  <span className="t-caption fms-kind-count" style={{ color: "var(--ink-3)" }}>{entriesWord(rows)}</span>
                 </td>
                 <td>
                   <span className="fms-rowactions fms-rowactions--three">
                     <Button size="sm" variant="secondary" ariaLabel={`Rename ${t.name}`} onClick={() => renaming.begin(t.name)}>
                       Rename
                     </Button>
-                    <Button size="sm" variant="danger" ariaLabel={`Remove ${t.name}`} onClick={() => void remove(t.name)}>
+                    {kind.moveTargets.length > 0 && (
+                      <Button size="sm" ariaLabel={`Move ${t.name} to another list`} onClick={() => void actions.move(t.name)}>
+                        Move
+                      </Button>
+                    )}
+                    <Button size="sm" variant="danger" ariaLabel={`Remove ${t.name}`} onClick={() => void actions.remove(t.name)}>
                       Remove
                     </Button>
                   </span>
@@ -2867,10 +3034,23 @@ function SpendingTypes({
 
       <div className="fms-addrow">
         <span className="fms-grow">
-          <TextInput value={adding} onChange={setAdding} placeholder="Add a spending type" />
+          <TextInput
+            value={adder.adding}
+            onChange={adder.type}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                adder.add();
+              }
+            }}
+            placeholder="Add a spending type"
+            ariaLabel="Add a spending type"
+            maxLength={80}
+          />
         </span>
-        <Button onClick={add} disabled={!adding.trim()}>Add</Button>
+        <Button onClick={adder.add} disabled={!adder.adding.trim()}>Add</Button>
       </div>
+      {adder.caption}
     </Group>
   );
 }
