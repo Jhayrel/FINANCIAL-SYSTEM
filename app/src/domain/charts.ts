@@ -452,10 +452,28 @@ export const namesWindow = (question: string): boolean =>
   );
 
 /** The window the question asked about, and what to call it. The same reading the charts use. */
+/**
+ * "this month this year", with nothing to compare by, is the year month by
+ * month, this month among them. It was set as this month against the whole
+ * year, a part against the whole that holds it: "PHP 1,250.40 less than
+ * 2026" (owner's screenshot, 18 December 2026: "Wrong").
+ */
+export function wholeOverPart(question: string): string {
+  if (!/\bthis\s+month\b/i.test(question) || !/\bthis\s+year\b/i.test(question)) return question;
+  if (/\b(?:compar\w*|versus|vs\.?|against|than|difference)\b/i.test(question)) return question;
+  return question.replace(/\bthis\s+month\b/i, "by month");
+}
+
+/** Whether one window holds the other, which is a part and its whole, never two periods to compare. */
+export function holdsTheOther(a: { readonly from: IsoDate; readonly to: IsoDate }, b: { readonly from: IsoDate; readonly to: IsoDate }): boolean {
+  return (a.from <= b.from && a.to >= b.to) || (b.from <= a.from && b.to >= a.to);
+}
+
 export function windowOf(
-  question: string,
+  question0: string,
   asOf: IsoDate,
 ): { readonly from: IsoDate; readonly to: IsoDate; readonly name: string } {
+  const question = wholeOverPart(question0);
   const year = asOf.slice(0, 4);
 
   /**
@@ -1451,7 +1469,8 @@ export function periodsSaid(now: string, before: string, asOf: IsoDate): Compare
   if (!namesWindow(now) || !namesWindow(before)) return null;
   const a = windowOf(now, asOf);
   const b = windowOf(before, asOf);
-  if (a.from === b.from && a.to === b.to) return null;
+  // The same window, or one inside the other ("this month" and "this year"): nothing to set side by side.
+  if (holdsTheOther(a, b)) return null;
   return fairPair(a.from > b.from ? { now: a, before: b } : { now: b, before: a }, asOf);
 }
 
@@ -1682,6 +1701,9 @@ export function buildChart(
   /** How many rows to keep: every one when the chart is written out as text. */
   most: number = MOST_ROWS,
 ): Chart | null {
+  question = wholeOverPart(question);
+  // A part and the whole that holds it are not two periods: drawn as the question reads, alone.
+  if (said && holdsTheOther(said.now, said.before)) said = null;
   const focus = focusOf(question, transactions);
   const direction = only ?? directionOf(question);
   /*

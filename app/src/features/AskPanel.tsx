@@ -12586,16 +12586,36 @@ export function AskPanel({
        * which is not what was asked (17 December 2026 sweep).
        */
       const shownWindow = shown ? windowOf(shownTitle.split(", ").pop() ?? "", asOf) : null;
+      const byMonthAsked = /\b(?:by|per)\s+months?\b|\bmonthly\b/i.test(ruled);
+      const byYearAsked = /\b(?:by|per)\s+years?\b|\byearly\b|\bannually\b/i.test(ruled);
       const monthsOfOne =
-        !namesPeriod &&
-        /\b(?:by|per)\s+months?\b|\bmonthly\b/i.test(ruled) &&
-        shownWindow !== null &&
-        shownWindow.from.slice(0, 7) === shownWindow.to.slice(0, 7);
-      const overYear = monthsOfOne ? `${shownWindow?.name ?? "That"} is one month, so this is each month of ${asOf.slice(0, 4)}.` : "";
-      const carriedTitle = !shown || snapshot || measureToFlow
+        !namesPeriod && byMonthAsked && shownWindow !== null && shownWindow.from.slice(0, 7) === shownWindow.to.slice(0, 7);
+      /*
+       * "by year" after a chart inside one year: every year there is, said
+       * so. It kept "Aug 1 to Aug 29" and was told the chart on screen was
+       * already drawn (18 December 2026 sweep).
+       */
+      const yearsOfOne =
+        !namesPeriod && byYearAsked && shownWindow !== null && shownWindow.from.slice(0, 4) === shownWindow.to.slice(0, 4);
+      const overYear = monthsOfOne
+        ? `${shownWindow?.name ?? "That"} is one month, so this is each month of ${asOf.slice(0, 4)}.`
+        : yearsOfOne
+          ? `${shownWindow?.name ?? "That"} is inside one year, so this is every year in your records.`
+          : "";
+      /*
+       * A message that names both periods to compare is a question of its
+       * own: "compare my earnings this month with last month" after a chart
+       * of the year by month carried "by month" and drew July alone, day by
+       * day (18 December 2026 sweep). Its direction and item still come
+       * from the words.
+       */
+      const ownComparison = namesPeriod && comparedPeriods(ruled, asOf) !== null && !shown?.against;
+      const carriedTitle = !shown || snapshot || measureToFlow || ownComparison
         ? ruled
         : monthsOfOne
           ? `${ruled} ${title.split(",")[0] ?? ""} this year`
+        : yearsOfOne
+          ? `${ruled} ${title.split(",")[0] ?? ""} all`
         : !namesPeriod
           ? `${ruled} ${title}`
           : followUp && !saysGrouping
@@ -12705,7 +12725,8 @@ export function AskPanel({
       const singles = drawn.filter(oneBar);
       drawn = drawn.flatMap((c) => {
         if (!oneBar(c)) return [c];
-        if (c.by === "item") return [];
+        // One year of entries, by year, is one bar: said in words below, never the chart before it again (18 December 2026 sweep).
+        if (c.by === "item" || c.by === "year") return [];
         const again = chartsFor(`${c.asked ?? askedNow} by item`, null, null).filter((x) => !oneBar(x));
         return again;
       });

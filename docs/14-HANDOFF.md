@@ -4804,6 +4804,23 @@ Planner, and every field and button tried.
   the page's width, not their own, so in half a card each name was a word
   wide. `.fms-needs` is now its own container.
 
+- **18 December, a move says where it goes; a part is never compared with
+  its whole.** Owner, on moving a subscription: "Moving entry to where?".
+  With one list to go to, the dialog showed no choice and so never named
+  it. Now a From and To box is always in view, for the kind itself or its
+  entries ("Not picked yet" until a kind is picked), with a line saying why
+  Bills or Subscriptions is the only list (`onlyTargetWords`), and the
+  first line of What happens names both lists. A stopped bill moved
+  sideways said "It stays expected each month" under "It is stopped";
+  it now stays stopped, in the words and in fact. Owner, on "earnings this
+  month this year" drawn as December against all of 2026: "Wrong". A
+  period inside the other is never a comparison (`holdsTheOther`, in
+  `periodsSaid` and `buildChart`), and "this month this year" reads as the
+  year month by month (`wholeOverPart`). Found on the way: a comparison
+  naming both its periods after a chart of months inherited "by month" and
+  drew July alone; "by year" after a chart inside one year kept that
+  window. Both fixed, and one year by year is said in words.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

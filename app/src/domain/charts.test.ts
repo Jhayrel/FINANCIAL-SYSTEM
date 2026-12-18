@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { asksChartColour, buildChart, drawsBack, pointsAtScreen, chartLabel, isChartFollowUp, wantsChart, wantsReport } from "./charts";
+import { asksChartColour, buildChart, holdsTheOther, periodsSaid, wholeOverPart, drawsBack, pointsAtScreen, chartLabel, isChartFollowUp, wantsChart, wantsReport } from "./charts";
 import { totalsFor } from "./totals";
 import type { Transaction } from "./types";
 
@@ -328,5 +328,35 @@ describe("the answer just given, drawn (26 October 2026)", () => {
     const chart = buildChart("Gym spending trend", rows, "2026-07-31");
     expect(chart?.title).toContain("Gym");
     expect(chart?.total).toBe(7000);
+  });
+});
+
+describe("a part and the whole that holds it are not two periods (owner, 18 December 2026: \"Wrong\")", () => {
+  const pay = (date: string, amount: number) => row({ date, type: "Revenue", category: "Revenue", fromWallet: "", toWallet: "Cash", item: "Salary", amount, total: amount });
+  const income = [pay("2026-06-15", 900_000), pay("2026-07-15", 900_000), pay("2026-08-15", 450_000)];
+
+  it("never sets this month against this year", () => {
+    expect(periodsSaid("this month", "this year", ASOF)).toBeNull();
+    expect(periodsSaid("this year", "this month", ASOF)).toBeNull();
+    expect(periodsSaid("this month", "last month", ASOF)).not.toBeNull();
+  });
+
+  it("reads 'earnings this month this year' as the year month by month", () => {
+    const chart = buildChart("show me the earnings this month this year", income, ASOF);
+    expect(chart?.against).toBeUndefined();
+    expect(chart?.by).toBe("month");
+    expect(chart?.total).toBe(2_250_000);
+  });
+
+  it("drops a nested pair handed in by the model, and draws the question alone", () => {
+    const nested = periodsSaid("this month", "last month", ASOF);
+    if (!nested) throw new Error("expected a pair");
+    const whole = { now: nested.now, before: { from: "2026-01-01", to: "2026-12-31", name: "2026" } };
+    expect(buildChart("earnings this month", income, ASOF, undefined, whole)?.against).toBeUndefined();
+  });
+
+  it("still compares when asked to, and leaves two separate periods alone", () => {
+    expect(wholeOverPart("compare this month with this year")).toBe("compare this month with this year");
+    expect(holdsTheOther({ from: "2026-08-01", to: "2026-08-31" }, { from: "2026-07-01", to: "2026-07-31" })).toBe(false);
   });
 });

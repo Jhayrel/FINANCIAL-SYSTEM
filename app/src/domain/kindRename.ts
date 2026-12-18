@@ -503,6 +503,8 @@ export function rowsBetween(rows: readonly Transaction[], name: string, from: Mo
 export function moveWords(c: Extract<MoveToCheck, { ok: true }>, impact: KindImpact, rowsMoving: number): string[] {
   const there = LIST_TITLE[c.to];
   const lines: string[] = [];
+  // Where it goes, first and in so many words (owner, 18 December 2026: "Moving entry to where?").
+  lines.push(`${impact.name} moves from ${LIST_TITLE[c.from]} to ${there}.`);
   lines.push(
     rowsMoving === 0
       ? "No entry is filed under it yet, so only the lists change."
@@ -510,7 +512,18 @@ export function moveWords(c: Extract<MoveToCheck, { ok: true }>, impact: KindImp
   );
   const wasRecurring = isRecurringList(c.from);
   const nowRecurring = isRecurringList(c.to);
-  if (wasRecurring && nowRecurring) lines.push("It stays expected each month, and bills and subscriptions share one budget line, so no budget moves.");
+  /*
+   * A stopped one stays stopped: "It is stopped, so it is not expected" sat
+   * above "It stays expected each month" in one dialog (owner's screenshot,
+   * 18 December 2026).
+   */
+  if (wasRecurring && nowRecurring) {
+    lines.push(
+      impact.stopped
+        ? `It stays stopped on ${there}, so it is still not expected and safe to spend holds nothing for it. Bills and subscriptions share one budget line, so no budget moves.`
+        : "It stays expected each month, and bills and subscriptions share one budget line, so no budget moves.",
+    );
+  }
   if (wasRecurring && !nowRecurring) {
     lines.push("It is no longer expected each month, so safe to spend stops holding money back for it, and it leaves the bills budget line for everyday spending, where it can have a limit.");
     if (impact.stopped) lines.push("Its stop comes off: only bills and subscriptions are expected.");
@@ -523,6 +536,11 @@ export function moveWords(c: Extract<MoveToCheck, { ok: true }>, impact: KindImp
   if (c.already) lines.push(`It is on ${there} already, so it stays there once.`);
   lines.push("Amounts and dates do not change, so no balance or month total moves.");
   return lines;
+}
+
+/** Why a list move offers only the one list it does, said under it. */
+export function onlyTargetWords(from: KindList, to: MoveList): string {
+  return `${LIST_TITLE[to]} is the only list ${KIND_LIST_WORD[from]} can move to: both are paid each month. To file its entries under a kind of spending instead, pick Its entries.`;
 }
 
 /**
@@ -651,7 +669,11 @@ export function moveEntriesWords(impact: KindImpact, into: EntryTarget, keep: bo
   }
   const usedBy = listWords(impact.usedBy).replace(/^t/, "T");
   if (keep) {
-    lines.push(`${impact.name} stays on ${LIST_TITLE[fromList]} with no entries, ready for new ones.`);
+    lines.push(
+      impact.stopped
+        ? `${impact.name} stays on ${LIST_TITLE[fromList]} with no entries, still stopped.`
+        : `${impact.name} stays on ${LIST_TITLE[fromList]} with no entries, ready for new ones.`,
+    );
     if (impact.limitMonths > 0) lines.push(`Its limit on Budget stays with ${impact.name}.`);
     if (impact.usedBy.length > 0) lines.push(`${usedBy} ${impact.usedBy.length === 1 ? "keeps" : "keep"} holding money for ${impact.name}.`);
   } else {

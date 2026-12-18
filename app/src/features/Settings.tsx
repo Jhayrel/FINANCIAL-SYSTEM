@@ -97,7 +97,7 @@ import type { ChatMessage } from "../domain/chat";
 import { setPreference as setThemePreference } from "../theme";
 import { canUndo, loadUndo, saveUndo, undoRecord, undoWords, type KindChange, type KindUndo, type UndoResult } from "../domain/kindUndo";
 import { dropLimitKind, renameLimitKind } from "../domain/budgetView";
-import { checkAdd, checkMoveTo, checkRename, entriesWord, impactLines, isRecurringList, kindImpact, KIND_LIST_WORD, moveEntriesWords, entryTargets as kindEntryTargets, entriesCategory, limitsAfterEntries, type EntryTarget, type EntriesMove, LIST_CATEGORY, LIST_TITLE, moveTargets as kindMoveTargets, moveToLists, moveWords, namesOn, removeFromList, removeWords, renameInLists, rowsBetween, rowsNamed, unlistedKinds, type AddCheck, type KindImpact, type KindList, type MoveCategory, type MoveList, type MoveToCheck, type RenameCheck, type Unlisted } from "../domain/kindRename";
+import { checkAdd, checkMoveTo, checkRename, entriesWord, impactLines, isRecurringList, kindImpact, KIND_LIST_WORD, moveEntriesWords, entryTargets as kindEntryTargets, entriesCategory, limitsAfterEntries, type EntryTarget, type EntriesMove, LIST_CATEGORY, LIST_TITLE, moveTargets as kindMoveTargets, moveToLists, moveWords, namesOn, onlyTargetWords, removeFromList, removeWords, renameInLists, rowsBetween, rowsNamed, unlistedKinds, type AddCheck, type KindImpact, type KindList, type MoveCategory, type MoveList, type MoveToCheck, type RenameCheck, type Unlisted } from "../domain/kindRename";
 import type { Budgets, ReferenceLists, SpendingType, Transaction } from "../domain/types";
 import { billStatuses, STOPPED_AFTER_DAYS, type BillStatus } from "../domain/bills";
 import { behalfFor } from "../domain/behalfFor";
@@ -2559,8 +2559,30 @@ type MovePick = { mode: "list" | "entries"; to: MoveList | null; into: EntryTarg
  * the other list; any kind can move its entries into another kind, on any
  * list they can belong to, kept or taken off afterwards.
  */
+/**
+ * Where the move goes, always in view: from which list or kind, to which.
+ * The dialog said "Its 5 entries will count under Bills" with no field
+ * naming Bills, since one choice was not shown as a choice (owner, 18
+ * December 2026: "Moving entry to where? Like add where it will be moved").
+ */
+function MoveRoute({ from, to }: { from: string; to: string | null }) {
+  return (
+    <dl className="fms-moveroute" aria-label="Where it moves">
+      <div>
+        <dt className="t-label">From</dt>
+        <dd className="t-body">{from}</dd>
+      </div>
+      <div>
+        <dt className="t-label">To</dt>
+        <dd className={to ? "t-body" : "t-body fms-moveroute-none"}>{to ?? "Not picked yet"}</dd>
+      </div>
+    </dl>
+  );
+}
+
 function MoveChoice({
   name,
+  fromList,
   listTargets,
   entryTargets,
   listWords,
@@ -2568,6 +2590,7 @@ function MoveChoice({
   pick,
 }: {
   name: string;
+  fromList: KindList;
   listTargets: readonly MoveList[];
   entryTargets: readonly EntryTarget[];
   listWords: (to: MoveList) => string[];
@@ -2602,6 +2625,15 @@ function MoveChoice({
             ))}
           </div>
         </div>
+      )}
+      <MoveRoute
+        from={mode === "list" ? `${name}, on ${LIST_TITLE[fromList]}` : `${name}'s entries, on ${LIST_TITLE[fromList]}`}
+        to={mode === "list" ? (to ? LIST_TITLE[to] : null) : into ? `${into.name}, on ${LIST_TITLE[into.list]}` : null}
+      />
+      {mode === "list" && listTargets.length === 1 && listTargets[0] && (
+        <p className="t-small" style={{ margin: 0, color: "var(--ink-2)" }}>
+          {onlyTargetWords(fromList, listTargets[0])}
+        </p>
       )}
       {mode === "list" && listTargets.length > 1 && (
         <div className="fms-kindsheet-pick">
@@ -2740,6 +2772,7 @@ function useKindActions(k: KindTools, confirm: ReturnType<typeof useConfirm>["co
           <Lines lines={facts(impact)} tone="facts" />
           <MoveChoice
             name={name}
+            fromList={k.list}
             listTargets={listTargets}
             entryTargets={entryTargets}
             listWords={listWords}

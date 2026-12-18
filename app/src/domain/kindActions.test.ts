@@ -24,6 +24,7 @@ import {
   moveToLists,
   moveEntriesWords,
   moveWords,
+  onlyTargetWords,
   removeFromList,
   removeTargets,
   removeWords,
@@ -458,5 +459,40 @@ describe("undoing the last change", () => {
     const check = canUndo(undo, since);
     expect(check.ok).toBe(false);
     if (!check.ok) expect(check.reason).toContain("Nothing was changed.");
+  });
+});
+
+describe("a move says where it goes (owner, 18 December 2026: \"Moving entry to where?\")", () => {
+  it("names the list it leaves and the one it goes to, first", () => {
+    const fun = kindImpact("Fun", { live: ledger, binned, budgets, settings }, "2026-12-17");
+    const c = checkMoveTo(lists, "spendingTypes", "subscriptions", "Fun");
+    if (!c.ok) throw new Error("expected a move");
+    expect(moveWords(c, fun, 4)[0]).toBe("Fun moves from Spending types to Subscriptions.");
+  });
+
+  it("a stopped bill moved to subscriptions stays stopped, never 'expected each month'", () => {
+    const water = kindImpact("Water", { live: ledger, binned, budgets, settings }, "2026-12-17");
+    const c = checkMoveTo(lists, "bills", "subscriptions", "Water");
+    if (!c.ok) throw new Error("expected a move");
+    const words = moveWords(c, water, 0).join(" ");
+    expect(words).toContain("It stays stopped on Subscriptions, so it is still not expected");
+    expect(words).not.toContain("It stays expected each month");
+    const internet = kindImpact("Internet", { live: ledger, binned, budgets, settings }, "2026-12-17");
+    const running = checkMoveTo(lists, "bills", "subscriptions", "Internet");
+    if (!running.ok) throw new Error("expected a move");
+    expect(moveWords(running, internet, 2).join(" ")).toContain("It stays expected each month");
+  });
+
+  it("moving a stopped bill's entries out and keeping it: still stopped, not 'ready for new ones'", () => {
+    const water = kindImpact("Water", { live: ledger, binned, budgets, settings }, "2026-12-17");
+    const words = moveEntriesWords(water, { name: "Food", list: "spendingTypes" }, true, "bills").join(" ");
+    expect(words).toContain("Water stays on Bills with no entries, still stopped.");
+    expect(words).not.toContain("ready for new ones");
+  });
+
+    it("says why there is only one list to pick", () => {
+    expect(onlyTargetWords("subscriptions", "bills")).toBe(
+      "Bills is the only list subscriptions can move to: both are paid each month. To file its entries under a kind of spending instead, pick Its entries.",
+    );
   });
 });

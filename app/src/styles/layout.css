@@ -2606,6 +2606,24 @@
 .fms-kindsheet-then { color: var(--ink-2); }
 .fms-kindsheet-head { margin: var(--space-1) 0 0; color: var(--ink-3); }
 .fms-kindsheet-pick { display: grid; gap: var(--space-2); }
+/* From and To, always in view, so a move says where it goes. */
+.fms-moveroute {
+  display: grid;
+  margin: 0;
+  border-top: 2px solid var(--ink);
+}
+.fms-moveroute > div {
+  display: grid;
+  grid-template-columns: 4rem minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: baseline;
+  min-height: 44px;
+  align-content: center;
+  border-bottom: 1px solid var(--hairline);
+}
+.fms-moveroute dt { color: var(--ink-3); }
+.fms-moveroute dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.fms-moveroute dd.fms-moveroute-none { color: var(--ink-3); }
 .fms-kindsheet-seg { display: flex; width: 100%; box-sizing: border-box; }
 .fms-kindsheet-seg .fms-seg { flex: 1 1 0; min-height: 44px; padding: 0 var(--space-3); }
 .fms-kind-count { white-space: nowrap; }
