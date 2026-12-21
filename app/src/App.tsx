@@ -14,6 +14,7 @@
  *, it is how the app runs on a fresh clone and in tests, so it has to work.
  */
 
+import { raisesFromSave, raiseWords } from "./domain/budgetRaise";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { AddTransaction, formDraftNow } from "./features/AddTransaction";
@@ -307,6 +308,8 @@ export default function App() {
   const pendingItemRenames = useRef<[string, string][]>([]);
   /** A plan another screen opened on the Planner ("Pay" on the Dashboard or in Insights). */
   const [planFocus, setPlanFocus] = useState<{ readonly id: string; readonly pay: boolean; readonly at: number } | null>(null);
+  /** The Dashboard's Allocate: the Budget screen opens its form once, at this press. */
+  const [allocationFocus, setAllocationFocus] = useState<number | null>(null);
   /** The floating chat on a computer: open now, and mounted since it was first opened. */
   const [chatOpen, setChatOpen] = useState(false);
   const [chatMounted, setChatMounted] = useState(false);
@@ -1844,6 +1847,16 @@ export default function App() {
     }
     // Each change to a month's budget is on the trail, like a change to a row.
     if (changes.length > 0) record(...changes.map((c) => budgetChanged(c)));
+    /*
+     * A raise made once the month was nearly or already spent, on the trail
+     * with its facts, whichever screen made it (`budgetRaise.ts`, 21 December
+     * 2026). This month and the one just ended, the only ones it can be.
+     */
+    const y0 = Number(asOf.slice(0, 4));
+    const m0 = Number(asOf.slice(5, 7));
+    const months = [[y0, m0], m0 === 1 ? [y0 - 1, 12] : [y0, m0 - 1]].filter(([y]) => y === year).map(([, m]) => m!);
+    const raised = months.flatMap((m) => raiseWords(raisesFromSave({ before: budgets[key], after: next, year, month: m, transactions }), m, formatMoney));
+    if (raised.length > 0) record(...raised.map((w) => budgetChanged(w)));
   };
 
   /** Download a blob without leaving the page. */
@@ -2802,6 +2815,9 @@ export default function App() {
     setInsightsAt(null);
     setReturnTo(null);
     setMoreOpen(false);
+    // A form another screen asked to open is opened once: coming back later is not a second press.
+    setPlanFocus(null);
+    setAllocationFocus(null);
     // Leaving the form ends a correction: coming back to Add is a new entry, not the old row.
     if (id !== "add") setEditing(null);
   };
@@ -3133,6 +3149,14 @@ export default function App() {
                 go("planner");
                 setPlanFocus({ id, pay, at: Date.now() });
               }}
+              onNewPlan={() => {
+                go("planner");
+                setPlanFocus({ id: "new", pay: false, at: Date.now() });
+              }}
+              onNewAllocation={() => {
+                go("budget");
+                setAllocationFocus(Date.now());
+              }}
             />
           )}
           {screen === "add" && (
@@ -3301,6 +3325,7 @@ export default function App() {
               reference={reference}
               asOf={asOf}
               onAllocation={(change) => handleAllocation(change)}
+              allocationFocus={allocationFocus ?? undefined}
               balanceOf={(wallet) => walletBalance(transactions, wallet)}
               onReplaceYear={handleBudgetYear}
               onRecordBill={(bill) => {

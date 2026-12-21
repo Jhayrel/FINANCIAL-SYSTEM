@@ -69,6 +69,7 @@
  * Rounded down, so a daily figure never promises a centavo that is not there.
  */
 
+import { budgetRaises, gentle, trackRaiseWords } from "./budgetRaise";
 import { plansCoveredToday, plansSetAside, viewOf } from "./planner";
 import { wholeRows } from "./covers";
 import { learnPatterns } from "./allocation";
@@ -414,6 +415,27 @@ export const isOpenBill = (b: MonthBill): boolean =>
   b.state === "late" || b.state === "soon" || b.state === "due";
 
 /** "December 29". */
+/**
+ * What the spending budget says beside safe to spend, one sentence the
+ * Dashboard, the Budget screen and the chat share. Empty with no budget.
+ *
+ * 21 December 2026, the owner's phone: with nothing safe and ₱250.00 of
+ * budget left it said "has less left than this, ₱250.00: spend ₱0.00 a day".
+ * The budget had more left, not less. Its day figure was ₱0.00 because the
+ * allocations still held all of it, so that is what is said now.
+ */
+export function budgetLimitWords(
+  safe: Pick<SafeToSpend, "budgetLeft" | "budgetPerDay" | "limitedBy" | "safe">,
+  money: (c: Centavos) => string,
+): string {
+  if (safe.budgetLeft === null) return "";
+  if (safe.budgetLeft <= 0) return "The spending budget is used up. Anything more this month goes over the budget, even if the money is there.";
+  const perDay = safe.budgetPerDay ?? 0;
+  if (perDay === 0) return `The spending budget has ${money(safe.budgetLeft)} left, and the allocations still hold all of it: spending outside them goes over the budget.`;
+  if (safe.limitedBy === "budget" && safe.safe > 0) return `The spending budget allows less than the wallets do: ${money(perDay)} a day keeps within its ${money(safe.budgetLeft)} left.`;
+  return `The spending budget allows ${money(perDay)} a day for the days left, so the wallets are what limit you, not the budget.`;
+}
+
 export function onDayWords(d: IsoDate): string {
   return `${monthName(Number(d.slice(5, 7)))} ${Number(d.slice(8, 10))}`;
 }
@@ -969,7 +991,22 @@ export function monthBrief(input: {
     ...(() => {
       const warnings: string[] = [];
       const come = phase === "current" ? incomeToCome(transactions, reference.wallets, year, month, asOf) : null;
-      return { notes: notesFor(phase, month, tracks, cameIn, wentOut, safe, warnings, come), warnings };
+      const notes = notesFor(phase, month, tracks, cameIn, wentOut, safe, warnings, come);
+      /*
+       * A budget raised once it was nearly or already spent (`budgetRaise.ts`,
+       * owner 21 December 2026), so every screen and the assistant read the
+       * month against the budget it had as well. A raise that reads as an
+       * adjustment (to a usual month, or moved from the other budget) is a
+       * note; one that only made room needs looking at.
+       */
+      if (phase !== "future") {
+        for (const t of budgetRaises({ plan: budgets[String(year)], year, month, transactions })) {
+          const line = trackRaiseWords(t, month, money, phase === "past");
+          notes.push(line);
+          if (!t.raises.every(gentle)) warnings.push(line);
+        }
+      }
+      return { notes, warnings };
     })(),
   };
 }
@@ -1107,10 +1144,9 @@ function notesFor(
         );
       }
     }
-    if (safe.budgetLeft !== null && safe.budgetLeft <= 0) {
-      warn("The spending budget is used up. Anything more this month goes over the budget, even if the money is there.");
-    } else if (safe.limitedBy === "budget" && safe.budgetLeft !== null) {
-      warn(`The spending budget has less left than this, ${money(safe.budgetLeft)}: spend ${money(safe.budgetPerDay ?? 0)} a day to stay within it.`);
+    // Only when the budget is what binds: with the wallets binding there is nothing to warn of.
+    if (safe.budgetLeft !== null && (safe.budgetLeft <= 0 || (safe.budgetPerDay ?? 0) === 0 || (safe.limitedBy === "budget" && safe.safe > 0))) {
+      warn(budgetLimitWords(safe, money));
     }
   }
 

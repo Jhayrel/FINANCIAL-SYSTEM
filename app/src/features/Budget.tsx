@@ -42,6 +42,7 @@
  * it exactly.
  */
 
+import { raiseQuestion, raisesFromSave, raiseWords } from "../domain/budgetRaise";
 import { AllocationsCard } from "./Allocations";
 import { monthAllocations, type AllocationChange } from "../domain/monthAllocation";
 import { useMemo, useRef, useState, type ReactNode } from "react";
@@ -94,7 +95,7 @@ import type { MonthOutlook } from "../domain/outlook";
 import { daysInMonth, getMonth, getYear, MONTH_NAMES } from "../domain/dates";
 import { PACE_FROM_DAY } from "../domain/alerts";
 import { budgetFromIncome, checkSplit, incomeBudget, mostParts, overWords, WORTH_ADDING, type IncomeBudget } from "../domain/incomeBudget";
-import { monthBrief, spendable } from "../domain/monthPlan";
+import { budgetLimitWords, monthBrief, spendable } from "../domain/monthPlan";
 import { NO_DATE, plannedForBudget, viewOf, type PlannedMonth } from "../domain/planner";
 import { formatMoney, type Centavos } from "../domain/money";
 import type {
@@ -183,6 +184,7 @@ export function Budget({
   stopped = NO_STOPPED,
   ai,
   onAllocation,
+  allocationFocus,
   balanceOf,
 }: {
   transactions: readonly Transaction[];
@@ -206,6 +208,8 @@ export function Budget({
   onAllocation?: ((change: AllocationChange) => string | null) | undefined;
   /** What a wallet holds, for what to withdraw into it. */
   balanceOf?: ((wallet: string) => Centavos) | undefined;
+  /** Set by the Dashboard's Allocate: this month, with its form open. */
+  allocationFocus?: number | undefined;
 }) {
   const asOfYear = getYear(asOf);
   const asOfMonth = getMonth(asOf);
@@ -342,7 +346,7 @@ export function Budget({
     return { safe, summary: safeSummary(safe, monthNeeds(brief), aside, monthLabel(month), formatMoney) };
   }, [transactions, reference, budgets, debts, year, month, asOf, stopped]);
   const saveFromIncome = (value: { spending: Centavos; billsSubs: Centavos }, reason: string): boolean =>
-    commit(saveTracks(y.plan, year, month, value, "month", asOf, now(), reason), `Saved. ${name}'s budget now has ${formatMoney(value.spending)} for spending and ${formatMoney(value.billsSubs)} for bills and subscriptions, and the reason is kept with it.`, setNote);
+    commitAsking(saveTracks(y.plan, year, month, value, "month", asOf, now(), reason), `Saved. ${name}'s budget now has ${formatMoney(value.spending)} for spending and ${formatMoney(value.billsSubs)} for bills and subscriptions, and the reason is kept with it.`);
   const name = monthLabel(month);
   const noPlan = a.combined.budget === 0;
   const pace = view.phase === "current" ? view.elapsed : undefined;
@@ -426,6 +430,25 @@ export function Budget({
 
   const now = (): string => new Date().toISOString();
 
+  /*
+   * A raise made when the month's budget is nearly or already spent is asked
+   * about first, and said once kept (`budgetRaise.ts`; owner, 21 December
+   * 2026: "should know if I am cheating budget ... But be careful because
+   * sometimes i really need to adjust"). Asked, never refused: the owner
+   * decides, and lowering a budget is never asked about.
+   */
+  const commitAsking = (outcome: SaveOutcome, done: string): boolean => {
+    if (outcome.refused || outcome.written.length === 0) return commit(outcome, done, setNote);
+    const added = raisesFromSave({ before: y.plan, after: outcome.plan, year, month, transactions });
+    if (added.length === 0) return commit(outcome, done, setNote);
+    const q = raiseQuestion(added[0]!, month, formatMoney);
+    void confirmPage({ title: q.title, body: q.body, confirmLabel: "Raise it", cancelLabel: q.keep, tone: "normal" }).then((ok) => {
+      if (ok) commit(outcome, `${done} ${raiseWords(added, month, formatMoney).join(" ")}`, setNote);
+      else setNote({ text: `Nothing changed. ${name} keeps the budget it had.`, over: false });
+    });
+    return true;
+  };
+
   // One tap saved a whole month's budget; it asks first (owner, 8 December 2026: "add validation, like I accidentally click it").
   const usePrevious = async (): Promise<void> => {
     if (!previous) return;
@@ -457,7 +480,7 @@ export function Budget({
           : scope === "rest"
             ? `Saved. ${name} through December are set to ${total} each.`
             : `Saved. Every month of ${year} still ahead is set to ${total}.`;
-    return commit(saveTracks(y.plan, year, month, value, scope, asOf, now(), reason), done, setNote);
+    return commitAsking(saveTracks(y.plan, year, month, value, scope, asOf, now(), reason), done);
   };
 
   /**
@@ -718,11 +741,9 @@ export function Budget({
       {safeView && (
         <Card title="Safe to spend, in short" subtitle="What the wallets allow, after everything due, and what you can save without going under a usual day.">
           <SafeSummaryView summary={safeView.summary} />
-          {safeView.safe.budgetPerDay !== null && (
-            <p className="t-caption" style={{ color: safeView.safe.limitedBy === "budget" ? "var(--ink)" : "var(--ink-3)", margin: 0 }}>
-              {safeView.safe.limitedBy === "budget"
-                ? `Your spending budget is the tighter of the two: it allows ${formatMoney(safeView.safe.budgetPerDay)} a day for the days left, under the ${formatMoney(safeView.safe.perDay)} the wallets allow today.`
-                : `Your spending budget allows ${formatMoney(safeView.safe.budgetPerDay)} a day for the days left; the wallets are the tighter of the two.`}
+          {safeView.safe.budgetLeft !== null && (
+            <p className="t-caption" style={{ color: safeView.safe.limitedBy === "budget" || (safeView.safe.budgetPerDay ?? 0) === 0 ? "var(--ink)" : "var(--ink-3)", margin: 0 }}>
+              {budgetLimitWords(safeView.safe, formatMoney)}
             </p>
           )}
         </Card>
@@ -765,6 +786,7 @@ export function Budget({
               balanceOf={balanceOf ?? (() => 0)}
               asOf={asOf}
               onChange={onAllocation}
+              startNew={allocationFocus}
             />
           ) : (
             <span hidden />

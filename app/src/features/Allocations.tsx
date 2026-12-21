@@ -8,7 +8,7 @@
  * it again and keeps it in Activity, so this screen and the chat agree.
  */
 import { Fold } from "../components/Fold";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { AmountInput, Field, TextInput } from "../components/forms";
 import { Button, Card, EmptyState, Money, ProgressBar, SegmentedControl } from "../components/primitives";
@@ -64,6 +64,7 @@ export function AllocationsCard({
   balanceOf,
   asOf,
   onChange,
+  startNew,
 }: {
   /** The month on screen, worked out against the ledger. */
   month: MonthAllocations;
@@ -77,6 +78,8 @@ export function AllocationsCard({
   asOf: IsoDate;
   /** App's one path for a change; why it was refused, or null. */
   onChange: (change: AllocationChange) => string | null;
+  /** When it changes, the form for a new allocation opens: the Dashboard's Allocate (21 December 2026). */
+  startNew?: number | undefined;
 }) {
   const ym = month.month;
   const name = monthWords(ym);
@@ -86,6 +89,11 @@ export function AllocationsCard({
   const removed = removedIn(lines, ym);
   const before = monthBefore(ym);
   const canAdd = month.phase !== "past";
+  useEffect(() => {
+    if (startNew && canAdd) setEditing("new");
+    // Once per press.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startNew]);
   // One reading of what Copy does, shared with the chat's card: the number on the button is the number it can copy.
   const plan = useMemo(() => (canAdd ? copyPlan(lines, before, ym, reference) : null), [canAdd, lines, before, ym, reference]);
   const toCopy = plan ? [...plan.copy, ...plan.alike.map((a) => a.line)] : [];

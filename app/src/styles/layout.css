@@ -9411,6 +9411,38 @@ button.fms-recent-row:disabled {
   color: var(--over);
 }
 
+/* The covered line: the drawn status icon beside its words, not a text glyph (21 December 2026). */
+.fms-safe-sum-check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.fms-safe-sum-check .fms-icon {
+  flex: none;
+  margin-top: 1px;
+}
+
+/* Plan something, Allocate: under the figures, across the card on a phone. */
+.fms-safe-acts {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--hairline);
+}
+
+.fms-safe-acts > p {
+  margin: 0;
+  color: var(--ink-3);
+}
+
+.fms-safe-acts-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+  gap: var(--space-2);
+}
+
 /* ── What the month needs (Insights, `MonthNeeds.tsx`) ───────────────── */
 
 .fms-needs {

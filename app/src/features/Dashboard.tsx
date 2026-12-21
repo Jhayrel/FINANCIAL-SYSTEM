@@ -39,6 +39,7 @@
 
 import { useMemo, useState, type ReactNode } from "react";
 
+import { Icon } from "../components/Icon";
 import { Button, Card, CountChip, Money, ProgressBar, StatusPill } from "../components/primitives";
 import { AreaChart, BarChart, RankBars } from "../components/charts";
 import type { Alert as Finding } from "../domain/alerts";
@@ -58,7 +59,7 @@ import { monthNeeds } from "../domain/monthNeeds";
 import { safeSummary, safeSummaryWords } from "../domain/safeSummary";
 import { setAsideFor } from "../domain/setAside";
 import { MonthNeedsView } from "./MonthNeeds";
-import { SafeSummaryView } from "./SafeSummary";
+import { SafeCheck, SafeSummaryView } from "./SafeSummary";
 import { kindAllocationWords } from "../domain/monthAllocation";
 import { plannedForBudget, viewOf } from "../domain/planner";
 import { monthlyTotalsForYear, spendingRanking, totalSpending } from "../domain/totals";
@@ -100,6 +101,8 @@ export function Dashboard({
   onGo,
   onOpenInsights,
   onOpenPlan,
+  onNewPlan,
+  onNewAllocation,
   onFixFee,
   settlementFor,
   onSettle,
@@ -129,6 +132,10 @@ export function Dashboard({
   onOpenInsights?: ((at: InsightsAt) => void) | undefined;
   /** A plan on the Planner, opened to record its payment. */
   onOpenPlan?: ((planId: string, pay: boolean) => void) | undefined;
+  /** The Planner's form for a new plan. */
+  onNewPlan?: (() => void) | undefined;
+  /** The Budget screen's form for a new allocation, this month. */
+  onNewAllocation?: (() => void) | undefined;
   /** A debt payment into the Add form with its fee counted in the payment (`feeFixesFor`), to check and save. */
   onFixFee?: ((row: Transaction) => void) | undefined;
 }) {
@@ -407,13 +414,34 @@ export function Dashboard({
                       {line}
                     </span>
                   ))}
-                  {summary && (
-                    <p className={`t-caption fms-safe-sum-check${summary.covered ? "" : " is-short"}`}>
-                      <span aria-hidden="true">{summary.covered ? "\u2713" : "\u2717"}</span> {summary.coveredWords}
-                    </p>
-                  )}
+                  {summary && <SafeCheck summary={summary} />}
                 </div>
                 {summary && <SafeSummaryView summary={summary} skipToday hideCheck compact />}
+                {/*
+                  Setting money aside from here, where its effect shows (owner,
+                  21 December 2026: "add like set for allocation or plan"). Each
+                  opens the form it already has, on its own screen, so a plan or
+                  an allocation is made one way only.
+                */}
+                {(onNewPlan || onNewAllocation) && (
+                  <div className="fms-safe-acts">
+                    {summary && !summary.covered && (
+                      <p className="t-caption">To make room, move a plan to a later day or lower an allocation.</p>
+                    )}
+                    <div className="fms-safe-acts-row">
+                      {onNewPlan && (
+                        <Button variant="secondary" iconLeft={<Icon name="planner" size={16} />} onClick={onNewPlan}>
+                          Plan something
+                        </Button>
+                      )}
+                      {onNewAllocation && (
+                        <Button variant="secondary" iconLeft={<Icon name="budget" size={16} />} onClick={onNewAllocation}>
+                          Allocate
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             );
           })()}

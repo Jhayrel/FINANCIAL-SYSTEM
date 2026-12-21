@@ -25,7 +25,7 @@
  */
 
 import { formatMoney as money } from "./money";
-import { aheadWords, BILLS_ONLY_LABEL, notHeldWords, ifNothingMoreToday, plansShortWords, shortOnlyBy, isOpenBill, lastsWords, onDayWords, spreadWords, weekAhead, type MonthBrief, type NextMonthStart } from "./monthPlan";
+import { aheadWords, BILLS_ONLY_LABEL, budgetLimitWords, notHeldWords, ifNothingMoreToday, plansShortWords, shortOnlyBy, isOpenBill, lastsWords, onDayWords, spreadWords, weekAhead, type MonthBrief, type NextMonthStart } from "./monthPlan";
 import { addDays, dayOfWeek, formatMedium, MONTH_NAMES } from "./dates";
 import { daysIn } from "./readEntry";
 import type { IsoDate } from "./types";
@@ -255,15 +255,8 @@ export function safeWords(
       `Of what is safe, ${money(own.own)} is your own money; ${money(Math.min(own.borrowed, safe.safe - own.own))} of it is borrowed, from ${own.from}, so spending past ${money(own.own)} spends what you borrowed.`,
     );
   }
-  if (safe.budgetLeft !== null) {
-    after.push(
-      safe.budgetLeft <= 0
-        ? "Your spending budget is used up, so this is past the plan even with the money there."
-        : safe.limitedBy === "budget"
-          ? `Your spending budget has less left, ${money(safe.budgetLeft)}: spend ${money(safe.budgetPerDay ?? 0)} a day to stay within it.`
-          : `Your spending budget still has ${money(safe.budgetLeft)}, so your money is what limits you, not the budget.`,
-    );
-  }
+  // The one sentence every screen says about the budget (`budgetLimitWords`).
+  if (safe.budgetLeft !== null) after.push(budgetLimitWords(safe, money));
   // The plan promising more than the money, said as the Dashboard says it (`monthPlan.ts` notes).
   const beyond = (brief.warnings ?? []).find((w) => /more than your money can cover/.test(w)) ?? "";
   return [`**Safe to spend today: ${money(safe.perDay)}**`, sum.join("\n"), after.join(" "), spread, beyond].filter(Boolean).join("\n\n");

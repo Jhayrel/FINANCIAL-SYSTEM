@@ -27,8 +27,21 @@ describe("safe to spend in one list", () => {
     const s = safeSummary({ ...safe, reservedAhead: 0, perDay: 0, free: -12_000 }, needs, setAsideFrom(safe, 30_000), "December", formatMoney);
     expect(s.lines.some((l) => l.key === "month")).toBe(false);
     expect(s.lines.find((l) => l.key === "today")?.short).toBe(true);
-    expect(s.lines.find((l) => l.key === "aside")?.hint).toMatch(/^Nothing spare: each day is ₱100\.00 under a usual day/);
+    // Short of what is due: nothing can be saved, so the line is not shown.
+    expect(s.lines.some((l) => l.key === "aside")).toBe(false);
     expect(s.covered).toBe(false);
     expect(s.coveredWords).toBe("The wallets are ₱120.00 short of what is due by December 30.");
+  });
+
+  it("says nothing twice when nothing is safe (owner's phone, 21 December 2026)", () => {
+    const s = safeSummary({ ...safe, perDay: 0, perDayAfter: 0, safe: 0, free: -4_250 }, needs, setAsideFrom(safe, 10_000), "December", formatMoney);
+    expect(s.lines[0]?.hint).toBe("Nothing more until money comes in");
+    expect(s.lines.map((l) => l.key)).toEqual(["today", "month", "wallets"]);
+    expect(s.coveredWords).toBe("The wallets are ₱42.50 short of what is due by December 30.");
+  });
+
+  it("an aside of nothing, while covered, keeps its line and its reason", () => {
+    const s = safeSummary({ ...safe, reservedAhead: 0 }, needs, setAsideFrom(safe, 30_000), "December", formatMoney);
+    expect(s.lines.find((l) => l.key === "aside")?.hint).toMatch(/^Nothing spare: each day is ₱100\.00 under a usual day/);
   });
 });

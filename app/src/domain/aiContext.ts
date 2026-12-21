@@ -33,6 +33,7 @@
  * model decides to say.
  */
 
+import { budgetRaises, raiseWords } from "./budgetRaise";
 import { ownerLines, type OwnerDetails } from "./owner";
 import { byWhen, viewOf } from "./planner";
 import { totalSavingsBalance, totalWalletBalance, walletBalance } from "./balances";
@@ -243,6 +244,12 @@ export interface AiContext {
     readonly wasSpending: number;
     readonly wasBillsSubs: number;
   } | null;
+  /**
+   * This month's budgets raised once nearly or already spent, each said as
+   * the screens say it (`budgetRaise.ts`, owner 21 December 2026: "the system
+   * ai etc should know if I am cheating budget").
+   */
+  readonly budgetRaises?: readonly string[] | undefined;
   readonly safe?: {
     readonly wallets: number;
     readonly billsDue: number;
@@ -593,6 +600,11 @@ export function buildContext(input: ContextInput): AiContext {
       };
     })(),
 
+    budgetRaises: (() => {
+      const said = raiseWords(budgetRaises({ plan: budgets[String(year)], year, month, transactions }), month, (c) => formatMoney(c).replace("₱", "PHP "));
+      return said.length > 0 ? said : undefined;
+    })(),
+
     safe: (() => {
       const brief = monthBrief({ transactions, reference, budgets, debts: credits, year, month, asOf });
       const safe = brief.safe;
@@ -771,6 +783,16 @@ export function contextToText(c: AiContext): string {
   if (changed) {
     lines.push(
       `Newest budget change, ${changed.on}: ${changed.month} spending ${php(changed.spending)} (was ${php(changed.wasSpending)}), bills and subscriptions ${php(changed.billsSubs)} (was ${php(changed.wasBillsSubs)}). "The new budget" means this one.`,
+    );
+  }
+  /*
+   * A raise made once the budget was nearly or already spent. Said as a fact,
+   * never as blame: the owner may have needed it. "Am I within budget" is
+   * answered against both, the budget now and the one it had.
+   */
+  if (c.budgetRaises && c.budgetRaises.length > 0) {
+    lines.push(
+      `Budget raised near its line this month: ${c.budgetRaises.join(" ")} When asked whether the month is within budget, give both: against the budget now and against the one it had before the raise. Never call it cheating; say what it means for the month.`,
     );
   }
   lines.push(

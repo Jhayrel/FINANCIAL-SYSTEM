@@ -65,6 +65,7 @@
  * treats every call as its own.
  */
 
+import { raiseQuestion, raisesFromSave, raiseWords } from "../domain/budgetRaise";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -14653,6 +14654,14 @@ export function AskPanel({
             <BudgetCard
               key={i}
               turn={turn}
+              raise={(() => {
+                // The Budget screen's question, said on the card: Apply is the answer (owner, 21 December 2026).
+                if (turn.state !== "open") return undefined;
+                const month = turn.ask?.month ?? turn.plan.outcome.written[0];
+                if (!month) return undefined;
+                const added = raisesFromSave({ before: budgets[String(turn.plan.year)], after: turn.plan.outcome.plan, year: turn.plan.year, month, transactions });
+                return added[0] ? raiseQuestion(added[0], month, formatMoney).body : undefined;
+              })()}
               onApply={() => {
                 /*
                  * Planned again against the budget as it is now. The card held
@@ -14670,10 +14679,12 @@ export function AskPanel({
                   say({ kind: "assistant", text: "The budget already reads that way, so nothing needed changing.", from: "this device" });
                   return;
                 }
+                const raisedMonth = turn.ask?.month ?? plan.outcome.written[0];
+                const raised = raisedMonth ? raiseWords(raisesFromSave({ before: budgets[String(plan.year)], after: plan.outcome.plan, year: plan.year, month: raisedMonth, transactions }), raisedMonth, formatMoney) : [];
                 sink.budget(plan.year, plan.outcome.plan, plan.changes);
                 log(aiEvent("accepted", "add", { entry: plan.words }));
                 decide(i, "applied");
-                say({ kind: "assistant", text: `Budget set: ${budgetBlocks(plan).map((b) => b.label).join(", ") || plan.words}. The Budget screen shows it now.`, from: "this device" });
+                say({ kind: "assistant", text: `Budget set: ${budgetBlocks(plan).map((b) => b.label).join(", ") || plan.words}. The Budget screen shows it now.${raised.length > 0 ? ` ${raised.join(" ")}` : ""}`, from: "this device" });
               }}
               onDiscard={() => decide(i, "discarded")}
               onEdit={
@@ -16805,11 +16816,14 @@ function budgetBlocks(plan: BudgetPlan): BudgetBlock[] {
 
 function BudgetCard({
   turn,
+  raise,
   onApply,
   onDiscard,
   onEdit,
 }: {
   turn: Budgeting;
+  /** Asked before Apply when it raises a budget nearly or already spent (`budgetRaise.ts`). */
+  raise?: string | undefined;
   onApply: () => void;
   onDiscard: () => void;
   /** Plan the card again with these figures; the reason when it cannot be, or null. */
@@ -16915,6 +16929,12 @@ function BudgetCard({
       )}
       {plan.outcome.refused && <p className="t-micro fms-proposalnote fms-proposalnote--warn">{plan.outcome.refused}</p>}
       {turn.note && !editing && <p className="t-micro fms-proposalnote">{turn.note}</p>}
+      {raise && state === "open" && !editing && (
+        <p className="t-caption fms-safe-sum-check is-short">
+          <Icon name="statusWarn" size={16} />
+          <span>{raise}</span>
+        </p>
+      )}
       {state === "open" && editing && (
         <div className="fms-budgetedit" role="group" aria-label="Change the figures">
           {isLimit && turn.ask?.kind === "limit" ? (

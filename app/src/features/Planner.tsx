@@ -281,6 +281,12 @@ export function Planner(props: PlannerProps) {
   useEffect(() => {
     const f = props.focus;
     if (!f) return;
+    // "new": sent from the Dashboard's Plan something, straight to an empty form (owner, 21 December 2026).
+    if (f.id === "new") {
+      setTab("open");
+      setForm({ editing: null });
+      return;
+    }
     const plan = plans.find((p) => p.id === f.id);
     if (!plan) return;
     setTab(plan.status === "removed" ? "removed" : plan.status === "skipped" ? "skipped" : plan.status === "open" ? "open" : "done");

@@ -4918,6 +4918,42 @@ Planner, and every field and button tried.
       nothing already learned stops matching.
   - *Still open.* Misspelt nouns stay as typed ("foood"); the reader does
     not guess spellings.
+  - *Safe to spend card and budget raises, the same day* (the owner's phone
+    screenshot: "Use proper characters or icons", "add like set for
+    allocation or plan", then "the system ai etc should know if I am
+    cheating budget ... But be careful because sometimes i really need to
+    adjust"):
+    - The covered line uses the drawn `statusOk` / `statusOver` icons
+      (`SafeCheck` in `SafeSummary.tsx`), not text ticks and crosses.
+    - The card has **Plan something** (the Planner's new-plan form) and
+      **Allocate** (the Budget screen's new-allocation form, this month).
+      Each opens the form it already has, once per press: `go()` clears
+      `planFocus` and `allocationFocus`. When the wallets are short, one line
+      above them says how to make room.
+    - Said once: with nothing safe, today's hint reads "Nothing more until
+      money comes in", "Free until" is left out (it was ₱0.00 again), and
+      "You can save" is left out while short. The Dashboard's short list
+      hides a ₱0.00 "You can save" since it shows no reasons.
+    - `budgetLimitWords` (`monthPlan.ts`): one sentence about the budget for
+      the Dashboard notes, the Budget screen and the chat. It said "has less
+      left than this, ₱250.00: spend ₱0.00 a day" when the budget had more
+      left and the allocations held all of it.
+    - `domain/budgetRaise.ts`: a budget raised once it was 80% or more spent
+      is noticed from the month's own `revisions`, nothing new stored. Not
+      counted: lowering, a first budget, a month set ahead, an edit to a
+      closed month (it has its reason), a raise put back later, and going
+      back to a figure the month already had. Said gently: raised only up to
+      a usual month, moved from the other track, or kept within what had
+      come in that month. The Budget screen and the chat's budget card ask
+      first ("Raise it" / "Keep ₱X"), never refuse; the month notes, the AI
+      context and the activity trail say it, with the month against the
+      budget it had. Only a raise that is none of the gentle three is a
+      Dashboard warning. Tracks only: limits for kinds of spending are
+      advice and are not checked.
+    - Tried on the owner's 21 December backup: October has 3 counted raises
+      past a usual month and past what had come in (a warning), November 5,
+      every one gentle (a note), December none, and the October lower and
+      put back within a minute is not counted.
 
 ## 6. What the owner has to do
 

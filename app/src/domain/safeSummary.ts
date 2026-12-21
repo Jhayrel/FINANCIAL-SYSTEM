@@ -52,11 +52,24 @@ export function safeSummary(
       key: "today",
       label: "You can spend today",
       value: safe.perDay,
-      hint: safe.daysLeft > 1 ? `Then ${money(safe.perDayAfter)} a day until ${until}` : `The last day until ${until}`,
+      /*
+       * "Then ₱0.00 a day until January 19" under ₱0.00 said nothing twice
+       * (owner's phone, 21 December 2026). With nothing for any day, it says
+       * what changes that.
+       */
+      hint:
+        safe.perDay === 0 && safe.perDayAfter === 0
+          ? "Nothing more until money comes in"
+          : safe.daysLeft > 1
+            ? `Then ${money(safe.perDayAfter)} a day until ${until}`
+            : `The last day until ${until}`,
       short: safe.perDay === 0,
     },
-    { key: "total", label: `Free until ${until}`, value: safe.safe, hint: "After the bills, plans and allocations due by then", short: safe.safe === 0 },
   ];
+  // ₱0.00 free under ₱0.00 today is the same nothing said again: left out until there is something.
+  if (!(safe.safe === 0 && safe.perDay === 0)) {
+    lines.push({ key: "total", label: `Free until ${until}`, value: safe.safe, hint: "After the bills, plans and allocations due by then", short: safe.safe === 0 });
+  }
   /*
    * The month alone: what is left once this month's bills, plans and
    * allocations are paid, with nothing held for next month's first days.
@@ -67,7 +80,8 @@ export function safeSummary(
     lines.push({ key: "month", label: `Free in ${monthName} only`, value: Math.max(0, month), hint: month < 0 ? `${money(-month)} short of what ${monthName} still needs` : `If the ${money(safe.reservedAhead)} due early next month waits`, short: month <= 0 });
   }
   lines.push({ key: "wallets", label: "In your wallets", value: safe.wallets, hint: "Spending wallets, savings not counted", short: false });
-  if (aside) {
+  // Nothing can be saved while the wallets are short of what is due: the line would only ever say ₱0.00.
+  if (aside && safe.free >= 0) {
     lines.push(
       aside.amount > 0
         ? { key: "aside", label: "You can save", value: aside.amount, hint: `Still leaves ${money(aside.perDayAfter)} a day, a usual day is ${money(aside.usualDay)}`, short: false }
