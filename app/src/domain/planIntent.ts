@@ -539,6 +539,11 @@ export function planLineIn(text: string): string {
   return found?.[1]?.replace(/\*\*/g, "").trim() ?? "";
 }
 
+/** Every "Plan:" line in an answer, in order. */
+export function planLinesIn(text: string): string[] {
+  return [...text.matchAll(/^\s*(?:[-*]\s*)?\**plan\**\s*:\s*(.+?)\s*$/gim)].map((m) => (m[1] ?? "").replace(/\*\*/g, "").trim()).filter(Boolean);
+}
+
 /** A "Plan:" line read into the Planner's form: what, how much, by when. Null when it says too little. */
 export function readPlanLine(raw: string, ctx: PlanContext): PlanInput | null {
   /*

@@ -110,6 +110,63 @@ export function TextInput({
   );
 }
 
+/**
+ * A text box that saves when you are done with it, not on every key.
+ *
+ * Settings saved a spending type's note on every keystroke: a database
+ * write and an Activity line per letter, "Food: note changed" twenty times
+ * for one word (21 December 2026 Settings review). This keeps what is typed
+ * here and hands it on when the box is left or Enter is pressed; Escape puts
+ * back what was saved.
+ */
+export function DraftTextInput({
+  value,
+  onCommit,
+  placeholder,
+  disabled,
+  ariaLabel,
+  maxLength,
+}: {
+  value: string;
+  onCommit: (v: string) => void;
+  placeholder?: string | undefined;
+  disabled?: boolean | undefined;
+  ariaLabel?: string | undefined;
+  maxLength?: number | undefined;
+}) {
+  const [text, setText] = useState(value);
+  const [focused, setFocused] = useState(false);
+  if (!focused && text !== value) setText(value);
+  const commit = (): void => {
+    if (text !== value) onCommit(text);
+  };
+  return (
+    <input
+      type="text"
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onFocus={() => setFocused(true)}
+      onBlur={() => {
+        setFocused(false);
+        commit();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          commit();
+        } else if (e.key === "Escape") {
+          setText(value);
+        }
+      }}
+      maxLength={maxLength}
+      placeholder={placeholder}
+      disabled={disabled}
+      aria-label={ariaLabel}
+      className="t-body fms-input"
+    />
+  );
+}
+
 // ── Amount input, §3.2 "Amount input: special" ───────────────────────────
 
 /**

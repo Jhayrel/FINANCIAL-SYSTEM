@@ -88,9 +88,9 @@ describe("correctionsFrom: what the assistant learns", () => {
   it("takes the latest word on it, not the first", () => {
     const changedMind: AiEvent[] = [
       ...log,
-      { id: "4", at: at(9), action: "edited", where: "add", field: "item", proposed: "Jolibee", corrected: "Treat" },
+      { id: "4", at: at(9), action: "edited", where: "add", field: "item", proposed: "Jolibee", corrected: "Snacks" },
     ];
-    expect(correctionsFrom(changedMind, "item").get("jolibee")).toBe("Treat");
+    expect(correctionsFrom(changedMind, "item").get("jolibee")).toBe("Snacks");
   });
 
   it("ignores everything that is not a correction to that field", () => {
@@ -137,5 +137,18 @@ describe("correctionsFrom refuses a mapping that would do harm", () => {
       { id: "1", at: at(1), action: "edited", where: "add", field: "item", proposed: "i paid 300 jolibee cash", corrected: "Food" },
     ];
     expect(correctionsFrom(log, "item").get("i paid 300 jolibee cash")).toBe("Food");
+  });
+});
+
+describe("forgetting a lesson", () => {
+  it("drops the lesson from then on, and a later correction teaches it again", async () => {
+    const { aiEvent, correctionsFrom, forgetLesson } = await import("./aiLog");
+    const at = (e: ReturnType<typeof aiEvent>, when: string) => ({ ...e, at: when });
+    const taught = at(aiEvent("edited", "add", { field: "item", proposed: "jollibee", corrected: "Food" }), "2026-01-01T00:00:00Z");
+    const forgot = at(forgetLesson("item", "jollibee"), "2026-01-02T00:00:00Z");
+    expect(correctionsFrom([taught], "item").get("jollibee")).toBe("Food");
+    expect(correctionsFrom([taught, forgot], "item").has("jollibee")).toBe(false);
+    const again = at(aiEvent("edited", "add", { field: "item", proposed: "jollibee", corrected: "Snacks" }), "2026-01-03T00:00:00Z");
+    expect(correctionsFrom([taught, forgot, again], "item").get("jollibee")).toBe("Snacks");
   });
 });

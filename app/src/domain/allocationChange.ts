@@ -407,7 +407,7 @@ function effectWords(before: readonly AllocationLine[], after: readonly Allocati
     if (d > 0) {
       return after >= 0
         ? `It sets aside ${money(d)} more now, so safe to spend goes from ${money(ctx.safe)} to ${money(after)}.`
-        : `It sets aside ${money(d)} more now, so safe to spend goes from ${money(ctx.safe)} to ${money(-after)} below zero: more than is free this month. It is still your call; nothing changes until you press Save the change.`;
+        : `It sets aside ${money(d)} more now, so safe to spend goes from ${money(ctx.safe)} to ${money(-after)} below zero: more than is free this month. It is still your call.`;
     }
     return `It sets aside ${money(-d)} less now, so safe to spend goes from ${money(ctx.safe)} to ${money(after)}.`;
   }

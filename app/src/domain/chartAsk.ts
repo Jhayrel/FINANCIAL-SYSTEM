@@ -330,7 +330,15 @@ export function chartHelps(question: string, hint: ChartHint | null, chartJustSh
   if (ONE_FIGURE.test(question) && !SPREAD.test(question)) return false;
   const presentation = presentationFor(question);
   if (presentation === "text") return false;
-  if (presentation === "chart" || OVER_TIME.test(question)) return true;
+  if (presentation === "chart") return true;
+  /*
+   * Money they do not have yet, imagined: "if I have better job or higher
+   * pay what can we do with 40k give me a breakdown" drew December's real
+   * spending by item, which is not what was asked (owner, 21 December 2026).
+   * Answered in words, unless a chart is named.
+   */
+  if (IMAGINED.test(question)) return false;
+  if (OVER_TIME.test(question)) return true;
   /*
    * "Compare to Elon Musk" is not two of the owner's own figures side by
    * side: a comparison is drawn only against a period, a budget, a plan or
@@ -355,6 +363,10 @@ export function chartHelps(question: string, hint: ChartHint | null, chartJustSh
    */
   return true;
 }
+
+/** Income or money imagined, not had: a what-if about pay, a new job, a sum they might earn. */
+const IMAGINED =
+  /\b(?:if|suppose|supposing|pretend|imagine|assuming|scenario|hypothetical\w*)\b[^?.!\n]{0,80}\b(?:income|salary|sahod|pay|job|work|earn\w*|raise|bonus|\d+(?:\.\d+)?\s*k|\d{4,})\b|\b(?:better|higher|bigger|new|another)\s+(?:job|pay|salary|income|work)\b|\b(?:with|on)\s+(?:a\s+)?\d+(?:\.\d+)?\s*k\s+(?:a|per|every)\s+month\b/i;
 
 /** Income with borrowing put beside it: no chart of income can show that, since income leaves borrowing out. */
 export function incomeWithDebt(question: string): boolean {

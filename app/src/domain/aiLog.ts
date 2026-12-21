@@ -161,6 +161,18 @@ export function aiEvent(
 /** A row summary, a record number, a figure in pesos or a "//" note, where a field's value should be. */
 const NOT_A_VALUE = /^\s*(?:#\s*\d+\b|\d{4}-\d{2}-\d{2}\b|\/\/)|\u20b1|\/\//i;
 
+/**
+ * What a lesson is set to when the owner forgets it in Settings. The log is
+ * append only (the rules refuse an edit or a delete), so forgetting is a
+ * later correction that says "nothing", and the last word wins as always.
+ */
+export const FORGOTTEN = "(forgotten)";
+
+/** The event that forgets one lesson: from then on the words are read afresh. */
+export function forgetLesson(field: string, words: string): AiEvent {
+  return aiEvent("edited", "settings", { field, proposed: words.slice(0, 80), corrected: FORGOTTEN, text: "Forgotten in Settings" });
+}
+
 export function correctionsFrom(
   events: readonly AiEvent[],
   field: string,
@@ -208,6 +220,11 @@ export function correctionsFrom(
     const from = e.proposed?.trim().toLowerCase();
     const to = e.corrected?.trim();
     if (!from || !to) continue;
+    // Forgotten in Settings: the words mean nothing learned from here on.
+    if (to === FORGOTTEN) {
+      learned.delete(from);
+      continue;
+    }
     /*
      * Not a value: a whole row written where a field belonged
      * ("2026-09-15 Revenue //fix this", from a card's answer, 27 September

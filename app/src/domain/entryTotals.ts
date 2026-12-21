@@ -354,5 +354,17 @@ export function partsTheModelMissed(
     if (at >= 0) pool.splice(at, 1);
     else missed.push(i);
   });
-  return missed;
+  /*
+   * A fee the model put on a card, read here as a line of its own: "bought
+   * groceries 1,234.50 from Maya and 15 delivery fee" was one card with its
+   * ₱15.00 fee, and a second ₱15.00 card beside it (owner, 21 December 2026).
+   */
+  const fees = cards.map((c) => c.fee).filter((f) => f > 0);
+  return missed.filter((i) => {
+    const a = parts[i]?.amount ?? 0;
+    const at = a > 0 ? fees.indexOf(a) : -1;
+    if (at < 0) return true;
+    fees.splice(at, 1);
+    return false;
+  });
 }

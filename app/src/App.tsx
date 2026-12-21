@@ -1978,7 +1978,7 @@ export default function App() {
       const stillTapped = (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation?.isActive === true;
       if (stillTapped) {
         saveBackupFile(file);
-        return { kind: "saved" };
+        return { kind: "saved", name: file.name };
       }
       return { kind: "ready", file };
     } catch (error) {

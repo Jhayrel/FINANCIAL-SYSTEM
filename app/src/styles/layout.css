@@ -4002,6 +4002,29 @@
   flex: 0 0 auto;
 }
 
+/*
+ * The tap answered at once: pressed while the finger is down, and the one
+ * chosen stays marked, at full strength, while its answer is read.
+ */
+.fms-askq-choices > .fms-choice {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.fms-askq-choices > .fms-choice:active:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: var(--ink-2);
+}
+.fms-askq-choices > .fms-choice[aria-pressed="true"] {
+  opacity: 1;
+  background: var(--flow-transfer-bg);
+  border-color: var(--flow-transfer);
+  color: var(--flow-transfer-text);
+}
+.fms-askq-choices > .fms-choice:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
 @media (hover: hover) {
   .fms-askq-choices > .fms-choice:hover {
     border-color: var(--ink-3);
@@ -13230,4 +13253,32 @@ button.fms-recent-row:disabled {
   .fms-entry--nochat .fms-fields {
     row-gap: var(--space-3);
   }
+}
+
+/* A backup saved: the tick and the words on one line, the words wrapping beside it. */
+.fms-backup-saved {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.fms-backup-saved .fms-icon {
+  flex: none;
+  margin-top: 1px;
+  color: var(--ok);
+}
+
+/* A lesson and its Forget, on one line; the words wrap, the button keeps its size. */
+.fms-learned-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: 44px;
+  border-bottom: 1px solid var(--hairline);
+}
+.fms-learned-row > span {
+  min-width: 0;
+}
+.fms-learned-row > .fms-btn {
+  flex: none;
 }

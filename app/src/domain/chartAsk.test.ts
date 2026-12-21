@@ -150,6 +150,11 @@ describe("what the words say to draw", () => {
   it("puts a chart beside a question only when it shows more than one figure", () => {
     // A split shows better drawn: drawn beside the words without being asked (owner, 9 November 2026; it was only offered from 13 October).
     expect(chartHelps("where did my money go this month?", { by: "item", shape: "pie" }, false)).toBe(true);
+    // Pay imagined, not had: answered in words, never a chart of the real month (owner, 21 December 2026).
+    expect(chartHelps("But I mean if I have better job or higher pay what can we do with 40k give me a breakdown", { by: "item", shape: "pie" }, false)).toBe(false);
+    expect(chartHelps("Exclude plans too like lets run a scenario about 40k", { by: "item" }, false)).toBe(false);
+    expect(chartHelps("if my salary was 40k show it as a chart", { by: "item" }, false)).toBe(true);
+    expect(chartHelps("breakdown of my spending this month", { by: "item" }, false)).toBe(true);
     // Asked for in words: words alone.
     expect(chartHelps("where did my money go this month? text only", { by: "item", shape: "pie" }, false)).toBe(false);
     expect(chartHelps("next month forecast", { money: "forecast" }, false)).toBe(true);

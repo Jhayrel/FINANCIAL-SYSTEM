@@ -4964,6 +4964,53 @@ Planner, and every field and button tried.
       every one gentle (a note), December none, and the October lower and
       put back within a minute is not counted.
 
+### 2026-12-21, later: the chat's lists and buttons, and Settings that holds
+
+Asked, with a new backup: fix what it shows, make every part of Settings
+work and stay in step with the rest, make the AI really learn, and stop the
+backup download vanishing on a tab switch.
+
+- **A list of entries keeps each line's own kind** (`domain/batchKinds.ts`).
+  When the model filed every line of a list of 3 or more as one item, a
+  line the device reads as a different spending item is booked as that item,
+  and the card says so. A fee the model already put on a card is no longer
+  offered again as its own card (`partsTheModelMissed`).
+- **A message of several questions goes to the model**
+  (`domain/questionList.ts`). It is sent with a numbered instruction to
+  answer each line in order, and the device's one-line money answer is not
+  used for it. Sentences in the answer that claim a change was made ("I have
+  updated your plans") are taken out, with one line saying each change waits
+  for its card's button.
+- **Charts for an imagined income are not drawn** (`chartAsk.ts`,
+  `IMAGINED`). "If I earned 40k, give me a breakdown" drew the real month.
+  A list of questions gets at most 3 charts, one per line that wants one.
+- **A note starting with "//" is kept, never acted on**, even on Insights,
+  where it drew a chart.
+- **Buttons press once.** A suggested command in an answer is pressed once
+  and then shows a tick and "card below"; a repeat tap made 4 identical
+  allocation cards. A choice button answers on the first tap (it waited for
+  the keyboard to settle and dropped the tap).
+- **Every "Plan:" line in an answer becomes its own card** (up to 3).
+- **The allocation card's words agree with its buttons.**
+- **Backup** (`data/backupJob.ts`, `domain/backupReady.ts`): making the file
+  is kept outside the screen, so it survives a tab switch. A ready file stays
+  ready for 15 minutes or until anything in the ledger or settings changes,
+  then says "That backup is no longer available" with "Make it again". After
+  saving, the screen says when and under what name.
+- **Settings stop writing on every key.** Low balance and a goal's target
+  show "Set" and "Keep ₱X" once changed, and ask once on Set (a confirm
+  opened per keystroke). A spending type's remark and the AI model name save
+  on leaving the box or Enter (`DraftTextInput`), not per letter (each letter
+  was a database write and an Activity line).
+- **What the AI learned is live and can be forgotten.** Settings reads the
+  lessons from the same log the chat uses, so a lesson taught in the chat
+  shows at once. "Forget" records a new `edited` event with the value
+  `(forgotten)` (`forgetLesson`); the log stays append-only and the newest
+  word wins, so teaching it again brings it back.
+- Not fixed: "internet 1500 from maya bank" and "paid electricity 1800" read
+  as no item on the device (the model reads them); a figure just under the
+  money limit asks twice on its card.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

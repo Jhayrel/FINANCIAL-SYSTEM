@@ -208,7 +208,7 @@ export interface BackupFile {
  * "ready", and a second tap saves it.
  */
 export type BackupOutcome =
-  | { readonly kind: "saved" }
+  | { readonly kind: "saved"; readonly name?: string }
   | { readonly kind: "ready"; readonly file: BackupFile }
   | { readonly kind: "failed"; readonly message: string };
 

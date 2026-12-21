@@ -21,7 +21,7 @@ import {
 } from "../components/primitives";
 import { Icon } from "../components/Icon";
 import { LoadingRows } from "../components/LoadingScreen";
-import { AmountInput, Field, Select, Switch, TextInput } from "../components/forms";
+import { AmountInput, DraftTextInput, Field, Select, Switch, TextInput } from "../components/forms";
 import { useConfirm, type ConfirmRequest } from "../components/Confirm";
 import { covers, lineName, type AllocationLine } from "../domain/monthAllocation";
 import { whenOf, type Plan } from "../domain/planner";
@@ -44,6 +44,8 @@ import { describeClose, destinationWords, goalInterest, planGoalClose } from "..
 import { closePlansNote, goalParentNote, moveTargets, planGoalMove, type PlansChoice } from "../domain/goalMove";
 import { planStartClean, validateBackup, type Backup, type BackupFile, type BackupOutcome, type RestoreMode, type Validation } from "../domain/backup";
 import { formatBytes, measureStorage } from "../domain/storage";
+import { ledgerMark, readyStanding, staleWords } from "../domain/backupReady";
+import { expireReadyBackup, saveReadyBackup, startBackup, useBackupJob } from "../data/backupJob";
 import { cleanSettings } from "../domain/settingsCleanup";
 import { canSetOpening, ledgerStart, openingRows } from "../domain/opening";
 import { recoverAccounts, recoverLists } from "../domain/recovery";
@@ -92,7 +94,7 @@ import { chatStore } from "../data/chatStore";
 import { keepInMind } from "../domain/memory";
 import { aiLogHealth, aiLogStore } from "../data/aiLogStore";
 import { activityStore } from "../data/activityStore";
-import { correctionsFrom, type AiEvent } from "../domain/aiLog";
+import { correctionsFrom, forgetLesson, FORGOTTEN, type AiEvent } from "../domain/aiLog";
 import type { ChatMessage } from "../domain/chat";
 import { setPreference as setThemePreference } from "../theme";
 import { canUndo, loadUndo, saveUndo, undoRecord, undoWords, type KindChange, type KindUndo, type UndoResult } from "../domain/kindUndo";
@@ -1637,6 +1639,10 @@ function GoalRow({
   // Closing with money in it: where the money goes first (`goalClose.ts`, `destinationWords`).
   const [closing, setClosing] = useState(false);
   const [closeTo, setCloseTo] = useState<string>("");
+  // The target as typed, asked about once on Set: it asked on every keystroke (21 December 2026 review).
+  const [typedTarget, setTypedTarget] = useState<Centavos | null>(goal.target ?? 0);
+  useEffect(() => setTypedTarget(goal.target ?? 0), [goal.target]);
+  const targetChanged = (typedTarget ?? 0) !== (goal.target ?? 0);
   // Interest while it runs: the balance the bank shows now (`goalInterest`).
   const [interestOpen, setInterestOpen] = useState(false);
   const [bankShows, setBankShows] = useState<Centavos | null>(null);
@@ -1897,22 +1903,33 @@ function GoalRow({
           />
         </span>
         <span style={{ width: 140 }}>
-          <AmountInput
-            value={goal.target ?? 0}
-            onChange={(v) => {
-              const next = v ?? 0;
-              if (next === (goal.target ?? 0)) return;
-              void (async () => {
-                const ok = await confirm({
-                  title: "Change the target?",
-                  body: `The goal will aim for ${formatAmount(next)} instead. What you have already put aside is unchanged.`,
-                  confirmLabel: "Change it",
-                });
-                if (ok) onUpdate({ target: next });
-              })();
-            }}
-          />
+          <AmountInput value={typedTarget} onChange={setTypedTarget} ariaLabel={`Target for ${goal.name}`} />
         </span>
+        {targetChanged && (
+          <>
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() => {
+                const next = typedTarget ?? 0;
+                void (async () => {
+                  const ok = await confirm({
+                    title: "Change the target?",
+                    body: `The goal will aim for ₱${formatAmount(next)} instead of ₱${formatAmount(goal.target ?? 0)}. What you have already put aside is unchanged.`,
+                    confirmLabel: "Change it",
+                  });
+                  if (ok) onUpdate({ target: next });
+                  else setTypedTarget(goal.target ?? 0);
+                })();
+              }}
+            >
+              Set target
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setTypedTarget(goal.target ?? 0)}>
+              Keep it
+            </Button>
+          </>
+        )}
         {/*
           Done or given up, it is the same close: the money goes where it is
           said to, as one transfer pressed here (owner, 13 November 2026:
@@ -3351,11 +3368,13 @@ function SpendingTypes({
                   <span className="t-body">{t.name}</span>
                 </td>
                 <td>
-                  <TextInput
+                  <DraftTextInput
                     value={t.remark}
-                    onChange={(remark) =>
+                    onCommit={(remark) =>
                       onChange(types.map((x) => (x.name === t.name ? { ...x, remark: remark.slice(0, MAX_REMARK) } : x)))
                     }
+                    maxLength={MAX_REMARK}
+                    ariaLabel={`Note for ${t.name}`}
                     placeholder="A few words"
                   />
                 </td>
@@ -3865,6 +3884,14 @@ function AlertsSection({
    * This one number decides what the dashboard warns about, and setting it to
    * zero silently turns the warning off entirely.
    */
+  /*
+   * Typed here, asked about once on Set. The box called this on every
+   * keystroke, so typing 500 asked about ₱5.00 first, then ₱50.00 (21
+   * December 2026 Settings review).
+   */
+  const [typedLow, setTypedLow] = useState<Centavos | null>(low);
+  useEffect(() => setTypedLow(low), [low]);
+  const lowChanged = clampLow(typedLow) !== low;
   const setLow = (v: Centavos | null): void => {
     const next = clampLow(v);
     if (next === low) return;
@@ -3879,6 +3906,7 @@ function AlertsSection({
         ...(next === 0 ? { tone: "danger" as const } : {}),
       });
       if (ok) patch({ lowBalanceThreshold: next });
+      else setTypedLow(low);
     })();
   };
 
@@ -3890,9 +3918,19 @@ function AlertsSection({
         <div style={{ display: "flex", gap: "var(--space-3)", alignItems: "flex-end", flexWrap: "wrap" }}>
           <span style={{ width: 160 }}>
             <Field label="Warn below" htmlFor="low-balance">
-              <AmountInput id="low-balance" value={low} onChange={setLow} />
+              <AmountInput id="low-balance" value={typedLow} onChange={setTypedLow} />
             </Field>
           </span>
+          {lowChanged && (
+            <span style={{ display: "flex", gap: "var(--space-2)", marginBottom: "var(--space-3)" }}>
+              <Button size="sm" variant="primary" onClick={() => setLow(typedLow)}>
+                Set
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setTypedLow(low)}>
+                Keep ₱{formatAmount(low)}
+              </Button>
+            </span>
+          )}
           <p className="t-caption" style={{ margin: "0 0 var(--space-3)", color: "var(--ink-3)", flex: "1 1 200px" }}>
             Set ₱0 to turn it off. The highest you can set is ₱{formatAmount(MAX_LOW_BALANCE)}.
           </p>
@@ -4051,7 +4089,7 @@ function ModelPicker({
             : "The list of models could not be fetched here. Leave it empty for Automatic, or type a model exactly as the provider spells it."
         }
       >
-        <TextInput value={model} disabled={disabled} onChange={onPick} placeholder="Automatic" />
+        <DraftTextInput value={model} disabled={disabled} onCommit={onPick} ariaLabel="Model" placeholder="Automatic" />
       </Field>
     );
   }
@@ -4458,9 +4496,33 @@ function DataSection({
   onUpload?: (() => void) | undefined;
 }) {
   const { confirm, dialog } = useConfirm();
-  // Download backup: preparing, ready for one more tap, or failed, said (`BackupOutcome`).
-  const [backingUp, setBackingUp] = useState(false);
-  const [backupState, setBackupState] = useState<Exclude<BackupOutcome, { kind: "saved" }> | null>(null);
+  /*
+   * Download backup: preparing, ready for one more tap, saved, failed or let
+   * go, kept outside this tab so leaving and coming back keeps it
+   * (`data/backupJob.ts`), and let go once it stops being the system as it
+   * stands (`domain/backupReady.ts`).
+   */
+  const job = useBackupJob();
+  const backingUp = job.phase === "preparing";
+  const markNow = useMemo(() => ledgerMark({ transactions, deleted, budgets, settings }), [transactions, deleted, budgets, settings]);
+  const [clock, setClock] = useState(() => Date.now());
+  const standing = job.phase === "ready" ? readyStanding(job.madeAt, job.mark, clock, markNow) : null;
+  useEffect(() => {
+    if (!standing) return;
+    if (standing.kind !== "fresh") {
+      expireReadyBackup(standing.kind);
+      return;
+    }
+    // Woken when it runs out, and each minute so the time left stays true.
+    const wait = Math.max(1_000, Math.min(60_000, standing.until - Date.now()));
+    const t = window.setTimeout(() => setClock(Date.now()), wait);
+    return () => window.clearTimeout(t);
+  }, [standing]);
+  const makeBackup = (): void => {
+    setClock(Date.now());
+    void startBackup(onBackup, markNow);
+  };
+  const timeOf = (at: number): string => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const [picked, setPicked] = useState<Validation | null>(null);
   const [reading, setReading] = useState(false);
   const file = useRef<HTMLInputElement>(null);
@@ -4829,53 +4891,66 @@ function DataSection({
           category. It restores this app exactly as it stands.
         </p>
         <div style={{ display: "flex", gap: "var(--space-2)", flexWrap: "wrap" }}>
-          <Button
-            variant="primary"
-            disabled={backingUp}
-            onClick={() => {
-              setBackupState(null);
-              setBackingUp(true);
-              void onBackup().then((outcome) => {
-                setBackingUp(false);
-                setBackupState(outcome.kind === "saved" ? null : outcome);
-              });
-            }}
-          >
-            {backingUp ? "Preparing the backup..." : "Download backup"}
+          <Button variant="primary" disabled={backingUp} loading={backingUp} onClick={makeBackup}>
+            {backingUp ? "Preparing the backup..." : job.phase === "ready" || job.phase === "saved" ? "Make a new backup" : "Download backup"}
           </Button>
           <Button onClick={onExport}>Export CSV</Button>
         </div>
         {backingUp && (
           <p className="t-caption" style={{ margin: "var(--space-3) 0 0", color: "var(--ink-2)" }} role="status">
-            Reading every entry and every record of what happened. This can take a few seconds.
+            Reading every entry and every record of what happened. This can take a few seconds, and it carries on if you open another tab.
           </p>
         )}
-        {backupState?.kind === "ready" && (
+        {job.phase === "ready" && standing?.kind === "fresh" && (
           <div style={{ marginTop: "var(--space-3)" }}>
             <Alert
               status="info"
               title="The backup is ready"
               action={
-                <Button
-                  size="sm"
-                  variant="primary"
-                  onClick={() => {
-                    onSaveBackup(backupState.file);
-                    setBackupState(null);
-                  }}
-                >
+                <Button size="sm" variant="primary" onClick={() => saveReadyBackup(onSaveBackup)}>
                   Save the backup file
                 </Button>
               }
             >
-              It took a moment to read everything, so the browser needs one more tap to save it.
+              Made at {timeOf(job.madeAt)}. It took a moment to read everything, so the browser needs one more tap to save it. It stays ready until {timeOf(standing.until)}, or until something changes, and then it is let go.
             </Alert>
           </div>
         )}
-        {backupState?.kind === "failed" && (
+        {job.phase === "expired" && (
           <div style={{ marginTop: "var(--space-3)" }}>
-            <Alert status="over" title="No backup was saved">
-              {backupState.message}
+            <Alert
+              status="warn"
+              title="That backup is no longer available"
+              action={
+                <Button size="sm" variant="primary" onClick={makeBackup}>
+                  Make it again
+                </Button>
+              }
+            >
+              {staleWords({ kind: job.why }, timeOf(job.madeAt))}
+            </Alert>
+          </div>
+        )}
+        {job.phase === "saved" && (
+          <p className="t-caption fms-backup-saved" style={{ margin: "var(--space-3) 0 0", color: "var(--ink-2)" }} role="status">
+            <Icon name="statusOk" size={16} />
+            <span>
+              Saved at {timeOf(job.at)}{job.name ? ` as ${job.name}` : ""}, in this device&apos;s downloads. Make a new backup to save the system as it stands later.
+            </span>
+          </p>
+        )}
+        {job.phase === "failed" && (
+          <div style={{ marginTop: "var(--space-3)" }}>
+            <Alert
+              status="over"
+              title="No backup was saved"
+              action={
+                <Button size="sm" onClick={makeBackup}>
+                  Try again
+                </Button>
+              }
+            >
+              {job.message}
             </Alert>
           </div>
         )}
@@ -5506,8 +5581,26 @@ function AiLearningGroup({
     };
   }, [uid]);
 
+  /*
+   * The lessons themselves, every one and kept live, from the same place the
+   * chat reads them (`subscribeCorrections`). The list was built from the
+   * newest few hundred events only, so with thousands logged it showed fewer
+   * lessons than the chat was using, and one taught on the phone did not
+   * appear here until a reload (21 December 2026 review).
+   */
+  const [lessons, setLessons] = useState<readonly AiEvent[] | null>(null);
+  useEffect(() => aiLogStore(uid).subscribeCorrections((found) => setLessons(found)), [uid]);
+  const [forgot, setForgot] = useState<readonly AiEvent[]>([]);
+  const forget = (field: string, words: string): void => {
+    const event = forgetLesson(field, words);
+    // Gone from the list at once; the chat stops using it as soon as the database has it.
+    setForgot((prev) => [...prev, event]);
+    void aiLogStore(uid).record(event).catch(() => {});
+  };
+
   const [showAll, setShowAll] = useState(false);
   const all = events ?? [];
+  const taughtEvents = [...(lessons ?? all.filter((e) => e.action === "edited")), ...forgot];
   const everyItem = [
     ...reference.spendingTypes.map((s) => s.name),
     ...reference.bills,
@@ -5516,7 +5609,7 @@ function AiLearningGroup({
   ];
   const everyWallet = [...reference.wallets, ...reference.savings];
 
-  const learned = correctionsFrom(all, "item", everyItem);
+  const learned = correctionsFrom(taughtEvents, "item", everyItem);
   /**
    * The other three fields corrections are recorded against.
    *
@@ -5526,11 +5619,12 @@ function AiLearningGroup({
    * different statement about the wallet than about the category.
    */
   const learnedElsewhere = [
-    ["wallet it came from", correctionsFrom(all, "fromWallet", everyWallet)],
-    ["wallet it went to", correctionsFrom(all, "toWallet", everyWallet)],
+    ["fromWallet", "wallet it came from", correctionsFrom(taughtEvents, "fromWallet", everyWallet)],
+    ["toWallet", "wallet it went to", correctionsFrom(taughtEvents, "toWallet", everyWallet)],
     [
       "category",
-      correctionsFrom(all, "category", ["Spending", "Bills", "Subscriptions", "Revenue", "Opening"]),
+      "category",
+      correctionsFrom(taughtEvents, "category", ["Spending", "Bills", "Subscriptions", "Revenue", "Opening"]),
     ],
   ] as const;
   const count = (action: string): number => all.filter((e) => e.action === action).length;
@@ -5587,25 +5681,35 @@ function AiLearningGroup({
             ))}
           </div>
 
-          {(learned.size > 0 || learnedElsewhere.some(([, map]) => map.size > 0)) && (
+          {(learned.size > 0 || learnedElsewhere.some(([, , map]) => map.size > 0)) && (
             <>
               <div className="t-label" style={{ color: "var(--ink-2)", margin: "var(--space-4) 0 var(--space-2)" }}>
                 It now knows
               </div>
               <p className="t-caption" style={{ margin: "0 0 var(--space-2)", color: "var(--ink-3)" }}>
-                Learned from cards you corrected and then saved. A sentence with these words is filled in the same way, and the card says so.
+                Learned from cards you edited and then saved, on any device. A sentence with these words is filled in the same way, in the chat and on the Add form, and the card says so. Forget one that is wrong, and the next sentence with those words is read afresh.
               </p>
               <ul className="fms-learned">
                 {[...learned.entries()].map(([from, to]) => (
-                  <li key={`item-${from}`} className="t-caption">
-                    <span style={{ color: "var(--ink-3)" }}>{from}</span> is <strong>{to}</strong>
+                  <li key={`item-${from}`} className="t-caption fms-learned-row">
+                    <span>
+                      <span style={{ color: "var(--ink-3)" }}>{from}</span> is <strong>{to}</strong>
+                    </span>
+                    <Button size="sm" variant="ghost" ariaLabel={`Forget that ${from} is ${to}`} onClick={() => forget("item", from)}>
+                      Forget
+                    </Button>
                   </li>
                 ))}
-                {learnedElsewhere.flatMap(([what, map]) =>
+                {learnedElsewhere.flatMap(([field, what, map]) =>
                   [...map.entries()].map(([from, to]) => (
-                    <li key={`${what}-${from}`} className="t-caption">
-                      <span style={{ color: "var(--ink-3)" }}>{from}</span> is <strong>{to}</strong>
-                      <span style={{ color: "var(--ink-3)" }}> for the {what}</span>
+                    <li key={`${field}-${from}`} className="t-caption fms-learned-row">
+                      <span>
+                        <span style={{ color: "var(--ink-3)" }}>{from}</span> is <strong>{to}</strong>
+                        <span style={{ color: "var(--ink-3)" }}> for the {what}</span>
+                      </span>
+                      <Button size="sm" variant="ghost" ariaLabel={`Forget that ${from} is ${to} for the ${what}`} onClick={() => forget(field, from)}>
+                        Forget
+                      </Button>
                     </li>
                   )),
                 )}
@@ -5638,7 +5742,9 @@ function AiLearningGroup({
                       </div>
                     ) : (
                       <span className="t-caption fms-actsummary">
-                        {e.action === "edited" && e.field
+                        {e.action === "edited" && e.field && e.corrected === FORGOTTEN
+                          ? `Forgot what "${e.proposed}" meant for the ${e.field}`
+                          : e.action === "edited" && e.field
                           ? `Changed the ${e.field}: ${e.proposed} became ${e.corrected}`
                           : e.action === "uploaded"
                             ? (e.files ?? [])

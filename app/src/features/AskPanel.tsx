@@ -203,7 +203,7 @@ import { asSaving, asSavingWords, misfiledSaving, paysPlan, plansAsNow, checkPla
 import { alreadyPlannedWords, closedPlanWords, closedPlansWords, moveSaid, NO_DAY, plannedMonthWords, planNamed, planStatusWords, plansWords, readPlannerAsk, sumIn } from "../domain/plannerAsk";
 import { splitPlanClause, withoutPlanClause } from "../domain/planClause";
 import { asksForGoal, goalForPlan, type GoalForPlan } from "../domain/planGoal";
-import { askAmountWords, asksToPlan, costHint, whenFor, namesIt, planInputFor, planLineIn, readPlanIntent, readPlanLine, readSaveIntent, thingToPlan } from "../domain/planIntent";
+import { askAmountWords, asksToPlan, costHint, whenFor, namesIt, planInputFor, planLineIn, planLinesIn, readPlanIntent, readPlanLine, readSaveIntent, thingToPlan } from "../domain/planIntent";
 import { asksAboutLimit, limitAnswer, limitLines } from "../domain/limitAsk";
 import { borrowedMoney, lenderNames, ownIn } from "../domain/borrowed";
 import { planWorked } from "../domain/planRate";
@@ -216,7 +216,9 @@ import { kindSaidForAll } from "../domain/saidForAll";
 import { modelLabel } from "../domain/modelName";
 import { formatMoney, type Centavos } from "../domain/money";
 import { describeFile, summariseFile } from "../domain/photoNote";
-import { kindAsSaid, partsForCards, reconcile } from "../domain/reconcile";
+import { categoryFor, kindAsSaid, partsForCards, reconcile } from "../domain/reconcile";
+import { kindsByLine } from "../domain/batchKinds";
+import { isQuestionList, listWorked, questionLines, withoutDoneClaims } from "../domain/questionList";
 import { readAgainst, statementAccount } from "../domain/statement";
 import { useMediaQuery } from "./useMediaQuery";
 import { ownNamesIn, senseStatementRows } from "../domain/statementSense";
@@ -3179,6 +3181,9 @@ export function AskPanel({
   const saidItemWords = (item: string, aside = false): string => (aside ? `Booked as ${item}, as you said.` : `Booked as ${item}: you said they were all ${item}.`);
   /** The spending card made last within the message being read, for "also" in a message of several entries. Cleared at each send. */
   const offeredInSend = useRef<RecentEntry | null>(null);
+  /** The commands pressed under each answer, so each makes its card once (`AnswerWords`). */
+  const pressedCommands = useRef(new WeakMap<object, ReadonlySet<string>>());
+  const [, setPressedTick] = useState(0);
   /** The entry card said last in this conversation, added or still open, for "also" (`entryAside.ts`). */
   const entryJustBefore = (): RecentEntry | null => {
     for (const t of [...turns].reverse().slice(0, 8)) {
@@ -4793,7 +4798,7 @@ export function AskPanel({
         ? partsForCards(result.proposals.map((p) => p.draft), usable.map((p) => p.read))
         : [];
 
-    const onDevice = result.proposals.map((proposal, i) => {
+    const eachRead = result.proposals.map((proposal, i) => {
       const reading = readings[i];
       const read = reading
         ? {
@@ -4821,6 +4826,14 @@ export function AskPanel({
         ? base
         : { ...base, draft: agreed.draft, adjustments: [...base.adjustments, ...agreed.notes] };
     });
+    // A typed list the model filed under one kind throughout: each line's own kind (`batchKinds.ts`).
+    const onDevice = sent.length === 0
+      ? kindsByLine(eachRead, (_card, i) => {
+          const part = cardParts[i];
+          if (!part || !part.worthOffering) return null;
+          return { flow: part.draft.flow, item: part.draft.item, category: categoryFor(part.draft.flow, part.draft.item, part.draft.category, reference) };
+        })
+      : eachRead;
 
     /*
      * What the statement's own words and the ledger say about each row: the
@@ -5714,7 +5727,9 @@ export function AskPanel({
       (asksBudgetAdvice(question) || /\b(?:budget|why|how come|too much|too little|too high|too low|enough|recommend\w*|suggest\w*|explain)\b/i.test(question) && question.trim().split(/\s+/).length <= 12)
         ? `The budget recommended earlier in this conversation, as the app worked it out:\n${advised.text}`
         : "";
-    const figures = worked?.text ?? standing;
+    // A pasted list of questions: every line answered, in order (`questionList.ts`).
+    const listed = questionLines(question);
+    const figures = [listed.length > 0 ? listWorked(listed) : "", worked?.text ?? standing].filter(Boolean).join("\n\n");
     const earlier = earlierSessions(savedChat.current, [...history.map((h) => h.text.replace(/\.\.\.$/, "")), question]);
 
     // The part of a chart they tapped, when the question points at it (domain/chartPick.ts).
@@ -5770,7 +5785,8 @@ export function AskPanel({
            */
           tidy: (text: string) => {
             const lines = linesOff.current ? /^\s*(?:[-*]\s*)?\**(?:plan|entry)\**\s*:.*$/gim : planLineIn(text) && !planFromAnswer(text, question) ? /^\s*(?:[-*]\s*)?\**plan\**\s*:.*$/gim : null;
-            return lines ? text.replace(lines, "").replace(/\n{3,}/g, "\n\n").trim() : text;
+            // "I have updated your plans": nothing is, until a card is pressed (`questionList.ts`).
+            return withoutDoneClaims(lines ? text.replace(lines, "").replace(/\n{3,}/g, "\n\n").trim() : text);
           },
           // What it must not forget: what they told it, and this conversation in outline (domain/memory.ts).
           pinned: keepInMind(savedChat.current, turns.filter(isSaid).map((t) => ({ role: t.kind, text: t.text })).concat([{ role: "you" as const, text: question }]), asOf, transactions),
@@ -6172,11 +6188,11 @@ export function AskPanel({
   /** The owner's last message, for what it was: a what-if is never made into a card. */
   const lastOwnerWords = (): string => ([...turns].reverse().find((t): t is Said => t.kind === "you")?.text ?? "");
   /** The plan an answer's Plan line names, when it is one to offer; null otherwise. */
-  const planFromAnswer = (text: string, question = ""): PlanInput | null => {
+  const planFromAnswer = (text: string, question = "", nth = 0): PlanInput | null => {
     if (!sink.canPlan || queuedPlans.current.length > 0) return null;
     // A plan card already waiting is the one to act on: the answer's Plan line is not offered again beside it (27 October 2026).
-    if (turns.slice(-12).some((t) => isSettling(t) && t.state === "open" && t.planner?.save?.action === "plan.create")) return null;
-    const line = planLineIn(text);
+    if (nth === 0 && turns.slice(-12).some((t) => isSettling(t) && t.state === "open" && t.planner?.save?.action === "plan.create")) return null;
+    const line = planLinesIn(text)[nth] ?? "";
     if (!line) return null;
     // A what-if gets an answer, never a plan card: "i want a car worth millions ... what will you say?" (owner, 20 December 2026).
     if (isWhatIf(question || lastOwnerWords())) return null;
@@ -6203,11 +6219,23 @@ export function AskPanel({
   };
 
   const offerPlanFromAnswer = (text: string, question = ""): boolean => {
-    const input = planFromAnswer(text, question);
-    if (!input) return false;
-    const plan = makePlan(input, asOf, "ai");
-    offerPlan(plan, `A new plan from the answer above. No money moves until you pay.${plan.setAside ? " It is counted in safe to spend in its month, like a bill still to pay." : ""}`);
-    return true;
+    /*
+     * Every Plan line, up to three: "Plan to buy shoes for 2000 next month"
+     * and "Plan to save 1000 into Maya Bank on the 30th" in one message came
+     * back as two Plan lines and made one card, named only "a new plan"
+     * (owner, 21 December 2026: "it cannot create properly").
+     */
+    const count = Math.min(3, planLinesIn(text).length);
+    let made = 0;
+    for (let nth = 0; nth < count; nth++) {
+      const input = planFromAnswer(text, question, nth);
+      if (!input) continue;
+      const plan = makePlan(input, asOf, "ai");
+      const which = count > 1 ? ` (${nth + 1} of ${count})` : "";
+      offerPlan(plan, `A new plan from the answer above${which}: ${plan.title}. No money moves until you pay.${plan.setAside ? " It is counted in safe to spend in its month, like a bill still to pay." : ""}`);
+      made += 1;
+    }
+    return made > 0;
   };
 
   /** The "Entry:" line of an answer, as a card. False when there is none, or it reads as nothing. */
@@ -6307,6 +6335,21 @@ export function AskPanel({
     if (touch && Date.now() - settledAt.current < 350) return;
     void send(text, as);
   };
+  /*
+   * An answer chosen from the buttons under a question. Not held back after
+   * the keyboard moves: the tap that closes the keyboard is the tap on the
+   * choice, and it was dropped, so every choice took two taps (owner, 21
+   * December 2026: "the choices button work but its not smooth"). A click
+   * only lands when the finger went down and up on the same button, so a
+   * page moving under the thumb cannot pick one. The tapped one shows as
+   * chosen until the next question.
+   */
+  const [chosen, setChosen] = useState<string | null>(null);
+  const pickChoice = (choice: string): void => {
+    if (busy) return;
+    setChosen(choice);
+    void send(choice);
+  };
 
   const sendNow = async (typed?: string, as?: Intent): Promise<void> => {
     const began = generation.current;
@@ -6359,6 +6402,21 @@ export function AskPanel({
      */
     const essay = files.length === 0 && isEssay(note);
     const lead = essay ? (ruled.split(/\n/).find((l) => l.trim()) ?? ruled) : ruled;
+    /*
+     * A "//" note is kept and never acted on, before any reader sees it. It
+     * was checked only further down, so "//it say it want to draw a chart",
+     * straight after a chart was offered, drew one (owner, 21 December 2026).
+     */
+    if (files.length === 0 && !as && /^\s*\/\//.test(note)) {
+      setDraft("");
+      if (typed === undefined) setDraftState("");
+      if (offeredDraw.current) offeredDraw.current = null;
+      say({ kind: "you", text: note });
+      log(aiEvent("asked", "add", { text: note }));
+      say({ kind: "assistant", text: "Noted, and kept in the record rather than acted on.", from: "this device", ephemeral: true });
+      log(aiEvent("answered", "add", { text: "Noted, not acted on.", model: "this device" }));
+      return;
+    }
     /*
      * "pie", "bars please", "yes as a trend" right after a picture was
      * offered: the question that was answered in words, drawn that way.
@@ -6563,7 +6621,8 @@ export function AskPanel({
       log(aiEvent("answered", "add", { text: none, model: "this device" }));
       return;
     }
-    const deviceAnswer = files.length === 0 && !as && !/^\s*\/\//.test(note) ? moneyAnswer(note) : null;
+    // One question is the device's to answer; a list of them goes whole to the model (`questionList.ts`).
+    const deviceAnswer = files.length === 0 && !as && !/^\s*\/\//.test(note) && !isQuestionList(note) ? moneyAnswer(note) : null;
     if (deviceAnswer !== null) {
       setDraft("");
       emptyBox();
@@ -6609,7 +6668,7 @@ export function AskPanel({
         if (made.length > 0) setTurns((prev) => prev.map((t) => (isOffer(t) && made.includes(t) ? { ...t, state: "discarded" as const } : t)));
         if (pending) setPending(null);
         if (made.length > 0) say({ kind: "assistant", ephemeral: true, text: `Put the card aside, nothing added. Answering "${before.text.trim()}" as a question.`, from: "this device" });
-        const again = moneyAnswer(before.text);
+        const again = isQuestionList(before.text) ? null : moneyAnswer(before.text);
         if (again !== null) {
           say({ kind: "assistant", text: again, from: "this device" });
           log(aiEvent("answered", "add", { text: again, model: "this device" }));
@@ -6632,7 +6691,7 @@ export function AskPanel({
         emptyBox();
         say({ kind: "you", text: note });
         log(aiEvent("asked", "add", { text: note }));
-        const again = moneyAnswer(before.text) ?? (asksSafeToSpend(before.text) || asksMonthNeeds(before.text) ? needsAnswer(new Set()) : null);
+        const again = isQuestionList(before.text) ? null : moneyAnswer(before.text) ?? (asksSafeToSpend(before.text) || asksMonthNeeds(before.text) ? needsAnswer(new Set()) : null);
         if (again !== null) {
           const words = `Worked out again from your figures, every part counted:\n\n${again}`;
           say({ kind: "assistant", text: words, from: "this device" });
@@ -10037,6 +10096,18 @@ export function AskPanel({
     const besideFor = (question: string, pair: ComparedPeriods | null = null): Chart[] => {
       const recent = turns.slice(-4).filter(isChart).map((t) => t.chart.title);
       const justShown = recent.length > 0;
+      /*
+       * A list of questions: a chart only for a line that names one ("Show a
+       * chart of my daily spending this month"), drawn from that line alone.
+       * The list of eight got none and an answer about another message
+       * (owner, 21 December 2026).
+       */
+      const listed = questionLines(question);
+      if (listed.length > 0) {
+        const named = listed.filter((l) => wantsChart(l) && !noPicture(l)).slice(0, 3);
+        const drawn = named.flatMap((l) => chartsFor(l, localHint(l, credits), null).filter((c) => !oneBar(c)).slice(0, 1));
+        return drawn.filter((c, i) => !recent.includes(c.title) && drawn.findIndex((d) => d.title === c.title) === i);
+      }
       /*
        * Two periods side by side are drawn beside the words, unless a picture
        * was said not to be wanted. They were only offered (13 October 2026);
@@ -14970,7 +15041,20 @@ export function AskPanel({
             <div key={i} className={turn.kind === "you" ? "fms-turn fms-turn--you" : "fms-turn"}>
               {turn.kind === "assistant" ? (
                 <>
-                  <AnswerWords text={turn.text} from={turn.from} held={Boolean(turn.held)} busy={busy} onCommand={(c) => void send(c)} />
+                  <AnswerWords
+                    text={turn.text}
+                    from={turn.from}
+                    held={Boolean(turn.held)}
+                    busy={busy}
+                    done={pressedCommands.current.get(turn) ?? NONE_PRESSED}
+                    onCommand={(c) => {
+                      const pressed = pressedCommands.current.get(turn) ?? new Set<string>();
+                      if (pressed.has(c)) return;
+                      pressedCommands.current.set(turn, new Set([...pressed, c]));
+                      setPressedTick((n) => n + 1);
+                      void send(c);
+                    }}
+                  />
                   {!turn.held && (turn.checked || turn.working) && <FigureCheck checked={turn.checked} working={turn.working} />}
                   {turn.go && sink.go && (
                     <div className="fms-proposalactions">
@@ -15308,7 +15392,7 @@ export function AskPanel({
           {asking.choices.length > 0 && (
             <div className="fms-askq-choices" role="group" aria-label="Answers">
               {asking.choices.map((choice) => (
-                <button key={choice} type="button" className="fms-choice t-body" disabled={busy} onClick={() => tapSend(choice)}>
+                <button key={choice} type="button" className="fms-choice t-body" aria-pressed={chosen === choice && busy} disabled={busy} onClick={() => pickChoice(choice)}>
                   {choice}
                 </button>
               ))}
@@ -15324,7 +15408,7 @@ export function AskPanel({
       {pending && pendingOptions.length > 0 && (
         <div className="fms-askq-choices fms-pending-choices" role="group" aria-label="Answers">
           {pendingOptions.map((choice) => (
-            <button key={choice} type="button" className="fms-choice t-body" disabled={busy} onClick={() => tapSend(choice)}>
+            <button key={choice} type="button" className="fms-choice t-body" aria-pressed={chosen === choice && busy} disabled={busy} onClick={() => pickChoice(choice)}>
               {choice}
             </button>
           ))}
@@ -15640,7 +15724,16 @@ function Waited({ since }: { readonly since: number }) {
  * (`answerCommands.ts`): pressing it sends the command, which shows its card,
  * and nothing changes until the card is pressed as well.
  */
-function AnswerWords({ text, from, held, busy, onCommand }: { readonly text: string; readonly from: string | undefined; readonly held: boolean; readonly busy: boolean; readonly onCommand: (command: string) => void }) {
+/*
+ * Each suggested command is pressed once. Four presses of "allocate 1500 for
+ * Food" made four Food cards, and three of the Parking one made three
+ * (owner, 21 December 2026: "it keep creating allocation without me
+ * noticing"). Once pressed it says its card is below and cannot be pressed
+ * again; typing the words again still works, on purpose.
+ */
+const NONE_PRESSED: ReadonlySet<string> = new Set();
+
+function AnswerWords({ text, from, held, busy, done, onCommand }: { readonly text: string; readonly from: string | undefined; readonly held: boolean; readonly busy: boolean; readonly done: ReadonlySet<string>; readonly onCommand: (command: string) => void }) {
   if (held && !text) return null;
   const commands = from && !/^this device/i.test(from) ? suggestedCommands(text) : [];
   return (
@@ -15648,11 +15741,15 @@ function AnswerWords({ text, from, held, busy, onCommand }: { readonly text: str
       <Rich text={commands.length > 0 ? withoutCommandLines(text, commands) : text} />
       {commands.length > 0 && (
         <div className="fms-answeractions">
-          {commands.map((c) => (
-            <Button key={c} size="sm" variant="secondary" disabled={busy} onClick={() => onCommand(c)}>
-              {c.charAt(0).toUpperCase() + c.slice(1)}
-            </Button>
-          ))}
+          {commands.map((c) => {
+            const pressed = done.has(c);
+            const words = c.charAt(0).toUpperCase() + c.slice(1);
+            return (
+              <Button key={c} size="sm" variant="secondary" disabled={busy || pressed} iconLeft={pressed ? <Icon name="statusOk" size={16} /> : undefined} {...(pressed ? { ariaLabel: `${words}: its card is below` } : {})} onClick={() => onCommand(c)}>
+                {pressed ? `${words} · card below` : words}
+              </Button>
+            );
+          })}
         </div>
       )}
     </>
