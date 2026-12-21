@@ -973,11 +973,14 @@ export function Budget({
           <>
             <Card
               title={`Budget for ${year}`}
-              subtitle={`Budgeted ${formatMoney(y.totals.budget)}, spent ${formatMoney(y.totals.spent)}, ${
-                y.totals.remaining >= 0
-                  ? `${formatMoney(y.totals.remaining)} left`
-                  : `${formatMoney(-y.totals.remaining)} over`
-              }`}
+              subtitle={
+                // With no budget anywhere in the year, nothing is "over": it said "₱X over" in red with nothing set (21 December 2026).
+                y.totals.budget <= 0
+                  ? `No budget set for ${year} yet, ${formatMoney(y.totals.spent)} spent`
+                  : `Budgeted ${formatMoney(y.totals.budget)}, spent ${formatMoney(y.totals.spent)}, ${
+                      y.totals.remaining >= 0 ? `${formatMoney(y.totals.remaining)} left` : `${formatMoney(-y.totals.remaining)} over`
+                    }`
+              }
               action={
                 <Button size="sm" onClick={focusPlanner}>
                   {lock.state === "closed" ? `Look at ${name}` : `Change ${name}`}
@@ -1055,7 +1058,13 @@ export function Budget({
                         <Money value={y.totals.spent} />
                       </td>
                       <td className="fms-rnum" data-label="Left">
-                        <Money value={y.totals.remaining} />
+                        {y.totals.budget <= 0 ? (
+                          <span className="t-caption" style={{ color: "var(--ink-3)" }}>
+                            No budget
+                          </span>
+                        ) : (
+                          <Money value={y.totals.remaining} />
+                        )}
                       </td>
                       {/* Labelled, though empty: on a phone an unlabelled cell is the row's action and took the Total line's right half. */}
                       <td data-label="" />
@@ -2108,7 +2117,7 @@ function IncomeSplitCard({
   const split = { toSpending: toSpending ?? 0, toBills: toBills ?? 0, keepAside: keepAside ?? 0 };
   const check = checkSplit(view, split);
   const typed = toSpending !== null || toBills !== null || keepAside !== null;
-  const sinceShort = view.setOn ? `since ${shortDay(view.setOn)}` : `in ${monthName}`;
+  const sinceShort = view.setOn ? `since ${shortDay(view.setOn)}` : `during ${monthName}`;
   // Each part only as far as the wallets cover it, so the column adds up with nothing made up to balance it (`mostParts`).
   const parts = mostParts(view);
   return (

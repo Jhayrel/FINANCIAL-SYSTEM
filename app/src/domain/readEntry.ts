@@ -118,7 +118,7 @@ export interface ReadEntry {
  * accepts the dictionary spelling is a reader that fails on real typing.
  */
 const SPENT =
-  /\b(spent|spend|spending|paid|pay|paying|bought|buy|buying|purchased|purchase|ordered|renewed|topped up|top up|loaded|reloaded|treated|payed|apid|piad|spnt|add|bayad|nagbayad|binayaran|magbayad|bumili|bumuli|binili|bibili|umorder|gumastos|gastos|nagastos|nag-load|nagload|ate|eat|kumain|drank|uminom)\b/i;
+  /\b(spent|spend|spending|paid|pay|paying|bought|buy|buying|purchased|purchase|ordered|renewed|topped up|top up|(?<=\b(?:i|we)\s)load|loaded|reloaded|treated|payed|apid|piad|spnt|add|bayad|nagbayad|binayaran|magbayad|bumili|bumuli|binili|bibili|umorder|gumastos|gastos|nagastos|nag-load|nagload|ate|eat|kumain|drank|uminom)\b/i;
 
 /**
  * Money in, in either language.
@@ -141,7 +141,7 @@ const GOT =
  * "gave me 500" is still read as income.
  */
 const MOVED =
-  /\b(transferred|transfer|transfered|trasfer|tranfer|trasferred|moved|move|sent|send|gave|give|giving|padala|pinadala|nagpadala|magpadala|binigay|ibinigay|nagbigay|naglipat|inilipat|nag-withdraw|nagwithdraw|kinuha|cashed out|cash(?:ed)?[- ]?out|withdrew|withdraw|wihdraw|withraw|withdrawl|withdrawed|deposited|instapay|instapaid|took back|take back|took|brought back|put back|returned)\b/i;
+  /\b(transferred|transfer|transfered|trasfer|tranfer|trasferred|moved|move|sent|send|gave|give|giving|padala|pinadala|nagpadala|magpadala|binigay|ibinigay|nagbigay|naglipat|inilipat|nag-withdraw|nagwithdraw|kinuha|cashed out|cash(?:ed)?[- ]?out|withdrew|withdraw|wihdraw|withraw|withdrawl|withdrawed|deposited|instapay|instapaid|took back|take back|took|brought back|put back|put(?=\s[^.]*?\b(?:in|into)\s+(?:my\s+|the\s+)?\w)|returned)\b/i;
 
 /**
  * Borrowing and repaying, which this file refuses to guess at.
@@ -1191,7 +1191,14 @@ export function readEntry(
   const toClause = firstClause(text, TO_WORDS);
   const theirs = SOMEONE_ELSE.test(toClause) || THEIR_POSSESSIVE.test(toClause);
   const mine = !theirs && MINE.test(toClause);
-  const destination = theirs ? "" : walletAfter(text, TO_WORDS, accounts);
+  /*
+   * "I put 1000 in my savings bank from wallet b": after put, deposit or
+   * save, "in" names where it went. Only after those verbs: "spent 50 in
+   * cash" is where it was paid from (21 December 2026 sweep).
+   */
+  const destination = theirs
+    ? ""
+    : walletAfter(text, TO_WORDS, accounts) || (flow === "Transfer" && /\b(?:put|deposit(?:ed)?|saved?)\b/i.test(text) ? walletAfter(text, ["in"], accounts) : "");
 
   // "cash out" says what was done, not which account: "nag cash out ako 300 sa maya" left Maya, not Cash.
   const plain = text.replace(/\bcash(?:ed)?[- ]?out\b/gi, " ");

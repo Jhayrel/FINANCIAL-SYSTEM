@@ -412,12 +412,6 @@ export function Dashboard({
                       <span aria-hidden="true">{summary.covered ? "\u2713" : "\u2717"}</span> {summary.coveredWords}
                     </p>
                   )}
-                  {/* Bills only, for plans made ahead of money still to come (owner, 8 December 2026: "I cannot see my actual usable"): one line, not a second large figure. */}
-                  {bp && (
-                    <span className="t-caption" style={{ color: "var(--ink-3)" }}>
-                      {`${BILLS_ONLY_LABEL}: ${formatMoney(bp.perDay)} today, if plans and allocations wait.`}
-                    </span>
-                  )}
                 </div>
                 {summary && <SafeSummaryView summary={summary} skipToday hideCheck compact />}
               </div>
@@ -426,9 +420,10 @@ export function Dashboard({
           {/* How it is worked out: the same steps as Insights' "What the month needs", ticks and all (owner, 17 December 2026). */}
           {needs ? (
             <Fold summary="How it is worked out">
+              {/* Bills only, for plans made ahead of money still to come (owner, 8 December 2026: "I cannot see my actual usable"). Said once, here: on the card it was a third line under today's figure. */}
               {safe?.beforePlans && safe.beforePlans.safe > 0 && (
                 <p className="t-caption fms-month-fig-hint">
-                  {`${BILLS_ONLY_LABEL} leaves ${notHeldWords(safe, formatMoney)} unpaid: ${safe.safe === 0 ? "spending it leaves those for money still to come" : `spending past ${formatMoney(safe.perDay)} a day uses that money`}.`}
+                  {`${BILLS_ONLY_LABEL}: ${formatMoney(safe.beforePlans.perDay)} today, if plans and allocations wait. It leaves ${notHeldWords(safe, formatMoney)} unpaid: ${safe.safe === 0 ? "spending it leaves those for money still to come" : `spending past ${formatMoney(safe.perDay)} a day uses that money`}.`}
                 </p>
               )}
               {safe && carried && safe.daysLeft > 1 && safe.overToday === 0 && (
@@ -447,9 +442,10 @@ export function Dashboard({
               <span style={{ color: "var(--ink-3)" }}>{next.safe > 0 ? ", after its bills, if you keep to today's figure until then." : " until money comes in."}</span>
             </p>
           )}
-          {brief.warnings.length > 0 && (
+          {/* "No budget is set" is the Spending card's to say, beside its button; here it was said twice. */}
+          {brief.warnings.some((note) => !(noBudget && /^No budget (?:is|was) set for /.test(note))) && (
             <ul className="fms-month-notes">
-              {brief.warnings.map((note) => (
+              {brief.warnings.filter((note) => !(noBudget && /^No budget (?:is|was) set for /.test(note))).map((note) => (
                 <li key={note} className="t-body">
                   {note}
                 </li>
@@ -883,7 +879,7 @@ export function Dashboard({
             </Card>
           </div>
           <div className="fms-home-bva">
-            <Card title="Budget vs actual" subtitle="Red where the month went over. Select a month to open it.">
+            <Card title="Budget against spending" subtitle="Red where the month went over. Select a month to open it.">
               <BarChart
                 labels={MONTH_NAMES_SHORT.slice(0, month)}
                 titles={MONTH_NAMES_SHORT.slice(0, month).map((_, i) => `${monthName(i + 1)} ${year}`)}
@@ -950,7 +946,7 @@ function TrackLine({ label, spent, budget }: { label: string; spent: Centavos; b
       </span>
       <span className="t-caption" style={{ color: "var(--ink-3)" }}>
         <Money value={spent} size="s" tone={budget > 0 && spent > budget ? "var(--over)" : undefined} />
-        {budget > 0 ? ` of ${formatMoney(budget)}` : ", no budget"}
+        {budget > 0 ? ` of ${formatMoney(budget)}` : ""}
       </span>
     </div>
   );

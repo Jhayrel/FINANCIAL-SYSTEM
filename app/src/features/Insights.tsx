@@ -98,7 +98,7 @@ import { kindOf } from "../domain/kinds";
 import { formatMoney, type Centavos } from "../domain/money";
 import { NO_DATE, plannedByDay, plannedForBudget, viewOf } from "../domain/planner";
 import { PlannedInMonth } from "./PlannedInMonth";
-import { BILLS_ONLY_LABEL, isOpenBill, lastsWords, monthBrief, onDayWords, spreadWords } from "../domain/monthPlan";
+import { BILLS_ONLY_LABEL, isOpenBill, lastsWords, monthBrief, onDayWords } from "../domain/monthPlan";
 import { kindAllocationWords, monthAllocations } from "../domain/monthAllocation";
 import { costOf, incomeOf } from "../domain/totals";
 import type { Budgets, IsoDate, ReferenceLists, Transaction } from "../domain/types";
@@ -612,7 +612,8 @@ export function Insights({
       if (d === 1) return "Tomorrow";
       return d < 0 ? `${-d} days ago` : `In ${d} days`;
     }
-    if (report.futureDays === 0) return `${report.days} days, all past`;
+    // A range that ends today is not "all past": today is still being spent.
+    if (report.futureDays === 0) return sel.end === asOf ? `${report.days} days, up to today` : `${report.days} days, all past`;
     if (report.pastDays === 0) return `${report.days} days, all still ahead`;
     return `${report.days} days: ${report.pastDays} so far, ${report.futureDays} still ahead`;
   })();
@@ -1394,7 +1395,8 @@ export function Insights({
               </p>
             ) : (
               <ul className="fms-month-notes">
-                {brief.notes.map((note) => (
+                {/* "No budget is set" is said by the two badges and the Budgeted figure beside it. */}
+                {brief.notes.filter((note) => !(t.combined.budget <= 0 && /^No budget (?:is|was) set for /.test(note))).map((note) => (
                   <li key={note} className="t-body">
                     {note}
                   </li>
@@ -1473,17 +1475,12 @@ export function Insights({
         )}
 
         {safe ? (
-          <Card title="Safe to spend" subtitle="The money in the wallets, less the bills, subscriptions and debt payments still to pay, and what is set aside">
-            <div className="fms-safe-hero">
-              <Money value={safe.perDay} size="xl" tone={safe.perDay === 0 ? "var(--over)" : undefined} />
-              <span className="t-caption" style={{ color: safe.overToday > 0 ? "var(--over)" : "var(--ink-3)" }}>
-                {safe.overToday > 0
-                  ? `today: ${formatMoney(safe.spentToday)} spent, ${formatMoney(safe.overToday)} past today's ${formatMoney(safe.todayShare)}`
-                  : safe.spentToday > 0
-                    ? `left today, of ${formatMoney(safe.todayShare)}`
-                    : `today, of ${spreadWords(safe)}`}
-              </span>
-            </div>
+          /*
+           * Line by line: the figure itself is in "Safe to spend, in short"
+           * above, so it is not said a second time here (owner, 21 December
+           * 2026: "cleaner ... and sync").
+           */
+          <Card title="Safe to spend, line by line" subtitle="Each amount the wallets keep back, in order, and what is left">
             <div className="fms-month-lines">
               <Row label="In your wallets" value={safe.wallets} />
               {open.map((b) => (
@@ -1520,7 +1517,7 @@ export function Insights({
                 />
               ))}
               <Row label={`Safe to spend ${lastsWords(safe, brief.month)}`} value={safe.safe} strong />
-              {safe.daysLeft > 1 && <Row label="Per day from tomorrow" value={safe.perDayAfter} quiet />}
+              {safe.daysLeft > 1 && <Row label={`Then a day, ${lastsWords(safe, brief.month)}`} value={safe.perDayAfter} quiet />}
               {/* Nothing held back for plans or allocations, for plans made ahead of money still to come (8 December 2026). */}
               {safe.beforePlans && <Row label={`${BILLS_ONLY_LABEL}, today`} value={safe.beforePlans.perDay} quiet />}
               {safe.budgetLeft !== null && <Row label="Left in the spending budget" value={safe.budgetLeft} quiet />}

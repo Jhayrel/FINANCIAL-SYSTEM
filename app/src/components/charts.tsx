@@ -765,12 +765,17 @@ export function BarChart({
         )}
       </ChartFrame>
 
+      {/* With no budget in any month, "Budget" and "Over budget" named nothing on the chart. */}
       <Legend
-        items={[
-          { label: "Budget", colour: "var(--hairline)" },
-          { label: "Spent", colour: "var(--brand-700)" },
-          { label: "Over budget", colour: "var(--over)" },
-        ]}
+        items={
+          budget.some((b) => b > 0)
+            ? [
+                { label: "Budget", colour: "var(--hairline)" },
+                { label: "Spent", colour: "var(--brand-700)" },
+                { label: "Over budget", colour: "var(--over)" },
+              ]
+            : [{ label: "Spent, no budget set", colour: "var(--brand-700)" }]
+        }
       />
       <HiddenTable
         caption="Spending by month"

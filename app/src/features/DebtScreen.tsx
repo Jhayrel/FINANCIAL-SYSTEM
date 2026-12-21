@@ -436,6 +436,8 @@ function debtState(due: DebtDue): { status: Status; words: string } {
   const { debt } = due.position;
   const owed = debt.kind === "payable";
   const through = passing(debt);
+  // Nothing ever borrowed or lent is not "Paid off": a credit line never used read as one paid in full.
+  if (due.position.outstanding <= 0 && due.position.drawn <= 0 && due.position.repaid <= 0) return { status: "none", words: "Not used yet" };
   if (due.position.outstanding <= 0) return { status: "ok", words: through ? "Settled" : owed ? "Paid off" : "Paid back" };
   if (through) return { status: "none", words: owed ? "Still to pass on" : "Still to come back" };
   if (!due.nextDue) return { status: "none", words: "No due date" };

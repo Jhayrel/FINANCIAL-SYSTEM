@@ -128,7 +128,7 @@ function readSpendAskOf(said: string, items: readonly string[], asOf: IsoDate): 
    * nothing else is that period's spending. They fell to the month's summary
    * with the AI off (2 November 2026).
    */
-  const periodSummary = /^\s*(?:(?:give|show)\s+(?:me\s+)?)?(?:a\s+|the\s+|my\s+)?(?:summary|summari[sz]e|overview|recap)\s+(?:of\s+|for\s+)?(?:my\s+|the\s+)?(?:(?:last|this|past)\s+(?:month|year)|20\d{2}|(?:january|february|march|april|may|june|july|august|september|october|november|december)(?:\s+20\d{2})?)\s*[?.!]?\s*$/i.test(text);
+  const periodSummary = /^\s*(?:(?:give|show)\s+(?:me\s+)?)?(?:a\s+|the\s+|my\s+)?(?:summary|summari[sz]e|overview|recap)\s+(?:of\s+|for\s+)?(?:my\s+|the\s+)?(?:(?:last|this|past)\s+(?:week|month|year)|today|yesterday|20\d{2}|(?:january|february|march|april|may|june|july|august|september|october|november|december)(?:\s+20\d{2})?)\s*[?.!]?\s*$/i.test(text);
   const summed = periodSummary || /\b(?:total|summary|sum|overall)\b[^?.!]*\b(?:spending|spent|expenses?|gastos)\b/i.test(text);
   if (NOT_THIS.test(text) || (!ASKS.test(text) && !summed)) return null;
 

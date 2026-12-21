@@ -4874,9 +4874,34 @@ Planner, and every field and button tried.
     over what a plan had left says the extra is the day's spending, in the
     chat card and the Add form. Repeated questions in the backup were
     resends minutes apart after a model answer; both are now on device.
-  - *Still open.* "Do you remember what we talked about yesterday" goes to
-    the model, which has no memory of past chats. "I load 50 ... and 1
-    pesos fee" needs the model to read.
+  - *Cleanup and sync pass, the same day* ("Fix all and cleaner ui and
+    clean and sync", then "try creating new problems based on data"):
+    - Said once: the Bills only line lives inside "How it is worked out";
+      "No budget is set" is the Spending card's (Dashboard) and the badges'
+      (Insights), not a third bullet. Insights' lower card is "Safe to
+      spend, line by line" without a second big figure, and its day row
+      reads "Then a day, until ..." like everywhere else.
+    - Budget: with no budget anywhere in the year, the year table says
+      "No budget set for 2026 yet" instead of "₱X over" in red. "Usual +
+      plans" is pointed at only when something is planned. "Came in
+      during August", not "in in". The budget chart has one name, "Budget
+      against spending", and with no budget its legend says only "Spent,
+      no budget set".
+    - Debt: a credit line never used says "Not used yet", not "Paid off".
+    - Insights: a range ending today says "up to today", not "all past".
+    - Chat, on device: "do you remember what we talked about yesterday"
+      lists what was asked that day from the kept conversation
+      (`chatRecall.ts`), on the chat's own clock; "why is my cash below
+      zero" names the entry that first took it under and what left since
+      (`belowZero.ts`, reports only); "summary of this week / today" is
+      the period's spending; "I put 1000 in my savings bank from wallet b"
+      is a transfer into it; "I load 50" is spending (only after I or we,
+      so "50 load" keeps load as its word). A kind with no allocation says
+      how long safe to spend lasts, not "until the month ends".
+    - Checked on the owner's 21 December backup: the per-wallet answer's
+      money left equals safe to spend's free total to the centavo.
+  - *Still open.* Without the model, "I load 50 ... and 1 pesos fee" asks
+    what it was for.
 
 ## 6. What the owner has to do
 

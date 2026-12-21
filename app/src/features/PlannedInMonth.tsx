@@ -74,8 +74,11 @@ export function PlannedInMonth({
       return `${formatMoney(plannedPart)} planned is ${formatMoney(short)} more than the spending budget has left, and your money ${room > 0 ? `lets it rise by only ${formatMoney(room)}` : "does not let it rise"}. Move a plan to a later month, or skip one.`;
     return `${formatMoney(plannedPart)} planned is ${formatMoney(short)} more than the ${part} budget has left. Raise it ${where === "budget" ? "on the right" : "on the Budget screen"}, or move a plan to another month.`;
   };
+  // "Usual + plans" is offered only when something is planned to spend: pointing at it with nothing planned sent the owner to a button that was not there.
   const words = noPlan
-    ? `No budget for ${name} yet: "Usual + plans" ${where === "budget" ? "on the right" : "on the Budget screen"} sets one with them in it.`
+    ? planned.spending <= 0
+      ? ""
+      : `No budget for ${name} yet: "Usual + plans" ${where === "budget" ? "on the right" : "on the Budget screen"} sets one with them in it.`
     : [fit("spending", planned.spending, spendingLeft), fit("bills", planned.billsSubs, billsLeft)].filter(Boolean).join(" ");
   const over = !noPlan && (planned.spending > Math.max(0, spendingLeft) || planned.billsSubs > Math.max(0, billsLeft));
   return (

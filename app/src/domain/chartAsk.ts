@@ -454,7 +454,7 @@ function namedIn(question: string, names: readonly string[]): string {
  * Spending beside the budget.
  *
  * Over months: each month's spending and its budget, the same two figures
- * as the Dashboard's "Budget vs actual" (`budgetSummary`: spending plus bills
+ * as the Dashboard's "Budget against spending" (`budgetSummary`: spending plus bills
  * and subscriptions, against both budget lines). Inside one month: the month
  * added up day by day against a steady pace to its budget, the same as the
  * Insights burn chart. A month that has not started yet has nothing to show.

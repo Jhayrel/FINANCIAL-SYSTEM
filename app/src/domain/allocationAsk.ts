@@ -432,14 +432,15 @@ export function kindLeftWords(
   month: MonthAllocations,
   spent: number,
   limit: number | null,
-  safe: { readonly safe: number; readonly perDay: number } | null,
+  /** `until` is how long safe to spend lasts ("until September 27", `lastsWords`); without it, the month's end. */
+  safe: { readonly safe: number; readonly perDay: number; readonly until?: string } | null,
 ): string {
   const name = monthWords(month.month);
   const parts = [`${kind} has no allocation for ${name}, so nothing is set aside for it: ${formatMoney(spent)} spent on it so far.`];
   if (limit !== null && limit > 0) {
     parts.push(spent > limit ? `It is ${formatMoney(spent - limit)} over its ${formatMoney(limit)} limit.` : `It has a ${formatMoney(limit)} limit: ${formatMoney(limit - spent)} left of it.`);
   }
-  if (safe && month.phase === "running") parts.push(`What you can still spend on it comes out of safe to spend: ${formatMoney(Math.max(0, safe.safe))} until ${name.split(" ")[0]} ends, ${formatMoney(Math.max(0, safe.perDay))} today.`);
+  if (safe && month.phase === "running") parts.push(`What you can still spend on it comes out of safe to spend: ${formatMoney(Math.max(0, safe.safe))} ${safe.until ?? `until ${name.split(" ")[0]} ends`}, ${formatMoney(Math.max(0, safe.perDay))} today.`);
   parts.push(`To set money aside for ${kind}, add an allocation on Budget, under Allocations.`);
   return parts.join(" ");
 }

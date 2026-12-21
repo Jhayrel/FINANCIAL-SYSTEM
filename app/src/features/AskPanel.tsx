@@ -162,10 +162,12 @@ import { inferFromHistory } from "../domain/infer";
 import { categoryLimits, monthBills } from "../domain/budgetView";
 import { debtWalletDirection, emptyDraft, itemsFor, withDebtEffect } from "../domain/entry";
 import { allPaidScope, correctsWhatWasSaid, detectIntent, entriesInside, isAdvice, isBudgetCommand, isEssay, isPlan, isQuestion, meantInstead, notMeantIn, plainlyDone, sayInstead, saysItHappened, saysItWasAQuestion, saysItWasAStatement, wantsThoseEntries, type Intent } from "../domain/intent";
-import { isOpenBill, monthBrief, spendable } from "../domain/monthPlan";
+import { isOpenBill, lastsWords, monthBrief, spendable } from "../domain/monthPlan";
 import { expectedSaid, expectedState } from "../domain/expected";
 import { savedAtMs } from "../domain/alerts";
-import { localDay } from "../domain/dates";
+import { localDay, timeInWords } from "../domain/dates";
+import { asksRecall, recallFrom, recallWords } from "../domain/chatRecall";
+import { asksWhyBelowZero, belowZero, belowZeroWords } from "../domain/belowZero";
 import { asksWhatCovers, billsOnlyAsked, coverWith, coverWords, dueThings } from "../domain/coverWith";
 import { asksCoverByWallet, lastPaidFrom, walletCover, walletCoverWords } from "../domain/walletCover";
 import { asksMonthNeeds, asksWhereIncomingGoes, incomingWords, leftOutIn, monthNeeds, needsWords, saysAnswerWasWrong, whereIncomingGoes, type NeedKey } from "../domain/monthNeeds";
@@ -1638,7 +1640,10 @@ export function AskPanel({
   /** Another chat on this page answering, one since thrown away by a screen change included. */
   const [elsewhere, setElsewhere] = useState(() => answeringElsewhere(me));
   /** A message kept in the conversation, and the other chats on this page told, so they show it too. */
+  /** Kept in this session, for "what did we talk about today" before the store reads them back (and with no session at all). */
+  const keptHere = useRef<ChatMessage[]>([]);
   const keep = (message: ChatMessage): Promise<void> => {
+    keptHere.current = [...keptHere.current.filter((m) => m.id !== message.id), message].slice(-400);
     const written = chatStore(uid).record(message);
     tellPage({ kind: "kept", by: me });
     void written.then(
@@ -6478,6 +6483,19 @@ export function AskPanel({
       return needs ? needsWords(needs, formatMoney, leftOut, (MONTH_NAMES[Number(asOf.slice(5, 7)) - 1] ?? "This month")) : null;
     };
     const moneyAnswer = (text: string): string | null => {
+      /*
+       * "Do you remember what we talked about yesterday?": from the kept
+       * conversation, in the owner's words (`chatRecall.ts`). The model is
+       * sent only the last few turns and answered as if it remembered
+       * (owner, 21 December 2026).
+       */
+      // "Why is my cash below zero?": where it first went under, from the ledger (`belowZero.ts`).
+      const underWallet = asksWhyBelowZero(text, [...reference.wallets, ...reference.savings]);
+      if (underWallet !== null) return belowZeroWords(belowZero(underWallet, transactions, asOf), formatMoney, formatMedium);
+      // The chat's own clock, not the ledger's day: messages carry the time they were sent.
+      const chatToday = localDay(new Date().toISOString());
+      const recallDay = asksRecall(text, chatToday);
+      if (recallDay !== null) return recallWords(recallFrom([...savedChat.current.filter((m) => !keptHere.current.some((k) => k.id === m.id)), ...keptHere.current], recallDay, localDay, (at) => timeInWords(new Date(at)).split(",")[0] ?? ""), chatToday, formatMedium);
       const brief = monthBrief({ transactions: reportRows, reference, budgets, debts, year: Number(asOf.slice(0, 4)), month: Number(asOf.slice(5, 7)), asOf });
       const needs = monthNeeds(brief);
       const coming = asksWhereIncomingGoes(text, asOf);
@@ -8109,7 +8127,7 @@ export function AskPanel({
           .filter((t) => t.date.slice(0, 7) === ym && t.item.trim().toLowerCase() === kind.toLowerCase())
           .reduce((sum, t) => sum + Math.max(0, costOf(t)), 0);
         const limit = budgets[String(y)]?.categories?.[kind]?.[m - 1] ?? null;
-        const words = kindLeftWords(kind, month, spent, limit, ym === monthOfDay(asOf) && brief.safe ? { safe: brief.safe.safe, perDay: brief.safe.perDay } : null);
+        const words = kindLeftWords(kind, month, spent, limit, ym === monthOfDay(asOf) && brief.safe ? { safe: brief.safe.safe, perDay: brief.safe.perDay, until: lastsWords(brief.safe, Number(asOf.slice(5, 7))) } : null);
         setBusy(true);
         try {
           await askQuestion(note, false, { text: `Worked out by the app from the entries. Answer with these figures. ${SAFE_RULE}\n${words}`, fallback: words });
