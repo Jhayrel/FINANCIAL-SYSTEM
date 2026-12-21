@@ -564,6 +564,8 @@ export function readPlannerAsk(
       .replace(/(?:₱|php\s*)?\d[\d,]*(?:\.\d{1,2})?\s*k?\b/gi, " ")
       .replace(new RegExp(String.raw`\b(?:on|by|for|in|until|before|this|next)?\s*${MONTH_RE}\.?(?:\s+\d{1,2}(?:st|nd|rd|th)?)?(?:,?\s+20\d{2})?\b`, "gi"), " ")
       .replace(/\b(?:by|on|for|in|due|before)?\s*(?:next\s+(?:month|week|year)|this\s+(?:month|year)|end of (?:the |this )?month|tomorrow|(?:the\s+day\s+before\s+)?yesterday|kahapon|last\s+week|in\s+\w+\s+(?:days?|weeks?|months?)|in\s+20\d{2})\b/gi, " ")
+      // "a phone 9000 sometime in january" is a Phone, not "Phone sometime" (21 December 2026 sweep).
+      .replace(/\b(?:some\s*time(?:\s+(?:soon|later))?|someday|some\s+day|eventually|soon|anytime|any\s+time)\b/gi, " ")
       .replace(NO_DAY_G, " ")
       .replace(/\b(?:from|using|with|via)\s+\S+/gi, " ")
       .replace(/\b(?:as\s+a\s+plan|to\s+(?:my|the)\s+plans)\b/gi, " ")

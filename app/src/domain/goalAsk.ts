@@ -50,6 +50,8 @@ export function readGoalAsk(text: string, asOf: IsoDate): GoalAsk | null {
    * "about 3 months to save PHP 1,500.00" (owner's phone, 3 November 2026).
    * A target keeps its own words: by, until, how long, a goal of.
    */
+  // "Plan to save 1000 in january", "add a plan to save 500": the Planner's To save or move (21 December 2026 sweep).
+  if (/^\s*(?:please\s+|pls\s+)?(?:(?:add|make|create|set\s+up)\s+(?:a\s+)?)?plan(?:ning)?\s+(?:to\s+)?(?:save|set\s+aside|put\s+aside|move|deposit)\b/i.test(t) && !/\b(?:by|until|before|within|how\s+long|how\s+many|goal\s+of|target)\b/i.test(t)) return null;
   if (/\b(?:i'?m|i\s+am|im)\s+(?:planning|going)\s+to\s+save\b|\b(?:i|we)\s+(?:plan|will|intend)\s+(?:to\s+)?save\b|\b(?:i|we)'ll\s+save\b|\bsave\b[^.?!]{0,30}\bwhen\s+(?:my\s+)?(?:salary|sahod|sweldo|allowance|income|pay(?:check)?)\b|\bsave\b[^.?!]{0,30}\b(?:from|out\s+of)\s+(?:my\s+)?(?:salary|sahod|sweldo|allowance|income|pay(?:check)?)\b/i.test(t) && !/\b(?:by|until|before|within|how\s+long|how\s+many|goal\s+of|target)\b/i.test(t)) return null;
   /*
    * What cutting something would save is a question about the cut, not a

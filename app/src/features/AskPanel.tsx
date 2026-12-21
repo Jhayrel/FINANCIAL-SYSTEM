@@ -352,7 +352,7 @@ import { earnAnswer, readEarnAsk } from "../domain/earnAsk";
 import { readLedgerSearch, searchLedger } from "../domain/ledgerSearch";
 import { adviceMonthIn, adviceWords, asksBudgetAdvice, asksShortBudget, asksForTheSplit, budgetAdvice, expectedIncomeIn, judgeWords, judgesSetBudget, keepWords, needWords, newestBudgetChange, savingsGoalIn, type BudgetAdvice } from "../domain/budgetAdvice";
 import { aheadMonthIn, asksWhatItNeeds, plannedSpendIn } from "../domain/plannedSpend";
-import { asksAboutSignIn, asksSettingsChange, howItWorksAnswer, asksWhatChartsExist, capabilitiesAnswer, chartsAnswer, settingsReplyFor, SIGN_IN_IS_GOOGLE, wantsCapabilities } from "../domain/assistantScope";
+import { asksAboutSignIn, asksSettingsChange, howItWorksAnswer, asksWhatChartsExist, capabilitiesAnswer, chartsAnswer, settingsReplyFor, SIGN_IN_IS_GOOGLE, wantsCapabilities, withAccountWord } from "../domain/assistantScope";
 import { assessMonthFor, budgetForMonth, budgetForYear } from "../domain/budget";
 import { addDays, daysInMonth, daysLeftInMonth, formatMedium, lastOfMonth, MONTH_NAMES } from "../domain/dates";
 import { chatHistory, earlierSessions, keepInMind } from "../domain/memory";
@@ -8539,7 +8539,7 @@ export function AskPanel({
       }
 
       // A credit line's limit, due day or billing day, as the Debt screen's Details form sets them.
-      const detailAsk = readDebtDetailAsk(lead, debts);
+      const detailAsk = readDebtDetailAsk(lead, debts, asOf);
       if (detailAsk) {
         const change = debtDetailChange(detailAsk, debts, asOf);
         if ("refused" in change) {
@@ -10211,10 +10211,11 @@ export function AskPanel({
       return;
     }
 
-    if (files.length === 0 && !as && !isNoteLine && asksSettingsChange(note)) {
+    const settingsWords = withAccountWord(note, [...reference.wallets, ...reference.savings]);
+    if (files.length === 0 && !as && !isNoteLine && asksSettingsChange(settingsWords)) {
       setDraft("");
       say({ kind: "you", text: note });
-      say({ kind: "assistant", text: settingsReplyFor(note), from: "this device", go: settingsPlaceFor(note) });
+      say({ kind: "assistant", text: settingsReplyFor(settingsWords), from: "this device", go: settingsPlaceFor(settingsWords) });
       log(aiEvent("asked", "add", { text: note }));
       log(aiEvent("answered", "add", { text: "Settings are changed on the Settings screen.", model: "this device" }));
       return;
@@ -13614,7 +13615,19 @@ export function AskPanel({
       !as &&
       !isQuestion(note) &&
       !correctsAnswer &&
-      (readEntry(note, transactions, reference, asOf).worthOffering ||
+      ((() => {
+        const r = readEntry(note, transactions, reference, asOf);
+        /*
+         * Or a debt movement whose effect the words leave no doubt about, with
+         * its figure: "maya waived the 50 late fee", "took a 5000 loan from
+         * the bank", "forget the 100 mom owes me". Each went to the model and,
+         * with none, ended "The AI model is not working" (21 December 2026
+         * sweep). The debt card still asks for the line when none was named.
+         */
+        // Or asked for as the Debt screen's buttons ask, with no figure yet: "record borrowing", "add a charge on maya credit". The card asks how much.
+        const asked = /^\s*(?:please\s+|pls\s+|can\s+you\s+)?(?:record|add|log|enter|note|make)\b/i.test(note);
+        return r.worthOffering || (r.readsAsDebt && r.draft.debtEffect !== undefined && ((r.draft.amount ?? 0) > 0 || asked));
+      })() ||
         /*
          * A list, one entry a line, none with a verb: "coffee 85 cash /
          * jeepney 13 cash / bread 40 cash". Each line reads on its own, as
@@ -13931,7 +13944,15 @@ export function AskPanel({
            * credit").
            */
           if (local.boughtWith) {
-            const lands = card.turn.draft.toWallet || local.boughtWith.fromWallet;
+            /*
+             * The wallet the borrowing card lands in: the one the message
+             * named, else the line's own wallet, which is what that card
+             * fills in. Left blank here, the purchase was filled from the
+             * usual wallet for the kind (Cash), so the borrowing landed in
+             * one wallet and was spent from another (21 December 2026 sweep).
+             */
+            const lands =
+              card.turn.draft.toWallet || debts.find((d) => d.id === card.turn.draft.debtId)?.wallet || local.boughtWith.fromWallet;
             await offer(
               {
                 draft: { ...local.boughtWith, date: card.turn.draft.date, amount: card.turn.draft.amount ?? local.boughtWith.amount, fromWallet: lands },

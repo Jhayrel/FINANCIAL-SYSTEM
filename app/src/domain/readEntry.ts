@@ -33,7 +33,7 @@ import { namesMoney, withoutTotals } from "./entryTotals";
 import { cashAndFee, cashWallet } from "./withdrawal";
 import { daysBackIn, itemHintIn } from "./filipino";
 import { emptyDraft, itemsFor, withDebtEffect, type Draft, type Flow } from "./entry";
-import { payBackClauseAt, readBehalf, readDebtSentence, readPassThrough } from "./debtSentence";
+import { WAIVE, payBackClauseAt, readBehalf, readDebtSentence, readPassThrough } from "./debtSentence";
 import type { Blank } from "./capture";
 import { behalfFor } from "./behalfFor";
 import { makeDebtId } from "./debt";
@@ -956,12 +956,26 @@ export function readEntry(
   /** Money passing through for someone else, which is debt in the ledger's terms. */
   const passing = readPassThrough(notTheirs);
   /** On someone's behalf, and what happened: advance, write off, held, released, retained. */
+  /*
+   * A line of theirs named that is not On behalf (a friend's loan, a credit
+   * line) keeps its own words: "ana will never pay the 200, let it go" is
+   * Given up on Ana, and "ben said forget the 300 I owe him" is Waived on
+   * Ben, never a new On behalf person (21 December 2026 sweep).
+   */
   const behalf = forSomeone
     ? { side: forSomeone.person.side, effect: forSomeone.effect }
-    : readBehalf(notTheirs);
+    : creditNamed
+      ? null
+      : readBehalf(notTheirs);
 
   const readsAsDebt =
-    DEBT.test(withoutIncome) || creditNamed !== undefined || CREDITED_MYSELF.test(text) || passing !== null || behalf !== null;
+    DEBT.test(withoutIncome) ||
+    creditNamed !== undefined ||
+    CREDITED_MYSELF.test(text) ||
+    passing !== null ||
+    behalf !== null ||
+    // A lender letting a charge go: "maya waived the 50 late fee". Only a lender's charge is ever waived.
+    (WAIVE.test(text) && /\b(?:fee|fees|charge|charges|penalty|penalties|interest|late)\b/i.test(text));
 
   /**
    * A sentence with no verb in it.

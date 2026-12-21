@@ -51,6 +51,23 @@ export function chartsAnswer(): string {
  * the theme, the AI's own switches and model. Changing entries, budgets and
  * the category of one entry is not a setting.
  */
+/**
+ * The sentence with "account" said after an account named by its own name:
+ * "deactivate wallet b" said "wallet", "deactivate savings bank" said
+ * nothing a rule could know, and went to the model (21 December 2026
+ * sweep). Only after a verb that changes an account, and never with a figure.
+ */
+export function withAccountWord(text: string, accounts: readonly string[]): string {
+  if (/\d/.test(text)) return text;
+  for (const name of [...accounts].sort((a, b) => b.length - a.length)) {
+    const escaped = name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+    if (!escaped) continue;
+    const said = new RegExp(String.raw`\b((?:rename|archive|unarchive|deactivate|reactivate|activate|disable|hide)\s+(?:the\s+|my\s+)?${escaped})\b(?!\s+(?:account|wallet)s?\b)`, "i");
+    if (said.test(text)) return text.replace(said, "$1 account");
+  }
+  return text;
+}
+
 export function asksSettingsChange(text: string): boolean {
   /*
    * A sum with the bills taken out, or a question, is never a change to
@@ -72,7 +89,7 @@ export function asksSettingsChange(text: string): boolean {
    * No figure and no "from" or "entry" between, either: "add 50 lunch from
    * wallet a" is an entry, and "delete the entry from wallet b" is a row to bin.
    */
-  return /\b(add|create|open|rename|archive|remove|delete|hide)\s+(a\s+|an\s+|the\s+|my\s+|new\s+)*(?:(?!(?:entry|entries|payment|payments|row|rows|record|records|transaction|transactions|from|on|in|to|of|for|with|using|via)\b)[a-z'()-]+\s+){0,3}?(account|wallet|savings account|category|spending type|bill|subscription|credit line|loan account|goal)s?\b(?!\s+(?:entry|entries|payment|payments|row|rows|record|records|transaction|transactions|from|on|yesterday|today|last)\b)/i.test(text)
+  return /\b(add|create|open|rename|archive|unarchive|remove|delete|hide|deactivate|reactivate|activate|disable)\s+(a\s+|an\s+|the\s+|my\s+|new\s+)*(?:(?!(?:entry|entries|payment|payments|row|rows|record|records|transaction|transactions|from|on|in|to|of|for|with|using|via)\b)[a-z'()-]+\s+){0,3}?(account|wallet|savings account|category|spending type|bill|subscription|credit line|loan account|goal)s?\b(?!\s+(?:entry|entries|payment|payments|row|rows|record|records|transaction|transactions|from|on|yesterday|today|last)\b)/i.test(text)
     || /\b(change|switch|set)\s+(the\s+|my\s+)?(ai\s+)?(provider|model|api key|low balance (alert|warning)|alert threshold)\b/i.test(text)
     // "Turn off the AI", "disable alerts": the AI's own switches and the alerts are Settings.
     || /\b(?:turn|switch)\s+(?:off|on)\s+(?:the\s+|my\s+)?(?:ai|assistant|alerts?|notifications?|reminders?)\b|\b(?:turn|switch)\s+(?:the\s+|my\s+)?(?:ai|assistant|alerts?|notifications?)\s+(?:off|on)\b|\b(?:disable|enable|stop|mute)\s+(?:the\s+|my\s+|all\s+)?(?:ai|assistant|alerts?|notifications?)\b/i.test(text);
@@ -96,6 +113,12 @@ export function asksAboutSignIn(text: string): boolean {
 export function settingsReplyFor(text: string): string {
   const t = text.toLowerCase();
   const general = "I do not change Settings myself: the button below opens the right tab, and nothing changes until you do it there.";
+  if (/\brename\b/.test(t) && /\b(?:account|wallet)s?\b/.test(t)) {
+    return `An account is renamed in Settings, Accounts, and every entry that carries the old name takes the new one in the same save, so no balance splits in two. ${general}`;
+  }
+  if (/\b(?:deactivate|reactivate|activate|disable|unarchive)\b/.test(t) && /\b(?:account|wallet)s?\b/.test(t)) {
+    return `An account is made inactive or active again in Settings, Accounts. Inactive, it leaves the lists you pick from and stays in every balance and month, and it has to be at zero first. ${general}`;
+  }
   if (/\b(?:delete|remove|archive|hide)\b/.test(t) && /\b(?:account|wallet)s?\b/.test(t)) {
     return `An account is archived in Settings, Accounts rather than deleted: its entries stay, so every balance and month still adds up. ${general}`;
   }

@@ -5204,6 +5204,48 @@ pc ... make it adaptive pc and phone etc". Checked at 1920, 1366, 1280,
   entries scroll inside them) and the full-height lists on Planner, Bin and
   Activity, which only look empty with no data.
 
+### 2026-12-21, last of all: every entry option and button from the chat
+
+Owner, with the Add form's options and nine screenshots of the Debt,
+Budget, Planner, Statements, Activity and Settings buttons: "all kind of
+interactions in the system ai can do it ... not just trigger by a keyword".
+Swept in the browser with an invented fixture: 26 sentences, one for each
+Add option (Debt: Borrowed, Charge added, Paid, Waived; On behalf: Paid for
+them, Paid you back, Let it go, Received for them, Given to them, Kept as
+yours; Transfer: own account, someone else, on someone's behalf; Revenue:
+mine, on someone's behalf), and 22 for the buttons. All now get the right
+card or answer. Pinned in `domain/chatOptions.test.ts`.
+
+- **Waived, Given up, Let it go** were never read: "maya waived the 50 late
+  fee" went to the model, and "ana will never pay the 200, let it go" was
+  read as Ana paying back, the opposite. `WAIVE` in `debtSentence.ts` is
+  read first. "Never pay late again" is not a waiver. Rule 5.6.2 is
+  unchanged: an ordinary write-off counts as neither income nor spending.
+- **On behalf, theirs:** "mom gave me 1000 to pay her bill", "gave mom back
+  200 of her money", "received 500 for mom", "it's mom's" each land on the
+  person's held line, not on a debt or on income.
+- **A purchase on a credit line** ("bought groceries 1500 with maya
+  credit") was spent from Cash while the borrowing landed in the line's
+  wallet. The purchase now comes out of the same wallet the borrowing
+  lands in.
+- **The Debt screen's buttons, with no figure:** "record borrowing", "record
+  a payment to maya credit", "add a charge on maya credit" open the debt
+  card with the amount to fill in. They went to the model.
+- **Credit limit:** "raise my maya credit limit to 8000 starting today" made
+  a Budget card, because "8000 st..." read as an ordinal. The limit card
+  now also takes the Changed on day ("since aug 1", "yesterday"), refuses a
+  day to come and a day before the first limit, as the Details form does.
+- **History:** "show maya credit history" lists the line's latest ten
+  movements, newest first, named as the Add form names them.
+- **Planner:** "plan to save 1000 in january" makes a To save or move card
+  (it was a savings-pace answer). "a phone sometime in january" is titled
+  Phone, not "Phone sometime".
+- **Settings stay the owner's:** "deactivate savings bank", "archive my
+  cash" (an account named by its own name) now get the Accounts tab and its
+  rule, not the model.
+- Left as it is: "don't forget to pay ben 200 tomorrow" reads as a payment
+  dated tomorrow, checked on the card, not as a plan.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

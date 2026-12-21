@@ -133,9 +133,19 @@ export function behalfFor(
   ignore: readonly string[] = [],
 ): BehalfRead | null {
   if (people.length === 0) return null;
-  const named = people.find((p) => namesPerson(text, p.name));
   const said = readBehalf(text);
   const direction = directionOf(text);
+  /*
+   * One person can have a line on each side: what they owe you, and what
+   * you hold of theirs (the Add form starts the second when it is first
+   * used). The words pick the side, so "gave mom back 200 of her money" is
+   * the line that holds hers, not the one where she owes (21 December 2026
+   * sweep). Money in for a thing of theirs is held for them.
+   */
+  const everyNamed = people.filter((p) => namesPerson(text, p.name));
+  const forTheirThing = direction === "in" && /\b(?:for|to\s+(?:pay|cover|buy|settle)(?:\s+for)?)\s+(?:his|her|their)\s+[a-z]+|\bpara\s+(?:sa\s+)?[a-z]+\s+(?:niya|nila)\b/i.test(text);
+  const wantSide = said?.side ?? (forTheirThing ? "held" : undefined);
+  const named = everyNamed.find((p) => p.side === wantSide) ?? everyNamed[0];
 
   if (named && said) {
     return {
@@ -186,7 +196,7 @@ export function behalfFor(
    * PHP 1,000.00 of Random income (3 November 2026 process test). "Papa gave
    * me 1000 for my birthday" is the owner's, and stays income.
    */
-  if (named && direction === "in" && /\bfor\s+(?:his|her|their)\s+[a-z]+|\bpara\s+(?:sa\s+)?[a-z]+\s+(?:niya|nila)\b/i.test(text)) {
+  if (named && forTheirThing) {
     return { person: named, effect: effectFor(named.side, direction), because: `Money from ${named.name} for their own bill is theirs, not income.` };
   }
 

@@ -14,7 +14,17 @@ export interface DebtAsk {
   readonly debt: Debt | null;
   /** The words asked, for what to lead with. */
   readonly said?: string;
+  /** Its movements asked for, as the Debt screen's history lists them: "show maya credit history". */
+  readonly history?: boolean;
 }
+
+/*
+ * A line's history asked for (21 December 2026 sweep): "show maya credit
+ * history" went to the model, and with none ended "The AI model is not
+ * working". Only with a line named: every row is the Database's.
+ */
+const HISTORY = /\b(?:history|movements?|transactions?|entries|records?|activity|kasaysayan)\b/i;
+const SHOWS = /^\s*(?:please\s+|pls\s+|can\s+you\s+|could\s+you\s+)?(?:show|see|view|list|open|display|give|pull\s+up|check)\b|\?\s*$|^\s*(?:what|which|where)\b/i;
 
 const ASKS =
   /\b(?:how much|magkano|ilan)\b[^?.!]*\b(?:owe|owes|owed|utang|debt|debts|due|hold(?:ing)?|held)\b|\bwho\s+(?:owes|still owes)\b|\bwhen\b[^?.!]*\b(?:due|pay|bayad)\b|\b(?:do|does|am)\s+(?:i|he|she|they|\w+)\s+(?:still\s+)?(?:owe|in debt)\b|\b(?:my|all my)\s+(?:debts?|utang|loans?)\b|\butang\s+ko\b|\bnext\s+(?:due|payment)\b/i;
@@ -35,7 +45,8 @@ export function readDebtAsk(said: string, debts: readonly Debt[]): DebtAsk | nul
    * day ("next month") is a plan, read elsewhere.
    */
   const payOff = /^\s*(?:please\s+|pls\s+)?(?:pay\s+off|settle)\s+(?:my\s+|the\s+)?/i.test(t) && !/\b(?:next|tomorrow|later|on|by|in|before|until|plan|will)\b/i.test(t);
-  if ((!ASKS.test(t) && !byBalance && !HAS_LOAN.test(t) && !payOff) || /\d/.test(t)) return null;
+  const history = HISTORY.test(t) && SHOWS.test(t);
+  if ((!ASKS.test(t) && !byBalance && !HAS_LOAN.test(t) && !payOff && !history) || /\d/.test(t)) return null;
   // "I owe Ana, she lent it to me" tells; a question asks.
   const asked = /\?\s*$/.test(t) || /^\s*(?:how|what|when|who|which|do|does|is|am|magkano|ilan|kailan|sino|may)\b/i.test(t);
   /*
@@ -44,7 +55,7 @@ export function readDebtAsk(said: string, debts: readonly Debt[]): DebtAsk | nul
    * 2026: it got the month's summary). Only with a line named.
    */
   const hasOne = HAS_LOAN.test(t);
-  if (!asked && !hasOne && !payOff) return null;
+  if (!asked && !hasOne && !payOff && !history) return null;
   const named = [...debts]
     .filter((d) => !d.archived || /\barchived\b/i.test(t))
     .sort((a, b) => b.name.length - a.name.length)
@@ -53,8 +64,8 @@ export function readDebtAsk(said: string, debts: readonly Debt[]): DebtAsk | nul
         .filter((w) => w.length >= 3)
         .some((w) => new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(t)),
     );
-  if ((byBalance || (hasOne && !asked) || payOff) && !named) return null;
-  return { debt: named ?? null, said: t };
+  if ((byBalance || (hasOne && !asked) || payOff || (history && !ASKS.test(t))) && !named) return null;
+  return { debt: named ?? null, said: t, ...(history && named ? { history: true } : {}) };
 }
 
 export function debtAnswer(ask: DebtAsk, debts: readonly Debt[], transactions: readonly Transaction[], asOf: IsoDate): string {
@@ -106,6 +117,28 @@ export function debtAnswer(ask: DebtAsk, debts: readonly Debt[], transactions: r
       ? ` In ${year} you paid ${money(sum(out))} for ${who(d)}${list(out)}, and ${who(d)} gave back ${money(sum(back))}${list(back)}. ${gone <= 0 ? "So none of it was your own money in the end: everything you paid for them came back." : `So ${money(gone)} of your own money is still out, theirs to give back.`}${notes}`
       : ` In ${year} you received ${money(sum(out))} for ${who(d)}${list(out)}, and passed on ${money(sum(back))}${list(back)}.${notes}`;
   };
+  if (ask.debt && ask.history) {
+    // The Debt screen's history, newest first: what each did, as the Add form names it.
+    const d = ask.debt;
+    const payable = d.kind === "payable";
+    const held = d.form === "pass-through";
+    const did: Readonly<Record<string, string>> = {
+      draw: held ? (payable ? "Received for them" : "Paid for them") : "Borrowed",
+      charge: "Charge added",
+      repay: held ? (payable ? "Given to them" : "Paid you back") : "Paid",
+      interest: "Interest only",
+      fee: "Fee",
+      writeoff: held ? (payable ? "Kept as yours" : "Let it go") : payable ? "Waived" : "Given up",
+      lend: held ? "Paid for them" : "Lent",
+      collect: held ? "Paid you back" : "Paid back",
+    };
+    const rows = transactions.filter((t) => t.debtId === d.id && t.date <= asOf).sort((a, b) => b.date.localeCompare(a.date) || b.recordNumber - a.recordNumber);
+    const shown = rows.slice(0, 10).map((t) => `${formatMedium(t.date)}: ${did[t.debtEffect ?? ""] ?? "Movement"} ${money(t.total)} (#${String(t.recordNumber).padStart(4, "0")})`);
+    const more = rows.length > shown.length ? ` ${rows.length - shown.length} older ${rows.length - shown.length === 1 ? "one is" : "ones are"} on the Debt screen, under ${d.name}.` : "";
+    return rows.length === 0
+      ? `${describe(lines[0]!)} Nothing has been entered on ${d.name} yet: Record borrowing on the Debt screen, or tell me here, adds the first.`
+      : `${describe(lines[0]!)} Its ${rows.length === 1 ? "one movement" : `${Math.min(rows.length, 10)} latest movements`}, newest first: ${shown.join("; ")}.${more}`;
+  }
   if (ask.debt) return `${describe(lines[0]!)}${movements(ask.debt)}`;
   if (lines.length === 0) return "There are no debt or On behalf lines yet. The Debt screen adds one.";
   const youOwe = lines.filter((p) => p.debt.form !== "pass-through" && p.debt.kind === "payable").reduce((s, p) => s + Math.max(0, p.outstanding), 0);

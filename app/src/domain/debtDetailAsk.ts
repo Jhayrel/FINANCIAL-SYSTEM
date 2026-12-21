@@ -15,6 +15,7 @@
  * said so, with the tab to open.
  */
 import { formatMedium } from "./dates";
+import { dateSaid } from "./readEntry";
 import { ordinalDay } from "./debtWords";
 import { creditRoom, limitCountsHint, limitHintWords, limitSteps, roomWords, takesLimit, withLimit } from "./creditLimit";
 import type { Debt } from "./debt";
@@ -28,6 +29,11 @@ export interface DebtDetailAsk {
   readonly detail: DebtDetail;
   /** Centavos for a limit, a day of the month for the two days, basis points for a rate. */
   readonly value: number;
+  /**
+   * The day a new limit counts from, when one is said ("raised to 8000 on
+   * the 1st", "since Dec 5"): the Details form's Changed on. Today when none.
+   */
+  readonly from?: IsoDate;
 }
 
 const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -52,13 +58,21 @@ function dayIn(text: string): number | null {
   return Number.isInteger(n) && n >= 1 && n <= 31 ? n : null;
 }
 
-/** A sum said: "15000", "15k", "PHP 15,000". */
-function sumIn(text: string): Centavos | null {
-  const m = /(?:₱|php\s*)?(\d[\d,]*(?:\.\d{1,2})?)\s*(k)?\b(?!\s*(?:%|percent|st|nd|rd|th))/i.exec(text);
-  if (!m?.[1]) return null;
-  const base = parseAmount(m[1]);
-  if (base === null || base <= 0) return null;
-  return m[2] ? base * 1000 : base;
+const SUM = /(?:₱|php\s*)?(\d[\d,]*(?:\.\d{1,2})?)\s*(k)?\b(?!\s*(?:%|percent)|(?:st|nd|rd|th)\b)/gi;
+// A day of a month, never the sum: "since dec 1", "on 5 jan", "2026-12-01".
+const DAY_OF = /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s*$/i;
+const NOT_A_SUM = /^\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|^[-/]\d/i;
+
+/** The sum said, with where it was said: "15000", "15k", "PHP 15,000", never the day in "since dec 1". */
+function sumAt(text: string): { readonly value: Centavos; readonly said: string } | null {
+  for (const m of text.matchAll(SUM)) {
+    const at = m.index ?? 0;
+    if (!m[1] || DAY_OF.test(text.slice(0, at)) || NOT_A_SUM.test(text.slice(at + m[0].length)) || /[-/]$/.test(text.slice(0, at))) continue;
+    const base = parseAmount(m[1]);
+    if (base === null || base <= 0) continue;
+    return { value: m[2] ? base * 1000 : base, said: m[0] };
+  }
+  return null;
 }
 
 /**
@@ -66,7 +80,7 @@ function sumIn(text: string): Centavos | null {
  * it gives the new value: "when is my Maya Credit due?" is a question, and
  * the debt reader answers it.
  */
-export function readDebtDetailAsk(text: string, debts: readonly Debt[]): DebtDetailAsk | null {
+export function readDebtDetailAsk(text: string, debts: readonly Debt[], asOf?: IsoDate): DebtDetailAsk | null {
   const t = text.trim();
   if (!/\d/.test(t) || t.split(/\s+/).length > 22) return null;
   // Money that moved is an entry: "paid my maya credit 500", "borrowed 1000".
@@ -76,8 +90,12 @@ export function readDebtDetailAsk(text: string, debts: readonly Debt[]): DebtDet
   const rest = t.replace(new RegExp(esc(debt.name), "ig"), " ");
 
   if (/\b(?:credit\s+)?limit\b/i.test(t)) {
-    const value = sumIn(rest);
-    return value === null ? null : { debtId: debt.id, detail: "limit", value };
+    const sum = sumAt(rest);
+    if (sum === null) return null;
+    const value = sum.value;
+    // The figure is the limit, not a day: "to 8000 on the 1st" is read for its day without it.
+    const said = asOf ? dateSaid(rest.replace(sum.said, " "), asOf) : null;
+    return { debtId: debt.id, detail: "limit", value, ...(said?.said ? { from: said.date } : {}) };
   }
   /*
    * "Maya Credit is due 15 days after the bill closes", "due date is 15
@@ -137,8 +155,10 @@ export function debtDetailChange(ask: DebtDetailAsk, debts: readonly Debt[], asO
     const steps = limitSteps(debt);
     const was = steps.length > 0 ? (steps[steps.length - 1]?.amount ?? null) : (debt.creditLimit ?? null);
     if (was === ask.value) return { refused: `${debt.name}'s limit is already ${formatMoney(ask.value)}.` };
-    // A first limit counts from the day the line opened; a change counts from today (the Details form's own rule).
-    const from = steps.length > 0 ? asOf : debt.openedDate || asOf;
+    // A first limit counts from the day the line opened; a change counts from the day said, or today (the Details form's own rule).
+    if (steps.length > 0 && ask.from && ask.from > asOf) return { refused: `A new limit is kept from the day the lender changed it, and ${formatMedium(ask.from)} has not come yet. Say it on that day, or say the day it already changed.` };
+    if (steps.length > 0 && ask.from && steps[0] && ask.from < steps[0].from) return { refused: `${debt.name}'s first limit counts from ${formatMedium(steps[0].from)}, so a change cannot be dated ${formatMedium(ask.from)}, before it. Edit the first limit's day in Details on the Debt screen.` };
+    const from = steps.length > 0 ? ask.from ?? asOf : debt.openedDate || asOf;
     const changed = withLimit(debt, ask.value, from);
     const next = changed.creditLimit ? { ...changed, limitCounts: debt.limitCounts ?? "owed" } : changed;
     return {
@@ -149,7 +169,7 @@ export function debtDetailChange(ask: DebtDetailAsk, debts: readonly Debt[], asO
       then: formatMoney(ask.value),
       words:
         steps.length > 0
-          ? `${debt.name}'s limit from ${formatMoney(was ?? 0)} to ${formatMoney(ask.value)}, from today. The old limit stays on the days it applied to.`
+          ? `${debt.name}'s limit from ${formatMoney(was ?? 0)} to ${formatMoney(ask.value)}, from ${from === asOf ? "today" : formatMedium(from)}. The old limit stays on the days it applied to.`
           : `${debt.name}'s limit set to ${formatMoney(ask.value)}, counted from ${formatMedium(from)}, when the line opened.`,
     };
   }

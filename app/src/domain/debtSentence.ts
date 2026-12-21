@@ -55,7 +55,7 @@ import { effectLabel, effectMeaning } from "./debtWords";
 
 export interface DebtSentence {
   /** The effect the words state beyond doubt, or undefined to leave it for the owner. */
-  readonly effect?: "repay" | "draw" | "interest" | "charge" | "lend" | "collect" | undefined;
+  readonly effect?: "repay" | "draw" | "interest" | "charge" | "lend" | "collect" | "writeoff" | undefined;
   /** A borrowing's fees, added on top of what was received. */
   readonly charges: Centavos | null;
   /** Everything paid. The sentence's own figure unless it built the payment out of parts. */
@@ -129,7 +129,27 @@ const COLLECT_VERB =
  * to pick.
  */
 const BORROW_VERB =
-  /\b(?:borrowed|borrow|borrowing|loaned|nangutang|umutang|inutang|took\s+(?:out\s+)?(?:a\s+)?loan|took\s+out|drew\s+from|acquired?\s+(?:a\s+|the\s+)?(?:debt|loan|credit)|got\s+(?:a\s+)?(?:loan|credit)|availed(?:\s+of)?|(?:i|ako)\s+(?:just\s+|already\s+|also\s+)?credit(?:ed)?(?=\s+(?:again\b|(?:₱|php\s*)?\d))|credited\s+(?:again\s+)?(?:₱|php\s*)?\d|(?:received|recieved|recived|receive|got)\b[^.]{0,40}?\bfrom\s+(?:my\s+|the\s+)?(?:[a-z]+\s+)?(?:credit|loan|paylater|spaylater)\b|\bthe\s+credit\s+(?:is|was|came)\s+from\b)/i;
+  /\b(?:borrowed|borrow|borrowing|loaned|nangutang|umutang|inutang|took\s+(?:out\s+)?(?:a\s+)?(?:(?:₱|php\s*)?[\d,.]+k?\s+)?(?:peso\s+|pesos\s+)?loan|took\s+out|drew\s+from|acquired?\s+(?:a\s+|the\s+)?(?:debt|loan|credit)|got\s+(?:a\s+)?(?:loan|credit)|availed(?:\s+of)?|(?:i|ako)\s+(?:just\s+|already\s+|also\s+)?credit(?:ed)?(?=\s+(?:again\b|(?:₱|php\s*)?\d))|credited\s+(?:again\s+)?(?:₱|php\s*)?\d|(?:received|recieved|recived|receive|got)\b[^.]{0,40}?\bfrom\s+(?:my\s+|the\s+)?(?:[a-z]+\s+)?(?:credit|loan|paylater|spaylater)\b|\bthe\s+credit\s+(?:is|was|came)\s+from\b)/i;
+
+/**
+ * What is owed, let go: the lender waives a fee, a friend says forget it, or
+ * money lent will never come back. The Add form's Waived, Given up and Let
+ * it go. None of it was read before (owner, 21 December 2026: "all this ...
+ * ai can do it all types of scenario"): "maya waived the 50 late fee" went
+ * to the model, and "ana will never pay the 200, let it go" became a
+ * payment back from Ana, the opposite of what happened.
+ */
+export const WAIVE =
+  /\b(?:waived?|waives|waiving|forgave|forgiven|forgives?|condoned|written\s+off|wrote\s+(?:it\s+|that\s+|this\s+)?off|write\s+(?:it\s+|that\s+|this\s+)?off|(?<!\b(?:don'?t|do\s+not|never)\s+)forget\s+(?:about\s+)?(?:the|it|that|this|my|his|her|their)\b|let\s+(?:it|that|this|them|him|her)\s+go|let\s+(?:the\s+)?(?:₱|php\s*)?[\d,.]+\s+go|(?:never|won'?t|will\s+not|isn'?t\s+going\s+to|is\s+not\s+going\s+to|not\s+going\s+to)\s+(?:re)?pay\b(?!\s+(?:late|on\s+time|again|anymore|early|bills?\b))|no\s+(?:need|longer\s+need)\s+to\s+pay|don'?t\s+(?:need\s+to\s+|have\s+to\s+)?pay\s+(?:it\s+|him\s+|her\s+|them\s+)?back|cancel+ed\s+(?:the\s+|my\s+)?(?:debt|loan|utang|fee|charge|penalty)|hindi\s+na\s+(?:babayaran|singilin|sisingilin|kailangan\s+bayaran))/i;
+
+/**
+ * An entry asked for by the Add form's option names, with no verb of its own
+ * (21 December 2026 sweep): "record a payment to maya credit" and "add a
+ * charge on maya credit" read as a debt with what it does left to pick.
+ * A payment still due is not one made.
+ */
+const PAYMENT_NAMED = /\b(?:record|add|log|enter|put\s+in|note)\w*\s+(?:a\s+|the\s+|my\s+|an\s+)?(?:re)?payments?\b(?!\s+(?:is\s+|was\s+)?due)/i;
+const CHARGE_NAMED = /\b(?:record|add|log|enter|put\s+in|note)\w*\s+(?:a\s+|the\s+|an\s+)?(?:new\s+)?(?:charges?|fees?|penalty|penalties|late\s+fees?|service\s+fees?)\b|\bcharge\s+added\b/i;
 
 /** Paying said as what comes later, not as done: "to be paid soon", "to pay next month". */
 const PAY_LATER =
@@ -195,7 +215,9 @@ export function readDebtSentence(
    * was borrowing, "she lent it to me" was lending. Read before the verbs
    * alone.
    */
-  const plain = (effect: "repay" | "lend" | "draw"): DebtSentence => ({ effect, amount: amountOf(text), charges: null, interest: null, interestUnstated: false });
+  const plain = (effect: "repay" | "lend" | "draw" | "writeoff"): DebtSentence => ({ effect, amount: amountOf(text), charges: null, interest: null, interestUnstated: false });
+  // Let go, by either side: read first, since "will never pay" holds a payment verb.
+  if (WAIVE.test(text) || RETAIN.test(text)) return plain("writeoff");
   if (!/\b(?:me\s+back|back\s+to\s+me|sa\s+akin)\b/i.test(text) && /\b(?:i|ako)\s+(?:already\s+|just\s+)?(?:gave|returned|paid|sent|ibinalik|binalik)\b[^.]*\b(?:back|i\s+borrowed|i\s+owe|utang\s+ko|hiniram\s+ko)\b/i.test(text)) return plain("repay");
   if (/\bborrow(?:ed|s)?\b[^.]{0,30}\bfrom\s+me\b|\b(?:nangutang|umutang)\s+sa\s+akin\b|\butang\s+(?:niya|nya|nila)\s+sa\s+akin\b/i.test(text)) return plain("lend");
   if (/\b(?:lent|loaned|lend)\s+(?:it\s+|the\s+money\s+|(?:₱|php\s*)?[\d,.]+k?\s+)?(?:to\s+)?me\b|\bpinahiram\s+(?:niya\s+|nya\s+)?(?:ako|sa\s+akin)\b/i.test(text)) return plain("draw");
@@ -205,6 +227,8 @@ export function readDebtSentence(
   if (LEND_VERB.test(text) && !BORROW_VERB.test(text)) {
     return { effect: "lend", amount: amountOf(text), charges: null, interest: null, interestUnstated: false };
   }
+  // Paid for someone who will pay it back: lending, whatever the payment verb says.
+  if (FRONTED.test(text) || THEY_WILL_PAY.test(text) || NAME_WILL_PAY.test(text)) return plain("lend");
   // Fees first, so their figures are never mistaken for the amount.
   const fees = feesIn(text, readFigure);
   const body = fees.without;
@@ -276,6 +300,9 @@ export function readDebtSentence(
   let effect: DebtSentence["effect"];
   if ((INTEREST_ONLY.test(text) || allInterest) && !borrowing) effect = "interest";
   else if (paying && !borrowing) effect = "repay";
+  // The Add form's own option, asked for by name: "record a payment to maya credit", "add a charge on maya credit".
+  else if (!borrowing && PAYMENT_NAMED.test(text)) effect = "repay";
+  else if (!borrowing && CHARGE_NAMED.test(text)) return { effect: "charge", amount, charges: null, interest: null, interestUnstated: false };
 
   // All of it interest: one "Interest only" row, with no part of it to state.
   if (effect === "interest") {
@@ -344,7 +371,23 @@ const RETAIN =
  * gift of the owner's own money, and "her" there is who got it.
  */
 const RELEASE =
-  /\b(?:gave|give|handed|passed|sent|forwarded|returned)\s+(?:to\s+)?(?:my |the |our )?(?:[a-z]+\s+){1,3}(?:his|her|their)\s+(?:money|share|payment|cash|funds?|₱|php|\d)|\b(?:remitted|forwarded|handed over|passed on|turned over)\b/i;
+  /\b(?:gave|give|handed|passed|sent|forwarded|returned)\s+(?:to\s+)?(?:my |the |our )?(?:[a-z]+\s+){1,3}(?:his|her|their)\s+(?:money|share|payment|cash|funds?|₱|php|\d)|\b(?:remitted|forwarded|handed over|passed on|turned over)\b|\b(?:gave|give|handed|sent|returned)\b[^.]{0,30}?\b(?:back\s+)?(?:(?:₱|php\s*)?[\d,.]+\s+)?of\s+(?:his|her|their)\s+(?:money|cash|funds?|share)\b/i;
+
+/**
+ * Money that came in and is someone else's, said after the fact: "received
+ * 700 into wallet a, it's mom's", "got 500 for my mom". Asked "What was it
+ * for?" as if it were income (21 December 2026 sweep).
+ */
+const THEIRS_IN =
+  /\b(?:received|recieved|got|collected|natanggap|came\s+in)\b[^.]{0,60}?\b(?:for\s+(?:my\s+|our\s+)?(?:mom|mother|mama|nanay|dad|father|papa|tatay|tita|tito|aunt|auntie|uncle|lola|lolo|brother|sister|kuya|boss|client)\b|(?:it'?s|its|it\s+is|that'?s|this\s+is)\s+(?:my\s+)?[a-z]+'s\b(?!\s+(?:salary|allowance|gift|pay))|not\s+mine\b)/i;
+
+/** Their money given to the owner to pay something of theirs: "mom gave me 1000 to pay her bill". */
+const FOR_THEIR_THING =
+  /\b(?:gave|give|gives|sent|send|sends|transferred|deposited|padala)\s+(?:me|sa\s+akin)\b[^.]{0,40}?\b(?:to\s+(?:pay|cover|buy|settle)(?:\s+for)?|for)\s+(?:his|her|their)\s+[a-z]+/i;
+
+/** A debt between two people let go: "forget the 100 mom owes me", "she won't pay me back". Which side it is on comes from who owes whom. */
+const OWED_TO_ME = /\bowes?\s+me\b|\bowed\s+me\b|\butang\s+(?:niya|nya|nila)\b|\bpay\s+me\s+back\b|\bpay\s+(?:the\s+)?(?:₱|php\s*)?[\d,.]+\b/i;
+const I_OWE = /\bi\s+owe\b|\butang\s+ko\b/i;
 
 /** Holding someone's money: "I hold 1000 for my brother", "keeping 500 for mama". */
 const HOLDING = /\b(?:hold|holding|safekeep\w*|keeping|itinatago)\b[^.]{0,30}?\bfor\s+(?:my |her |his |the |our )?[a-z]+/i;
@@ -362,10 +405,13 @@ const HOLDING = /\b(?:hold|holding|safekeep\w*|keeping|itinatago)\b[^.]{0,30}?\b
 export function readBehalf(text: string): { side: "owed" | "held"; effect: DebtEffect } | null {
   if (RETAIN.test(text)) return { side: "held", effect: "writeoff" };
   if (WRITE_OFF.test(text) || NAME_WONT_PAY.test(text)) return { side: "owed", effect: "writeoff" };
+  // Let go between two people: only when the words say who owes whom, so a lender waiving a fee is never On behalf.
+  if (WAIVE.test(text) && I_OWE.test(text)) return { side: "held", effect: "writeoff" };
+  if (WAIVE.test(text) && OWED_TO_ME.test(text)) return { side: "owed", effect: "writeoff" };
   if (COLLECT_VERB.test(text)) return null;
   if (FRONTED.test(text) || THEY_WILL_PAY.test(text) || NAME_WILL_PAY.test(text)) return { side: "owed", effect: "lend" };
   if (RELEASE.test(text)) return { side: "held", effect: "repay" };
-  if (HELD.test(text) || HOLDING.test(text) || ASKED_TO_PASS.test(text)) return { side: "held", effect: "draw" };
+  if (HELD.test(text) || HOLDING.test(text) || ASKED_TO_PASS.test(text) || THEIRS_IN.test(text) || FOR_THEIR_THING.test(text)) return { side: "held", effect: "draw" };
   return null;
 }
 
@@ -459,7 +505,11 @@ export function debtCardIntro(
           ? "a charge the lender added"
           : draft.debtEffect === "interest"
             ? "interest paid on its own"
-            : "debt";
+            : draft.debtEffect === "writeoff"
+              ? debts.find((d) => d.id === draft.debtId)?.kind === "receivable"
+                ? "a debt to you, given up,"
+                : "a debt waived"
+              : "debt";
   const with_ = draft.debtEffect === "lend" ? "to" : draft.debtEffect === "collect" ? "from" : "on";
   const parts = [`That reads as ${what}${line ? ` ${with_} **${line}**` : ""}.`];
   const toYou = draft.debtEffect === "lend" || draft.debtEffect === "collect";
@@ -474,6 +524,18 @@ export function debtCardIntro(
       `**${formatMoney(draft.charges ?? 0)}** of fees was added on top, so what you owe goes up by **${formatMoney(
         draft.amount + (draft.charges ?? 0),
       )}**, and the fees count as spending today.`,
+    );
+  } else if (draft.debtEffect === "writeoff" && draft.amount !== null) {
+    /*
+     * What letting it go does, said before it is added: a waived fee or a
+     * forgiven loan lowers what is owed with no money moving; a loan to a
+     * friend given up stops being owed to you. Neither is income or spending
+     * (rule 5.6.2: a write-off counts as neither).
+     */
+    parts.push(
+      debts.find((d) => d.id === draft.debtId)?.kind === "receivable"
+        ? `No money moves: **${formatMoney(draft.amount)}** stops being owed to you.`
+        : `No money moves: what you owe goes down by **${formatMoney(draft.amount)}**.`,
     );
   } else if (draft.debtEffect === "charge" && draft.amount !== null) {
     parts.push(`No money moved: what you owe goes up by **${formatMoney(draft.amount)}**, and it counts as spending today.`);
