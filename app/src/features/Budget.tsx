@@ -107,6 +107,10 @@ import type {
 } from "../domain/types";
 import { pickableYears } from "../domain/year";
 import { Outlook } from "./Outlook";
+import { SafeSummaryView } from "./SafeSummary";
+import { safeSummary } from "../domain/safeSummary";
+import { setAsideFor } from "../domain/setAside";
+import { monthNeeds } from "../domain/monthNeeds";
 import { PlannedInMonth } from "./PlannedInMonth";
 import { useReportScreen } from "./screenReport";
 
@@ -322,6 +326,21 @@ export function Budget({
     }
     return monthAllocations(reference.allocations, transactions, ym, asOf);
   }, [transactions, reference, budgets, debts, year, month, asOf]);
+  /*
+   * Safe to spend and what can be saved, the Dashboard's figures with what
+   * each one is, for the month that is running (owner, 21 December 2026:
+   * "add it to insights and maybe Budgeting too and also add more details").
+   * Beside them, what the spending budget allows a day, so the two are read
+   * together.
+   */
+  const safeView = useMemo(() => {
+    if (year !== getYear(asOf) || month !== getMonth(asOf)) return null;
+    const brief = monthBrief({ transactions, reference, budgets, debts, year, month, asOf });
+    const safe = brief.safe;
+    if (!safe) return null;
+    const aside = setAsideFor({ transactions, asOf, stopped, debts, spendingTypes: reference.spendingTypes }, safe);
+    return { safe, summary: safeSummary(safe, monthNeeds(brief), aside, monthLabel(month), formatMoney) };
+  }, [transactions, reference, budgets, debts, year, month, asOf, stopped]);
   const saveFromIncome = (value: { spending: Centavos; billsSubs: Centavos }, reason: string): boolean =>
     commit(saveTracks(y.plan, year, month, value, "month", asOf, now(), reason), `Saved. ${name}'s budget now has ${formatMoney(value.spending)} for spending and ${formatMoney(value.billsSubs)} for bills and subscriptions, and the reason is kept with it.`, setNote);
   const name = monthLabel(month);
@@ -695,6 +714,19 @@ export function Budget({
             </p>
           )}
         </Card>
+      {/* Safe to spend, in short: the Dashboard's figures, said in full, in the month's own cell. */}
+      {safeView && (
+        <Card title="Safe to spend, in short" subtitle="What the wallets allow, after everything due, and what you can save without going under a usual day.">
+          <SafeSummaryView summary={safeView.summary} />
+          {safeView.safe.budgetPerDay !== null && (
+            <p className="t-caption" style={{ color: safeView.safe.limitedBy === "budget" ? "var(--ink)" : "var(--ink-3)", margin: 0 }}>
+              {safeView.safe.limitedBy === "budget"
+                ? `Your spending budget is the tighter of the two: it allows ${formatMoney(safeView.safe.budgetPerDay)} a day for the days left, under the ${formatMoney(safeView.safe.perDay)} the wallets allow today.`
+                : `Your spending budget allows ${formatMoney(safeView.safe.budgetPerDay)} a day for the days left; the wallets are the tighter of the two.`}
+            </p>
+          )}
+        </Card>
+      )}
       </div>
 
       {/* ── Setting the budget: a desk task ──────────────────────────────── */}

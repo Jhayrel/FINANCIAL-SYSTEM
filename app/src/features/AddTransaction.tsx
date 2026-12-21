@@ -2885,7 +2885,7 @@ export function AddTransaction({
                         : (() => {
                             // A repayment counts with its interest, never a fee; spending with its fee (P12).
                             const counts = draft.flow === "Debt" ? (draft.amount ?? 0) + (draft.interest ?? 0) : (draft.amount ?? 0) + draft.fee;
-                            return `${formatMoney(planMatch.left)} is left of it, ${byWhen(planMatch.plan)}. Saved, ${counts >= planMatch.left ? "the plan is marked paid" : settles ? `the plan is marked paid, ${formatMoney(planMatch.left - counts)} less than planned` : `${formatMoney(planMatch.left - counts)} of it is still to pay`}${planMatch.plan.setAside && !planMatch.plan.goalId ? (counts >= planMatch.left || settles ? ", and safe to spend stops setting its money aside" : ", and that part stays set aside") : ""}.`;
+                            return `${formatMoney(planMatch.left)} is left of it, ${byWhen(planMatch.plan)}. Saved, ${counts >= planMatch.left ? "the plan is marked paid" : settles ? `the plan is marked paid, ${formatMoney(planMatch.left - counts)} less than planned` : `${formatMoney(planMatch.left - counts)} of it is still to pay`}${planMatch.plan.setAside && !planMatch.plan.goalId ? (counts >= planMatch.left || settles ? ", and safe to spend stops setting its money aside" : ", and that part stays set aside") : ""}.${counts > planMatch.left ? ` It is ${formatMoney(counts - planMatch.left)} more than was left, so the extra counts as spending on the day, not the plan's.` : ""}`;
                           })()
                       : `Off: saved as an entry only. The plan stays open${planMatch.plan.setAside && !planMatch.plan.goalId ? " and its money stays set aside" : ""}.`}
                   </span>

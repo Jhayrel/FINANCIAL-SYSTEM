@@ -53,9 +53,9 @@ import { ON_BEHALF } from "../domain/debtWords";
 import { getMonth, getYear, MONTH_NAMES_SHORT, monthName } from "../domain/dates";
 import { limitLines, limitWords } from "../domain/limitAsk";
 import { formatMoney, type Centavos } from "../domain/money";
-import { BILLS_ONLY_LABEL, carryOver, carryWords, isOpenBill, lastsWords, monthBrief, nextMonthStart, notHeldWords, onDayWords, yesterdayOf } from "../domain/monthPlan";
+import { BILLS_ONLY_LABEL, carryOver, carryWords, isOpenBill, lastsWords, monthBrief, nextMonthStart, notHeldWords, yesterdayOf } from "../domain/monthPlan";
 import { monthNeeds } from "../domain/monthNeeds";
-import { safeSummary } from "../domain/safeSummary";
+import { safeSummary, safeSummaryWords } from "../domain/safeSummary";
 import { setAsideFor } from "../domain/setAside";
 import { MonthNeedsView } from "./MonthNeeds";
 import { SafeSummaryView } from "./SafeSummary";
@@ -336,6 +336,8 @@ export function Dashboard({
         safe
           ? `Safe to spend today ${formatMoney(safe.perDay)} (today's share ${formatMoney(safe.todayShare)}, ${formatMoney(safe.spentToday)} spent today). Safe ${lastsWords(safe, month)} ${formatMoney(safe.safe)}: wallets ${formatMoney(safe.wallets)}, less bills and subscriptions still to pay ${formatMoney(safe.reservedBills)}, debt payments due ${formatMoney(safe.reservedDebt)}${safe.reservedPlans > 0 ? `, plans set aside ${formatMoney(safe.reservedPlans)}` : ""}${(safe.reservedAllocations ?? 0) > 0 ? `, allocations set aside ${formatMoney(safe.reservedAllocations ?? 0)}` : ""}${safe.reservedAhead > 0 ? `, due after ${name} ends ${formatMoney(safe.reservedAhead)}` : ""}. From tomorrow ${formatMoney(safe.perDayAfter)} a day.${safe.beforePlans ? ` ${BILLS_ONLY_LABEL}: ${formatMoney(safe.beforePlans.perDay)} today, ${formatMoney(safe.beforePlans.safe)} until ${name} ends, holding back none of ${notHeldWords(safe, formatMoney)}.` : ""} ${carryWords(safe, yesterday, formatMoney).join(" ")}${next ? ` From 1 ${monthName(next.month)}: ${formatMoney(next.perDay)} a day over ${next.days} days, if you keep to today's figure until then and nothing comes in.` : ""}`
           : "",
+        // The figures as the card names them, so the chat says "Free until" and "You can save" as the screen does.
+        summary ? safeSummaryWords(summary, formatMoney) : "",
         noBudget
           ? `No budget set for ${name}. Spent ${formatMoney(t.combined.spent)}.`
           : `Spent ${formatMoney(t.combined.spent)} of ${formatMoney(t.combined.budget)} budgeted.`,
@@ -353,162 +355,91 @@ export function Dashboard({
 
   return (
     <div className="fms-home">
-      {/* ── The month ──────────────────────────────────────────────────── */}
+      {/*
+        ── Safe to spend ───────────────────────────────────────────────────
+        Redesigned at the owner's word, 21 December 2026: "re design the
+        dashboard ... cleaner and organize ... from tommorow, a day ... it so
+        confusing". One answer, large: what can be spent today, with what it
+        goes on to be under it and a tick when everything due is covered.
+        Beside it (under it on a phone) the other figures, each named plainly
+        and said once (`safeSummary.ts`, the same list Insights shows). How it
+        is worked out stays one tap away. Spending has its own card.
+      */}
       <div className="fms-home-month">
-        <Card
-          title={`${name} ${year}`}
-          subtitle={`${brief.daysLeft} ${brief.daysLeft === 1 ? "day" : "days"} left, including today`}
-          action={
-            <Button size="sm" variant={noBudget ? "primary" : "secondary"} onClick={() => onGo("budget")}>
-              {noBudget ? "Set a budget" : "Open Budget"}
-            </Button>
-          }
-        >
-          <div className="fms-month">
-            {/*
-              Safe to spend, as the owner sums it (6 October 2026): the money
-              in the wallets, less the bills and subscriptions still to pay,
-              is what is safe until the month ends; today is today's share of
-              it, less what today already spent (`monthPlan.ts`).
-            */}
-            <div className="fms-month-half">
-              {/*
-                Two day figures side by side: safe to spend, and the same with
-                nothing held for plans or allocations, for plans made ahead of
-                money still to come (owner, 8 December 2026: "I cannot see my
-                actual usable", then "make the ui cleaner"). Shown only when it
-                says something safe to spend does not: never when nothing is
-                held, and never when the bills alone take everything.
-              */}
-              {(() => {
-                const bp = safe?.beforePlans && safe.beforePlans.safe > 0 ? safe.beforePlans : null;
-                const main = !safe
-                  ? ""
-                  : safe.overToday > 0
-                    ? `${formatMoney(safe.spentToday)} spent today, not counting bills: ${formatMoney(safe.overToday)} over today's ${formatMoney(safe.todayShare)}.`
-                    : safe.spentToday > 0
-                      ? `${formatMoney(safe.spentToday)} of today's ${formatMoney(safe.todayShare)} spent.`
-                      : safe.safe === 0
-                        ? bp
-                          ? ""
-                          : "Nothing is left after what is still to pay."
-                        : // The total and its days are the summary's "Total until" line below, not said twice.
-                          "";
-                return (
-                  <>
-                    <div className="fms-month-figs">
-                      <div className="fms-month-fig">
-                        <span className="t-label" style={{ color: "var(--ink-2)" }}>
-                          Safe to spend today
-                        </span>
-                        <Money value={safe?.perDay ?? 0} size="xl" tone={(safe?.perDay ?? 0) === 0 ? "var(--over)" : undefined} />
-                        {/* What each figure keeps back, in a line under it (owner, 17 December 2026: "make sure everything is easy to understand"). */}
-                        {safe && bp && <span className="t-caption fms-month-fig-hint">{`Keeps back everything due by ${onDayWords(safe.lastsUntil)}`}</span>}
-                      </div>
-                      {bp && (
-                        <div className="fms-month-fig">
-                          <span className="t-label" style={{ color: "var(--ink-2)" }}>
-                            {`${BILLS_ONLY_LABEL}, today`}
-                          </span>
-                          <Money value={bp.perDay} size="l" />
-                          <span className="t-caption fms-month-fig-hint">{`Keeps back only ${name}'s ${safe && safe.reservedDebt > 0 ? "bills and debt payments" : "bills"}`}</span>
-                        </div>
-                      )}
-                    </div>
-                    {main && (
-                      <span className="t-caption" style={{ color: safe && safe.overToday > 0 ? "var(--over)" : "var(--ink-3)" }}>
-                        {main}
-                      </span>
-                    )}
-                  </>
-                );
-              })()}
-              {/*
-                Spent today out of an allocation: not out of today's share, so
-                the figure above does not move, and this says why. Without it
-                ₱300.00 of gas looked unseen (scenario analysis, 9 November 2026).
-              */}
-              {/* Paid today on a plan that was set aside: held back already, so not out of today's share (owner, 14 November 2026). */}
-              {safe?.plansCoveredToday !== undefined && safe.plansCoveredToday > 0 && (
-                <span className="t-caption" style={{ color: "var(--ink-3)" }}>
-                  {`${formatMoney(safe.plansCoveredToday)} paid today on a plan that was set aside: it was held back already, so it is not out of today's share.`}
-                </span>
-              )}
-              {safe?.allocations && safe.allocations.coveredToday > 0 && (
-                <span className="t-caption" style={{ color: "var(--ink-3)" }}>
-                  {`${formatMoney(safe.allocations.coveredToday)} spent today came out of ${safe.allocations.lines
+        <Card title="Safe to spend" subtitle={`${name} ${year}, ${brief.daysLeft} ${brief.daysLeft === 1 ? "day" : "days"} left`}>
+          {(() => {
+            const bp = safe?.beforePlans && safe.beforePlans.safe > 0 ? safe.beforePlans : null;
+            const today = summary?.lines.find((l) => l.key === "today");
+            const spentWords = !safe
+              ? ""
+              : safe.overToday > 0
+                ? `${formatMoney(safe.spentToday)} spent today, ${formatMoney(safe.overToday)} over today's ${formatMoney(safe.todayShare)}.`
+                : safe.spentToday > 0
+                  ? `${formatMoney(safe.spentToday)} of today's ${formatMoney(safe.todayShare)} spent.`
+                  : safe.safe === 0 && !bp
+                    ? "Nothing is left after what is still to pay."
+                    : "";
+            const coveredToday = [
+              // Paid today on a plan or out of an allocation: held back already, so not out of today's share (14 November, 9 November 2026).
+              safe?.plansCoveredToday ? `${formatMoney(safe.plansCoveredToday)} paid today on a plan was held back already.` : "",
+              safe?.allocations && safe.allocations.coveredToday > 0
+                ? `${formatMoney(safe.allocations.coveredToday)} spent today came out of ${safe.allocations.lines
                     .filter((l) => l.coveredToday > 0)
                     .map((l) => l.name)
-                    .join(" and ")} ${safe.allocations.lines.filter((l) => l.coveredToday > 0).length === 1 ? "allocation" : "allocations"}, not today's share.`}
-                </span>
+                    .join(" and ")}, not today's share.`
+                : "",
+            ].filter(Boolean);
+            return (
+              <div className="fms-today">
+                <div className="fms-today-main">
+                  <span className="t-label" style={{ color: "var(--ink-2)" }}>
+                    You can spend today
+                  </span>
+                  <Money value={safe?.perDay ?? 0} size="xl" tone={(safe?.perDay ?? 0) === 0 ? "var(--over)" : undefined} />
+                  {today && <span className="t-body fms-today-then">{today.hint}</span>}
+                  {spentWords && (
+                    <span className="t-caption" style={{ color: safe && safe.overToday > 0 ? "var(--over)" : "var(--ink-3)" }}>
+                      {spentWords}
+                    </span>
+                  )}
+                  {coveredToday.map((line) => (
+                    <span key={line} className="t-caption" style={{ color: "var(--ink-3)" }}>
+                      {line}
+                    </span>
+                  ))}
+                  {summary && (
+                    <p className={`t-caption fms-safe-sum-check${summary.covered ? "" : " is-short"}`}>
+                      <span aria-hidden="true">{summary.covered ? "\u2713" : "\u2717"}</span> {summary.coveredWords}
+                    </p>
+                  )}
+                  {/* Bills only, for plans made ahead of money still to come (owner, 8 December 2026: "I cannot see my actual usable"): one line, not a second large figure. */}
+                  {bp && (
+                    <span className="t-caption" style={{ color: "var(--ink-3)" }}>
+                      {`${BILLS_ONLY_LABEL}: ${formatMoney(bp.perDay)} today, if plans and allocations wait.`}
+                    </span>
+                  )}
+                </div>
+                {summary && <SafeSummaryView summary={summary} skipToday hideCheck compact />}
+              </div>
+            );
+          })()}
+          {/* How it is worked out: the same steps as Insights' "What the month needs", ticks and all (owner, 17 December 2026). */}
+          {needs ? (
+            <Fold summary="How it is worked out">
+              {safe?.beforePlans && safe.beforePlans.safe > 0 && (
+                <p className="t-caption fms-month-fig-hint">
+                  {`${BILLS_ONLY_LABEL} leaves ${notHeldWords(safe, formatMoney)} unpaid: ${safe.safe === 0 ? "spending it leaves those for money still to come" : `spending past ${formatMoney(safe.perDay)} a day uses that money`}.`}
+                </p>
               )}
-              {/* One short line on what carried over; the chat says the rest (26 October 2026: "too messy"). */}
-
-              {/*
-                How it is worked out: the same steps as Insights' "What the
-                month needs", ticks and all, so both screens say one thing
-                (owner, 17 December 2026: "sync it to the system").
-              */}
-              {/*
-                The rest of safe to spend in one list: from tomorrow, the
-                total, the month alone, the wallets, what can be set aside,
-                and a tick when everything due is covered (owner, 18 to 20
-                December 2026). Today is the figure above, so not again.
-              */}
-              {summary && <SafeSummaryView summary={summary} skipToday compact />}
-              {/*
-                The longer sentences, the bills-only figure's and what carried
-                over from yesterday, are inside "How it is worked out" (owner,
-                21 December 2026: "more simple and cleaner").
-              */}
-              {needs ? (
-                <Fold summary="How it is worked out">
-                  {safe?.beforePlans && safe.beforePlans.safe > 0 && (
-                    <p className="t-caption fms-month-fig-hint">
-                      {`${BILLS_ONLY_LABEL} leaves ${notHeldWords(safe, formatMoney)} unpaid: ${safe.safe === 0 ? "spending it leaves those for money still to come" : `spending past ${formatMoney(safe.perDay)} a day uses that money`}.`}
-                    </p>
-                  )}
-                  {safe && carried && safe.daysLeft > 1 && safe.overToday === 0 && (
-                    <p className="t-caption fms-month-fig-hint">
-                      {`Yesterday's unspent ${formatMoney(yesterday?.unspent ?? 0)} is split over these days. You can use up to ${formatMoney(carried.useToday)} of it today.`}
-                    </p>
-                  )}
-                  <MonthNeedsView needs={needs} name={name} compact />
-                </Fold>
-              ) : null}
-            </div>
-
-            <div className="fms-month-half">
-              <div className="fms-month-head">
-                <span className="t-label" style={{ color: "var(--ink-2)" }}>
-                  Spent in {name}
-                </span>
-                {noBudget ? (
-                  <StatusPill status="none">No budget set</StatusPill>
-                ) : (
-                  <StatusPill status={over ? "over" : "ok"}>
-                    {over ? `${formatMoney(-t.combined.remaining)} over` : `${formatMoney(t.combined.remaining)} left`}
-                  </StatusPill>
-                )}
-              </div>
-              <Money value={t.combined.spent} size="xl" tone={over ? "var(--over)" : undefined} />
-              <span className="t-caption" style={{ color: "var(--ink-3)" }}>
-                {noBudget ? "Nothing to measure it against yet" : `of ${formatMoney(t.combined.budget)} budgeted`}
-              </span>
-              <ProgressBar value={t.combined.spent} max={t.combined.budget} {...(noBudget ? {} : { pace: elapsed })} />
-              <div className="fms-month-lines">
-                <TrackLine label="Spending" spent={t.spending.spent} budget={t.spending.budget} />
-                <TrackLine label="Bills and subscriptions" spent={t.billsSubs.spent} budget={t.billsSubs.budget} />
-                <Line label="Came in" value={brief.cameIn} tone="var(--flow-revenue-text)" />
-                <Line label={brief.kept < 0 ? "More out than in" : "Kept so far"} value={brief.kept} signed />
-              </div>
-            </div>
-          </div>
-
-          {/*
-            Next month, in the month's last week: one line under both halves,
-            so neither runs longer than the other (26 October 2026).
-          */}
+              {safe && carried && safe.daysLeft > 1 && safe.overToday === 0 && (
+                <p className="t-caption fms-month-fig-hint">
+                  {`Yesterday's unspent ${formatMoney(yesterday?.unspent ?? 0)} is split over these days. You can use up to ${formatMoney(carried.useToday)} of it today.`}
+                </p>
+              )}
+              <MonthNeedsView needs={needs} name={name} compact />
+            </Fold>
+          ) : null}
+          {/* Next month, in the month's last week: one line (26 October 2026). */}
           {next && (
             <p className="t-body fms-month-next">
               {`From 1 ${monthName(next.month)}: `}
@@ -516,7 +447,6 @@ export function Dashboard({
               <span style={{ color: "var(--ink-3)" }}>{next.safe > 0 ? ", after its bills, if you keep to today's figure until then." : " until money comes in."}</span>
             </p>
           )}
-
           {brief.warnings.length > 0 && (
             <ul className="fms-month-notes">
               {brief.warnings.map((note) => (
@@ -526,6 +456,35 @@ export function Dashboard({
               ))}
             </ul>
           )}
+        </Card>
+      </div>
+
+      {/* ── Spending this month: its own card, apart from what is safe ─────── */}
+      <div className="fms-home-spent">
+        <Card
+          title={`Spending in ${name}`}
+          subtitle={noBudget ? "No budget set yet" : `${formatMoney(t.combined.budget)} budgeted`}
+          action={
+            <Button size="sm" variant={noBudget ? "primary" : "secondary"} onClick={() => onGo("budget")}>
+              {noBudget ? "Set a budget" : "Open Budget"}
+            </Button>
+          }
+        >
+          <div className="fms-month-half">
+            <div className="fms-month-head">
+              <Money value={t.combined.spent} size="xl" tone={over ? "var(--over)" : undefined} />
+              {!noBudget && (
+                <StatusPill status={over ? "over" : "ok"}>{over ? `${formatMoney(-t.combined.remaining)} over` : `${formatMoney(t.combined.remaining)} left`}</StatusPill>
+              )}
+            </div>
+            {!noBudget && <ProgressBar value={t.combined.spent} max={t.combined.budget} pace={elapsed} />}
+            <div className="fms-month-lines">
+              <TrackLine label="Spending" spent={t.spending.spent} budget={t.spending.budget} />
+              <TrackLine label="Bills and subscriptions" spent={t.billsSubs.spent} budget={t.billsSubs.budget} />
+              <Line label="Came in" value={brief.cameIn} tone="var(--flow-revenue-text)" />
+              <Line label={brief.kept < 0 ? "More out than in" : "Kept so far"} value={brief.kept} signed />
+            </div>
+          </div>
         </Card>
       </div>
 

@@ -11,7 +11,7 @@ import type { SafeSummary } from "../domain/safeSummary";
  * cleaner ... good ui for phone and pc"). Insights keeps what each figure
  * is under it.
  */
-export function SafeSummaryView({ summary, skipToday = false, compact = false }: { summary: SafeSummary; skipToday?: boolean; compact?: boolean }) {
+export function SafeSummaryView({ summary, skipToday = false, compact = false, hideCheck = false }: { summary: SafeSummary; skipToday?: boolean; compact?: boolean; hideCheck?: boolean }) {
   return (
     <div className={`fms-safe-sum${compact ? " is-compact" : ""}`}>
       <dl>
@@ -29,9 +29,11 @@ export function SafeSummaryView({ summary, skipToday = false, compact = false }:
             </div>
           ))}
       </dl>
-      <p className={`t-caption fms-safe-sum-check${summary.covered ? "" : " is-short"}`}>
-        <span aria-hidden="true">{summary.covered ? "\u2713" : "\u2717"}</span> {summary.coveredWords}
-      </p>
+      {!hideCheck && (
+        <p className={`t-caption fms-safe-sum-check${summary.covered ? "" : " is-short"}`}>
+          <span aria-hidden="true">{summary.covered ? "\u2713" : "\u2717"}</span> {summary.coveredWords}
+        </p>
+      )}
     </div>
   );
 }

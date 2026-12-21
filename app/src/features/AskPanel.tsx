@@ -167,6 +167,7 @@ import { expectedSaid, expectedState } from "../domain/expected";
 import { savedAtMs } from "../domain/alerts";
 import { localDay } from "../domain/dates";
 import { asksWhatCovers, billsOnlyAsked, coverWith, coverWords, dueThings } from "../domain/coverWith";
+import { asksCoverByWallet, lastPaidFrom, walletCover, walletCoverWords } from "../domain/walletCover";
 import { asksMonthNeeds, asksWhereIncomingGoes, incomingWords, leftOutIn, monthNeeds, needsWords, saysAnswerWasWrong, whereIncomingGoes, type NeedKey } from "../domain/monthNeeds";
 import { addsTheCard, asksPlanOpinion, planOpinion, priceSaid, readPlanCardChange, wishOpinion, type PlanOpinionFacts } from "../domain/planCard";
 import { pictureDay } from "../domain/pictureDay";
@@ -216,7 +217,7 @@ import { kindAsSaid, partsForCards, reconcile } from "../domain/reconcile";
 import { readAgainst, statementAccount } from "../domain/statement";
 import { useMediaQuery } from "./useMediaQuery";
 import { ownNamesIn, senseStatementRows } from "../domain/statementSense";
-import { allWalletBalances, totalSavingsBalance, totalWalletBalance, walletBalance } from "../domain/balances";
+import { allWalletBalances, totalSavingsBalance, totalWalletBalance, walletBalance, walletBalances } from "../domain/balances";
 import {
   draftForClue,
   feeFixes,
@@ -268,7 +269,7 @@ import { pairCreditPurchases } from "../domain/creditPurchase";
 import { cashedOut, joinedCard } from "../domain/payback";
 import { asksSetAside, imaginedWords, setAsideFor, setAsideWords } from "../domain/setAside";
 import { isWhatIf } from "../domain/chatMeant";
-import { feeForTransferSaid, feeHome, feeHomeWords } from "../domain/feeFor";
+import { feeForTransferSaid, feeHome, feeHomeWords, noFeeHomeWords } from "../domain/feeFor";
 import { moneyImagined, readScenario, scenarioWords } from "../domain/scenarioCost";
 import { onScreenTimeout } from "../data/onScreen";
 import { fitItem, itemOnList } from "../domain/onList";
@@ -1348,8 +1349,15 @@ function storedFrom(turn: Turn): StoredCard | null {
 /** What a card says in words, for anyone reading the record without the card. */
 function cardWords(turn: Turn, state: StoredCard["state"]): string {
   if (isOffer(turn)) {
-    const d = turn.proposal.draft;
-    return `${CARD_WORD[state]}: ${d.date} ${d.flow} ${d.item} ${formatMoney(d.amount ?? 0)}`;
+    /*
+     * Once saved, what was saved: "I spent 30 pesos washing my motorcycle"
+     * was sent to the form, saved there as Random necessities, and the chat
+     * said "Added: ... Repairs" (owner's backup, 18 December 2026). The fee
+     * is said too, so ₱50.00 and a ₱1.00 fee is not read as ₱50.00 in all.
+     */
+    const d = state === "added" ? (turn.live ?? turn.proposal.draft) : turn.proposal.draft;
+    const fee = d.fee ?? 0;
+    return `${CARD_WORD[state]}: ${d.date} ${d.flow} ${d.item} ${formatMoney(d.amount ?? 0)}${fee > 0 ? ` and a ${formatMoney(fee)} fee` : ""}`;
   }
   // What leaves the wallet: a payment split into borrowed and interest on the card is one sum ("Added: Debt ₱1,000.00" for ₱1,075.52 paid, 3 November 2026).
   if (isDebt(turn)) return `${CARD_WORD[state]}: ${turn.draft.date} Debt ${formatMoney((turn.draft.amount ?? 0) + (turn.draft.debtEffect === "repay" ? (turn.draft.interest ?? 0) : 0))}`;
@@ -2005,6 +2013,8 @@ export function AskPanel({
       const row = rowSavedFor(card.cardId, [card.live ?? card.proposal.draft, card.proposal.draft], transactions, claimed);
       if (!row) continue;
       claimed.add(row.id);
+      // What the form changed is a lesson, found this way as much as through `lastSaved` (the washing card above taught nothing).
+      learnFrom(card, transactionToDraft(row));
       const added: Offered = { ...card, state: "added", live: transactionToDraft(row), recordNumber: row.recordNumber };
       recordCard(added);
       settledNow.set(card.cardId, added);
@@ -2643,10 +2653,18 @@ export function AskPanel({
     const counted = saving ? row.amount : paysDebt(plan) ? row.amount + (rows.find((r) => r.debtEffect === "interest" && r.id !== row.id)?.amount ?? 0) : row.total;
     const no = `#${String(row.recordNumber).padStart(4, "0")}`;
     const rest = Math.max(0, left - counted);
+    /*
+     * Paid more than the plan had left: the plan held back only what was
+     * left, so the extra comes out of the day like any spending. A payment
+     * a little over its plan was linked with nothing said about the extra
+     * (owner, 21 December 2026).
+     */
+    const extra = counted > left ? counted - left : 0;
+    const extraWords = extra === 0 ? "" : saving ? ` It is ${formatMoney(extra)} more than the plan had left; the extra is saved too, beyond the plan.` : ` It is ${formatMoney(extra)} more than the plan had left, so the extra ${formatMoney(extra)} counts as today's spending, not the plan's.`;
     // "₱1,075.52, with ₱1,075.52 left to pay" read as if nothing would be paid (3 November 2026): what is left is the plan's.
     const words = saving
-      ? `${no}, ${formatMoney(counted)} into ${plan.into}, looks like the money for "${plan.title}", which has ${formatMoney(left)} left to move.${makesSaving ? ` The plan was saved as spending; counting this makes it a plan to save into ${plan.into}, as its words say.` : ""} Count it, and the plan ${next.status === "done" ? "is done" : `has ${formatMoney(rest)} left to move`} and stops being held back from safe to spend${next.status === "done" ? "" : " for this part"}. No entry is added or changed.`
-      : `${no}, ${formatMoney(counted)}, looks like the payment for "${plan.title}", which has ${formatMoney(left)} left to pay. Count it, and the plan ${next.status === "done" ? "is paid" : `has ${formatMoney(rest)} left to pay`}${plan.setAside ? " and stops being held back from safe to spend" : ""}. No entry is added or changed.`;
+      ? `${no}, ${formatMoney(counted)} into ${plan.into}, looks like the money for "${plan.title}", which has ${formatMoney(left)} left to move.${makesSaving ? ` The plan was saved as spending; counting this makes it a plan to save into ${plan.into}, as its words say.` : ""} Count it, and the plan ${next.status === "done" ? "is done" : `has ${formatMoney(rest)} left to move`} and stops being held back from safe to spend${next.status === "done" ? "" : " for this part"}.${extraWords} No entry is added or changed.`
+      : `${no}, ${formatMoney(counted)}, looks like the payment for "${plan.title}", which has ${formatMoney(left)} left to pay. Count it, and the plan ${next.status === "done" ? "is paid" : `has ${formatMoney(rest)} left to pay`}${plan.setAside ? " and stops being held back from safe to spend" : ""}.${extraWords} No entry is added or changed.`;
     say({
       kind: "settle",
       debtId: "",
@@ -6474,6 +6492,18 @@ export function AskPanel({
         const s = setAsideFor({ transactions: reportRows, asOf, stopped: settings.stopped ?? [], debts, spendingTypes: reference.spendingTypes }, brief.safe);
         return setAsideWords(s, brief.safe.safe, formatMoney, formatMedium);
       }
+      /*
+       * "What can I cover with my balances, per wallet": each spending
+       * wallet and what it pays, savings left out (`walletCover.ts`). It drew
+       * a chart of every account, savings and all, and said nothing about
+       * what each could cover (owner, 21 December 2026).
+       */
+      if (asksCoverByWallet(text)) {
+        const spending = new Set(reference.wallets);
+        const balances = walletBalances(reportRows, reference.wallets).map((b) => ({ name: b.name, balance: b.balance }));
+        const owed = dueThings(brief).filter((t) => !billsOnlyAsked(text) || t.kind === "bill" || t.kind === "debt" || t.kind === "ahead");
+        return walletCoverWords(walletCover(balances, owed, (name) => lastPaidFrom(name, reportRows, spending)), formatMoney, formatMedium);
+      }
       const sum = asksWhatCovers(text);
       if (sum !== null) {
         const owed = dueThings(brief).filter((t) => !billsOnlyAsked(text) || t.kind === "bill" || t.kind === "debt" || t.kind === "ahead");
@@ -6503,6 +6533,16 @@ export function AskPanel({
         log(aiEvent("answered", "add", { text: words, model: "this device" }));
         return;
       }
+      // No transfer to put it on: said so, never asked what it was for as if it were a purchase.
+      setDraft("");
+      emptyBox();
+      if (pending) setPending(null);
+      say({ kind: "you", text: note });
+      log(aiEvent("asked", "add", { text: note }));
+      const none = noFeeHomeWords(feeSaid, formatMoney);
+      say({ kind: "assistant", text: none, from: "this device" });
+      log(aiEvent("answered", "add", { text: none, model: "this device" }));
+      return;
     }
     const deviceAnswer = files.length === 0 && !as && !/^\s*\/\//.test(note) ? moneyAnswer(note) : null;
     if (deviceAnswer !== null) {

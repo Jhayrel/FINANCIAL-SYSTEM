@@ -4854,6 +4854,29 @@ Planner, and every field and button tried.
     each one is. Owner, the same day: "more simple and cleaner ... good ui
     for phone and pc". The Bills only and carry-over sentences moved inside
     "How it is worked out", and the total is no longer said twice.
+  - *Dashboard redesigned, the same day, at the owner's word* ("cleaner
+    and organize like it doesn't look dashboard at all ... "from tommorow,
+    a day" ... so confusing"). The first card is "Safe to spend": what can
+    be spent today, with "Then ₱X a day until ..." under it, and beside it
+    the list without hints. The separate "From tomorrow, a day" line is
+    gone. A "Spending in (month)" card sits beside Your money with the
+    budget bar. `docs/04-STYLE-GUIDE.md` records the new layout.
+  - *The same list on Insights and Budget*, with each line's hint, and on
+    Budget a line saying whether the spending budget or the wallets are
+    the tighter of the two. The screen report the chat reads carries it
+    (`safeSummaryWords`).
+  - *Chat, from use.* "Added:" now says what was saved, after an edit in
+    the form, and the edit is learned from. A fee with no transfer from
+    today or yesterday to sit on says so and adds nothing. "What can I
+    cover with my balances, per wallet" is answered on device
+    (`walletCover.ts`): spending wallets only, each thing due paid from the
+    wallet that paid it last, a wallet below zero said plainly. A payment
+    over what a plan had left says the extra is the day's spending, in the
+    chat card and the Add form. Repeated questions in the backup were
+    resends minutes apart after a model answer; both are now on device.
+  - *Still open.* "Do you remember what we talked about yesterday" goes to
+    the model, which has no memory of past chats. "I load 50 ... and 1
+    pesos fee" needs the model to read.
 
 ## 6. What the owner has to do
 

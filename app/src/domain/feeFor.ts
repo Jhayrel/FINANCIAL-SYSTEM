@@ -58,3 +58,11 @@ export function feeHomeWords(fee: Centavos, home: FeeHome, money: (c: Centavos) 
   }
   return null;
 }
+
+/**
+ * No transfer of today or yesterday to put the fee on. Asked "What was it
+ * for?" instead, it read as a purchase to name (replayed 21 December 2026).
+ */
+export function noFeeHomeWords(fee: Centavos, money: (c: Centavos) => string): string {
+  return `There is no transfer from today or yesterday to put a ${money(fee)} fee on, so nothing was added. A fee is saved in the fee box of the transfer it was charged on: add that transfer with its fee, or edit it if it is older. If the ${money(fee)} was not for a transfer, say what it was for.`;
+}

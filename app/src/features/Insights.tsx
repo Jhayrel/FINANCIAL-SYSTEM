@@ -1334,7 +1334,7 @@ export function Insights({
         this month ... with allocation, without allocation").
       */}
       {summary && (
-        <Card title="Safe to spend, in short" subtitle="Today, each day after, the total, and what can be set aside without going under a usual day.">
+        <Card title="Safe to spend, in short" subtitle="What the wallets allow, after everything due, and what you can save without going under a usual day.">
           <SafeSummaryView summary={summary} />
         </Card>
       )}

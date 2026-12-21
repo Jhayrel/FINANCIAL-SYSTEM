@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { feeForTransferSaid, feeHome, feeHomeWords } from "./feeFor";
+import { feeForTransferSaid, feeHome, feeHomeWords, noFeeHomeWords } from "./feeFor";
 import { formatMoney } from "./money";
 import type { Transaction } from "./types";
 
@@ -27,5 +27,11 @@ describe("a fee said for a transfer", () => {
     expect(home.bare?.recordNumber).toBe(11);
     expect(feeHomeWords(1200, home, formatMoney, (d) => d)).toContain("Edit it below and set its fee to ₱12.00");
     expect(feeHomeWords(1200, feeHome(rows, 1200, "2026-12-09"), formatMoney, (d) => d)).toBeNull();
+  });
+});
+
+describe("a fee with no transfer to put it on", () => {
+  it("says so, and adds nothing", () => {
+    expect(noFeeHomeWords(1_500, formatMoney)).toMatch(/^There is no transfer from today or yesterday to put a ₱15\.00 fee on, so nothing was added\./);
   });
 });

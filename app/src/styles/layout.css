@@ -8022,6 +8022,7 @@ button.fms-recent-row:disabled {
   grid-template-columns: minmax(0, 1fr);
   grid-template-areas:
     "month"
+    "spent"
     "due"
     "money"
     "attn"
@@ -8042,6 +8043,7 @@ button.fms-recent-row:disabled {
 
 .fms-home-month { grid-area: month; }
 .fms-home-money { grid-area: money; }
+.fms-home-spent { grid-area: spent; }
 .fms-home-due { grid-area: due; }
 .fms-home-attn { grid-area: attn; }
 .fms-home-where { grid-area: where; }
@@ -8056,9 +8058,10 @@ button.fms-recent-row:disabled {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-areas:
       "month month"
-      "due money"
-      "attn where"
-      "top income"
+      "spent money"
+      "due attn"
+      "where top"
+      "income income"
       "rev bva";
   }
 }
@@ -8068,10 +8071,41 @@ button.fms-recent-row:disabled {
     grid-template-columns: repeat(12, minmax(0, 1fr));
     grid-template-areas:
       "month month month month month month month month money money money money"
-      "due due due due due due attn attn attn attn attn attn"
+      "spent spent spent spent due due due due attn attn attn attn"
       "where where where where top top top top income income income income"
       "rev rev rev rev rev rev bva bva bva bva bva bva";
   }
+}
+
+/*
+ * Safe to spend (owner, 21 December 2026: "re design the dashboard ...
+ * cleaner and organize"): the answer on the left, the other figures on the
+ * right; one column on a phone or in a narrow card.
+ */
+.fms-today {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: var(--space-4) var(--space-6);
+  align-items: start;
+}
+
+.fms-today-main {
+  display: grid;
+  gap: var(--space-1);
+  align-content: start;
+  min-width: 0;
+}
+
+.fms-today-then {
+  color: var(--ink-2);
+}
+
+.fms-today .fms-safe-sum {
+  padding-top: 0;
+}
+
+.fms-today .fms-safe-sum-row:first-child {
+  border-top: 0;
 }
 
 /* The month's two halves: the lists at the bottom of each line up with each other. */
