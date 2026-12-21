@@ -5177,8 +5177,26 @@ pc ... make it adaptive pc and phone etc". Checked at 1920, 1366, 1280,
 - **Wide cards:** the "Safe to spend, in short" rows sit two to a line once
   the card is 760px or wider (a container query), so a label stays near its
   figure.
-- **Budget:** the Set the budget card keeps its own height at the top of its
-  column instead of stretching to the bottom.
+- **Budget, 1280px and wider (second pass, owner: "I hate gaps"):** two
+  stacks that end on the same line. Left: the month, Allocations, Bills and
+  subscriptions. Right: Set the budget, Budget and your money, Where it went.
+  Shared rows had left the right column stopping a screen above the left.
+  The shorter column's last card takes the difference, and the bills totals
+  stay at that card's foot. Below 1280px the wrappers (`fms-budgetmain`,
+  `fms-budgetside`) are `display: contents` and CSS `order` keeps the phone
+  order: month, set the budget, allocations, where it went, bills, year.
+- **Insights:** "Safe to spend, in short" and "What {month} needs" sit side
+  by side (`fms-pair`, 2fr and 3fr). The three figures in the needs heading
+  share a line when a hint wraps.
+- **Loading, computer:** the outline is the screen's own layout across the
+  full width (Dashboard grid, Add form with the balances and latest entries
+  beside it, a main card with a rail). It was a 760px column at the left of a
+  1920px screen. Extra cards are drawn only from 1024px and 1280px, so the
+  phone outline is unchanged.
+- **Amount boxes take numbers only:** a computer keyboard typed letters into
+  them ("ghgfhxfhfg"). Letters are not taken, wherever the caret is; a
+  pasted "PHP 1,250.00" keeps its figure; a minus sign is still taken so it
+  is named, never dropped (`components/forms.tsx`, `NOT_A_FIGURE`).
 - **Very wide or zoomed out:** the page stops at 1600px of content and sits
   in the middle, the title bar lined up with it. The scroll bar stays at the
   window's edge.

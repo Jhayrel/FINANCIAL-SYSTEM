@@ -36,12 +36,12 @@ export interface Arrived {
  * 21 December 2026, on the phone: "make the empty loading screen cleaner".
  * `order` staggers its first appearance, top to bottom.
  */
-function Bone({ w = "100%", h = 10, order = 0, box = false, style }: { w?: string | number; h?: number; order?: number; box?: boolean; style?: CSSProperties }) {
+function Bone({ w = "100%", h = 10, order = 0, box = false, style }: { w?: string | number; h?: number | null; order?: number; box?: boolean; style?: CSSProperties }) {
   return (
     <span
       aria-hidden
       className={box ? "fms-bone fms-bone--box" : "fms-bone"}
-      style={{ width: w, height: h, animationDelay: `${Math.min(order, 14) * 40}ms, ${Math.min(order, 14) * 40 + 400}ms`, ...style }}
+      style={{ width: w, ...(h === null ? {} : { height: h }), animationDelay: `${Math.min(order, 14) * 40}ms, ${Math.min(order, 14) * 40 + 400}ms`, ...style }}
     />
   );
 }
@@ -59,9 +59,14 @@ function Row({ order, wide = 46 }: { order: number; wide?: number }) {
   );
 }
 
-function Card({ children, title = true, order = 0 }: { children: ReactNode; title?: boolean; order?: number }) {
+/**
+ * `wide` cards are drawn only where the real screen has room for them: from
+ * 1024px ("lg") or from 1280px ("xl"). A phone keeps its short outline.
+ */
+function Card({ children, title = true, order = 0, wide, grow = false }: { children: ReactNode; title?: boolean; order?: number; wide?: "lg" | "xl"; grow?: boolean }) {
+  const cls = ["fms-bone-card", wide ? `fms-bone-${wide}` : "", grow ? "fms-bone-grow" : ""].filter(Boolean).join(" ");
   return (
-    <div className="fms-bone-card">
+    <div className={cls}>
       {title && <Bone w="32%" h={12} order={order} />}
       {children}
     </div>
@@ -71,29 +76,62 @@ function Card({ children, title = true, order = 0 }: { children: ReactNode; titl
 function Shape({ shape }: { shape: LoadingShape }) {
   switch (shape) {
     case "dashboard":
+      /*
+       * The Dashboard's own grid (styles/layout.css, .fms-home): on a
+       * computer, the month and its two cards on the left, your money and
+       * what needs attention on the right, three cards under them. A phone
+       * keeps the two cards it always had. Owner, 21 December 2026, on a
+       * computer: "even the loading".
+       */
       return (
-        <>
-          <Card title={false}>
-            <Bone w="26%" h={9} order={1} />
-            <div className="fms-bone-hero">
-              <span aria-hidden className="fms-bone-peso">₱</span>
-              <Bone w="40%" h={22} order={2} />
-            </div>
-            <div className="fms-bone-rows">
-              {[4, 5, 6].map((o) => (
-                <div key={o} className="fms-bone-pair">
-                  <Bone w={`${28 + (o % 3) * 8}%`} h={10} order={o} />
-                  <Bone w={72} h={10} order={o} />
-                </div>
+        <div className="fms-bone-home">
+          <div className="fms-bone-home-main">
+            <Card title={false}>
+              <Bone w="26%" h={9} order={1} />
+              <div className="fms-bone-hero">
+                <span aria-hidden className="fms-bone-peso">₱</span>
+                <Bone w="40%" h={22} order={2} />
+              </div>
+              <div className="fms-bone-rows">
+                {[4, 5, 6].map((o) => (
+                  <div key={o} className="fms-bone-pair">
+                    <Bone w={`${28 + (o % 3) * 8}%`} h={10} order={o} />
+                    <Bone w={72} h={10} order={o} />
+                  </div>
+                ))}
+              </div>
+            </Card>
+            <Card order={7} wide="lg">
+              {[8, 9].map((o) => (
+                <Row key={o} order={o} wide={44 + (o % 2) * 10} />
               ))}
-            </div>
-          </Card>
-          <Card order={8}>
-            {[9, 10, 11].map((o) => (
-              <Row key={o} order={o} wide={40 + (o % 3) * 8} />
-            ))}
-          </Card>
-        </>
+            </Card>
+            <Card order={7} wide="lg">
+              {[8, 9].map((o) => (
+                <Row key={o} order={o} wide={38 + (o % 2) * 14} />
+              ))}
+            </Card>
+          </div>
+          <div className="fms-bone-home-side">
+            <Card order={8}>
+              {[9, 10, 11].map((o) => (
+                <Row key={o} order={o} wide={40 + (o % 3) * 8} />
+              ))}
+            </Card>
+            <Card order={10} wide="lg" grow>
+              {[11, 12].map((o) => (
+                <Row key={o} order={o} wide={46 + (o % 2) * 10} />
+              ))}
+            </Card>
+          </div>
+          {[12, 13, 14].map((o, i) => (
+            <Card key={o} order={o} wide={i === 2 ? "xl" : "lg"}>
+              {[o + 1, o + 2].map((r) => (
+                <Row key={r} order={r} wide={36 + ((r * 7) % 20)} />
+              ))}
+            </Card>
+          ))}
+        </div>
       );
     case "list":
       return (
@@ -104,17 +142,41 @@ function Shape({ shape }: { shape: LoadingShape }) {
           {Array.from({ length: 7 }, (_, i) => (
             <Row key={i} order={1 + i} wide={34 + ((i * 7) % 24)} />
           ))}
+          {/* A computer screen is taller: the rows go on to its foot. */}
+          <div className="fms-bone-lg">
+            {Array.from({ length: 5 }, (_, i) => (
+              <Row key={i} order={8 + i} wide={30 + ((i * 11) % 26)} />
+            ))}
+          </div>
         </div>
       );
     case "form":
+      /* The Add screen: the form, and on a computer the balances and the latest entries beside it. */
       return (
-        <div className="fms-bone-card">
-          {[0, 2, 4, 6].map((o, i) => (
-            <div key={o} className="fms-bone-field">
-              <Bone w={`${16 + (i % 3) * 6}%`} h={9} order={o} />
-              <Bone w="100%" h={44} order={o + 1} box />
-            </div>
-          ))}
+        <div className="fms-bone-split">
+          <div className="fms-bone-card fms-bone-grow">
+            {[0, 2, 4, 6].map((o, i) => (
+              <div key={o} className="fms-bone-field">
+                <Bone w={`${16 + (i % 3) * 6}%`} h={9} order={o} />
+                <Bone w="100%" h={44} order={o + 1} box />
+              </div>
+            ))}
+          </div>
+          <div className="fms-bone-aside fms-bone-lg">
+            <Card order={2}>
+              {[3, 4, 5].map((o) => (
+                <div key={o} className="fms-bone-pair">
+                  <Bone w={`${30 + (o % 3) * 10}%`} h={10} order={o} />
+                  <Bone w={64} h={10} order={o} />
+                </div>
+              ))}
+            </Card>
+            <Card order={5} grow>
+              {[6, 7, 8, 9].map((o) => (
+                <Row key={o} order={o} wide={40 + (o % 3) * 9} />
+              ))}
+            </Card>
+          </div>
         </div>
       );
     case "calendar":
@@ -122,7 +184,7 @@ function Shape({ shape }: { shape: LoadingShape }) {
         <Card>
           <div className="fms-bone-grid">
             {Array.from({ length: 35 }, (_, i) => (
-              <Bone key={i} w="100%" h={32} order={1 + Math.floor(i / 7)} box style={{ borderRadius: "var(--radius-sm)" }} />
+              <Bone key={i} w="100%" h={null} order={1 + Math.floor(i / 7)} box style={{ borderRadius: "var(--radius-sm)" }} />
             ))}
           </div>
         </Card>
@@ -139,19 +201,34 @@ function Shape({ shape }: { shape: LoadingShape }) {
         </div>
       );
     default:
+      /* Budget, Debt, Planner, Settings: the main card, and on a computer the rail beside it. */
       return (
-        <>
-          <Card>
-            {[1, 2, 3].map((o) => (
-              <Row key={o} order={o} wide={42 + (o % 2) * 10} />
-            ))}
-          </Card>
-          <Card order={4}>
-            {[5, 6].map((o) => (
-              <Row key={o} order={o} wide={38 + (o % 2) * 12} />
-            ))}
-          </Card>
-        </>
+        <div className="fms-bone-split">
+          <div className="fms-bone-aside">
+            <Card>
+              {[1, 2, 3].map((o) => (
+                <Row key={o} order={o} wide={42 + (o % 2) * 10} />
+              ))}
+              <div className="fms-bone-lg">
+                {[4, 5, 6].map((o) => (
+                  <Row key={o} order={o} wide={36 + (o % 3) * 8} />
+                ))}
+              </div>
+            </Card>
+          </div>
+          <div className="fms-bone-aside">
+            <Card order={4}>
+              {[5, 6].map((o) => (
+                <Row key={o} order={o} wide={38 + (o % 2) * 12} />
+              ))}
+            </Card>
+            <Card order={7} wide="lg" grow>
+              {[8, 9].map((o) => (
+                <Row key={o} order={o} wide={44 + (o % 2) * 8} />
+              ))}
+            </Card>
+          </div>
+        </div>
       );
   }
 }

@@ -536,6 +536,28 @@
 }
 
 /*
+ * Two cards that belong together, one above the other until the screen is
+ * wide enough to put them side by side: the short list narrower, the table
+ * wider. One alone takes the whole row.
+ */
+.fms-pair {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+@media (min-width: 1280px) {
+  .fms-pair {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+
+  .fms-pair > :only-child {
+    grid-column: 1 / -1;
+  }
+}
+
+/*
  * Label left, figure right, and the figure takes a line of its own when the
  * two cannot share one.
  *
@@ -4917,8 +4939,7 @@
   .fms-charts,
   .fms-main .fms-budgetpage,
   .fms-main .fms-budgettop,
-  .fms-main .fms-budgetrest,
-  .fms-main .fms-budgetgrid {
+  .fms-main .fms-budgetrest {
     gap: var(--space-3);
   }
 
@@ -5481,21 +5502,6 @@ button.fms-recent-row:disabled {
   gap: var(--space-2);
 }
 
-/* Side by side, the two boxes share their bottom edge. */
-.fms-budgetgrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
-  /*
-   * Each card as tall as what is in it. Stretched to the tallest column, the
-   * bills card on a wide screen was half empty (owner, 13 October 2026: "in
-   * pc the ui is ugly").
-   */
-  align-items: start;
-  align-content: start;
-  gap: var(--space-4);
-  min-width: 0;
-}
-
 /* The chart and the forecast share a row only when the forecast's table still has room to be a table. */
 .fms-budgetcharts {
   display: grid;
@@ -5715,44 +5721,84 @@ button.fms-recent-row:disabled {
   scroll-margin-top: var(--space-4);
 }
 
+/*
+ * Below the widest layout the two stacks step aside and the cards are one
+ * column in the order a phone reads them: the month, setting its budget,
+ * what is set aside, where it went, the bills, the year.
+ */
+.fms-budgetmain,
+.fms-budgetside {
+  display: contents;
+}
+
+.fms-budgetcell {
+  display: grid;
+  min-width: 0;
+}
+
+.fms-budgetpicker { order: 0; }
+.fms-budgettop { order: 1; }
+.fms-budgetrail { order: 2; }
+.fms-budgetcell--alloc { order: 3; }
+.fms-budgetcell--cats { order: 4; }
+.fms-budgetcell--bills { order: 5; }
+.fms-budgetrest { order: 6; }
+
+/*
+ * A computer: two stacks, the month on the left and the planner on the
+ * right, and each ends on the same line. Whichever is shorter, its last card
+ * (the bills on the left, where it went on the right) takes the difference,
+ * so no column stops short over empty page (owner, 21 December 2026: "I hate
+ * gaps"). Rows shared across both columns could never do that: the right
+ * column stopped a screen above the left.
+ */
 @media (min-width: 1280px) {
   .fms-budgetpage {
     grid-template-columns: minmax(0, 1fr) minmax(340px, 400px);
-    /*
-     * Where it went beside the planner, and the bills across the whole width
-     * under both. Side by side, the short bills card left an empty column
-     * under it as tall as the list beside it (owner, 13 October 2026: "I hate
-     * these gaps").
-     */
     grid-template-areas:
       "picker picker"
-      "top rail"
-      "alloc rail"
-      "cats rail"
-      "bills bills"
+      "main side"
       "rest rest";
-    /* A planner taller than the month and its detail stretches the detail, not the month. */
-    grid-template-rows: auto auto auto 1fr auto auto;
-  }
-
-  /*
-   * The planner keeps its own height at the top of its column. Stretched to
-   * the column's bottom, the folded "Set the budget" card stood mostly empty
-   * on a computer (owner, 21 December 2026).
-   */
-  .fms-budgetrail {
-    align-self: start;
   }
 
   .fms-budgetpicker { grid-area: picker; }
-  .fms-budgettop { grid-area: top; }
-  .fms-budgetgrid { display: contents; }
-  /* Allocations first: what is set aside, above where it went (docs/17-ALLOCATIONS.md). */
-  .fms-budgetgrid > :nth-child(1) { grid-area: alloc; }
-  .fms-budgetgrid > :nth-child(2) { grid-area: cats; }
-  .fms-budgetgrid > :nth-child(3) { grid-area: bills; }
   .fms-budgetrest { grid-area: rest; }
-  .fms-budgetrail { grid-area: rail; }
+
+  .fms-budgetmain,
+  .fms-budgetside {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    min-width: 0;
+  }
+
+  .fms-budgetmain { grid-area: main; }
+  .fms-budgetside { grid-area: side; }
+
+  .fms-budgetmain > :last-child,
+  .fms-budgetside > :last-child {
+    flex: 1 1 auto;
+  }
+
+  /*
+   * A card stretched to end its column keeps its totals at its foot, so the
+   * extra height sits above the line that closes it, not under it.
+   */
+  .fms-budgetcell > .fms-section {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+
+  .fms-budgetcell > .fms-section > .fms-section-body {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+  }
+
+  .fms-budgetcell .fms-budgetfoot {
+    margin-top: auto;
+  }
 }
 
 .fms-planner {
@@ -9582,6 +9628,8 @@ button.fms-recent-row:disabled {
 .fms-needs-head > div {
   display: grid;
   gap: 2px;
+  /* Label, figure and line from the top, so the three figures share a line when one line under them wraps. */
+  align-content: start;
   min-width: 0;
 }
 

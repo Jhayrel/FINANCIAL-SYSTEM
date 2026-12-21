@@ -1445,6 +1445,112 @@ button.fms-rankrow:hover .fms-ranktrack {
   min-width: 0;
 }
 
+/*
+ * On a computer the outline is the screen's own layout, edge to edge, not a
+ * 760px column at the left of a 1920px screen (owner, 21 December 2026, on a
+ * computer: "even the loading"). Cards marked lg or xl are drawn only from
+ * that width, so a phone keeps its short outline.
+ */
+.fms-loading .fms-bone-lg,
+.fms-loading .fms-bone-xl {
+  display: none;
+}
+
+.fms-bone-home,
+.fms-bone-split {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+.fms-bone-home-main,
+.fms-bone-home-side {
+  display: contents;
+}
+
+.fms-bone-aside {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.fms-bone-grid > .fms-bone {
+  height: 32px;
+}
+
+@media (min-width: 1024px) {
+  .fms-loading {
+    max-width: none;
+    min-height: 100%;
+    grid-template-rows: auto 1fr;
+  }
+
+  .fms-loading:not(:has(.fms-loading-steps)) {
+    grid-template-rows: 1fr;
+  }
+
+  .fms-loading .fms-bone-lg {
+    display: grid;
+  }
+
+  .fms-loading .fms-bone-aside.fms-bone-lg {
+    display: flex;
+  }
+
+  .fms-bone-home {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .fms-bone-home-main > :first-child {
+    grid-column: 1 / -1;
+  }
+
+  .fms-bone-split {
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 400px);
+  }
+
+  /* Each column ends on the same line: its last card takes what is left. */
+  .fms-bone-aside > :last-child,
+  .fms-bone-grow {
+    flex: 1 1 auto;
+    align-content: start;
+  }
+
+  .fms-bone-grid > .fms-bone {
+    height: 56px;
+  }
+}
+
+@media (min-width: 1280px) {
+  .fms-loading .fms-bone-xl {
+    display: grid;
+  }
+
+  .fms-bone-home {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .fms-bone-home-main {
+    grid-column: 1 / 3;
+    display: grid;
+    gap: inherit;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .fms-bone-home-side {
+    display: flex;
+    flex-direction: column;
+    gap: inherit;
+  }
+
+  .fms-bone-home-side > :last-child {
+    flex: 1 1 auto;
+    align-content: start;
+  }
+}
+
 /* Three equal parts, each filled as it lands: never wraps, at any width. */
 .fms-loading-steps {
   display: grid;
@@ -1506,6 +1612,7 @@ button.fms-rankrow:hover .fms-ranktrack {
 
 .fms-bone-card {
   display: grid;
+  align-content: start;
   gap: var(--space-3);
   min-width: 0;
   padding: var(--space-4) var(--space-5) var(--space-5);

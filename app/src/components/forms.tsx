@@ -169,6 +169,9 @@ export function DraftTextInput({
 
 // ── Amount input, §3.2 "Amount input: special" ───────────────────────────
 
+/** What an amount box will not take: anything but digits, separators, a ₱ and a minus sign. */
+const NOT_A_FIGURE = /[^\d.,\s₱\-\u2010-\u2015\u2212]/g;
+
 /**
  * Money field. Accepts "1,234.56" / "1234.56" / "₱1234", parses to integer
  * centavos on blur and reformats to 2dp. Numeric keypad on phone.
@@ -306,15 +309,32 @@ export function AmountInput({
             e.currentTarget.select();
           }}
           onChange={(e) => {
-            setText(e.target.value);
-            const parsed = parseAmount(e.target.value);
-            const fine = threeDecimals(e.target.value);
+            /*
+             * Numbers only. A phone shows its number pad here, but a
+             * computer keyboard typed "ghgfhxfhfg" straight into the box
+             * (owner, 21 December 2026, on a PC: "its should be numbers").
+             * A letter is simply not taken, wherever the caret is, and a
+             * pasted "PHP 1,250.00" keeps its figure. A minus sign is
+             * still taken, so it is named under the box, never dropped.
+             */
+            const box = e.target;
+            const raw = box.value;
+            const typed = raw.replace(NOT_A_FIGURE, "");
+            if (typed !== raw) {
+              const caret = box.selectionStart ?? raw.length;
+              const at = raw.slice(0, caret).replace(NOT_A_FIGURE, "").length;
+              box.value = typed;
+              box.setSelectionRange(at, at);
+            }
+            setText(typed);
+            const parsed = parseAmount(typed);
+            const fine = threeDecimals(typed);
             const wrong = wrongSign(parsed) || fine || overMax(parsed);
             setRefused(wrongSign(parsed));
             setTooFine(fine);
             setTooBig(overMax(parsed));
             // Said once typing stops: "1," on the way to "1,000" is not a mistake yet.
-            setUnreadable(notAFigure(e.target.value));
+            setUnreadable(notAFigure(typed));
             if (focused) onChange(wrong ? null : parsed);
           }}
           onBlur={() => {

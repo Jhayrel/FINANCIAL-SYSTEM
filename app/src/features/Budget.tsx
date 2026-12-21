@@ -593,212 +593,288 @@ export function Budget({
         />
       </div>
 
-      {/* ── The month ────────────────────────────────────────────────────── */}
-      <div className="fms-budgettop" data-bell="month">
-        <Card
-          title={`${name} ${year}`}
-          subtitle={
-            view.phase === "current"
-              ? `${view.daysLeft} ${view.daysLeft === 1 ? "day" : "days"} left in the month`
-              : view.phase === "future"
-                ? "Not started yet"
-                : lock.state === "grace"
-                  ? `Ended. Its budget can change until ${shortDay(lock.editableUntil)}`
-                  : "The month is over and its budget is closed"
-          }
-          action={
-            <span className="fms-marks">
-              {marks.corrected && <StatusPill status="warn">Corrected</StatusPill>}
-              {marks.late && !marks.corrected && <StatusPill status="info">Set late</StatusPill>}
-              <StatusPill status={statusOf(a.combined)}>{statusWord(a.combined, view.phase)}</StatusPill>
-            </span>
-          }
-        >
-          {noPlan ? (
-            <div className="fms-budgetempty">
-              <p className="t-body" style={{ margin: 0, color: "var(--ink-2)" }}>
-                {lock.state === "closed"
-                  ? `No budget was set for ${name} ${year}, and the month is closed.`
-                  : `No budget for ${name} ${year} yet.`}{" "}
-                {a.combined.spent > 0
-                  ? `${formatMoney(a.combined.spent)} went out with nothing to measure it against.`
-                  : lock.state === "closed"
-                    ? ""
-                    : "Set one and this shows what is left, and what that is a day."}
-              </p>
-              {lock.state === "closed" ? (
-                <Button onClick={focusPlanner}>Edit it, with a reason</Button>
-              ) : previous ? (
-                <Button variant="primary" onClick={() => void usePrevious()}>
-                  Use {previousName}'s budget, {formatMoney(previous.spending + previous.billsSubs)}
-                </Button>
-              ) : (
-                <Button variant="primary" onClick={focusPlanner}>
-                  Set the budget
-                </Button>
-              )}
-            </div>
-          ) : (
-            <div className="fms-budgethero">
-              <div className="fms-budgethero-figure">
-                <span className="t-label" style={{ color: "var(--ink-2)" }}>
-                  {a.combined.remaining < 0
-                    ? "Over the budget by"
-                    : view.phase === "past"
-                      ? "Left unspent"
-                      : "Left of the budget"}
-                </span>
-                <Money
-                  value={Math.abs(a.combined.remaining)}
-                  size="xl"
-                  tone={a.combined.remaining < 0 ? "var(--over)" : undefined}
-                />
-                <span className="t-caption" style={{ color: "var(--ink-3)" }}>
-                  {formatMoney(a.combined.spent)} spent of {formatMoney(a.combined.budget)}
-                </span>
-                {/* The headline is the whole plan, bills included; the day's figure is the spending part's (6 October 2026 audit). */}
-                {view.phase !== "past" && view.perDay > 0 && a.spending.remaining > 0 && (
-                  <span className="t-caption fms-budgethero-day">
-                    <strong>{formatMoney(view.perDay)}</strong> a day for spending until the month ends
-                  </span>
+      {/*
+        Two columns on a computer, each a stack that ends on the same line:
+        the month, what is set aside and the bills on the left; setting the
+        budget, your money and where it went on the right. As rows shared
+        across both columns, the right one stopped a screen above the left
+        (owner, 21 December 2026, on a computer: "I hate gaps"). On a phone
+        and a tablet the wrappers step aside and the cards keep their order
+        (styles/layout.css, .fms-budgetmain).
+      */}
+      <div className="fms-budgetmain">
+        {/* ── The month ────────────────────────────────────────────────────── */}
+        <div className="fms-budgettop" data-bell="month">
+          <Card
+            title={`${name} ${year}`}
+            subtitle={
+              view.phase === "current"
+                ? `${view.daysLeft} ${view.daysLeft === 1 ? "day" : "days"} left in the month`
+                : view.phase === "future"
+                  ? "Not started yet"
+                  : lock.state === "grace"
+                    ? `Ended. Its budget can change until ${shortDay(lock.editableUntil)}`
+                    : "The month is over and its budget is closed"
+            }
+            action={
+              <span className="fms-marks">
+                {marks.corrected && <StatusPill status="warn">Corrected</StatusPill>}
+                {marks.late && !marks.corrected && <StatusPill status="info">Set late</StatusPill>}
+                <StatusPill status={statusOf(a.combined)}>{statusWord(a.combined, view.phase)}</StatusPill>
+              </span>
+            }
+          >
+            {noPlan ? (
+              <div className="fms-budgetempty">
+                <p className="t-body" style={{ margin: 0, color: "var(--ink-2)" }}>
+                  {lock.state === "closed"
+                    ? `No budget was set for ${name} ${year}, and the month is closed.`
+                    : `No budget for ${name} ${year} yet.`}{" "}
+                  {a.combined.spent > 0
+                    ? `${formatMoney(a.combined.spent)} went out with nothing to measure it against.`
+                    : lock.state === "closed"
+                      ? ""
+                      : "Set one and this shows what is left, and what that is a day."}
+                </p>
+                {lock.state === "closed" ? (
+                  <Button onClick={focusPlanner}>Edit it, with a reason</Button>
+                ) : previous ? (
+                  <Button variant="primary" onClick={() => void usePrevious()}>
+                    Use {previousName}'s budget, {formatMoney(previous.spending + previous.billsSubs)}
+                  </Button>
+                ) : (
+                  <Button variant="primary" onClick={focusPlanner}>
+                    Set the budget
+                  </Button>
                 )}
               </div>
-              <div className="fms-budgettracks">
-                {TRACKS.map((t) => (
-                  <TrackRow key={t.id} label={t.label} track={a[t.id]} pace={pace} />
-                ))}
+            ) : (
+              <div className="fms-budgethero">
+                <div className="fms-budgethero-figure">
+                  <span className="t-label" style={{ color: "var(--ink-2)" }}>
+                    {a.combined.remaining < 0
+                      ? "Over the budget by"
+                      : view.phase === "past"
+                        ? "Left unspent"
+                        : "Left of the budget"}
+                  </span>
+                  <Money
+                    value={Math.abs(a.combined.remaining)}
+                    size="xl"
+                    tone={a.combined.remaining < 0 ? "var(--over)" : undefined}
+                  />
+                  <span className="t-caption" style={{ color: "var(--ink-3)" }}>
+                    {formatMoney(a.combined.spent)} spent of {formatMoney(a.combined.budget)}
+                  </span>
+                  {/* The headline is the whole plan, bills included; the day's figure is the spending part's (6 October 2026 audit). */}
+                  {view.phase !== "past" && view.perDay > 0 && a.spending.remaining > 0 && (
+                    <span className="t-caption fms-budgethero-day">
+                      <strong>{formatMoney(view.perDay)}</strong> a day for spending until the month ends
+                    </span>
+                  )}
+                </div>
+                <div className="fms-budgettracks">
+                  {TRACKS.map((t) => (
+                    <TrackRow key={t.id} label={t.label} track={a[t.id]} pace={pace} />
+                  ))}
+                </div>
               </div>
-            </div>
-          )}
-
-          {/* The change only; why it was made is in Changes to the budget below (owner, 27 October 2026: "fix ui more cleaner"). */}
-          {lastChange && !noPlan && (
-            <p className="t-micro fms-budgetnote">
-              Last changed {changedAt(lastChange.at)}: {describeRevision({ ...lastChange, reason: undefined }).replace(/^Changed from /, "from ")}
-            </p>
-          )}
-
-          {/* Always there, so the Planner is found from the Budget even in a month with nothing planned yet. */}
-          {planned && (
-            <PlannedInMonth planned={planned} undated={undated} name={name} noPlan={noPlan} spendingLeft={a.spending.remaining} billsLeft={a.billsSubs.remaining} room={incomeView ? incomeView.room : null} asOf={asOf} onOpenPlanner={onOpenPlanner} />
-          )}
-
-          {/*
-            The bell's test, on the spending track, from day 7: "October ends
-            near PHP 43,661.02" came from a repair and the bills read as a
-            daily rate, beside wallets that held PHP 1,991.46, and it showed
-            from the 1st (19 October 2026 audit).
-          */}
-          {(() => {
-            if (view.phase !== "current" || a.spending.budget <= 0 || a.spending.remaining < 0 || view.daysLeft <= 0) return null;
-            const day = Math.round(view.elapsed * daysInMonth(year, month));
-            if (day < PACE_FROM_DAY) return null;
-            const soFar = Math.floor(a.spending.spent / day);
-            if (soFar <= view.perDay) return null;
-            return (
-              <div style={{ marginTop: "var(--space-4)" }}>
-                <Alert status="warn" title="Spending faster than the budget allows">
-                  {formatMoney(soFar)} a day so far. Spend {formatMoney(view.perDay)} a day or less for the {view.daysLeft}{" "}
-                  {view.daysLeft === 1 ? "day" : "days"} left to stay within the spending budget.
-                </Alert>
-              </div>
-            );
-          })()}
-
-          <div className="fms-budgetincome">
-            <Stat label="Came in" hint="Income">
-              <Money value={view.revenue} size="m" tone="var(--flow-revenue-text)" />
-            </Stat>
-            <Stat label="Went out" hint="All the budget counts">
-              <Money value={a.combined.spent} size="m" tone="var(--flow-spending-text)" />
-            </Stat>
-            <Stat
-              label="Kept"
-              hint={view.keptRate === null ? "No income this month" : `${pct(view.keptRate)} of what came in`}
-            >
-              <Money value={view.kept} size="m" signed />
-            </Stat>
-            {view.planShareOfIncome !== null && (
-              <Stat
-                label="Budget against income"
-                hint={
-                  view.planShareOfIncome > 1
-                    ? "The budget is more than what came in"
-                    : "Of income, budgeted"
-                }
-              >
-                <span className="t-num-m" style={{ color: "var(--ink)" }}>
-                  {pct(view.planShareOfIncome)}
-                </span>
-              </Stat>
             )}
-          </div>
 
-          {unusualIncome && usual !== null && (
-            <p className="t-caption fms-budgetnote">
-              {formatMoney(view.revenue)} came in, against a usual month of {formatMoney(usual)}. If
-              some of it was money you already had, add it as a starting balance instead, so it
-              stops counting as income here and on the Dashboard.
-            </p>
-          )}
-        </Card>
-      {/* Safe to spend, in short: the Dashboard's figures, said in full, in the month's own cell. */}
-      {safeView && (
-        <Card title="Safe to spend, in short" subtitle="What the wallets allow, after everything due, and what you can save without going under a usual day.">
-          <SafeSummaryView summary={safeView.summary} />
-          {safeView.safe.budgetLeft !== null && (
-            <p className="t-caption" style={{ color: safeView.safe.limitedBy === "budget" || (safeView.safe.budgetPerDay ?? 0) === 0 ? "var(--ink)" : "var(--ink-3)", margin: 0 }}>
-              {budgetLimitWords(safeView.safe, formatMoney)}
-            </p>
-          )}
-        </Card>
-      )}
+            {/* The change only; why it was made is in Changes to the budget below (owner, 27 October 2026: "fix ui more cleaner"). */}
+            {lastChange && !noPlan && (
+              <p className="t-micro fms-budgetnote">
+                Last changed {changedAt(lastChange.at)}: {describeRevision({ ...lastChange, reason: undefined }).replace(/^Changed from /, "from ")}
+              </p>
+            )}
+
+            {/* Always there, so the Planner is found from the Budget even in a month with nothing planned yet. */}
+            {planned && (
+              <PlannedInMonth planned={planned} undated={undated} name={name} noPlan={noPlan} spendingLeft={a.spending.remaining} billsLeft={a.billsSubs.remaining} room={incomeView ? incomeView.room : null} asOf={asOf} onOpenPlanner={onOpenPlanner} />
+            )}
+
+            {/*
+              The bell's test, on the spending track, from day 7: "October ends
+              near PHP 43,661.02" came from a repair and the bills read as a
+              daily rate, beside wallets that held PHP 1,991.46, and it showed
+              from the 1st (19 October 2026 audit).
+            */}
+            {(() => {
+              if (view.phase !== "current" || a.spending.budget <= 0 || a.spending.remaining < 0 || view.daysLeft <= 0) return null;
+              const day = Math.round(view.elapsed * daysInMonth(year, month));
+              if (day < PACE_FROM_DAY) return null;
+              const soFar = Math.floor(a.spending.spent / day);
+              if (soFar <= view.perDay) return null;
+              return (
+                <div style={{ marginTop: "var(--space-4)" }}>
+                  <Alert status="warn" title="Spending faster than the budget allows">
+                    {formatMoney(soFar)} a day so far. Spend {formatMoney(view.perDay)} a day or less for the {view.daysLeft}{" "}
+                    {view.daysLeft === 1 ? "day" : "days"} left to stay within the spending budget.
+                  </Alert>
+                </div>
+              );
+            })()}
+
+            <div className="fms-budgetincome">
+              <Stat label="Came in" hint="Income">
+                <Money value={view.revenue} size="m" tone="var(--flow-revenue-text)" />
+              </Stat>
+              <Stat label="Went out" hint="All the budget counts">
+                <Money value={a.combined.spent} size="m" tone="var(--flow-spending-text)" />
+              </Stat>
+              <Stat
+                label="Kept"
+                hint={view.keptRate === null ? "No income this month" : `${pct(view.keptRate)} of what came in`}
+              >
+                <Money value={view.kept} size="m" signed />
+              </Stat>
+              {view.planShareOfIncome !== null && (
+                <Stat
+                  label="Budget against income"
+                  hint={
+                    view.planShareOfIncome > 1
+                      ? "The budget is more than what came in"
+                      : "Of income, budgeted"
+                  }
+                >
+                  <span className="t-num-m" style={{ color: "var(--ink)" }}>
+                    {pct(view.planShareOfIncome)}
+                  </span>
+                </Stat>
+              )}
+            </div>
+
+            {unusualIncome && usual !== null && (
+              <p className="t-caption fms-budgetnote">
+                {formatMoney(view.revenue)} came in, against a usual month of {formatMoney(usual)}. If
+                some of it was money you already had, add it as a starting balance instead, so it
+                stops counting as income here and on the Dashboard.
+              </p>
+            )}
+          </Card>
+        {/* Safe to spend, in short: the Dashboard's figures, said in full, in the month's own cell. */}
+        {safeView && (
+          <Card title="Safe to spend, in short" subtitle="What the wallets allow, after everything due, and what you can save without going under a usual day.">
+            <SafeSummaryView summary={safeView.summary} />
+            {safeView.safe.budgetLeft !== null && (
+              <p className="t-caption" style={{ color: safeView.safe.limitedBy === "budget" || (safeView.safe.budgetPerDay ?? 0) === 0 ? "var(--ink)" : "var(--ink-3)", margin: 0 }}>
+                {budgetLimitWords(safeView.safe, formatMoney)}
+              </p>
+            )}
+          </Card>
+        )}
+        </div>
+
+        {/* ── The detail ─────────────────────────────────────────────────── */}
+        {onAllocation && (
+          <div className="fms-budgetcell fms-budgetcell--alloc">
+              <AllocationsCard
+                month={allocations}
+                lines={reference.allocations ?? []}
+                reference={reference}
+                spendingBudget={a.spending.budget}
+                balanceOf={balanceOf ?? (() => 0)}
+                asOf={asOf}
+                onChange={onAllocation}
+                startNew={allocationFocus}
+                onStartedDone={onAllocationFocusDone}
+              />
+          </div>
+        )}
+        <div className="fms-budgetcell fms-budgetcell--bills">
+          <Card
+            title="Bills and subscriptions"
+            subtitle={
+              a.billsSubs.budget > 0
+                ? `${formatMoney(a.billsSubs.spent)} of the ${formatMoney(a.billsSubs.budget)} budgeted`
+                : `${formatMoney(a.billsSubs.spent)} so far, with nothing budgeted`
+            }
+            action={
+              bills.bills.length > 0 ? (
+                <span className="t-micro fms-badge fms-badge--count">
+                  {bills.bills.filter((b) => b.state === "paid").length} of {bills.bills.length} paid
+                </span>
+              ) : undefined
+            }
+          >
+            {bills.bills.length === 0 ? (
+              <EmptyState
+                message={
+                  bills.neverPaid.length > 0
+                    ? "No bill has been paid in the two months before, so there is nothing to expect yet."
+                    : "No bills or subscriptions yet. Add them in Settings, under Categories."
+                }
+              />
+            ) : (
+              <>
+                <ul className="fms-budgetbills">
+                  {bills.bills.map((b) => (
+                    <BillRow
+                      key={b.item}
+                      bill={b}
+                      month={name}
+                      onRecord={onRecordBill ? () => onRecordBill(b) : undefined}
+                    />
+                  ))}
+                </ul>
+                <div className="t-caption fms-budgetfoot">
+                  <span>
+                    Paid <Money value={bills.paid} size="s" />
+                  </span>
+                  {view.phase !== "past" && (
+                    <span>
+                      Still expected <Money value={bills.stillExpected} size="s" tone="var(--ink-2)" />
+                    </span>
+                  )}
+                  <span>
+                    {name} <Money value={bills.total} size="s" />
+                  </span>
+                </div>
+              </>
+            )}
+            {unnamedBills > 0 && (
+              <p className="t-caption fms-budgetnote">
+                Another {formatMoney(unnamedBills)} was filed under Bills or Subscriptions with no item, so
+                it counts toward the track without a name here.
+              </p>
+            )}
+            {bills.neverPaid.length > 0 && (
+              <p className="t-caption fms-budgetnote">
+                Never paid, so not expected: {bills.neverPaid.join(", ")}.
+              </p>
+            )}
+          </Card>
+        </div>
       </div>
 
-      {/* ── Setting the budget: a desk task ──────────────────────────────── */}
-      {/* On a phone too: setting this month's budget is not a desk task. */}
-      {
-        <aside ref={plannerRef} className="fms-budgetrail" aria-label={`Set the budget for ${name}`}>
-          <Planner
-            key={`${year}-${month}-${suggestions.current.spending}-${suggestions.current.billsSubs}`}
-            year={year}
-            month={month}
-            suggestions={suggestions}
-            limitsTotal={limitsTotal}
-            lock={lock}
-            history={history}
-            note={note}
-            onSave={savePlan}
-            onUndo={undo}
-            spent={{ spending: a.spending.spent, billsSubs: a.billsSubs.spent }}
-            most={incomeView ? incomeView.most : null}
-            planned={planned}
-            openAt={plannerOpenAt}
-            earlierAhead={year > asOfYear || (year === asOfYear && month > asOfMonth)}
-          />
-          {incomeView && lock.state !== "closed" && (incomeView.budget > 0 || incomeView.cameIn > 0) && (
-            <IncomeSplitCard key={`${year}-${month}-${incomeView.cameIn}-${incomeView.budget}`} view={incomeView} monthName={name} onSave={saveFromIncome} />
-          )}
-        </aside>
-      }
-
-      {/* ── The detail ───────────────────────────────────────────────────── */}
-        <div className="fms-budgetgrid">
-          {onAllocation ? (
-            <AllocationsCard
-              month={allocations}
-              lines={reference.allocations ?? []}
-              reference={reference}
-              spendingBudget={a.spending.budget}
-              balanceOf={balanceOf ?? (() => 0)}
-              asOf={asOf}
-              onChange={onAllocation}
-              startNew={allocationFocus}
-              onStartedDone={onAllocationFocusDone}
+      <div className="fms-budgetside">
+        {/* ── Setting the budget: a desk task ──────────────────────────────── */}
+        {/* On a phone too: setting this month's budget is not a desk task. */}
+        {
+          <aside ref={plannerRef} className="fms-budgetrail" aria-label={`Set the budget for ${name}`}>
+            <Planner
+              key={`${year}-${month}-${suggestions.current.spending}-${suggestions.current.billsSubs}`}
+              year={year}
+              month={month}
+              suggestions={suggestions}
+              limitsTotal={limitsTotal}
+              lock={lock}
+              history={history}
+              note={note}
+              onSave={savePlan}
+              onUndo={undo}
+              spent={{ spending: a.spending.spent, billsSubs: a.billsSubs.spent }}
+              most={incomeView ? incomeView.most : null}
+              planned={planned}
+              openAt={plannerOpenAt}
+              earlierAhead={year > asOfYear || (year === asOfYear && month > asOfMonth)}
             />
-          ) : (
-            <span hidden />
-          )}
+            {incomeView && lock.state !== "closed" && (incomeView.budget > 0 || incomeView.cameIn > 0) && (
+              <IncomeSplitCard key={`${year}-${month}-${incomeView.cameIn}-${incomeView.budget}`} view={incomeView} monthName={name} onSave={saveFromIncome} />
+            )}
+          </aside>
+        }
+        <div className="fms-budgetcell fms-budgetcell--cats">
           <Card
             title="Where it went"
             subtitle={
@@ -933,70 +1009,8 @@ export function Budget({
               />
             )}
           </Card>
-
-          <Card
-            title="Bills and subscriptions"
-            subtitle={
-              a.billsSubs.budget > 0
-                ? `${formatMoney(a.billsSubs.spent)} of the ${formatMoney(a.billsSubs.budget)} budgeted`
-                : `${formatMoney(a.billsSubs.spent)} so far, with nothing budgeted`
-            }
-            action={
-              bills.bills.length > 0 ? (
-                <span className="t-micro fms-badge fms-badge--count">
-                  {bills.bills.filter((b) => b.state === "paid").length} of {bills.bills.length} paid
-                </span>
-              ) : undefined
-            }
-          >
-            {bills.bills.length === 0 ? (
-              <EmptyState
-                message={
-                  bills.neverPaid.length > 0
-                    ? "No bill has been paid in the two months before, so there is nothing to expect yet."
-                    : "No bills or subscriptions yet. Add them in Settings, under Categories."
-                }
-              />
-            ) : (
-              <>
-                <ul className="fms-budgetbills">
-                  {bills.bills.map((b) => (
-                    <BillRow
-                      key={b.item}
-                      bill={b}
-                      month={name}
-                      onRecord={onRecordBill ? () => onRecordBill(b) : undefined}
-                    />
-                  ))}
-                </ul>
-                <div className="t-caption fms-budgetfoot">
-                  <span>
-                    Paid <Money value={bills.paid} size="s" />
-                  </span>
-                  {view.phase !== "past" && (
-                    <span>
-                      Still expected <Money value={bills.stillExpected} size="s" tone="var(--ink-2)" />
-                    </span>
-                  )}
-                  <span>
-                    {name} <Money value={bills.total} size="s" />
-                  </span>
-                </div>
-              </>
-            )}
-            {unnamedBills > 0 && (
-              <p className="t-caption fms-budgetnote">
-                Another {formatMoney(unnamedBills)} was filed under Bills or Subscriptions with no item, so
-                it counts toward the track without a name here.
-              </p>
-            )}
-            {bills.neverPaid.length > 0 && (
-              <p className="t-caption fms-budgetnote">
-                Never paid, so not expected: {bills.neverPaid.join(", ")}.
-              </p>
-            )}
-          </Card>
         </div>
+      </div>
 
       {/* ── The year ─────────────────────────────────────────────────────── */}
       <div className="fms-budgetrest">

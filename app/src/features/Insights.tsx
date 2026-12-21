@@ -1334,15 +1334,20 @@ export function Insights({
         17 December 2026: "a real insight like how much money I need to cover
         this month ... with allocation, without allocation").
       */}
-      {summary && (
-        <Card title="Safe to spend, in short" subtitle="What the wallets allow, after everything due, and what you can save without going under a usual day.">
-          <SafeSummaryView summary={summary} />
-        </Card>
-      )}
-      {needs && (
-        <Card title={`What ${name} needs`} subtitle="Your wallets, less each part still to pay. Untick a part to see the figure without it.">
-          <MonthNeedsView needs={needs} name={name} />
-        </Card>
+      {/* Side by side on a computer, so the table's figures sit near their labels (owner, 21 December 2026, on a PC: "make it adaptive"). */}
+      {(summary || needs) && (
+        <div className="fms-pair">
+          {summary && (
+            <Card title="Safe to spend, in short" subtitle="What the wallets allow, after everything due, and what you can save without going under a usual day.">
+              <SafeSummaryView summary={summary} />
+            </Card>
+          )}
+          {needs && (
+            <Card title={`What ${name} needs`} subtitle="Your wallets, less each part still to pay. Untick a part to see the figure without it.">
+              <MonthNeedsView needs={needs} name={name} />
+            </Card>
+          )}
+        </div>
       )}
       {/*
         The Planner first, under the calendar, with its own button: below the
