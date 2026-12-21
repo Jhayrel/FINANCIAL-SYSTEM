@@ -34,6 +34,9 @@
  */
 
 import { MonthNeedsView } from "./MonthNeeds";
+import { SafeSummaryView } from "./SafeSummary";
+import { safeSummary } from "../domain/safeSummary";
+import { setAsideFor } from "../domain/setAside";
 import { monthNeeds } from "../domain/monthNeeds";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
@@ -458,6 +461,12 @@ export function Insights({
   );
   const safe = brief.safe;
   const needs = useMemo(() => monthNeeds(brief), [brief]);
+  // Safe to spend in one list, the Dashboard's, with what can be set aside (owner, 18 to 20 December 2026).
+  const summary = useMemo(() => {
+    if (!safe) return null;
+    const aside = setAsideFor({ transactions, asOf, stopped: settings.stopped ?? [], debts, spendingTypes: reference.spendingTypes }, safe);
+    return safeSummary(safe, needs, aside, name, formatMoney);
+  }, [safe, needs, transactions, asOf, settings.stopped, debts, reference.spendingTypes, name]);
   const nowSafe = now.safe;
   const maxDay = Math.max(1, ...days.spent.values());
   const open = brief.bills.bills.filter(isOpenBill);
@@ -1324,6 +1333,11 @@ export function Insights({
         17 December 2026: "a real insight like how much money I need to cover
         this month ... with allocation, without allocation").
       */}
+      {summary && (
+        <Card title="Safe to spend, in short" subtitle="Today, each day after, the total, and what can be set aside without going under a usual day.">
+          <SafeSummaryView summary={summary} />
+        </Card>
+      )}
       {needs && (
         <Card title={`What ${name} needs`} subtitle="Your wallets, less each part still to pay. Untick a part to see the figure without it.">
           <MonthNeedsView needs={needs} name={name} />

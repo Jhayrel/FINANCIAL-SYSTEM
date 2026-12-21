@@ -1566,8 +1566,14 @@ function feeIn(text: string): { fee: number; rest: string } {
  * thought far more often than it joins two entries, and "gas and food" is
  * the ordinary case.
  */
+/*
+ * "In exchange" and "in return" join two halves of one swap: "I send 500
+ * maya + 10 fee to my friend's bank wallet in exchange she gave me 500 in
+ * cash" was read whole as an income of ₱500.00 (owner, 19 December 2026).
+ * Cut in two, the halves meet in `payback.ts` as one withdrawal.
+ */
 const JOINS =
-  /(?:\band also\b|\bthen also\b|\band then\b|\bthen\b|\balso add\b|\balso i\b|\bplus i\b|\bpagkatapos\b|\btapos\b|;|\band\b(?=\s*(?:₱|php\s*)?\d))/i;
+  /(?:\band also\b|\bthen also\b|\band then\b|\bthen\b|,?\s*(?:and\s+)?in\s+(?:exchange|return)\b|\bkapalit\b|\balso add\b|\balso i\b|\bplus i\b|\bpagkatapos\b|\btapos\b|;|\band\b(?=\s*(?:₱|php\s*)?\d))/i;
 
 /**
  * The verb at the front of the first clause, if it is short enough to lend.

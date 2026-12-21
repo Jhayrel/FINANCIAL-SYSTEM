@@ -684,10 +684,17 @@ export function readPlannerAsk(
     const plan = named(open, ["open"]);
     return plan ? { kind: "skip", plan } : closedNamed(t, plans);
   }
-  if (/\b(?:move|extend|push|postpone|resched\w*|delay|change\s+the\s+date|later\s+to)\b/i.test(t)) {
+  /*
+   * "Change the plan tires this month today" and "make the tires plan today"
+   * move it too, when a day is said with no sum (owner, 18 December 2026:
+   * it was answered with an error). A sum said is a new price, read below.
+   */
+  const saysToday = /\b(?:today|tonight|ngayon)\b/i.test(t);
+  const changesDay = /\b(?:change|make|set)\b[^.?!]{0,40}\bplan\b|\bplan\b[^.?!]{0,40}\b(?:change|make|set)\b/i.test(t) && sumIn(t) === null && (saysToday || whenFor(t, asOf) !== null);
+  if (changesDay || /\b(?:move|extend|push|postpone|resched\w*|delay|change\s+the\s+date|later\s+to)\b/i.test(t)) {
     const plan = named(open, ["open"]);
-    // "Move the trip plan to december" is a month; "... to no date yet" takes the date away.
-    const when = NO_DAY.test(t) ? null : whenFor(t, asOf);
+    // "Move the trip plan to december" is a month; "... to no date yet" takes the date away. "Today" is today.
+    const when = NO_DAY.test(t) ? null : saysToday ? { due: asOf, kind: "day" as const } : whenFor(t, asOf);
     if (plan && NO_DAY.test(t)) return { kind: "move", plan, to: NO_DATE, toKind: "none" };
     return plan && when ? { kind: "move", plan, to: when.due, toKind: when.kind } : plan ? null : closedNamed(t, plans);
   }

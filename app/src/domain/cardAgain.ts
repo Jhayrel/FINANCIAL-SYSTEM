@@ -55,12 +55,13 @@ export function disputedFigure(text: string): Centavos | null {
 
 /** "re-add", "add it back", "the one earlier", "kanina": a card from before, not a new entry. */
 const BACK_AGAIN =
-  /\b(?:re-?\s?add|readd|add\s+(?:it|that|them|the\s+\w+(?:\s+one)?)\s+(?:back|again)|bring\s+(?:it\s+|that\s+|the\s+\w+\s+)?back|put\s+(?:it\s+|that\s+|the\s+\w+\s+)?back|give\s+(?:me\s+)?(?:it\s+|that\s+)?back|earlier|kanina|before|discarded|ibalik|balik)\b/i;
+  /\b(?:re-?\s?add|readd|add\s+(?:it|that|them|the\s+\w+(?:\s+one)?)\s+(?:back|again)|bring\s+(?:it\s+|that\s+|the\s+\w+\s+)?back|put\s+(?:it\s+|that\s+|the\s+\w+\s+)?back|give\s+(?:me\s+)?(?:it\s+|that\s+)?back|earlier|kanina|before|discarded|ibalik|balik|re-?do|do\s+(?:it|that|the\s+\w+)\s+again|ulit(?:in)?)\b/i;
 
 /** Words that say how, not which: never what a card is matched on. */
 const HOW = new Set([
   "re", "add", "readd", "the", "that", "this", "one", "ones", "it", "them", "back", "again", "earlier", "kanina", "before", "discarded",
-  "card", "cards", "entry", "please", "pls", "bring", "put", "give", "me", "my", "ibalik", "balik", "from", "was", "were", "just", "now",
+  "card", "cards", "entry", "entries", "please", "pls", "bring", "put", "give", "me", "my", "ibalik", "balik", "from", "was", "were", "just", "now",
+  "redo", "make", "ulit", "ulitin", "for",
 ]);
 const wordsOf = (t: string): string[] => t.toLowerCase().split(/[^a-z]+/).filter((w) => w.length >= 3 && !HOW.has(w));
 
@@ -86,7 +87,8 @@ export function discardedNamed(text: string, cards: readonly DiscardedCard[]): n
     if (figures.length > 0 && (d.amount === null || !figures.includes(d.amount))) return;
     if (words.length > 0) {
       const own = new Set(wordsOf(`${d.item} ${d.description} ${d.category}`));
-      if (figures.length === 0 && !words.some((w) => own.has(w))) return;
+      // "Redo the entry of repair" is the Repairs card (owner, 18 December 2026): a word or its plural.
+      if (figures.length === 0 && !words.some((w) => own.has(w) || own.has(`${w}s`) || (w.endsWith("s") && own.has(w.slice(0, -1))))) return;
     }
     hits.push(i);
   });

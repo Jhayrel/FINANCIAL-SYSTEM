@@ -35,6 +35,7 @@ export type IssueCode =
   | "transfer-same-wallet"
   | "duplicate-record-number"
   | "saved-twice"
+  | "fee-twice"
   | "fee-inside-withdrawal"
   | "below-zero-day";
 
@@ -289,6 +290,36 @@ export function checkIntegrity(
     }
   }
 
+  /*
+   * ── A fee saved again as spending ───────────────────────────────────────
+   * A transfer (or any entry) saved with its fee, then the same fee saved again as its own
+   * spending row ("transfer fee", PHP 10.00 from the same wallet, the same
+   * day): the wallet is charged twice (owner's backup, 21 December 2026, two
+   * pairs). The same figure on the same or the next day, described as a
+   * fee. Each fee row is matched once. Reported, never binned: a second fee
+   * can be real.
+   */
+  const SAYS_FEE = /\b(?:fee|fees|charge|singil)\b/i;
+  const charged = transactions.filter((t) => t.fee > 0 && !t.partOf);
+  const used = new Set<string>();
+  for (const t of transactions) {
+    if (t.type !== "Spending" || t.fee !== 0 || t.amount <= 0 || t.partOf || !SAYS_FEE.test(`${t.item} ${t.description}`)) continue;
+    const near = (o: Transaction): boolean => o.fee === t.amount && !used.has(o.id) && (o.date === t.date || addDays(o.date, 1) === t.date || addDays(t.date, 1) === o.date);
+    const same = charged.find((o) => near(o) && o.fromWallet === t.fromWallet) ?? charged.find((o) => near(o));
+    if (!same) continue;
+    used.add(same.id);
+    const n = (r: Transaction): string => `#${String(r.recordNumber).padStart(4, "0")}`;
+    const where = same.fromWallet === t.fromWallet ? `from ${t.fromWallet} both times` : `once from ${same.fromWallet}, once from ${t.fromWallet || "no account"}`;
+    issues.push({
+      code: "fee-twice",
+      severity: "warning",
+      ids: [same.id, t.id],
+      recordNumbers: [same.recordNumber, t.recordNumber],
+      message: `${n(t)} is a ${formatMoney(t.amount)} fee saved as spending, and ${n(same)} already carries a ${formatMoney(same.fee)} fee, ${where}. If it is the same fee, it is counted twice.`,
+      impact: t.amount,
+    });
+  }
+
   const rank: Record<IssueSeverity, number> = { error: 0, warning: 1, info: 2 };
   /*
    * ── A machine fee saved inside a withdrawal ──────────────────────────────
@@ -417,6 +448,7 @@ const TODO: Record<IssueCode, { readonly todo: string; readonly bin?: boolean }>
   "transfer-same-wallet": { todo: "Edit it and set the other wallet. If no money moved, move it to the bin.", bin: true },
   "debt-same-wallet": { todo: "Edit it and set the other wallet." },
   "duplicate-record-number": { todo: "If one of these is a copy, move it to the bin; if both are real, leave them.", bin: true },
+  "fee-twice": { todo: "If it is the same fee, move the spending row to the bin: the transfer already carries it. If you paid two fees, keep both and mark this checked.", bin: true },
   "saved-twice": { todo: "If it happened once, move the later one to the bin. If both are real, keep them and mark this checked.", bin: true },
 };
 

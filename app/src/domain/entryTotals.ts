@@ -279,6 +279,34 @@ export function withoutTheTotal<T extends { readonly draft: { readonly amount: C
 }
 
 /**
+ * Money that came in whole and was split, read as the whole and its parts:
+ * the card for the whole goes.
+ *
+ * A transfer into a wallet, part of it an allowance and the rest held for
+ * two people, came as four cards: the three parts and the whole as a
+ * Transfer (owner, 18 December 2026: the parts were right, "but it gives me
+ * [the whole] too wich is wrong"). With a
+ * picture there is no typed total for `withoutTheTotal` to go by, so the
+ * cards themselves say it: one that came in or moved, on the same day, for
+ * exactly what the others come to. Spending is never taken for a whole: three
+ * purchases of 100, 200 and 300 are three purchases.
+ */
+export function withoutTheWhole<T extends { readonly draft: { readonly amount: Centavos | null; readonly fee: Centavos; readonly flow: string; readonly date: string } }>(
+  cards: readonly T[],
+): { cards: T[]; dropped: Centavos | null } {
+  if (cards.length < 3) return { cards: [...cards], dropped: null };
+  for (const [at, whole] of cards.entries()) {
+    if (whole.draft.flow !== "Transfer" && whole.draft.flow !== "Revenue") continue;
+    const amount = whole.draft.amount ?? 0;
+    const rest = cards.filter((_, i) => i !== at);
+    if (amount <= 0 || rest.some((c) => c.draft.date !== whole.draft.date || c.draft.flow === "Transfer")) continue;
+    const sum = rest.reduce((t, c) => t + (c.draft.amount ?? 0), 0);
+    if (sum === amount) return { cards: rest, dropped: amount };
+  }
+  return { cards: [...cards], dropped: null };
+}
+
+/**
  * What the owner said about all of them, put on each spending card: "All
  * school category" makes each one School. Only on spending that is filed by
  * kind, and only a kind from their own list.

@@ -53,9 +53,12 @@ import { ON_BEHALF } from "../domain/debtWords";
 import { getMonth, getYear, MONTH_NAMES_SHORT, monthName } from "../domain/dates";
 import { limitLines, limitWords } from "../domain/limitAsk";
 import { formatMoney, type Centavos } from "../domain/money";
-import { BILLS_ONLY_LABEL, carryOver, carryWords, isOpenBill, lastsWords, monthBrief, nextMonthStart, notHeldWords, onDayWords, spreadWords, yesterdayOf } from "../domain/monthPlan";
+import { BILLS_ONLY_LABEL, carryOver, carryWords, isOpenBill, lastsWords, monthBrief, nextMonthStart, notHeldWords, onDayWords, yesterdayOf } from "../domain/monthPlan";
 import { monthNeeds } from "../domain/monthNeeds";
+import { safeSummary } from "../domain/safeSummary";
+import { setAsideFor } from "../domain/setAside";
 import { MonthNeedsView } from "./MonthNeeds";
+import { SafeSummaryView } from "./SafeSummary";
 import { kindAllocationWords } from "../domain/monthAllocation";
 import { plannedForBudget, viewOf } from "../domain/planner";
 import { monthlyTotalsForYear, spendingRanking, totalSpending } from "../domain/totals";
@@ -100,8 +103,11 @@ export function Dashboard({
   onFixFee,
   settlementFor,
   onSettle,
+  stopped,
 }: {
   transactions: readonly Transaction[];
+  /** Bills and subscriptions stopped, for the usual day the set-aside figure keeps (`setAside.ts`). */
+  stopped?: readonly { readonly name: string; readonly since: IsoDate }[] | undefined;
   reference: ReferenceLists;
   budgets: Budgets;
   debts: readonly Debt[];
@@ -210,6 +216,12 @@ export function Dashboard({
   const needs = useMemo(() => monthNeeds(brief), [brief]);
   const carried = safe ? carryOver(safe, yesterday) : null;
   const name = monthName(month);
+  // The chat's set-aside answer, worked out the same way (`setAside.ts`).
+  const aside = useMemo(
+    () => (safe ? setAsideFor({ transactions, asOf, stopped: stopped ?? [], debts, spendingTypes: reference.spendingTypes }, safe) : null),
+    [safe, transactions, asOf, stopped, debts, reference.spendingTypes],
+  );
+  const summary = safe ? safeSummary(safe, needs, aside, name, formatMoney) : null;
   const previous = monthName(month === 1 ? 12 : month - 1);
 
   /** Everything still to pay or collect this month, soonest first. */
@@ -370,7 +382,6 @@ export function Dashboard({
               */}
               {(() => {
                 const bp = safe?.beforePlans && safe.beforePlans.safe > 0 ? safe.beforePlans : null;
-                const notHeld = safe ? notHeldWords(safe, formatMoney) : "";
                 const main = !safe
                   ? ""
                   : safe.overToday > 0
@@ -381,17 +392,8 @@ export function Dashboard({
                         ? bp
                           ? ""
                           : "Nothing is left after what is still to pay."
-                        : `${formatMoney(safe.safe)} split over ${spreadWords(safe)}, including today.`;
-                // The bills-only figure, said once: what it holds and what it does not (owner, 15 December 2026). The shortfall was said three times on one card.
-                const billsOnly =
-                  bp && safe
-                    ? /*
-                       * What it is, then what it leaves out. "₱X holds back
-                       * December's bills only" was not understood (owner,
-                       * 17 December 2026: "I dont get the bills only today").
-                       */
-                      `${BILLS_ONLY_LABEL} leaves ${notHeld} unpaid: ${safe.safe === 0 ? "spending it leaves those for money still to come" : `spending past ${formatMoney(safe.perDay)} a day uses that money`}.`
-                    : "";
+                        : // The total and its days are the summary's "Total until" line below, not said twice.
+                          "";
                 return (
                   <>
                     <div className="fms-month-figs">
@@ -413,9 +415,11 @@ export function Dashboard({
                         </div>
                       )}
                     </div>
-                    <span className="t-caption" style={{ color: safe && safe.overToday > 0 ? "var(--over)" : "var(--ink-3)" }}>
-                      {[main, billsOnly].filter(Boolean).join(" ")}
-                    </span>
+                    {main && (
+                      <span className="t-caption" style={{ color: safe && safe.overToday > 0 ? "var(--over)" : "var(--ink-3)" }}>
+                        {main}
+                      </span>
+                    )}
                   </>
                 );
               })()}
@@ -439,18 +443,36 @@ export function Dashboard({
                 </span>
               )}
               {/* One short line on what carried over; the chat says the rest (26 October 2026: "too messy"). */}
-              {safe && carried && safe.daysLeft > 1 && safe.overToday === 0 && (
-                <span className="t-caption" style={{ color: "var(--ink-3)" }}>
-                  {`Yesterday's unspent ${formatMoney(yesterday?.unspent ?? 0)} is split over these days. You can use up to ${formatMoney(carried.useToday)} of it today.`}
-                </span>
-              )}
+
               {/*
                 How it is worked out: the same steps as Insights' "What the
                 month needs", ticks and all, so both screens say one thing
                 (owner, 17 December 2026: "sync it to the system").
               */}
+              {/*
+                The rest of safe to spend in one list: from tomorrow, the
+                total, the month alone, the wallets, what can be set aside,
+                and a tick when everything due is covered (owner, 18 to 20
+                December 2026). Today is the figure above, so not again.
+              */}
+              {summary && <SafeSummaryView summary={summary} skipToday compact />}
+              {/*
+                The longer sentences, the bills-only figure's and what carried
+                over from yesterday, are inside "How it is worked out" (owner,
+                21 December 2026: "more simple and cleaner").
+              */}
               {needs ? (
                 <Fold summary="How it is worked out">
+                  {safe?.beforePlans && safe.beforePlans.safe > 0 && (
+                    <p className="t-caption fms-month-fig-hint">
+                      {`${BILLS_ONLY_LABEL} leaves ${notHeldWords(safe, formatMoney)} unpaid: ${safe.safe === 0 ? "spending it leaves those for money still to come" : `spending past ${formatMoney(safe.perDay)} a day uses that money`}.`}
+                    </p>
+                  )}
+                  {safe && carried && safe.daysLeft > 1 && safe.overToday === 0 && (
+                    <p className="t-caption fms-month-fig-hint">
+                      {`Yesterday's unspent ${formatMoney(yesterday?.unspent ?? 0)} is split over these days. You can use up to ${formatMoney(carried.useToday)} of it today.`}
+                    </p>
+                  )}
                   <MonthNeedsView needs={needs} name={name} compact />
                 </Fold>
               ) : null}

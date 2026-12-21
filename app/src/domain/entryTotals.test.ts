@@ -12,7 +12,7 @@
 import { describe, expect, it } from "vitest";
 
 import { emptyDraft, type Draft } from "./entry";
-import { namedIn, readTotals, totalWords, withSaidItem, withoutTheTotal, withoutTotals } from "./entryTotals";
+import { namedIn, readTotals, totalWords, withSaidItem, withoutTheTotal, withoutTheWhole, withoutTotals } from "./entryTotals";
 import { formatMoney } from "./money";
 import { readEntry, splitEntries } from "./readEntry";
 import type { ReferenceLists } from "./types";
@@ -149,5 +149,20 @@ describe("cards from the model", () => {
     expect(withSaidItem(income, "School")).toBe(income);
     const same = card(30_000, 0, "School");
     expect(withSaidItem(same, "School")).toBe(same);
+  });
+});
+
+describe("money that came in whole and was split", () => {
+  const card = (flow: string, amount: number, date = "2026-12-01") => ({ draft: { flow, amount, fee: 0, date } });
+  it("drops the card for the whole when the parts come to it exactly", () => {
+    const r = withoutTheWhole([card("Revenue", 300_000), card("Debt", 500_000), card("Debt", 40_000), card("Transfer", 840_000)]);
+    expect(r.dropped).toBe(840_000);
+    expect(r.cards.map((c) => c.draft.amount)).toEqual([300_000, 500_000, 40_000]);
+  });
+  it("never takes spending for a whole, and leaves other days and near sums alone", () => {
+    expect(withoutTheWhole([card("Spending", 10_000), card("Spending", 20_000), card("Spending", 30_000)]).dropped).toBeNull();
+    expect(withoutTheWhole([card("Revenue", 300_000), card("Debt", 500_000), card("Transfer", 800_000, "2026-12-02")]).dropped).toBeNull();
+    expect(withoutTheWhole([card("Revenue", 300_000), card("Debt", 500_000), card("Transfer", 800_100)]).dropped).toBeNull();
+    expect(withoutTheWhole([card("Revenue", 300_000), card("Transfer", 300_000)]).dropped).toBeNull();
   });
 });

@@ -162,7 +162,10 @@ export function asksMonthNeeds(text: string): boolean {
   return (
     /\bhow\s+much\b[^?.!]*\b(?:need|needed|needs)\b[^?.!]*\b(?:this\s+month|the\s+month|to\s+cover|for\s+the\s+month|until|till)\b/i.test(text) ||
     /\bhow\s+much\b[^?.!]*\bcan\s+i\s+spend\b[^?.!]*\b(?:without|w\/o|with|excluding|no)\s+(?:the\s+|my\s+)?(?:allocations?|plans?|planning|subscriptions?|bills?|debts?)\b/i.test(text) ||
-    /\b(?:with|without)\s+(?:the\s+|my\s+)?(?:allocations?|plans?|planning)\b[^?.!]*\b(?:and|or|vs\.?|versus)\s+(?:with|without)\b/i.test(text)
+    /\b(?:with|without)\s+(?:the\s+|my\s+)?(?:allocations?|plans?|planning)\b[^?.!]*\b(?:and|or|vs\.?|versus)\s+(?:with|without)\b/i.test(text) ||
+    // "I need to know all things, what is paid and what needs to cover" drew a chart (owner, 18 December 2026).
+    /\bwhat\b[^?.!]{0,30}\b(?:is|are|was|were|got|been|already)\s+paid\b[^?.!]*\b(?:needs?|left|still|cover)\b/i.test(text) ||
+    /\bwhat\s+(?:i\s+)?(?:still\s+)?(?:needs?|have)\s+to\s+(?:be\s+)?(?:cover(?:ed)?|paid|pay)\b/i.test(text)
   );
 }
 

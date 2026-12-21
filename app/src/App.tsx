@@ -3109,6 +3109,7 @@ export default function App() {
             <Dashboard
               settlementFor={settlementFor}
               onSettle={settleAsked}
+              stopped={settings.stopped}
               transactions={reportRows}
               reference={reference}
               budgets={budgets}

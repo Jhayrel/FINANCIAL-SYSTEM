@@ -52,6 +52,12 @@ describe("a discarded card wanted back", () => {
     expect(discardedNamed("The 650 earlier", cards)).toBe(2);
     expect(discardedNamed("re-add 5650", cards)).toBe(1);
   });
+  it("redo, with a card added since (owner, 18 December 2026)", () => {
+    const fixes = [{ draft: draft(150_000, "Repairs", "Bike repair") }, { draft: draft(4_000, "Food", "Lunch") }];
+    expect(discardedNamed("Redo the entry of repair", fixes)).toBe(0);
+    expect(discardedNamed("redo the repairs", fixes)).toBe(0);
+    expect(discardedNamed("do the lunch again", fixes)).toBe(1);
+  });
   it("never without words that point back, nor when two different cards answer", () => {
     expect(discardedNamed("the food", cards)).toBeNull();
     expect(discardedNamed("food 650", cards)).toBeNull();

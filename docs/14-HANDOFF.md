@@ -4821,6 +4821,40 @@ Planner, and every field and button tried.
   drew July alone; "by year" after a chart inside one year kept that
   window. Both fixed, and one year by year is said in words.
 
+- **21 December, the owner's backup replayed: chat, a fee saved twice, and
+  safe to spend in one list.** Every "//" note in the backup was a fix to
+  make. Figures below are invented; the owner's stay in their backup.
+  - *A question is a question.* "Thats a question" beside an open card
+    puts the card aside and answers the message before it. A what-if
+    (`chatMeant.ts`: example, scenario, suppose, "if my wallets had ...")
+    is never an entry or a plan card. A price with running costs ("a 2
+    million car, gas 4k a week, upkeep 40k or 80k every 3 or 6 months") is
+    worked out on device with each figure's own period (`scenarioCost.ts`),
+    and money imagined in the wallets is carried from the message before.
+  - *Set aside without breaking safe to spend* (`setAside.ts`): a usual
+    day from the usual month, less what allocations already hold, kept for
+    every day ahead; the rest, in whole ₱10s, can be set aside. The chat,
+    the Dashboard and Insights use the same figure.
+  - *Entries.* A send to a friend who gives cash back ("in exchange she gave
+    me 500 in cash") is one withdrawal with its fee. A fee said for a
+    transfer already saved points at that transfer to edit. A whole that is
+    the sum of the other cards the same day is dropped from a receipt
+    (`withoutTheWhole`). "Redo the entry of repair" brings back the
+    discarded card even with another card added since. "Change the plan
+    tires this month today" moves the plan to today, which was an error.
+    A status question ("what is paid and what needs to cover") is the
+    month's needs, never a chart.
+  - *Integrity, `fee-twice`.* A spending row said to be a fee, the same
+    figure as a fee already inside an entry on the same or the next day, is
+    reported (never binned). The owner's backup has exactly two.
+  - *Safe to spend in one list* (`safeSummary.ts`, `SafeSummary.tsx`):
+    from tomorrow, total until the day it lasts to, the month alone, the
+    wallets, what can be set aside, and a tick when everything due is
+    covered. The Dashboard shows label and figure only; Insights says what
+    each one is. Owner, the same day: "more simple and cleaner ... good ui
+    for phone and pc". The Bills only and carry-over sentences moved inside
+    "How it is worked out", and the total is no longer said twice.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner
