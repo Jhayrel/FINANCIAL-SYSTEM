@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import { correctionsFrom, taughtFor } from "./aiLog";
 import { emptyDraft, type Draft } from "./entry";
 import { REFERENCE } from "./eval/corpus";
-import { lessonKey, lessonsFrom } from "./learning";
+import { describedAs, lessonKey, lessonsFrom } from "./learning";
 
 const card = (over: Partial<Draft>): Draft => ({ ...emptyDraft("2026-09-10"), flow: "Spending", category: "Spending", amount: 28500, ...over });
 const items = [...REFERENCE.spendingTypes.map((s) => s.name), ...REFERENCE.bills, ...REFERENCE.subscriptions, ...REFERENCE.revenueCategories];
@@ -51,5 +51,18 @@ describe("lessonKey drops a whole account name (14 December 2026 chat run)", () 
   it("leaves no one-letter part of a wallet behind", () => {
     expect(lessonKey("received 2000 salary wallet b", ref)).toBe("salary");
     expect(lessonKey("transfer 500 from wallet b to cash fee 15", ref)).not.toMatch(/\bb\b/);
+  });
+});
+
+describe("a card's description leaves out the words of the telling (21 December 2026 chat run)", () => {
+  it("keeps the thing and drops how it was told", () => {
+    expect(describedAs("forgot to tell you snacks 40 cash", REFERENCE)).toBe("snacks");
+    expect(describedAs("spnt foood 50", REFERENCE)).toBe("foood");
+    expect(describedAs("put 200 in savings", REFERENCE)).toBe("");
+    expect(describedAs("pls add 30 load", REFERENCE)).toBe("load");
+  });
+
+  it("leaves the lesson key alone, so what was learned still matches", () => {
+    expect(lessonKey("forgot to tell you snacks 40 cash", REFERENCE)).toBe("forgot tell you snacks");
   });
 });

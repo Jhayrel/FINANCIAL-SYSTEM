@@ -315,7 +315,7 @@ import { afterFigureChange } from "../domain/cardEdit";
 import { currentNotes } from "../domain/cardNotes";
 import { accountIn, interestFromBalance } from "../domain/interestAsk";
 import { saysWhen } from "../domain/when";
-import { lessonKey, lessonsFrom } from "../domain/learning";
+import { describedAs, lessonsFrom } from "../domain/learning";
 import { AmountInput, Field as FormField } from "../components/forms";
 import type { Provenance } from "../domain/activity";
 import { imageLimits, type AppSettings } from "../domain/settings";
@@ -3506,7 +3506,7 @@ export function AskPanel({
     const rangeSaid = daysIn(said, asOf)?.said ?? "";
     const named = proposal.draft.description.trim()
       ? ""
-      : lessonKey((rangeSaid ? said.replace(rangeSaid, " ") : said).replace(/\b(?:in\s+)?(?:a\s+)?span\s+of\b|\b(?:the\s+)?(?:last|past)\s+days?\b/gi, " "), reference);
+      : describedAs((rangeSaid ? said.replace(rangeSaid, " ") : said).replace(/\b(?:in\s+)?(?:a\s+)?span\s+of\b|\b(?:the\s+)?(?:last|past)\s+days?\b/gi, " "), reference);
     const start: Draft = {
       ...proposal.draft,
       ...(named ? { description: named } : {}),
@@ -4147,7 +4147,7 @@ export function AskPanel({
       if (kept.note) because.push(kept.note);
     }
     // The words that named it, as the description, when nothing else wrote one.
-    const named = pending.said ? lessonKey(pending.said, reference) : "";
+    const named = pending.said ? describedAs(pending.said, reference) : "";
     if (!complete.description.trim() && named) complete = { ...complete, description: named };
 
     const cardId = newCardId();

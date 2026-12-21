@@ -367,3 +367,29 @@ describe("the shop's wallet before the item's (25 October 2026 backup)", () => {
     expect(inferFromHistory(spend({ item: "Food", amount: 10000, description: "7-Eleven ice cream" }), history, reference, "").draft.fromWallet).toBe("Cash");
   });
 });
+
+describe("Unknown, the owner's bucket for cash not written down", () => {
+  const withUnknown: ReferenceLists = { ...base, spendingTypes: [...base.spendingTypes, { name: "Unknown", remark: "" }, { name: "Car care", remark: "" }] };
+  const rows = [
+    row({ item: "Unknown", description: "small cash expense for washing" }),
+    row({ item: "Car care", description: "washing the car" }),
+    row({ item: "Food", description: "spent on lunch" }),
+  ];
+
+  it("is never learned from its rows' words", () => {
+    const out = inferFromHistory(spend({ item: "" }), rows, withUnknown, "spent 30 washing my car cash");
+    expect(out.draft.item).toBe("Car care");
+  });
+
+  it("is where money goes when the owner says they do not know what it was on", () => {
+    for (const said of ["spent 50 cash, I dont remember on what", "cash spent not written down 80", "nagastos 20 hindi ko alam saan"]) {
+      const out = inferFromHistory(spend({ item: "" }), rows, withUnknown, said);
+      expect(out.draft.item, said).toBe("Unknown");
+      expect(out.because.join(" "), said).toContain("you said you do not know what it was on");
+    }
+  });
+
+  it("is not chosen when there is no Unknown on the list", () => {
+    expect(inferFromHistory(spend({ item: "" }), rows, base, "spent 50 cash, I dont remember on what").draft.item).not.toBe("Unknown");
+  });
+});

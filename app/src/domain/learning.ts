@@ -79,6 +79,30 @@ export function lessonKey(said: string, reference: ReferenceLists): string {
   return words.length > 0 && words.length <= 6 ? words.join(" ") : "";
 }
 
+/*
+ * Words of the telling, not of the thing: "forgot to tell you snacks 40"
+ * wrote "forgot tell you snacks" on the card, "put 200 in savings" wrote
+ * "put", and "spnt foood 50" kept the misspelt verb (21 December 2026 chat
+ * run). Kept out of the description only. The lesson key stays as it was,
+ * so nothing already learned stops matching.
+ */
+const TELLING = new Set([
+  "forgot", "forget", "forgotten", "tell", "told", "telling", "you", "your", "remind", "reminder", "log",
+  "add", "put", "please", "pls", "plz", "spnt", "spen", "spnd", "spendt", "spended", "apid", "piad",
+  "bougth", "boght", "nakalimutan", "sabihin", "ilagay",
+]);
+
+/**
+ * The words that named it, as a card's description: the lesson key without
+ * the words of the telling. Empty when nothing is left.
+ */
+export function describedAs(said: string, reference: ReferenceLists): string {
+  return lessonKey(said, reference)
+    .split(" ")
+    .filter((w) => w !== "" && !TELLING.has(w))
+    .join(" ");
+}
+
 /** The owner's own names for a field, which a key must not be. */
 function namesFor(reference: ReferenceLists): Set<string> {
   return new Set(

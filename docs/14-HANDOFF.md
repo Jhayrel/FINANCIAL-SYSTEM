@@ -4900,8 +4900,24 @@ Planner, and every field and button tried.
       how long safe to spend lasts, not "until the month ends".
     - Checked on the owner's 21 December backup: the per-wallet answer's
       money left equals safe to spend's free total to the centavo.
-  - *Still open.* Without the model, "I load 50 ... and 1 pesos fee" asks
-    what it was for.
+  - *Open items closed, the same day* ("Continue all open and fix all"):
+    - Load with a fee, without the model: on the owner's real history it
+      already reads as Online Buy with the fee apart. It asks "What was it
+      for?" only where there is no history of load, as in the invented
+      fixture. Nothing to change.
+    - `domain/infer.ts`: the item is never learned from rows filed as
+      Unknown, Others or Misc. Those are the owner's bucket for cash not
+      written down, so their words say nothing about the item ("washing"
+      had been read as Unknown).
+    - `domain/infer.ts`: "don't remember what", "not written down", "forgot
+      what", "no idea", "hindi ko alam" and the like file a spending row as
+      the owner's own Unknown, when that item is on the list.
+    - `domain/learning.ts` `describedAs`: a card's description leaves out
+      the words of the telling ("forgot to tell you", "put", "pls add",
+      misspelt verbs such as "spnt"). The lesson key is unchanged, so
+      nothing already learned stops matching.
+  - *Still open.* Misspelt nouns stay as typed ("foood"); the reader does
+    not guess spellings.
 
 ## 6. What the owner has to do
 

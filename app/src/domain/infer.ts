@@ -347,7 +347,12 @@ export function inferFromHistory(
     const current = new Set(
       (flow === "Revenue" ? reference.revenueCategories : [...reference.spendingTypes.map((s) => s.name), ...reference.bills, ...reference.subscriptions]).map((n) => n.trim().toLowerCase()),
     );
-    const sameFlow = transactions.filter((t) => t.type === flow && (current.size === 0 || current.has(t.item.trim().toLowerCase())));
+    /*
+     * A row filed as "Unknown" says nobody knew what it was, so it teaches
+     * nothing: "washing my motorcycle" was booked as Unknown because one
+     * earlier washing row was (21 December 2026, the owner's backup).
+     */
+    const sameFlow = transactions.filter((t) => t.type === flow && !/^(?:unknown|others?|misc(?:ellaneous)?)$/i.test(t.item.trim()) && (current.size === 0 || current.has(t.item.trim().toLowerCase())));
     /*
      * An open plan the sentence names, with its kind picked: "bought blazer
      * 1500 gcash" with "Buy blazer" planned as Online Buy asked "What was it
@@ -371,11 +376,28 @@ export function inferFromHistory(
                 .some((w) => said.includes(` ${w} `) || said.includes(` ${w}s `)),
           )
         : undefined;
-    const match = planned ? null : itemFromHistory(hint, sameFlow, [
+    /*
+     * "spent 50 cash, I don't remember on what": the owner's Unknown is
+     * exactly that, cash spent and not written down (511 rows say so). It
+     * went to Random necessities by the word "spent" (21 December 2026).
+     */
+    const forgotWhat =
+      flow === "Spending" &&
+      current.has("unknown") &&
+      /\b(?:don'?t|dont|do\s+not|can'?t|cant|cannot)\s+(?:remember|recall|know)\b|\bnot\s+written(?:\s+down)?\b|\bforgot\s+(?:what|on\s+what|where)\b|\bno\s+idea\b|\bhindi\s+ko\s+(?:alam|maalala)\b|\bdi\s+ko\s+(?:alam|maalala)\b/i.test(hint);
+    if (forgotWhat && !planned) {
+      const name = reference.spendingTypes.find((t) => t.name.trim().toLowerCase() === "unknown")?.name ?? "Unknown";
+      next = { ...next, item: name };
+      unsure.push("item");
+      because.push(`Booked as ${name}: you said you do not know what it was on.`);
+    }
+    const match = planned || forgotWhat ? null : itemFromHistory(hint, sameFlow, [
       ...reference.wallets,
       ...reference.savings,
     ]);
-    if (planned) {
+    if (forgotWhat) {
+      // Filed above.
+    } else if (planned) {
       next = { ...next, item: planned.item };
       unsure.push("item");
       because.push(`Booked as ${planned.item}, the kind of your "${planned.title}" plan.`);
