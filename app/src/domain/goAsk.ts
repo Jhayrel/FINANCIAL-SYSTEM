@@ -152,7 +152,8 @@ export function settingsPlaceFor(text: string): GoPlace {
 export function asksToRenameName(text: string, kinds: readonly string[], accounts: readonly string[]): { readonly from: string; readonly to: string; readonly what: "kind" | "account" } | null {
   const m = /^\s*(?:please\s+|can\s+you\s+)?(?:rename|change\s+the\s+name\s+of)\s+(?:the\s+|my\s+)?(?:kind|category|item|account|wallet)?\s*["'\u201c]?(.+?)["'\u201d]?\s+(?:to|as|into)\s+["'\u201c]?(.+?)["'\u201d]?\s*[.!]?\s*$/i.exec(text);
   if (!m?.[1] || !m[2]) return null;
-  const said = m[1].trim().toLowerCase();
+  // "Rename the Food category to Meals": the noun after the name says what it is, not part of it (21 December 2026 sweep, "How much was it?").
+  const said = m[1].trim().replace(/\s+(?:kind|category|item|account|wallet|spending\s+type)$/i, "").toLowerCase();
   const kind = kinds.find((k) => k.trim().toLowerCase() === said);
   if (kind) return { from: kind, to: m[2].trim(), what: "kind" };
   const account = accounts.find((a) => a.trim().toLowerCase() === said);

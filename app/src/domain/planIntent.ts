@@ -161,7 +161,7 @@ const WANTS = /\b(?:want|treat|jacket|hoodie|sneakers|perfume|makeup|gadget|trip
 export { dayFor, whenFor } from "./plannerAsk";
 
 /** What it is for, from the words after the verb: "a trip to Baguio", "my motor registration". */
-function thingIn(text: string): string {
+function thingIn(text: string, accounts: readonly string[] = []): string {
   // The thing is in the first clause: "my tuition next month but the date is unknown" is the tuition.
   // ", ok lang ba?", ", good idea?" are asked of it, not part of it ("Laptop ok ba", 27 October 2026 sweep).
   const pieces = text.split(/[?!;]|\.\s|,\s*(?:but|though|and\s+the|because|ok(?:ay)?|good\s+idea|worth|kaya|pwede|tama|right|ano|thoughts?)\b|\b(?:but|though|although|because|pero|kasi|how\s+much|what|can\s+you|can\s+i|could\s+you|could\s+i|is\s+it|will\s+it|should\s+i|do\s+i|and\s+(?:how|what|can|is)|ok(?:ay)?\s+lang\s+ba|good\s+idea|worth\s+it)\b/i);
@@ -190,6 +190,11 @@ function thingIn(text: string): string {
   // "iphone 18 pro max": the model number is the name, kept through the cleaning below and put back (`modelNumbers.ts`).
   const models = protectModels(thing);
   thing = models.text;
+  // The owner's own account named as where it comes from is not part of its name: "rent 3000 from wallet b" is Rent, not "Rent b" (21 December 2026 sweep).
+  for (const name of [...accounts].sort((a, b) => b.length - a.length)) {
+    const escaped = name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+    if (escaped) thing = thing.replace(new RegExp(String.raw`\b(?:from|using|with|via|in|sa|thru|through)\s+(?:my\s+|the\s+)?${escaped}\b`, "gi"), " ");
+  }
   const months = String.raw`(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)`;
   thing = withoutYears(thing)
     .replace(/^\s*(?:to\s+)?(?:buy(?:ing)?|get(?:ting)?|pay(?:ing)?(?:\s+for)?|go\s+(?:to|on)|hav(?:e|ing))\s+/i, "")
@@ -412,7 +417,7 @@ export function readPlanIntent(text: string, ctx: PlanContext): PlanIntent | nul
   // "Should I buy a ps5?" with no later day is about today's money; with one, it is a plan asked about.
   if (should && (whenFor(t, ctx.asOf)?.due ?? "") <= ctx.asOf && aheadMonthIn(t, ctx.asOf) === null) return null;
 
-  const thing = thingIn(t);
+  const thing = thingIn(t, [...ctx.reference.wallets, ...ctx.reference.savings]);
   const kind = kindOf(thing || t, ctx);
   // A bill or subscription is set aside every month already: said back as one, never a plan or an entry.
   if (kind && isRecurringKind(kind, ctx.reference)) {

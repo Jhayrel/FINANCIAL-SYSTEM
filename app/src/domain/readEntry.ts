@@ -44,7 +44,7 @@ import { formatMoney, MAX_MONEY, withoutDays } from "./money";
 import { withoutModelNumbers } from "./modelNumbers";
 import { dayFromWords, withoutDayWords } from "./dayWords";
 import { carriesIdentifier, withoutIdentifiers } from "./identifiers";
-import { isAdvice, saysItHappened, talksRate } from "./intent";
+import { isAdvice, saysItHappened, spentBySomeoneElse, talksRate } from "./intent";
 import type { IsoDate, ReferenceLists, Transaction, TransactionStatus } from "./types";
 
 export interface ReadEntry {
@@ -1425,7 +1425,20 @@ export function readEntry(
    * a named destination is still your money and only the fee is spending; a
    * blank one means it left your accounts and the whole amount is.
    */
-  const { draft: inferred, because: fromHistory } = inferFromHistory(base, transactions, reference, text);
+  const { draft: guessed, because: guessedWhy } = inferFromHistory(base, transactions, reference, text);
+  /*
+   * "Spent 50 on food from paypal": an account the owner does not have. It
+   * was booked from Cash, where most food came from, with "paypal" left in
+   * the description and nothing said (21 December 2026 sweep). The account
+   * is left to pick, and the card says why. Only a word that reads as an
+   * account (a known kind of one, or "my ...", "... wallet"), so "lunch from
+   * the canteen" is still a shop.
+   */
+  const strayAccount = flow !== "Revenue" && !source ? unknownAccount(text, [...accounts, ...(reference.credits ?? []), ...people.map((p) => p.name)]) : "";
+  const inferred = strayAccount ? { ...guessed, fromWallet: "" } : guessed;
+  const fromHistory = strayAccount
+    ? [...guessedWhy.filter((line) => !/^Paid from /.test(line)), `"${strayAccount}" is not one of your accounts, so where it was paid from is left to pick. If it is new, add it in Settings, Accounts first.`]
+    : guessedWhy;
 
   /*
    * A bill or subscription by name is filed on its own list: "paid spotify
@@ -1472,7 +1485,7 @@ export function readEntry(
    * i spent this like always in a bad way" became Self Care at its usual
    * amount (10 November 2026), the figure taken from habit.
    */
-  const worthOffering = !isAdvice(text) && !talksRate(text) && (amount !== null || (Boolean(draft.item.trim()) && (itemSaid || saysItHappened(text) || trouble !== "")) || namedTransfer);
+  const worthOffering = !isAdvice(text) && !talksRate(text) && !spentBySomeoneElse(text) && (amount !== null || (Boolean(draft.item.trim()) && (itemSaid || saysItHappened(text) || trouble !== "")) || namedTransfer);
   const spread = span && draft.flow === "Spending" && span.to > span.from;
 
   return {
@@ -1488,6 +1501,25 @@ export function readEntry(
       item: kindNamed(text, draft.flow, reference),
     },
   };
+}
+
+/** Kinds of account people pay with, by name, for `unknownAccount`. */
+const ACCOUNT_WORDS = /^(?:paypal|gcash|g-cash|maya|paymaya|gotyme|seabank|grabpay|shopeepay|coins|bpi|bdo|unionbank|landbank|metrobank|rcbc|pnb|chinabank|security\s*bank|eastwest|wise|payoneer|revolut|venmo|cashapp|zelle)$/i;
+
+/**
+ * An account named as where money came from that is none of the owner's:
+ * "from paypal", "using my bdo", "via gotyme wallet". Empty when every
+ * account named is theirs, or the word reads as a shop or a place.
+ */
+export function unknownAccount(text: string, known: readonly string[]): string {
+  const flat = ` ${text.toLowerCase().replace(/[^a-z0-9-]+/g, " ")} `;
+  if (known.some((name) => name.trim() && flat.includes(` ${name.toLowerCase().replace(/[^a-z0-9-]+/g, " ").trim()} `))) return "";
+  const m = /\b(?:from|using|via|thru|through|with)\s+(my\s+)?([a-z][a-z0-9-]{1,19})(\s+(?:wallet|account|acct|card|app|bank))?\b/i.exec(text);
+  const word = m?.[2] ?? "";
+  if (!word || /^(?:the|a|an|my|our|it|that|this|them|him|her|me|cash|wallet|account|card|bank|friends?|work|home|school)$/i.test(word)) return "";
+  // "with my mom" is company, not an account: "with" counts only for a known kind of account or "... wallet".
+  const byMine = Boolean(m?.[1]) && !/^with$/i.test(/^\S+/.exec(m?.[0] ?? "")?.[0] ?? "");
+  return ACCOUNT_WORDS.test(word) || byMine || m?.[3] ? word : "";
 }
 
 /**

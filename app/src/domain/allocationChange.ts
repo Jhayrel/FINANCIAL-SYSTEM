@@ -431,9 +431,21 @@ function lineRows(l: AllocationLine, ym: string): AllocationCardRow[] {
  * question back when something is missing; or null when the message is not
  * one (a question, a what-if, or nothing about allocations).
  */
+/**
+ * "Set aside 300 for gym this month": an allocation said in the app's own
+ * words for one, without the word. It was answered as a savings goal, how
+ * long 300 takes to save (21 December 2026 sweep). Only when what it is for
+ * is one of the owner's kinds of spending: "set aside 5000 for christmas" is
+ * still a goal, for the savings answers.
+ */
+const SET_ASIDE = /^\s*(?:please\s+|pls\s+)?(?:set\s+aside|reserve|earmark)\s+(?:₱|php\s*)?\d[\d,]*(?:\.\d{1,2})?\s*k?\b/i;
+
 export function readAllocationChange(text: string, ctx: ChangeContext): AllocationRead | null {
-  const t = text.trim();
-  if (!t || /^\s*\/\//.test(t)) return null;
+  const said = text.trim();
+  if (!said || /^\s*\/\//.test(said)) return null;
+  const t = SET_ASIDE.test(said) && !QUESTION.test(said) && kindSaid(said.replace(/^\s*(?:please\s+|pls\s+)?(?:set\s+aside|reserve|earmark)\b/i, "allocate"), ctx) !== null
+    ? said.replace(/^\s*(?:please\s+|pls\s+)?(?:set\s+aside|reserve|earmark)\b/i, "allocate")
+    : said;
   const now = monthOfDay(ctx.asOf);
   const live = (ym: string): AllocationLine[] => linesIn(ctx.lines, ym);
   const saysIt = SAYS.test(t);

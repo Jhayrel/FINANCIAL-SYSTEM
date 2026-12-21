@@ -538,7 +538,10 @@ export function readPlannerAsk(
 
   // Adding: "plan tuition 9000 on nov 15", "add a new phone 25k by march 2027 to my planner".
   const adds =
+    // "Plan to buy shoes 1500 on aug 30" is the same order (21 December 2026 sweep, "What was it for?"); "plan to save" is a saving.
     /^\s*(?:please\s+|pls\s+)?(?:plan|schedule)\s+(?!to\b)/i.test(t) ||
+    // A debt is paid on a plan of its own, made where the credit line is read (planDebt.test.ts).
+    (/^\s*(?:please\s+|pls\s+)?plan\s+to\s+(?:buy|pay(?:\s+for)?|get|purchase|book|order|renew)\s+\S/i.test(t) && !/\b(?:credit|loan|debt|utang|paylater|later)\b/i.test(t)) ||
     // "add christmas party contribution 300 dec 18 as a plan": the whole thing, not just "Christmas".
     /^\s*(?:please\s+|pls\s+)?(?:add|put|save)\s+(?!it\b|that\b|this\b|them\b).+\b(?:as\s+a\s+plan|to\s+(?:my|the)\s+plans)\b/i.test(t) ||
     /\b(?:to|in|into|on)\s+(?:my|the)\s+planner\b|\badd\s+(?:a\s+)?(?:new\s+)?plan\b|\bnew\s+plan\b|^\s*remind\s+me\s+to\s+pay\b/i.test(t);
@@ -553,7 +556,9 @@ export function readPlannerAsk(
     // "plan iphone 18 pro max 80000": the model number stays in the name (`modelNumbers.ts`).
     const models = protectModels(t);
     const title = models.restore(models.text
-      .replace(/^\s*(?:please\s+|pls\s+)?(?:plan|schedule|add|put|remind\s+me\s+to\s+pay)\s+/i, "")
+      .replace(/^\s*(?:please\s+|pls\s+)?(?:plan\s+to\s+(?:buy|pay(?:\s+for)?|get|purchase|book|order|renew)|plan|schedule|add|put|remind\s+me\s+to\s+pay)\s+/i, "")
+      // The account it comes from, whole: "from wallet b" left "b" in the name.
+      .replace(wallet ? new RegExp(String.raw`\b(?:from|using|with|via)\s+${wallet.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+")}\b`, "gi") : /$^/, " ")
       .replace(/\b(?:to|in|into|on)\s+(?:my|the)\s+planner\b/gi, " ")
       .replace(/\b(?:a\s+)?(?:new\s+)?plan\s+(?:for\s+)?/gi, " ")
       .replace(/(?:₱|php\s*)?\d[\d,]*(?:\.\d{1,2})?\s*k?\b/gi, " ")
@@ -726,7 +731,13 @@ export function readPlannerAsk(
       return { kind: "pay", plan, amount: sumIn(t), wallet };
     }
   }
-  if (/\b(?:paid|pay|settle|mark\b[^.?!]{0,30}\bpaid)\b/i.test(t)) {
+  // "Is the groceries plan done?" asks where it stands; it is never a card to pay it.
+  if (/\b(?:done|paid|pay|complete|completed|finished)\b/i.test(t) && (/\?\s*$/.test(t) || /^\s*(?:is|was|has|have|did)\b/i.test(t))) {
+    const plan = named(plans, ["open", "done", "skipped", "removed"]);
+    if (plan) return { kind: "status", plan };
+  }
+  // "Mark the groceries plan done", "the groceries plan is done": paid, said as finished (21 December 2026 sweep, sent to the model).
+  if (/\b(?:paid|pay|settle|mark\b[^.?!]{0,30}\b(?:paid|done|complete|completed|finished)|plan\s+(?:is\s+)?(?:done|complete|completed|finished))\b/i.test(t)) {
     const plan = named(open, ["open"]);
     /*
      * "plan to pay maya credit 1000 on dec 6" is a new plan, the next one:

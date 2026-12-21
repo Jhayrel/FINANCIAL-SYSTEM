@@ -124,7 +124,10 @@ export function detectRecall(text: string): Recall | null {
    * entry matches that" (owner, 19 November 2026).
    */
   if (talksArithmetic(trimmed)) return null;
-  const phrase = trimmed.replace(INSTRUCTION, " ").replace(/\s+/g, " ").trim();
+  // A span ("this month", "in july") is kept whole: its words are instruction words, and "all food month" lost the window (`spanIn`).
+  // Binning only: for a restore, "last week" more often means when it was deleted than the entry's own date.
+  const span = action === "restore" ? null : /\b(?:this|last|previous)\s+(?:month|week)\b|\b(?:in|during|for|of)\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?(?:\s+20\d{2})?\b(?!\s*\d)/i.exec(trimmed);
+  const phrase = `${(span ? trimmed.replace(span[0], " ") : trimmed).replace(INSTRUCTION, " ")} ${span?.[0] ?? ""}`.replace(/\s+/g, " ").trim();
   return { action, phrase };
 }
 
@@ -377,14 +380,52 @@ const MOST = 5;
 const STOPWORDS =
   /\b(?:the|and|but|for|with|that|this|these|those|was|were|are|is|been|being|have|has|had|not|you|your|yours|please|could|would|should|will|can|may|from|into|onto|out|off|than|then|there|here|when|where|which|what|who|whom|because|since|about|around|also|just|only|very|really|actually|currently|rather|way|thing|things|time|one|two|some|any|all|more|most|much|many|such|other|another|same|like|make|made|makes|making|want|wanted|need|needed|think|thought|know|knew|say|said|tell|told|fix|fixed|change|changed|record|recorded|entry|entries|amount|account|instead|now|today|earlier|later|mistake|wrong|right|correct|incorrect)\b/gi;
 
+/**
+ * A span a phrase names that is longer than a day: "this month", "last
+ * week", "in july". "Delete all food entries this month" listed July's food
+ * beside August's, because the span was never read and "month" is not in
+ * any row (21 December 2026 sweep). Every row offered must be inside it.
+ */
+export function spanIn(phrase: string, asOf: IsoDate): { readonly from: IsoDate; readonly to: IsoDate; readonly text: string } | null {
+  const day = (d: Date): IsoDate => d.toISOString().slice(0, 10);
+  const at = new Date(`${asOf}T00:00:00Z`);
+  const month = /\b(this|last|previous)\s+month\b/i.exec(phrase);
+  if (month?.[1]) {
+    const first = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() - (month[1].toLowerCase() === "this" ? 0 : 1), 1));
+    const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0));
+    return { from: day(first), to: day(last), text: month[0] };
+  }
+  const week = /\b(this|last|previous)\s+week\b/i.exec(phrase);
+  if (week?.[1]) {
+    // Weeks start on Monday, as the week answers count them.
+    const monday = new Date(at);
+    monday.setUTCDate(at.getUTCDate() - ((at.getUTCDay() + 6) % 7) - (week[1].toLowerCase() === "this" ? 0 : 7));
+    const sunday = new Date(monday);
+    sunday.setUTCDate(monday.getUTCDate() + 6);
+    return { from: day(monday), to: day(sunday), text: week[0] };
+  }
+  const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+  const named = /\b(?:in|during|for|of)\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?(?:\s+(20\d{2}))?\b(?!\s*\d)/i.exec(phrase);
+  if (named?.[1]) {
+    const m = MONTHS.indexOf(named[1].slice(0, 3).toLowerCase());
+    let year = named[2] ? Number(named[2]) : at.getUTCFullYear();
+    // A month not yet reached this year is last year's.
+    if (!named[2] && m > at.getUTCMonth()) year -= 1;
+    return { from: day(new Date(Date.UTC(year, m, 1))), to: day(new Date(Date.UTC(year, m + 1, 0))), text: named[0] };
+  }
+  return null;
+}
+
 export function findRows(
   phrase: string,
-  rows: readonly Transaction[],
+  everything: readonly Transaction[],
   asOf: IsoDate,
   /** How many to return. More than five is for a change meant for every match. */
   most = MOST,
 ): Candidate[] {
-  const { day, rest } = dayIn(phrase, asOf);
+  const span = spanIn(phrase, asOf);
+  const rows = span ? everything.filter((r) => r.date >= span.from && r.date <= span.to) : everything;
+  const { day, rest } = dayIn(span ? phrase.replace(span.text, " ") : phrase, asOf);
   // A number standing alone is a record number only when a row has it; otherwise it is an amount ("1160").
   const read = numberMatch(rest);
   const said = read && (!read.bare || rows.some((r) => r.recordNumber === read.number)) ? read : null;

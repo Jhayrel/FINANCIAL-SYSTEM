@@ -194,9 +194,10 @@ describe("amounts", () => {
 
 describe("it never invents a wallet", () => {
   it("leaves a wallet that is not the owner's blank", () => {
-    // "bpi" is not an account, and Food's usual wallet is Cash.
+    // "bpi" is not an account. Food's usual wallet is Cash, but the owner said
+    // where it came from, so it is left to pick rather than guessed (21 December 2026).
     const { draft } = read("paid 500 for food using bpi");
-    expect(draft.fromWallet).toBe("Cash");
+    expect(draft.fromWallet).toBe("");
     expect(reference.wallets).not.toContain("bpi");
   });
 

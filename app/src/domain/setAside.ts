@@ -98,8 +98,22 @@ export function setAsideWords(s: SetAside, safeTotal: Centavos, money: (c: Centa
 export function asksSetAside(text: string): boolean {
   const t = text.toLowerCase();
   if (/\b(?:i|we)\s+(?:set|put|moved?|transferred|saved)\s+(?:aside\s+)?(?:₱|php\s*)?\d/.test(t)) return false;
+  /*
+   * What has been set aside already is a question about the past, not about
+   * room: "how much have I set aside so far" (21 December 2026 sweep).
+   */
+  if (/\b(?:have|has|did)\s+(?:i|we)\s+(?:already\s+)?(?:set\s+aside|saved|put\s+(?:aside|away))\b|\bso\s+far\b/.test(t)) return false;
+  /*
+   * The word, not the money: "can I edit an entry after saving it" and
+   * "should I transfer money to savings bank" were answered with how much
+   * can be set aside (21 December 2026 sweep, the owner: "it cannot trigger
+   * by a keyword"). Saving a thing, or a savings account by name, is not
+   * putting money away.
+   */
+  const saveWord = String.raw`(?:set\s+aside|save(?!\s+(?:it|them|that(?!\s+(?:month|week|year))|this(?!\s+(?:month|week|year|payday|cutoff))|the\s+(?:entry|entries|file|card|changes?|edit)|changes?))|saving(?!\s+(?:it|them|that(?!\s+(?:month|week|year))|this(?!\s+(?:month|week|year))|the\s+(?!month|week|year)\w+))|savings(?!\s+(?:bank|account|wallet|acct))|put\s+(?:aside|away|in\s+(?:my\s+)?savings))`;
   return (
-    /\b(?:how\s+much|what|can\s+i|could\s+i|should\s+i|recommend(?:ed)?|suggest(?:ed)?)\b[^.?!]{0,40}\b(?:set\s+aside|save|saving|savings|put\s+(?:aside|away|in\s+(?:my\s+)?savings))\b/.test(t) &&
+    new RegExp(String.raw`\b(?:how\s+much|what|can\s+i|could\s+i|should\s+i|recommend(?:ed)?|suggest(?:ed)?)\b[^.?!]{0,40}\b${saveWord}\b`).test(t) &&
+    !/\b(?:edit|change|delete|undo|restore|entry|entries|record)\b/.test(t) &&
     !/\bgoal\b/.test(t)
   );
 }

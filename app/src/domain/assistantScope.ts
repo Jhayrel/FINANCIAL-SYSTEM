@@ -64,12 +64,79 @@ export function asksSettingsChange(text: string): boolean {
   if (/\b(settings?|dark mode|light mode|theme)\b/i.test(text) && /\b(change|set|switch|turn|make|update|enable|disable|open)\b/i.test(text)) {
     return true;
   }
-  return /\b(add|create|open|rename|archive|remove|delete)\s+(a\s+|an\s+|the\s+|my\s+|new\s+)*(account|wallet|savings account|category|spending type|bill|subscription|credit line|loan account|goal)\b/i.test(text)
-    || /\b(change|switch|set)\s+(the\s+|my\s+)?(ai\s+)?(provider|model|api key|low balance (alert|warning)|alert threshold)\b/i.test(text);
+  /*
+   * The name may sit between: "delete the cash wallet" offered to bin an
+   * entry that mentioned cash, and "rename the Food category" asked "How
+   * much was it?" (21 December 2026 sweep). Never an entry or a payment:
+   * "delete my gym subscription payment" is a row to bin.
+   * No figure and no "from" or "entry" between, either: "add 50 lunch from
+   * wallet a" is an entry, and "delete the entry from wallet b" is a row to bin.
+   */
+  return /\b(add|create|open|rename|archive|remove|delete|hide)\s+(a\s+|an\s+|the\s+|my\s+|new\s+)*(?:(?!(?:entry|entries|payment|payments|row|rows|record|records|transaction|transactions|from|on|in|to|of|for|with|using|via)\b)[a-z'()-]+\s+){0,3}?(account|wallet|savings account|category|spending type|bill|subscription|credit line|loan account|goal)s?\b(?!\s+(?:entry|entries|payment|payments|row|rows|record|records|transaction|transactions|from|on|yesterday|today|last)\b)/i.test(text)
+    || /\b(change|switch|set)\s+(the\s+|my\s+)?(ai\s+)?(provider|model|api key|low balance (alert|warning)|alert threshold)\b/i.test(text)
+    // "Turn off the AI", "disable alerts": the AI's own switches and the alerts are Settings.
+    || /\b(?:turn|switch)\s+(?:off|on)\s+(?:the\s+|my\s+)?(?:ai|assistant|alerts?|notifications?|reminders?)\b|\b(?:turn|switch)\s+(?:the\s+|my\s+)?(?:ai|assistant|alerts?|notifications?)\s+(?:off|on)\b|\b(?:disable|enable|stop|mute)\s+(?:the\s+|my\s+|all\s+)?(?:ai|assistant|alerts?|notifications?)\b/i.test(text);
 }
+
+/**
+ * Signing in is not a setting the app holds: the account is the owner's
+ * Google sign-in, so a password is changed with Google, never here.
+ */
+export function asksAboutSignIn(text: string): boolean {
+  // A figure makes it an entry or a sum, never a question about signing in.
+  if (/\d/.test(text)) return false;
+  return /\b(?:change|reset|update|forgot|recover)\s+(?:my\s+|the\s+)?(?:password|passcode|login|log-?in|sign-?in)\b|\b(?:sign|log)\s*out\b/i.test(text);
+}
+
+/**
+ * What was asked of Settings, said back in one line before the general
+ * one, so "delete the cash wallet" hears why it is not done here rather than
+ * a list of everything Settings holds.
+ */
+export function settingsReplyFor(text: string): string {
+  const t = text.toLowerCase();
+  const general = "I do not change Settings myself: the button below opens the right tab, and nothing changes until you do it there.";
+  if (/\b(?:delete|remove|archive|hide)\b/.test(t) && /\b(?:account|wallet)s?\b/.test(t)) {
+    return `An account is archived in Settings, Accounts rather than deleted: its entries stay, so every balance and month still adds up. ${general}`;
+  }
+  if (/\b(?:delete|remove|archive|hide)\b/.test(t) && /\b(?:categor(?:y|ies)|spending type|bill|subscription)s?\b/.test(t)) {
+    return `A category is removed in Settings, Categories, which says first how many entries carry it, so none is left without one. ${general}`;
+  }
+  if (/\b(?:add|create|new)\b/.test(t) && /\b(?:account|wallet)s?\b/.test(t)) return `A new account is added in Settings, Accounts, with its kind (spending, savings or a goal), so it counts in the right totals. ${general}`;
+  if (/\b(?:add|create|new)\b/.test(t)) return `A new category, bill or subscription is added in Settings, Categories. Once it is there I can file entries under it. ${general}`;
+  if (/\b(?:ai|assistant)\b/.test(t)) return `The AI's own switches are in Settings, AI. ${general}`;
+  if (/\b(?:alerts?|notifications?|reminders?)\b/.test(t)) return `Alerts are turned on and off in Settings, Alerts. ${general}`;
+  return SETTINGS_ARE_YOURS;
+}
+
+/** Sign-in is Google's, and signing out is on Settings, Data. */
+export const SIGN_IN_IS_GOOGLE =
+  "You sign in with your Google account, so there is no password in this app: a password is changed at Google, on your Google account's security page. Signing out of this device is in Settings, Data. The button below opens it.";
 
 export const SETTINGS_ARE_YOURS =
   "Settings are yours to change: accounts, categories, bills and subscriptions, a credit line's rate, alerts, the theme and the AI itself. The button below opens the right tab. Everything else I can do from here: add, edit, move, bin and restore entries, set budgets and limits, a credit line's limit and due day, find where a difference went, and hand you a backup or a spreadsheet.";
+
+/**
+ * How editing and the bin work, asked in general: "can I edit an entry after
+ * saving it", "what happens if I delete an entry by mistake". The first was
+ * answered with how much could be set aside, the second with "the bin is
+ * empty" (21 December 2026 sweep). A question about the app, naming no
+ * entry: one that names a record number or a day is about that entry.
+ */
+export function howItWorksAnswer(text: string): string | null {
+  const t = text.trim();
+  if (t.split(/\s+/).length > 24 || /#\s*\d|\b(?:yesterday|today|last\s+\w+|this\s+\w+)\b|\d/i.test(t)) return null;
+  const asking = /\?\s*$|^\s*(?:can|could|how|what|is|do|does|will|if)\b/i.test(t);
+  // An account or a category is Settings' to remove, and its answer is different.
+  if (!asking || /\b(?:wallets?|accounts?|categor(?:y|ies)|bills?|subscriptions?|allocations?|plans?|budgets?|limits?)\b/i.test(t)) return null;
+  if (/\b(?:can|could|how\s+(?:do|can|to))\s+(?:i\s+)?(?:edit|change|fix|update)\s+(?:an?|my|the|any|old|saved)?\s*(?:saved\s+)?(?:entry|entries|transaction|transactions|record|records)\b/i.test(t)) {
+    return 'Yes. Every saved entry can be edited and keeps its record number. Say it here, as in "edit #0049 to 150", "make that yesterday" or "move my last entry to Cash", and a card shows it before and after; nothing changes until you press Apply. Or find it in the Database and press Edit. Every edit is kept in Activity, with Undo on the notice that follows.';
+  }
+  if (/\b(?:what\s+(?:happens|if)|if\s+i|can\s+i\s+(?:undo|restore|recover|get\s+back)|how\s+(?:do|can)\s+i\s+(?:undo|restore|recover|get\s+back))\b[^?]{0,40}\b(?:delete|deleted|deleting|bin|binned|remove|removed|mistake)\b/i.test(t)) {
+    return 'Nothing is lost. A deleted entry goes to the Bin with its record number, and restoring it puts it back exactly as it was, balances and month totals with it. Restore it from the Bin screen, or here: "restore it" or "restore my last deleted entry". Undo is also on the notice right after you delete.';
+  }
+  return null;
+}
 
 /** The answer to "what can you do", with the one restriction said plainly. */
 export function capabilitiesAnswer(): string {

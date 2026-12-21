@@ -19,6 +19,7 @@
 import { partOf } from "./debt";
 import { checkDraft, debtWalletDirection, notEditable, transactionToDraft } from "./entry";
 import type { Debt } from "./debt";
+import { formatMedium } from "./dates";
 import { formatMoney, type Centavos } from "./money";
 import { findRows } from "./recall";
 import type { IsoDate, ReferenceLists, Transaction, TransactionCategory } from "./types";
@@ -115,8 +116,74 @@ const SHOULD_BE = /#\s*\d{1,5}\b[^.?!]{0,40}\b(?:should|must)\s+(?:be|have\s+bee
 const WAS_NOT =
   /\b(?:was|were|is|should\s+(?:be|have\s+been))\s+(?:paid\s+|sent\s+|taken\s+)?(?:with\s+|from\s+|on\s+|using\s+|in\s+|sa\s+|thru\s+|through\s+)?(?:my\s+|the\s+)?([a-z][a-z ()]{1,28}?)\s*,?\s+(?:not|hindi|instead\s+of|rather\s+than)\s+(?:with\s+|from\s+|on\s+|in\s+|sa\s+)?(?:my\s+|the\s+)?([a-z][a-z ()]{1,28}?)(?=$|[,.!?]|\s)/i;
 
+/**
+ * A word that is one of the owner's items, or plainly the same word:
+ * "transportation" is their Transport, "groceries" is not their Grocery
+ * unless it starts with it. Five letters at least, so "car" is never Cards.
+ */
+function itemNamed(said: string, items: readonly string[]): string {
+  const exact = nameIn(said, items);
+  if (exact) return exact;
+  const words = said.toLowerCase().split(/[^a-z]+/).filter((w) => w.length >= 5);
+  const hits = items.filter((name) => {
+    const n = name.toLowerCase().trim();
+    return /^[a-z]{5,}$/.test(n) && words.some((w) => w.startsWith(n) || n.startsWith(w));
+  });
+  return hits.length === 1 ? (hits[0] ?? "") : "";
+}
+
+/**
+ * "Actually that was from Wallet B", "it should be transport not food", "that
+ * was yesterday", "it was 150 not 120": the entry just talked about, put
+ * right in a sentence that points at it and names no verb. Each of these
+ * failed on 21 December 2026: two went to the model, one started a new
+ * entry that asked "How much was it?". A pointing word opens the sentence,
+ * and what follows must be one of the owner's own names, a day or a figure,
+ * so a remark like "that was expensive" is never read as a change.
+ */
+const POINTED_FIX =
+  /^\s*(?:(?:actually|oh|oops|sorry|wait|no)\b[\s,.!]*)*(?:that|it|this)(?:\s+one|\s+entry)?\s*(?:'s|\s+(?:was|is|should\s+(?:be|have\s+been)|must\s+be))\s+(?:actually\s+)?(?:paid\s+|sent\s+|taken\s+|dated\s+)?(?:(from|with|on|using|in|via|thru|through|sa)\s+)?(?:my\s+|the\s+|a\s+|an\s+|for\s+|under\s+)?(.+?)(?:\s*,?\s+(?:not|instead\s+of|rather\s+than|hindi)\s+(.+?))?\s*[.!]*\s*$/i;
+
+function pointedFix(text: string, reference: ReferenceLists, asOf: IsoDate): EditAsk | null {
+  const m = POINTED_FIX.exec(text);
+  const said = m?.[2]?.trim();
+  if (!m || !said) return null;
+  // "It was gcash not maya credit": a credit line or a loan is a debt, put right on its own card, not a wallet swap.
+  if (m[3] && /\b(?:credit|loan|card|later|paylater)\b/i.test(m[3])) return null;
+  const accounts = [...reference.wallets, ...reference.savings];
+  const account = nameIn(said, accounts);
+  if (account && nameIn(said.replace(new RegExp(account.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"), " "), accounts) === "") {
+    // Only the account, nothing else beside it: "from wallet b", "wallet b".
+    if (said.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim() === account.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()) {
+      return { target: "that", all: false, change: { wallet: { to: account } } };
+    }
+  }
+  if (m[1]) return null;
+  const day = dayWord(said, asOf);
+  if (day && said.trim().toLowerCase() === day.match.toLowerCase()) return { target: "that", all: false, change: { date: day.day } };
+  const figure = /^(?:₱|php\s*)?(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(?:\s*(?:pesos?|php))?$/i.exec(said);
+  if (figure?.[1]) {
+    const value = money(figure[1]);
+    return value !== null && value > 0 ? { target: "that", all: false, change: { amount: value } } : null;
+  }
+  const items = [...reference.spendingTypes.map((t) => t.name), ...reference.bills, ...reference.subscriptions, ...reference.revenueCategories];
+  // One or two words only: "transportation", "a bill", never a sentence about it.
+  if (said.split(/\s+/).length > 3) return null;
+  /*
+   * An item needs a sign that it is a correction: "should be", a "not ...",
+   * or "actually", "oops". "That was fun" is a remark about the day, and
+   * reading it as moving the entry to Fun is the keyword trap the owner
+   * named (21 December 2026).
+   */
+  const correcting = /^\s*(?:actually|oops|sorry|wait|no)\b|\b(?:should|must)\s+(?:be|have\s+been)\b|\b(?:not|instead\s+of|rather\s+than|hindi)\s+\S/i.test(text);
+  const item = correcting ? itemNamed(said, items) : "";
+  return item ? { target: "that", all: false, change: { item } } : null;
+}
+
 export function readEditAsk(text: string, reference: ReferenceLists, asOf: IsoDate): EditAsk | null {
   const accounts = [...reference.wallets, ...reference.savings];
+  const pointed = pointedFix(text, reference, asOf);
+  if (pointed) return pointed;
   const wasNot = WAS_NOT.exec(text);
   // "not maya credit" is a credit line, not the wallet Maya.
   const notPair = wasNot !== null && !/^\s*(?:credit|loan|card|later|paylater)\b/i.test(text.slice(wasNot.index + wasNot[0].length)) && nameIn(wasNot[1] ?? "", accounts) !== "" && nameIn(wasNot[2] ?? "", accounts) !== "" && nameIn(wasNot[1] ?? "", accounts) !== nameIn(wasNot[2] ?? "", accounts);
@@ -256,8 +323,9 @@ export function readEditAsk(text: string, reference: ReferenceLists, asOf: IsoDa
    * one meant; one already on that day is said to read that way.
    */
   if (!change.wallet && change.amount === undefined && !change.date && !change.item && !change.description) {
-    const pointed = /\b(?:that|this|the\s+last|my\s+last|the\s+latest)\s+(?:entry|one|record|transaction|row)\b|\b(?:edit|change|make|set)\s+it\b/i.test(text);
-    const dated = /\b(?:was|is|it|should\s+be|should\s+have\s+been|to|dated|date|on|for|into|as)\s+(?:on\s+|dated\s+)?((?:20\d{2}-\d{2}-\d{2})|(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2})|(?:\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*)|yesterday|today)\b/i.exec(text);
+    const pointed = /\b(?:that|this|the\s+last|my\s+last|the\s+latest)\s+(?:entry|one|record|transaction|row)\b|\b(?:edit|change|make|set|move)\s+(?:it|that|this)\b/i.test(text);
+    // "make #0049 yesterday": the chat put the number in for "that", and the day follows it directly.
+    const dated = /(?:\b(?:was|is|it|that|this|should\s+be|should\s+have\s+been|to|dated|date|on|for|into|as)|^\s*(?:make|change|set|move|edit)\s+#\s*\d{1,5})\s+(?:on\s+|dated\s+)?((?:20\d{2}-\d{2}-\d{2})|(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2})|(?:\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*)|yesterday|today)\b/i.exec(text);
     const day = dated?.[1] ? dayWord(dated[1].replace(/^(\d{1,2})\s+([a-z]+)$/i, "$2 $1"), asOf) : null;
     // "The last entry" is the newest in the ledger; "that entry" and "it" are the one the chat just showed (`target: "that"`, resolved by the chat).
     if (pointed && day) return { target: /\b(?:last|latest)\b/i.test(text) ? "latest" : "that", all: false, change: { date: day.day } };
@@ -276,7 +344,15 @@ export function readEditAsk(text: string, reference: ReferenceLists, asOf: IsoDa
   // "move 500 from gcash to maya" names new money, not a saved entry. "Was gcash, not cash" is always a saved one.
   if (change.wallet && !putRight && !EXISTING.test(text) && /\d/.test(target) && !/#/.test(target)) return null;
 
-  return { target, all: /\b(all|every|each)\b/i.test(text), change };
+  /*
+   * A change that names no entry at all ("change the description to chips
+   * and soda", "edit that to 150") is about the one just talked about. It
+   * searched the ledger for nothing and answered "No saved entry matches
+   * that" (21 December 2026 sweep). The chat resolves "that", or asks which.
+   */
+  const all = /\b(all|every|each)\b/i.test(text);
+  if (!target && !all) return { target: "that", all, change };
+  return { target, all, change };
 }
 
 /** Which side of a row a wallet sits on, for the flow it is. */
@@ -402,7 +478,7 @@ export function changeWords({ before, after }: ChangedRow): string {
   else if (before.total !== after.total && before.amount === after.amount) parts.push(`total ${formatMoney(before.total)} to ${formatMoney(after.total)}`);
   if (before.fromWallet !== after.fromWallet) parts.push(`from ${before.fromWallet || "no wallet"} to ${after.fromWallet || "no wallet"}`);
   if (before.toWallet !== after.toWallet) parts.push(`into ${after.toWallet || "no wallet"} instead of ${before.toWallet || "no wallet"}`);
-  if (before.date !== after.date) parts.push(`dated ${after.date} instead of ${before.date}`);
+  if (before.date !== after.date) parts.push(`dated ${formatMedium(after.date)} instead of ${formatMedium(before.date)}`);
   if (before.item !== after.item) parts.push(after.item ? `${before.item || "no item"} to ${after.item}` : `${before.item} taken off`);
   if (before.description !== after.description) parts.push(`described as "${after.description}"`);
   return parts.join(", ");

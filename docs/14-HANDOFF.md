@@ -5095,6 +5095,61 @@ button under them. `features/Budget.tsx`, `Planner`.
   come (planning a future month). Limits use the same rule.
   `scopeOptions` is pinned by `scopeOptions.test.ts`.
 
+### 2026-12-21, later still: the chat does what is meant, not what a word says
+
+Owner: "make sure ai can do everything ... add any kind of entry in any kind
+of scenario, edit, move, delete, restore ... plan or allocation ... even
+limits ... settings is off limits ... make sure it cannot trigger by a
+keyword". A sweep of about seventy owner-style messages in the local chat
+harness (`s30`, `s31`, `s33`, invented fixture) found these, each fixed and
+pinned in `domain/chatKnows.test.ts` with invented data.
+
+- **Putting right the entry just saved, in plain words.** "Actually that was
+  from Wallet B", "that should be transportation not food", "make that
+  yesterday", "it was 150 not 120", "change the description to chips and
+  soda" (no entry named) went to the model or started a new entry. They now
+  make an Edit card for the entry the chat just saved, or ask "Which entry?"
+  when it has saved none (`pointedFix` in `chatChanges.ts`). A kind needs a
+  sign it is a correction ("actually", "should be", "not ..."), so "that was
+  fun" is a remark, never a move to Fun. "It was gcash not maya credit" is a
+  debt and stays off this path. The card says the day in words, not as a
+  stored date.
+- **A span is kept.** "Delete all food entries this month" listed July's
+  food too. `spanIn` and `findRows` in `recall.ts` keep rows inside this or
+  last month or week, or a named month.
+- **An account that is not theirs.** "Lunch 120 from paypal" filled in the
+  usual wallet. Now the wallet is left to pick and the card says that "paypal"
+  is not one of their accounts, and to add it in Settings, Accounts first if
+  it is new (`unknownAccount`, `readEntry.ts`). `readEntry.test.ts` changed
+  to expect this: the old case guessed Cash for "using bpi".
+- **Someone else's spending is a story.** "My brother spent 5000 on a phone"
+  became an entry; it now goes to the model (`spentBySomeoneElse`).
+- **Plans and allocations said naturally.** "Plan to buy shoes 1500 ..." and
+  "plan to pay rent 3000 from wallet b" make a plan card titled "Shoes" or
+  "Rent" (the wallet is no longer in the title); a debt ("plan to pay maya
+  credit") still goes to the debt reader. "Mark the groceries plan done" is a
+  payment; "is it done?" and "did I pay it" are a status answer, never a pay
+  card. "Set aside 300 for transport this month" is an allocation when it
+  names one of their kinds; "set aside 5000 for christmas" is still a goal.
+- **Questions stay questions.** "How much have I set aside so far" and
+  "should I transfer money to savings" are answered by the model, not by the
+  set-aside figure. "Can I edit an entry?" and "what happens if I delete an
+  entry?" get a short answer on the device.
+- **Settings stay the owner's, with a reason and the right tab.** Delete or
+  add an account, a category, alerts, the AI's own switches: the chat says
+  why (an account is archived, not deleted, so balances still add up; a
+  category says first how many entries carry it) and opens that tab. "Delete
+  the entry from wallet b yesterday" and "add 50 lunch from wallet a" are no
+  longer read as Settings changes. Password and sign out: the account is a
+  Google sign-in, sign out is in Settings, Data. Letting the chat add a
+  category through an approval card would change the rule of 2026-09-17
+  ("not in Settings, it's restricted"), so it was not done: the owner's call.
+- Checked working, unchanged: limits set, raised, removed and asked about;
+  bin and restore; budget changes and their undo explanation; the date edit
+  applied from its card.
+- Not testable here: the live model (the Pages Function). Every message above
+  that "goes to the model" failed offline in the harness, as expected.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

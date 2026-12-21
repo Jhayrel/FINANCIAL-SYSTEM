@@ -91,9 +91,32 @@ export function saysItHappened(text: string): boolean {
 const PLANNING =
   /\b(?:plan(?:ning)? to|planning on|thinking of|thinking about|about to|going to|gonna|intend to|balak|plano|gusto kong|will (?:i|we) )\b/i;
 
+/**
+ * Someone else's money, told as a story: "my brother spent 5000 on a phone
+ * yesterday, crazy". It started an entry and asked which of the owner's
+ * wallets it came out of (21 December 2026 sweep). The spender is another
+ * person, and nothing in the sentence brings it back to the owner: no "I",
+ * "me", "my", "for me", no wallet of theirs. "Mama gave me 500" and "my
+ * friend paid for my lunch" still read as the owner's.
+ */
+const SOMEONE_ELSE =
+  /^\s*(?:(?:my|our|his|her|their|a|the)\s+(?:(?:big|little|older|younger|best)\s+)?(?:brother|bro|sister|sis|friends?|cousins?|mom|mother|mama|ma|nanay|dad|father|papa|pa|tatay|tita|tito|aunt|auntie|uncle|boss|classmates?|roommates?|partner|boyfriend|girlfriend|bf|gf|wife|husband|son|daughter|kids?|lola|lolo|grandma|grandpa|neighbou?r|officemate|coworker|co-worker|parents)|he|she|they|someone|somebody|kuya|ate)\s+(?:just\s+|already\s+|really\s+)?(?:spent|spends|bought|buys|purchased|splurged|wasted|blew|paid|pays|lost)\b/i;
+/** A person by name, capitalised as names are: "Carlo spent 3000 on shoes". */
+const NAMED_SPENDER = /^\s*[A-Z][a-z]{2,}\s+(?:just\s+|already\s+|really\s+)?(?:spent|spends|bought|buys|purchased|splurged|wasted|blew)\b/;
+
+export function spentBySomeoneElse(text: string): boolean {
+  const t = text.trim();
+  if (!SOMEONE_ELSE.test(t) && !NAMED_SPENDER.test(t)) return false;
+  // A capitalised first word is a name only when it is not one of the sentence-openers people write.
+  const first = /^\s*([A-Za-z]+)/.exec(t)?.[1] ?? "";
+  if (/^(?:I|Spent|Paid|Bought|Today|Yesterday|Lunch|Dinner|Food|Gas|Load|Got|Sent|Just|Also|Then|So|Ok|Okay)$/i.test(first)) return false;
+  return !/\b(?:i|me|my|mine|myself|i'm|i've|i'd|ako|ko|akin)\b/i.test(t.replace(/^\s*(?:my|our)\s+/i, ""));
+}
+
 export function detectIntent(text: string): Intent {
   const trimmed = text.trim();
   if (!trimmed) return "ask";
+  if (spentBySomeoneElse(trimmed)) return "ask";
 
   // An explicit question is a question, whatever else is in it.
   if (trimmed.endsWith("?") || askedThenSaid(trimmed)) return "ask";

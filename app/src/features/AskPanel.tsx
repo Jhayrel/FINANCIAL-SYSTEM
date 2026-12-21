@@ -352,7 +352,7 @@ import { earnAnswer, readEarnAsk } from "../domain/earnAsk";
 import { readLedgerSearch, searchLedger } from "../domain/ledgerSearch";
 import { adviceMonthIn, adviceWords, asksBudgetAdvice, asksShortBudget, asksForTheSplit, budgetAdvice, expectedIncomeIn, judgeWords, judgesSetBudget, keepWords, needWords, newestBudgetChange, savingsGoalIn, type BudgetAdvice } from "../domain/budgetAdvice";
 import { aheadMonthIn, asksWhatItNeeds, plannedSpendIn } from "../domain/plannedSpend";
-import { asksSettingsChange, asksWhatChartsExist, capabilitiesAnswer, chartsAnswer, SETTINGS_ARE_YOURS, wantsCapabilities } from "../domain/assistantScope";
+import { asksAboutSignIn, asksSettingsChange, howItWorksAnswer, asksWhatChartsExist, capabilitiesAnswer, chartsAnswer, settingsReplyFor, SIGN_IN_IS_GOOGLE, wantsCapabilities } from "../domain/assistantScope";
 import { assessMonthFor, budgetForMonth, budgetForYear } from "../domain/budget";
 import { addDays, daysInMonth, daysLeftInMonth, formatMedium, lastOfMonth, MONTH_NAMES } from "../domain/dates";
 import { chatHistory, earlierSessions, keepInMind } from "../domain/memory";
@@ -10192,10 +10192,29 @@ export function AskPanel({
       return;
     }
 
+    const howItWorks = files.length === 0 && !as && !isNoteLine ? howItWorksAnswer(note) : null;
+    if (howItWorks) {
+      setDraft("");
+      say({ kind: "you", text: note });
+      say({ kind: "assistant", text: howItWorks, from: "this device" });
+      log(aiEvent("asked", "add", { text: note }));
+      log(aiEvent("answered", "add", { text: "Said how editing and the bin work.", model: "this device" }));
+      return;
+    }
+
+    if (files.length === 0 && !as && !isNoteLine && asksAboutSignIn(note)) {
+      setDraft("");
+      say({ kind: "you", text: note });
+      say({ kind: "assistant", text: SIGN_IN_IS_GOOGLE, from: "this device", go: { screen: "settings", tab: "data", label: "Settings, Data" } });
+      log(aiEvent("asked", "add", { text: note }));
+      log(aiEvent("answered", "add", { text: "Sign-in is Google's.", model: "this device" }));
+      return;
+    }
+
     if (files.length === 0 && !as && !isNoteLine && asksSettingsChange(note)) {
       setDraft("");
       say({ kind: "you", text: note });
-      say({ kind: "assistant", text: SETTINGS_ARE_YOURS, from: "this device", go: settingsPlaceFor(note) });
+      say({ kind: "assistant", text: settingsReplyFor(note), from: "this device", go: settingsPlaceFor(note) });
       log(aiEvent("asked", "add", { text: note }));
       log(aiEvent("answered", "add", { text: "Settings are changed on the Settings screen.", model: "this device" }));
       return;
@@ -10432,7 +10451,8 @@ export function AskPanel({
           const setsIt = !splitAgain && SETS_BUDGET.test(ruled) && !ASKS_ONLY.test(ruled) && !asksToPlan(ruled);
           // The month beside the word budget first: a long message names others.
           const named = adviceMonthIn(ruled, asOf) ?? (planQuestion || plansAlign ? aheadMonthIn(ruled, asOf) : null) ?? (essay ? null : (() => {
-            const span = spanIn(lead, asOf);
+            // "Is my budget too tight compared to last month": last month is what it is measured against, not the month asked about (21 December 2026 sweep, a July card in August).
+            const span = spanIn(lead.replace(/\b(?:compared\s+(?:to|with)|than|vs\.?|versus|against|from)\s+(?:the\s+|my\s+)?(?:last|previous)\s+month(?:'s)?\b/gi, " "), asOf);
             return span && span.anchored !== false ? { year: span.year, month: span.month } : null;
           })());
           const next = nextOf(asOf);
@@ -13591,7 +13611,20 @@ export function AskPanel({
       !as &&
       !isQuestion(note) &&
       !correctsAnswer &&
-      readEntry(note, transactions, reference, asOf).worthOffering;
+      (readEntry(note, transactions, reference, asOf).worthOffering ||
+        /*
+         * A list, one entry a line, none with a verb: "coffee 85 cash /
+         * jeepney 13 cash / bread 40 cash". Each line reads on its own, as
+         * one line does, but the three together read as nothing, and with no
+         * model it ended "The AI model is not working" (21 December 2026
+         * sweep). Every line has a figure and asks nothing, and half of
+         * them at least read as an entry by themselves.
+         */
+        (() => {
+          const lines = note.split(String.fromCharCode(10)).map((l) => l.trim()).filter(Boolean);
+          const read = lines.map((l) => readEntry(l, transactions, reference, asOf));
+          return lines.length > 1 && lines.length <= 30 && lines.every((l) => /\d/.test(l) && !isQuestion(l)) && read.filter((r) => r.worthOffering).length * 2 >= lines.length;
+        })());
 
     /*
      * "remember that my allowance is 8000 a month" is said to the assistant,
