@@ -83,7 +83,7 @@ import {
 } from "../domain/capture";
 import { daysIn, readEntry, readParts, splitEntries } from "../domain/readEntry";
 import { sameAsBefore, withoutAside, type RecentEntry } from "../domain/entryAside";
-import { aboutLast, discardedNamed, disputedFigure, pastedDiscarded } from "../domain/cardAgain";
+import { aboutLast, correctsSaved, discardedNamed, disputedFigure, pastedDiscarded } from "../domain/cardAgain";
 import { namedIn, partsTheModelMissed, readTotals, totalWords, withSaidItem, withoutTheTotal, withoutTheWhole } from "../domain/entryTotals";
 import { cashWallet, slipsIn, withdrawalSource } from "../domain/withdrawal";
 import { cardAccount, cardSlipsIn } from "../domain/cardSlip";
@@ -6828,7 +6828,7 @@ export function AskPanel({
       const justAdded = !pending && !askedNow && lastCard && isOffer(lastCard) && lastCard.state === "added" && lastCard.recordNumber !== undefined ? lastCard : undefined;
       const savedAt = (t: Transaction): number => Number(/^t-(\d{13})/.exec(t.id)?.[1] ?? 0);
       const addedRow = justAdded ? [...transactions].reverse().find((t) => t.recordNumber === justAdded.recordNumber && Date.now() - savedAt(t) < 3 * 3600_000) : undefined;
-      const about = addedRow ? aboutLast(lead, addedRow, addedRow.type === "Spending" ? reference.spendingTypes.map((k) => k.name) : []) : null;
+      const about = addedRow && correctsSaved(note) ? aboutLast(lead, addedRow, addedRow.type === "Spending" ? reference.spendingTypes.map((k) => k.name) : []) : null;
       if (addedRow && about) {
         setDraft("");
         emptyBox();
@@ -13335,6 +13335,9 @@ export function AskPanel({
           text:
             recall.action === "restore"
               ? `Nothing in the bin matches that. There ${deleted.length === 1 ? "is 1 entry" : `are ${deleted.length} entries`} in it.`
+              : /^\s*(?:delete|remove|bin|erase|clear|wipe)\s+(?:out\s+)?(?:everything|all(?:\s+(?:of\s+)?(?:it|them|my\s+entries|the\s+entries|entries|my\s+data|data))?|the\s+(?:whole|entire)\s+(?:ledger|database)|my\s+(?:whole|entire)\s+(?:ledger|database)|lahat)\s*[.!]*\s*$/i.test(note)
+              ? // "Delete everything" (21 December 2026 sweep) was told no entry matches: it names no entry, by design.
+                "I do not bin everything at once: each entry goes to the Bin on its own card, so nothing leaves by one tap. Name what to delete, as in \"all food entries this month\", and every match is listed to check first."
               : "No entry matches that. Naming the day, the item or the amount is usually enough, or give the record number.",
           from: "this device",
         });

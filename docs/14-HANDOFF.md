@@ -5144,6 +5144,15 @@ pinned in `domain/chatKnows.test.ts` with invented data.
   Google sign-in, sign out is in Settings, Data. Letting the chat add a
   category through an approval card would change the rule of 2026-09-17
   ("not in Settings, it's restricted"), so it was not done: the owner's call.
+- **A remark after saving changes nothing.** "That was fun" or "that was
+  expensive" right after a Food entry offered to move it to Fun or to write
+  "Expensive" as its description. Words about a saved entry now change it
+  only with a sign it is being put right: "actually", "should be", "not
+  ...", or "that's for ..." (`correctsSaved` in `cardAgain.ts`). A card still
+  open keeps the looser reading, since nothing is saved yet.
+- **"Delete everything"** said no entry matches. It now says why: each entry
+  goes to the Bin on its own card, so nothing leaves by one tap, and to name
+  what to delete ("all food entries this month") to see every match first.
 - Checked working, unchanged: limits set, raised, removed and asked about;
   bin and restore; budget changes and their undo explanation; the date edit
   applied from its card.

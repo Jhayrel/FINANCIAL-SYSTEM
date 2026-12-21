@@ -7,6 +7,7 @@
 import { describe, expect, it } from "vitest";
 
 import { readAllocationChange, type ChangeContext } from "./allocationChange";
+import { correctsSaved } from "./cardAgain";
 import { asksAboutSignIn, asksSettingsChange, howItWorksAnswer, settingsReplyFor } from "./assistantScope";
 import { changeWords, readEditAsk } from "./chatChanges";
 import { asksToRenameName } from "./goAsk";
@@ -176,5 +177,14 @@ describe("set aside for a kind of spending is an allocation", () => {
 describe("a rename names the thing, not the word for it", () => {
   it("the category word after the name is dropped", () => {
     expect(asksToRenameName("rename the Food category to Meals", ["Food"], ["Cash"])).toMatchObject({ from: "Food", to: "Meals", what: "kind" });
+  });
+});
+
+describe("a remark about an entry already saved changes nothing", () => {
+  it.each(["that was fun", "that was expensive", "it was a long day", "this is so good"])("%s", (said) => {
+    expect(correctsSaved(said)).toBe(false);
+  });
+  it.each(["actually that's for my sister's birthday", "that's for school supplies", "it should be transport", "that was transport not food", "oops that was fun"])("%s puts it right", (said) => {
+    expect(correctsSaved(said)).toBe(true);
   });
 });

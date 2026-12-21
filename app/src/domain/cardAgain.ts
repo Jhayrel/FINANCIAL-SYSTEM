@@ -163,3 +163,21 @@ export function aboutLast(text: string, last: Pick<Draft, "item" | "description"
   const description = fixed.charAt(0).toUpperCase() + fixed.slice(1);
   return description.toLowerCase() === last.description.trim().toLowerCase() ? { description, same: true } : { description };
 }
+
+/**
+ * Words about an entry already saved change it only when they say it is
+ * being put right: "actually that's for my sister's birthday", "it should be
+ * transport", "that's for groceries, not food". "That was fun" after a Food
+ * entry offered to move it to Fun, and "that was expensive" to write
+ * "Expensive" as its description (owner, 21 December 2026: "it cannot
+ * trigger by a keyword"). A card still open is the owner's own draft and
+ * keeps the looser reading.
+ */
+export function correctsSaved(text: string): boolean {
+  return (
+    /^\s*(?:actually|oops|sorry|wait|no)\b/i.test(text) ||
+    /\b(?:should|must)\s+(?:be|have\s+been)\b/i.test(text) ||
+    /\b(?:not|instead\s+of|rather\s+than|hindi)\s+\S/i.test(text) ||
+    /^\s*(?:that'?s|thats|that\s+is|that\s+was|it'?s|its|it\s+is|it\s+was|this\s+is|this\s+was)\s+for\b/i.test(text)
+  );
+}
