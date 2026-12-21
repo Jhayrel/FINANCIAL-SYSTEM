@@ -1440,51 +1440,53 @@ button.fms-rankrow:hover .fms-ranktrack {
 .fms-loading {
   display: grid;
   gap: var(--space-4);
+  width: 100%;
+  max-width: 760px;
   min-width: 0;
 }
 
-.fms-loading-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
-  margin: 0;
-  color: var(--ink-2);
-}
-
-.fms-loading-mark {
-  width: 8px;
-  height: 8px;
-  border-radius: var(--radius-full);
-  background: var(--brand-600);
-}
-
+/* Three equal parts, each filled as it lands: never wraps, at any width. */
 .fms-loading-steps {
-  display: inline-flex;
-  flex-wrap: nowrap;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-2);
 }
 
 .fms-loading-step {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
   color: var(--ink-3);
+}
+
+.fms-loading-bar {
+  display: block;
+  height: 3px;
+  background: var(--hairline);
 }
 
 .fms-loading-step.is-done {
   color: var(--ink-2);
 }
 
-.fms-loading-step.is-done svg {
-  color: var(--brand-700);
+.fms-loading-step.is-done .fms-loading-bar {
+  background: var(--brand-600);
 }
 
-.fms-loading-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: var(--radius-full);
-  background: var(--hairline-strong);
+.fms-loading-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.fms-loading-step.is-done svg {
+  flex: 0 0 auto;
+  color: var(--brand-700);
 }
 
 .fms-bone {
@@ -1492,21 +1494,30 @@ button.fms-rankrow:hover .fms-ranktrack {
   flex: 0 0 auto;
   max-width: 100%;
   background: var(--hairline);
-  border-radius: var(--radius-sm);
+  border-radius: 3px;
 }
 
-.fms-bone--round {
-  border-radius: var(--radius-full);
+/* Where a field, a search box or a day will be: its outline, not a filled slab. */
+.fms-bone--box {
+  background: transparent;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
 }
 
 .fms-bone-card {
   display: grid;
   gap: var(--space-3);
   min-width: 0;
-  padding: var(--space-5);
+  padding: var(--space-4) var(--space-5) var(--space-5);
   background: var(--surface);
   border: 1px solid var(--hairline);
   border-radius: var(--radius-lg);
+}
+
+@media (max-width: 639px) {
+  .fms-bone-card {
+    padding: var(--space-4);
+  }
 }
 
 .fms-bone-card--flush {
@@ -1515,7 +1526,6 @@ button.fms-rankrow:hover .fms-ranktrack {
   overflow: hidden;
 }
 
-.fms-bone-head,
 .fms-bone-pair,
 .fms-bone-row {
   display: flex;
@@ -1529,13 +1539,14 @@ button.fms-rankrow:hover .fms-ranktrack {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  margin-bottom: var(--space-1);
 }
 
 .fms-bone-peso {
   font-family: var(--font-ui);
-  font-size: 24px;
-  line-height: 30px;
-  color: var(--ink-3);
+  font-size: 18px;
+  line-height: 22px;
+  color: var(--hairline-strong);
 }
 
 .fms-bone-rows {
@@ -1543,13 +1554,12 @@ button.fms-rankrow:hover .fms-ranktrack {
 }
 
 .fms-bone-pair {
-  padding: 10px 0;
-  border-bottom: 1px solid var(--hairline);
+  padding: 12px 0;
+  border-top: 1px solid var(--hairline);
 }
 
 .fms-bone-row {
-  align-items: flex-start;
-  padding: var(--space-3) var(--space-4);
+  padding: 14px var(--space-4);
   border-bottom: 1px solid var(--hairline);
 }
 
@@ -1570,34 +1580,18 @@ button.fms-rankrow:hover .fms-ranktrack {
 .fms-bone-stack {
   display: grid;
   flex: 1 1 auto;
-  gap: 6px;
-  min-width: 0;
-}
-
-.fms-bone-line {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
+  gap: 8px;
   min-width: 0;
 }
 
 .fms-bone-tools {
-  display: grid;
-  gap: var(--space-2);
   padding: var(--space-4);
   border-bottom: 1px solid var(--hairline);
 }
 
-.fms-bone-tiles {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 6px;
-  margin-bottom: var(--space-2);
-}
-
 .fms-bone-field {
   display: grid;
-  gap: 6px;
+  gap: 8px;
 }
 
 .fms-bone-grid {
@@ -1609,7 +1603,7 @@ button.fms-rankrow:hover .fms-ranktrack {
 .fms-bone-chat {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-4);
   padding: var(--space-4) 0;
 }
 
@@ -1617,8 +1611,12 @@ button.fms-rankrow:hover .fms-ranktrack {
   .fms-bone {
     opacity: 0;
     animation:
-      fms-bone-in 280ms var(--ease-out, ease-out) forwards,
-      fms-bone-breathe 1.8s ease-in-out infinite;
+      fms-bone-in 240ms var(--ease-out, ease-out) forwards,
+      fms-bone-breathe 2.4s ease-in-out infinite;
+  }
+
+  .fms-loading-bar {
+    transition: background-color 200ms ease-out;
   }
 }
 
@@ -1639,6 +1637,6 @@ button.fms-rankrow:hover .fms-ranktrack {
     opacity: 1;
   }
   50% {
-    opacity: 0.55;
+    opacity: 0.6;
   }
 }

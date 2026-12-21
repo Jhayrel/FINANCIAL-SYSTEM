@@ -5053,6 +5053,22 @@ Asked: fix everything still open.
   and allocations that still name it. The owner presses it; nothing is moved
   on its own. No rules change: the settings rule allows the extra field.
 
+### 2026-12-21, night: a cleaner loading screen
+
+Owner, with phone screenshots: "make the empty loading screen cleaner ... to
+all parts too pc and all devices". `components/LoadingScreen.tsx` serves
+every screen, so one change covers them all.
+
+- "Loading your figures" was said twice (the header and a line under it), and
+  the Accounts, Entries, Budget steps wrapped onto a line of their own. Now
+  the header says it once and the steps are a thin bar in three equal parts,
+  each filled as it lands, with its name under it; it fits any width. A
+  screen reader hears what is ready and what is still coming.
+- Thick rounded slabs and pill badges became thin text lines; where a field,
+  a search box, a calendar day or a chat message will be, an empty outline.
+  The cards match the real ones, and the placeholder stops at 760px wide on a
+  computer.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner
