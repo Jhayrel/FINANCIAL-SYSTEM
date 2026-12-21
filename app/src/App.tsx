@@ -3149,13 +3149,16 @@ export default function App() {
                 go("planner");
                 setPlanFocus({ id, pay, at: Date.now() });
               }}
+              // Each opens its form where it lives, and saving or closing it comes back here (as Add does with `returnTo`).
               onNewPlan={() => {
                 go("planner");
                 setPlanFocus({ id: "new", pay: false, at: Date.now() });
+                setReturnTo("dashboard");
               }}
               onNewAllocation={() => {
                 go("budget");
                 setAllocationFocus(Date.now());
+                setReturnTo("dashboard");
               }}
             />
           )}
@@ -3326,6 +3329,9 @@ export default function App() {
               asOf={asOf}
               onAllocation={(change) => handleAllocation(change)}
               allocationFocus={allocationFocus ?? undefined}
+              onAllocationFocusDone={() => {
+                if (returnTo) go(returnTo);
+              }}
               balanceOf={(wallet) => walletBalance(transactions, wallet)}
               onReplaceYear={handleBudgetYear}
               onRecordBill={(bill) => {
@@ -3366,6 +3372,9 @@ export default function App() {
               onPay={(plan, draft, settles) => payPlan(plan, draft, settles, BY_OWNER)}
               onMakeGoal={makeGoalFor}
               focus={planFocus}
+              onFocusDone={() => {
+                if (returnTo) go(returnTo);
+              }}
               onShowEntry={(n) => {
                 go("database");
                 setDbFilter("all");

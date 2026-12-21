@@ -69,6 +69,8 @@ export interface PlannerProps {
   readonly onFixFee?: ((row: Transaction) => void) | undefined;
   /** A plan another screen sent here: opened, or opened to record its payment (the Dashboard's and Insights' Pay). */
   readonly focus?: { readonly id: string; readonly pay: boolean; readonly at: number } | null | undefined;
+  /** The new-plan form another screen opened (`focus` "new") has closed, saved or not: back to that screen. */
+  readonly onFocusDone?: (() => void) | undefined;
 }
 
 type Tab = "open" | "done" | "skipped" | "removed";
@@ -268,7 +270,7 @@ export function Planner(props: PlannerProps) {
   const wide = useMediaQuery("(min-width: 1280px)");
   const [tab, setTab] = useState<Tab>("open");
   const [openId, setOpenId] = useState<string | null>(null);
-  const [form, setForm] = useState<{ editing: Plan | null } | null>(null);
+  const [form, setForm] = useState<{ editing: Plan | null; thisMonth?: boolean } | null>(null);
   const [paying, setPaying] = useState<Plan | null>(null);
   const [moving, setMoving] = useState<Plan | null>(null);
   const [linking, setLinking] = useState<Plan | null>(null);
@@ -278,13 +280,24 @@ export function Planner(props: PlannerProps) {
 
   // Sent here from another screen: that plan, and its payment when Pay was pressed.
   const focusAt = props.focus?.at ?? 0;
+  // The form was opened from another screen, which gets the owner back once it closes.
+  const fromFocus = useRef(false);
+  const closeForm = (): void => {
+    setForm(null);
+    if (fromFocus.current) {
+      fromFocus.current = false;
+      props.onFocusDone?.();
+    }
+  };
   useEffect(() => {
     const f = props.focus;
     if (!f) return;
     // "new": sent from the Dashboard's Plan something, straight to an empty form (owner, 21 December 2026).
     if (f.id === "new") {
       setTab("open");
-      setForm({ editing: null });
+      setOpenId(null);
+      setForm({ editing: null, thisMonth: true });
+      fromFocus.current = true;
       return;
     }
     const plan = plans.find((p) => p.id === f.id);
@@ -489,7 +502,8 @@ export function Planner(props: PlannerProps) {
           accounts={accounts}
           asOf={asOf}
           dialog={!phone}
-          onClose={() => setForm(null)}
+          onClose={closeForm}
+          thisMonth={form.thisMonth}
           onMakeGoal={props.onMakeGoal}
           onSave={(input) => {
             if (form.editing && plans.some((p) => p.id === form.editing?.id)) {
@@ -508,7 +522,7 @@ export function Planner(props: PlannerProps) {
               setOpenId(next.id);
               setTab("open");
             }
-            setForm(null);
+            closeForm();
           }}
         />
       )}
@@ -1240,6 +1254,8 @@ export function PlanForm(props: {
   onMakeGoal?: ((goal: GoalForPlan) => { readonly id: string; readonly name: string }) | undefined;
   /** A new plan opened as one to save or move money (P11). */
   saving?: boolean | undefined;
+  /** A new plan opened from the Dashboard's safe to spend: due this month, so it is held from today's figure. */
+  thisMonth?: boolean | undefined;
 }) {
   const { editing, reference, accounts, asOf } = props;
   /*
@@ -1263,7 +1279,19 @@ export function PlanForm(props: {
   const [title, setTitle] = useState(editing?.title ?? "");
   const [amount, setAmount] = useState<Centavos | null>(editing ? editing.amount : null);
   // A new plan starts as "sometime next month"; the day, or no date at all, is a tap away.
-  const [when, setWhen] = useState<When>(editing ? { kind: dueKindOf(editing), due: editing.due } : { kind: "month", due: nextMonthEnd(asOf) });
+  /*
+   * A new plan starts next month: planning ahead, the Planner's own default.
+   * From the Dashboard's safe to spend it starts this month, or saving it
+   * there changed nothing on the card it was made from (21 December 2026:
+   * "make sure they work they will go the the exact destination").
+   */
+  const [when, setWhen] = useState<When>(
+    editing
+      ? { kind: dueKindOf(editing), due: editing.due }
+      : props.thisMonth
+        ? { kind: "month", due: lastOfMonth(Number(asOf.slice(0, 4)), Number(asOf.slice(5, 7))) }
+        : { kind: "month", due: nextMonthEnd(asOf) },
+  );
   // Picked by hand: a debt picked later does not move it to the line's due day.
   const [whenTouched, setWhenTouched] = useState(Boolean(editing));
   const due = when.due;

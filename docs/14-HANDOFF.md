@@ -4950,6 +4950,15 @@ Planner, and every field and button tried.
       budget it had. Only a raise that is none of the gentle three is a
       Dashboard warning. Tracks only: limits for kinds of spending are
       advice and are not checked.
+    - The two buttons, checked end to end at phone and desktop width ("make
+      sure they work they will go the the exact destination"): each opens
+      its form; saving or cancelling comes back to the Dashboard, through
+      `returnTo` as Add does (`Planner.onFocusDone`,
+      `AllocationsCard.onStartedDone`); opening Planner or Budget from the
+      menu later opens no form. A plan made from the card starts as due this
+      month (`PlanForm.thisMonth`), so it is held from safe to spend at
+      once: the Planner's own default, next month, fell after the 30 days
+      and changed nothing on the card it was made from.
     - Tried on the owner's 21 December backup: October has 3 counted raises
       past a usual month and past what had come in (a warning), November 5,
       every one gentle (a note), December none, and the October lower and

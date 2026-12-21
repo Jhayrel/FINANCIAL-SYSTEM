@@ -185,6 +185,7 @@ export function Budget({
   ai,
   onAllocation,
   allocationFocus,
+  onAllocationFocusDone,
   balanceOf,
 }: {
   transactions: readonly Transaction[];
@@ -210,6 +211,8 @@ export function Budget({
   balanceOf?: ((wallet: string) => Centavos) | undefined;
   /** Set by the Dashboard's Allocate: this month, with its form open. */
   allocationFocus?: number | undefined;
+  /** That form has closed: back to the Dashboard. */
+  onAllocationFocusDone?: (() => void) | undefined;
 }) {
   const asOfYear = getYear(asOf);
   const asOfMonth = getMonth(asOf);
@@ -787,6 +790,7 @@ export function Budget({
               asOf={asOf}
               onChange={onAllocation}
               startNew={allocationFocus}
+              onStartedDone={onAllocationFocusDone}
             />
           ) : (
             <span hidden />

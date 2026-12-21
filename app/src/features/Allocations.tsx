@@ -8,7 +8,7 @@
  * it again and keeps it in Activity, so this screen and the chat agree.
  */
 import { Fold } from "../components/Fold";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { AmountInput, Field, TextInput } from "../components/forms";
 import { Button, Card, EmptyState, Money, ProgressBar, SegmentedControl } from "../components/primitives";
@@ -65,6 +65,7 @@ export function AllocationsCard({
   asOf,
   onChange,
   startNew,
+  onStartedDone,
 }: {
   /** The month on screen, worked out against the ledger. */
   month: MonthAllocations;
@@ -80,6 +81,8 @@ export function AllocationsCard({
   onChange: (change: AllocationChange) => string | null;
   /** When it changes, the form for a new allocation opens: the Dashboard's Allocate (21 December 2026). */
   startNew?: number | undefined;
+  /** The form `startNew` opened has closed, saved or not: back to the screen that asked. */
+  onStartedDone?: (() => void) | undefined;
 }) {
   const ym = month.month;
   const name = monthWords(ym);
@@ -89,8 +92,12 @@ export function AllocationsCard({
   const removed = removedIn(lines, ym);
   const before = monthBefore(ym);
   const canAdd = month.phase !== "past";
+  const started = useRef(false);
   useEffect(() => {
-    if (startNew && canAdd) setEditing("new");
+    if (startNew && canAdd) {
+      setEditing("new");
+      started.current = true;
+    }
     // Once per press.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startNew]);
@@ -322,7 +329,13 @@ export function AllocationsCard({
           asOf={asOf}
           line={editing === "new" ? null : editing}
           reference={reference}
-          onClose={() => setEditing(null)}
+          onClose={() => {
+            setEditing(null);
+            if (started.current) {
+              started.current = false;
+              onStartedDone?.();
+            }
+          }}
           onSave={(input) => {
             const why = onChange(editing === "new" ? { kind: "add", month: ym, input } : { kind: "edit", id: editing.id, input, month: ym });
             if (!why) setRefused("");
