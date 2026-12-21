@@ -5069,6 +5069,32 @@ every screen, so one change covers them all.
   The cards match the real ones, and the placeholder stops at 760px wide on a
   computer.
 
+### 2026-12-21, late: the Set the budget card folds away
+
+Owner, with a Budget screenshot: "Is this supposed to look like this always?
+Make it cleaner and fix logic like what if this or that". The card had every
+field, chip and choice open all the time, with a dead "No change to save"
+button under them. `features/Budget.tsx`, `Planner`.
+
+- A month that has a budget shows what was saved (bills, spending, the
+  month's total, what it leaves of usual income) and one **Change the
+  budget** button. The fields open only when asked, or when the month has no
+  budget yet, or when it has ended (an ended month only takes an edit with a
+  reason). **Close** or **Cancel** puts back what was saved and folds it.
+  Buttons elsewhere on the screen that point at the card open it.
+- With nothing changed, the save area says "Change a figure above to save it."
+  instead of a disabled button.
+- What if the figure is more than the money covers? A first chip, **What
+  your money covers**, offers the most it can be. Any chip above that says
+  "More than you have" under its figure, and typing more says how much more
+  and that it still saves, with the month reading as over until more comes
+  in. Nothing is refused: the owner sometimes knows money is coming.
+- What if it is December? "Dec to Dec" and "All 2026" both meant only
+  December, so the choice is gone and the card says "For December 2026
+  only." **All {year}** appears only when a month before this one is still to
+  come (planning a future month). Limits use the same rule.
+  `scopeOptions` is pinned by `scopeOptions.test.ts`.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

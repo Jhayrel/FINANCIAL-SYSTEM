@@ -45,7 +45,7 @@
 import { raiseQuestion, raisesFromSave, raiseWords } from "../domain/budgetRaise";
 import { AllocationsCard } from "./Allocations";
 import { monthAllocations, type AllocationChange } from "../domain/monthAllocation";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import {
   Alert,
@@ -393,11 +393,13 @@ export function Budget({
     setLimitFor(null);
   };
 
+  // The card opens its figures when asked from elsewhere on the screen; it puts the cursor in the first one itself.
+  const [plannerOpenAt, setPlannerOpenAt] = useState(0);
   const focusPlanner = (): void => {
     const el = plannerRef.current;
     if (!el) return;
     el.scrollIntoView({ behavior: "smooth", block: "start" });
-    el.querySelector<HTMLInputElement>("input")?.focus({ preventScroll: true });
+    setPlannerOpenAt(Date.now());
   };
 
   /**
@@ -771,6 +773,8 @@ export function Budget({
             spent={{ spending: a.spending.spent, billsSubs: a.billsSubs.spent }}
             most={incomeView ? incomeView.most : null}
             planned={planned}
+            openAt={plannerOpenAt}
+            earlierAhead={year > asOfYear || (year === asOfYear && month > asOfMonth)}
           />
           {incomeView && lock.state !== "closed" && (incomeView.budget > 0 || incomeView.cameIn > 0) && (
             <IncomeSplitCard key={`${year}-${month}-${incomeView.cameIn}-${incomeView.budget}`} view={incomeView} monthName={name} onSave={saveFromIncome} />
@@ -874,6 +878,7 @@ export function Budget({
                             year={year}
                             month={month}
                             onlyThisMonth={lock.state !== "open"}
+                            earlierAhead={year > asOfYear || (year === asOfYear && month > asOfMonth)}
                             reasonNeeded={limitsClosed}
                             current={l.limit}
                             months={stored?.categories?.[l.name] ?? []}
@@ -918,6 +923,7 @@ export function Budget({
                 year={year}
                 month={month}
                 onlyThisMonth={lock.state !== "open"}
+                earlierAhead={year > asOfYear || (year === asOfYear && month > asOfMonth)}
                 reasonNeeded={false}
                 current={null}
                 months={stored?.categories?.[limitFor] ?? []}
@@ -1188,19 +1194,21 @@ function ScopeChoice({
   value,
   onChange,
   label,
+  earlierAhead,
 }: {
   year: number;
   month: number;
   value: PlanScope;
   onChange: (scope: PlanScope) => void;
   label: string;
+  /** A month before this one is still to come, so "All" reaches more than "to Dec". */
+  earlierAhead: boolean;
 }) {
-  const short = monthLabel(month).slice(0, 3);
-  const options: { id: PlanScope; label: string }[] = [
-    { id: "month", label: `${short} only` },
-    ...(month < 12 ? [{ id: "rest" as const, label: `${short} to Dec` }] : []),
-    { id: "year", label: `All ${year}` },
-  ];
+  const options = scopeOptions(year, month, earlierAhead);
+  // One reach only: said, not offered as a choice of one.
+  if (options.length === 1) {
+    return <p className="t-caption fms-planner-note">For {monthLabel(month)} {year} only.</p>;
+  }
   return (
     <div className="fms-segmented fms-scope" role="radiogroup" aria-label={label}>
       {options.map((o) => (
@@ -1217,6 +1225,21 @@ function ScopeChoice({
       ))}
     </div>
   );
+}
+
+/**
+ * The reaches worth offering. Months already over are never written by a
+ * wider save, so "All 2026" pressed in December set December alone, the same
+ * as "Dec only" beside it (owner, 21 December 2026). Each choice here reaches
+ * months the others do not.
+ */
+export function scopeOptions(year: number, month: number, earlierAhead: boolean): { id: PlanScope; label: string }[] {
+  const short = monthLabel(month).slice(0, 3);
+  return [
+    { id: "month", label: `${short} only` },
+    ...(month < 12 ? [{ id: "rest" as const, label: `${short} to Dec` }] : []),
+    ...(earlierAhead ? [{ id: "year" as const, label: `All ${year}` }] : []),
+  ];
 }
 
 // ── The planner ────────────────────────────────────────────────────────────
@@ -1243,6 +1266,8 @@ function Planner({
   spent,
   most = null,
   planned = null,
+  openAt = 0,
+  earlierAhead = false,
 }: {
   year: number;
   month: number;
@@ -1259,6 +1284,10 @@ function Planner({
   most?: Centavos | null | undefined;
   /** The Planner's plans still to pay in the month, by part (`plannedForBudget`). */
   planned?: PlannedMonth | null | undefined;
+  /** Set when another part of the screen asks for the figures: the card opens them. */
+  openAt?: number;
+  /** A month before this one in its year is still to come. */
+  earlierAhead?: boolean;
 }) {
   const name = monthLabel(month);
   const hasPlan = s.current.spending + s.current.billsSubs > 0;
@@ -1292,7 +1321,34 @@ function Planner({
   const worked = budgetFromIncome({ income: income ?? 0, keep: keepSave ?? 0, bills: bills ?? 0, most });
 
   const editable = !closed || correcting;
-  const manyMonths = lock.state === "open";
+  /*
+   * A month with its budget set shows the budget, with one button to change
+   * it: the whole editor sat open under every visit, with a dead "No change
+   * to save" at its foot (owner, 21 December 2026: "Is this supposed to look
+   * like this always?"). A month with nothing set opens on the figures.
+   */
+  const [editing, setEditing] = useState(!hasPlan);
+  const editorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (openAt === 0) return;
+    if (closed) setCorrecting(true);
+    else setEditing(true);
+  }, [openAt, closed]);
+  const showEditor = editable && (editing || closed);
+  useEffect(() => {
+    if (openAt === 0 || !showEditor) return;
+    editorRef.current?.querySelector<HTMLInputElement>("input")?.focus({ preventScroll: true });
+  }, [openAt, showEditor]);
+  const stopEditing = (): void => {
+    setBills(start.billsSubs);
+    setSpending(start.spending);
+    setScope("month");
+    setFromIncome(false);
+    setProblem("");
+    setEditing(false);
+  };
+  const scopes = scopeOptions(year, month, earlierAhead);
+  const manyMonths = lock.state === "open" && scopes.length > 1;
 
   const total = (bills ?? 0) + (spending ?? 0);
   const changed = (bills ?? 0) !== s.current.billsSubs || (spending ?? 0) !== s.current.spending;
@@ -1392,7 +1448,7 @@ function Planner({
           </div>
         )}
 
-        {!editable ? (
+        {!showEditor ? (
           <div className="fms-lockfigures">
             <div className="fms-planner-sumrow">
               <span className="t-caption" style={{ color: "var(--ink-2)" }}>
@@ -1412,9 +1468,24 @@ function Planner({
               </span>
               <Money value={s.current.spending + s.current.billsSubs} size="l" />
             </div>
+            {!closed && keep !== null && (
+              <p className="t-caption" style={{ margin: 0, color: keep >= 0 ? "var(--ink-2)" : "var(--over)" }}>
+                {keep >= 0 ? `Leaves ${formatMoney(keep)} of ${incomeWords}.` : `${formatMoney(-keep)} more than ${incomeWords}.`}
+              </p>
+            )}
+            {!closed && most !== null && s.current.spending > most && (
+              <p className="t-caption fms-note-over" style={{ margin: 0 }}>
+                Spending is set {formatMoney(s.current.spending - most)} above what your money can cover this month ({formatMoney(most)}).
+              </p>
+            )}
+            {!closed && (
+              <Button onClick={() => setEditing(true)} fullWidth>
+                Change the budget
+              </Button>
+            )}
           </div>
         ) : (
-          <>
+          <div ref={editorRef} style={{ display: "contents" }}>
             <div className="fms-planner-field fms-fromincome">
               <Button size="sm" onClick={() => setFromIncome(!fromIncome)} aria-expanded={fromIncome}>
                 {fromIncome ? "Set the amounts myself" : "Work it out from income"}
@@ -1495,14 +1566,21 @@ function Planner({
               <AmountInput value={spending} onChange={setSpending} ariaLabel={`${name} spending budget`} />
               {(s.spendingLastMonth !== null || s.spendingUsual !== null || (s.spendingKeepFifth ?? 0) > 0) && (
                 <div className="fms-suggests">
-                  {s.spendingLastMonth !== null && <Suggestion label="Last month" value={s.spendingLastMonth} onPick={() => setSpending(s.spendingLastMonth)} />}
-                  {s.spendingUsual !== null && <Suggestion label="Usual" value={s.spendingUsual} onPick={() => setSpending(s.spendingUsual)} />}
+                  {/*
+                    What the money can cover, first, and every other figure
+                    marked when it is more than that: "Last month", "Usual"
+                    and "Keep 20%" were each two or three times what was left
+                    to spend, with nothing to say so (21 December 2026).
+                  */}
+                  {most !== null && most > 0 && <Suggestion label="What your money covers" value={most} onPick={() => setSpending(most)} />}
+                  {s.spendingLastMonth !== null && <Suggestion label="Last month" value={s.spendingLastMonth} over={most} onPick={() => setSpending(s.spendingLastMonth)} />}
+                  {s.spendingUsual !== null && <Suggestion label="Usual" value={s.spendingUsual} over={most} onPick={() => setSpending(s.spendingUsual)} />}
                   {s.spendingKeepFifth !== null && s.spendingKeepFifth > 0 && (
-                    <Suggestion label="Keep 20% of income" value={s.spendingKeepFifth} onPick={() => setSpending(s.spendingKeepFifth)} />
+                    <Suggestion label="Keep 20% of income" value={s.spendingKeepFifth} over={most} onPick={() => setSpending(s.spendingKeepFifth)} />
                   )}
                   {/* The usual month with what the Planner has for this one on top (27 October 2026). */}
                   {planned && planned.spending > 0 && s.spendingUsual !== null && (
-                    <Suggestion label="Usual + plans" value={s.spendingUsual + planned.spending} onPick={() => setSpending((s.spendingUsual ?? 0) + planned.spending)} />
+                    <Suggestion label="Usual + plans" value={s.spendingUsual + planned.spending} over={most} onPick={() => setSpending((s.spendingUsual ?? 0) + planned.spending)} />
                   )}
                 </div>
               )}
@@ -1529,6 +1607,11 @@ function Planner({
               it should not come as a surprise after pressing Save, so it is
               said here while the figure is typed.
             */}
+            {most !== null && (spending ?? 0) > most && (
+              <p className="t-caption fms-planner-note fms-note-over" role="status">
+                {formatMoney((spending ?? 0) - most)} more than your money can cover this month. It saves, and the month reads as over until more comes in.
+              </p>
+            )}
             {[
               { label: "spending", planned: spending, done: spent.spending },
               { label: "bills and subscriptions", planned: bills, done: spent.billsSubs },
@@ -1586,6 +1669,7 @@ function Planner({
                   value={scope}
                   onChange={setScope}
                   label="Which months the budget is saved to"
+                  earlierAhead={earlierAhead}
                 />
               </div>
             ) : null}
@@ -1596,9 +1680,18 @@ function Planner({
                   {problem}
                 </p>
               )}
-              <Button variant="primary" fullWidth disabled={nothingToSave} onClick={() => void save()}>
-                {closed ? "Save the edit" : nothingToSave ? "No change to save" : hasPlan ? "Save changes" : "Save budget"}
-              </Button>
+              {nothingToSave ? (
+                <p className="t-caption fms-planner-note">Change a figure above to save it.</p>
+              ) : (
+                <Button variant="primary" fullWidth onClick={() => void save()}>
+                  {closed ? "Save the edit" : hasPlan ? "Save changes" : "Save budget"}
+                </Button>
+              )}
+              {!closed && hasPlan && (
+                <Button variant="ghost" fullWidth onClick={stopEditing}>
+                  {nothingToSave ? "Close" : "Cancel"}
+                </Button>
+              )}
               {closed && (
                 <Button
                   variant="ghost"
@@ -1611,7 +1704,7 @@ function Planner({
                 </Button>
               )}
             </div>
-          </>
+          </div>
         )}
 
         {note && (
@@ -1688,12 +1781,15 @@ function LimitEditor({
   usual,
   onSave,
   onCancel,
+  earlierAhead = false,
 }: {
   kind: string;
   year: number;
   month: number;
   /** A month that has ended takes a limit only for itself. */
   onlyThisMonth: boolean;
+  /** A month before this one in its year is still to come. */
+  earlierAhead?: boolean;
   /** A closed month: the edit is a correction, kept with why (rules B5 and B7). */
   reasonNeeded: boolean;
   current: Centavos | null;
@@ -1800,6 +1896,7 @@ function LimitEditor({
             setWarned(null);
           }}
           label={`Which months the ${kind} limit is for`}
+          earlierAhead={earlierAhead}
         />
       )}
       {reasonNeeded && (
@@ -2094,11 +2191,14 @@ function Stat({ label, hint, children }: { label: string; hint: string; children
  * every one the same size in an even grid (owner, 17 November 2026: "make it
  * align"). Labelled with both, so a screen reader says what it fills.
  */
-function Suggestion({ label, value, onPick, hint }: { label: string; value: Centavos; onPick: () => void; hint?: string }) {
+function Suggestion({ label, value, onPick, hint, over = null }: { label: string; value: Centavos; onPick: () => void; hint?: string; over?: Centavos | null }) {
+  // More than the money can cover this month: still offered, and said on the figure itself.
+  const tooMuch = over !== null && value > over;
   return (
-    <Button size="sm" onClick={onPick} ariaLabel={`${label}, ${formatMoney(value)}`} {...(hint ? { title: hint } : {})}>
+    <Button size="sm" onClick={onPick} ariaLabel={`${label}, ${formatMoney(value)}${tooMuch ? ", more than your money covers" : ""}`} {...(hint ? { title: hint } : {})}>
       <span className="fms-suggest-label">{label}</span>
       <Money value={value} size="s" />
+      {tooMuch && <span className="fms-suggest-over">More than you have</span>}
     </Button>
   );
 }

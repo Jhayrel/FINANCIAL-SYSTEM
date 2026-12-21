@@ -5822,6 +5822,14 @@ button.fms-recent-row:disabled {
   font-weight: 500;
 }
 
+/* A suggested figure above what the money covers this month: said on the chip. */
+.fms-suggest-over {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 400;
+  color: var(--over);
+}
+
 .fms-planner-chips {
   display: flex;
   flex-wrap: wrap;
