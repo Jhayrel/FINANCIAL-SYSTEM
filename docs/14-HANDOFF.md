@@ -5159,6 +5159,33 @@ pinned in `domain/chatKnows.test.ts` with invented data.
 - Not testable here: the live model (the Pages Function). Every message above
   that "goes to the model" failed offline in the harness, as expected.
 
+### 2026-12-21, last: the computer layout
+
+Owner, with screenshots from a computer: "the ui is ugly i noticed it in
+pc ... make it adaptive pc and phone etc". Checked at 1920, 1366, 1280,
+3200 (zoomed out) and 390 wide, dark theme, invented fixture.
+
+- **Dashboard, 1280px and wider:** two columns that stack on their own.
+  Safe to spend, then Spending and Still to pay, on the left; Your money and
+  Needs attention on the right, the last of them reaching the left column's
+  bottom. As boxes in shared rows, Your money was stretched to the height of
+  Safe to spend and stood mostly empty. The two wrappers
+  (`fms-home-main`, `fms-home-side`) are `display: contents` below 1280px, so
+  laptop and phone layouts are unchanged.
+- **Safe to spend card:** two columns at most. A third column was made for
+  the buttons' row and stood empty, so the figures stopped halfway across.
+- **Wide cards:** the "Safe to spend, in short" rows sit two to a line once
+  the card is 760px or wider (a container query), so a label stays near its
+  figure.
+- **Budget:** the Set the budget card keeps its own height at the top of its
+  column instead of stretching to the bottom.
+- **Very wide or zoomed out:** the page stops at 1600px of content and sits
+  in the middle, the title bar lined up with it. The scroll bar stays at the
+  window's edge.
+- Left as they are: the Add screen's equal-height columns (the latest
+  entries scroll inside them) and the full-height lists on Planner, Bin and
+  Activity, which only look empty with no data.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

@@ -344,6 +344,20 @@
 }
 
 /*
+ * A very wide or zoomed-out screen: the page stops at 1600px of content and
+ * sits in the middle, the title bar lined up with it. Zoomed out on a
+ * computer, every row and bar ran edge to edge and labels stood far from
+ * their figures (owner, 21 December 2026: "make it adaptive pc and phone").
+ * The scroll bar stays at the window's edge, since only the padding grows.
+ */
+@media (min-width: 1280px) {
+  .fms-main,
+  .fms-topbar {
+    padding-inline: max(var(--space-8), calc((100% - 1600px) / 2));
+  }
+}
+
+/*
  * Phone navigation, §3.8.
  *
  * Five slots with Add in the middle, raised and round, because it is the
@@ -5696,12 +5710,9 @@ button.fms-recent-row:disabled {
 .fms-budgetrail {
   display: flex;
   flex-direction: column;
+  gap: var(--space-4);
   min-width: 0;
   scroll-margin-top: var(--space-4);
-}
-
-.fms-budgetrail > .fms-section {
-  flex: 1 1 auto;
 }
 
 @media (min-width: 1280px) {
@@ -5722,6 +5733,15 @@ button.fms-recent-row:disabled {
       "rest rest";
     /* A planner taller than the month and its detail stretches the detail, not the month. */
     grid-template-rows: auto auto auto 1fr auto auto;
+  }
+
+  /*
+   * The planner keeps its own height at the top of its column. Stretched to
+   * the column's bottom, the folded "Set the budget" card stood mostly empty
+   * on a computer (owner, 21 December 2026).
+   */
+  .fms-budgetrail {
+    align-self: start;
   }
 
   .fms-budgetpicker { grid-area: picker; }
@@ -8068,7 +8088,19 @@ button.fms-recent-row:disabled {
   min-width: 0;
 }
 
-.fms-home > * > .fms-section {
+/*
+ * The two wrappers (the month on one side, your money on the other) step
+ * aside below the widest layout: their cards are grid cells of .fms-home,
+ * in the areas below, as if the wrappers were not there.
+ */
+.fms-home-main,
+.fms-home-side {
+  display: contents;
+}
+
+.fms-home > * > .fms-section,
+.fms-home-main > * > .fms-section,
+.fms-home-side > * > .fms-section {
   height: 100%;
 }
 
@@ -8097,14 +8129,48 @@ button.fms-recent-row:disabled {
   }
 }
 
-@media (min-width: 1440px) {
+/*
+ * A wide screen: two columns that stack on their own. Safe to spend, then
+ * spending and what is still to pay, on the left; your money and what needs
+ * attention on the right. As boxes in shared rows, "Your money" was
+ * stretched to the height of Safe to spend and stood mostly empty (owner,
+ * 21 December 2026, on a computer: "the ui is ugly"). The last card on the
+ * right takes what height is left, so both columns end on one line.
+ */
+@media (min-width: 1280px) {
   .fms-home {
     grid-template-columns: repeat(12, minmax(0, 1fr));
     grid-template-areas:
-      "month month month month month month month month money money money money"
-      "spent spent spent spent due due due due attn attn attn attn"
+      "main main main main main main main main side side side side"
       "where where where where top top top top income income income income"
       "rev rev rev rev rev rev bva bva bva bva bva bva";
+  }
+
+  .fms-home-main {
+    grid-area: main;
+    display: grid;
+    gap: inherit;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas:
+      "month month"
+      "spent due";
+    align-content: start;
+  }
+
+  .fms-home-side {
+    grid-area: side;
+    display: flex;
+    flex-direction: column;
+    gap: inherit;
+  }
+
+  .fms-home-side > :last-child {
+    flex: 1 1 auto;
+  }
+
+  .fms-home-main > *,
+  .fms-home-side > * {
+    min-width: 0;
   }
 }
 
@@ -8115,7 +8181,8 @@ button.fms-recent-row:disabled {
  */
 .fms-today {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  /* Two columns at most: a third was made for the buttons' row and stood empty on a wide card. */
+  grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 280px), calc((100% - var(--space-6)) / 2)), 1fr));
   gap: var(--space-4) var(--space-6);
   align-items: start;
 }
@@ -9400,6 +9467,23 @@ button.fms-recent-row:disabled {
 
 .fms-safe-sum dl {
   margin: 0;
+}
+
+/*
+ * On a wide card the rows sit two to a line, so a label stays near its
+ * figure: across a whole computer screen "Free in December only" stood a
+ * hand's width from its amount (owner, 21 December 2026, Insights on a PC).
+ */
+.fms-safe-sum:not(.is-compact) {
+  container-type: inline-size;
+}
+
+@container (min-width: 760px) {
+  .fms-safe-sum:not(.is-compact) dl {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--space-8);
+  }
 }
 
 .fms-safe-sum-row {

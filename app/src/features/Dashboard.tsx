@@ -362,406 +362,412 @@ export function Dashboard({
 
   return (
     <div className="fms-home">
-      {/*
-        ── Safe to spend ───────────────────────────────────────────────────
-        Redesigned at the owner's word, 21 December 2026: "re design the
-        dashboard ... cleaner and organize ... from tommorow, a day ... it so
-        confusing". One answer, large: what can be spent today, with what it
-        goes on to be under it and a tick when everything due is covered.
-        Beside it (under it on a phone) the other figures, each named plainly
-        and said once (`safeSummary.ts`, the same list Insights shows). How it
-        is worked out stays one tap away. Spending has its own card.
-      */}
-      <div className="fms-home-month">
-        <Card title="Safe to spend" subtitle={`${name} ${year}, ${brief.daysLeft} ${brief.daysLeft === 1 ? "day" : "days"} left`}>
-          {(() => {
-            const bp = safe?.beforePlans && safe.beforePlans.safe > 0 ? safe.beforePlans : null;
-            const today = summary?.lines.find((l) => l.key === "today");
-            const spentWords = !safe
-              ? ""
-              : safe.overToday > 0
-                ? `${formatMoney(safe.spentToday)} spent today, ${formatMoney(safe.overToday)} over today's ${formatMoney(safe.todayShare)}.`
-                : safe.spentToday > 0
-                  ? `${formatMoney(safe.spentToday)} of today's ${formatMoney(safe.todayShare)} spent.`
-                  : safe.safe === 0 && !bp
-                    ? "Nothing is left after what is still to pay."
-                    : "";
-            const coveredToday = [
-              // Paid today on a plan or out of an allocation: held back already, so not out of today's share (14 November, 9 November 2026).
-              safe?.plansCoveredToday ? `${formatMoney(safe.plansCoveredToday)} paid today on a plan was held back already.` : "",
-              safe?.allocations && safe.allocations.coveredToday > 0
-                ? `${formatMoney(safe.allocations.coveredToday)} spent today came out of ${safe.allocations.lines
-                    .filter((l) => l.coveredToday > 0)
-                    .map((l) => l.name)
-                    .join(" and ")}, not today's share.`
-                : "",
-            ].filter(Boolean);
-            return (
-              <div className="fms-today">
-                <div className="fms-today-main">
-                  <span className="t-label" style={{ color: "var(--ink-2)" }}>
-                    You can spend today
-                  </span>
-                  <Money value={safe?.perDay ?? 0} size="xl" tone={(safe?.perDay ?? 0) === 0 ? "var(--over)" : undefined} />
-                  {today && <span className="t-body fms-today-then">{today.hint}</span>}
-                  {spentWords && (
-                    <span className="t-caption" style={{ color: safe && safe.overToday > 0 ? "var(--over)" : "var(--ink-3)" }}>
-                      {spentWords}
+      {/* The month and what is still to pay; beside it, your money and what needs attention. On a wide screen each side is its own column, so a short card never stretches to match a tall one (owner, 21 December 2026: "the ui is ugly i noticed it in pc"). Narrower, both wrappers step aside and the cards take their usual order. */}
+      <div className="fms-home-main">
+        {/*
+          ── Safe to spend ───────────────────────────────────────────────────
+          Redesigned at the owner's word, 21 December 2026: "re design the
+          dashboard ... cleaner and organize ... from tommorow, a day ... it so
+          confusing". One answer, large: what can be spent today, with what it
+          goes on to be under it and a tick when everything due is covered.
+          Beside it (under it on a phone) the other figures, each named plainly
+          and said once (`safeSummary.ts`, the same list Insights shows). How it
+          is worked out stays one tap away. Spending has its own card.
+        */}
+        <div className="fms-home-month">
+          <Card title="Safe to spend" subtitle={`${name} ${year}, ${brief.daysLeft} ${brief.daysLeft === 1 ? "day" : "days"} left`}>
+            {(() => {
+              const bp = safe?.beforePlans && safe.beforePlans.safe > 0 ? safe.beforePlans : null;
+              const today = summary?.lines.find((l) => l.key === "today");
+              const spentWords = !safe
+                ? ""
+                : safe.overToday > 0
+                  ? `${formatMoney(safe.spentToday)} spent today, ${formatMoney(safe.overToday)} over today's ${formatMoney(safe.todayShare)}.`
+                  : safe.spentToday > 0
+                    ? `${formatMoney(safe.spentToday)} of today's ${formatMoney(safe.todayShare)} spent.`
+                    : safe.safe === 0 && !bp
+                      ? "Nothing is left after what is still to pay."
+                      : "";
+              const coveredToday = [
+                // Paid today on a plan or out of an allocation: held back already, so not out of today's share (14 November, 9 November 2026).
+                safe?.plansCoveredToday ? `${formatMoney(safe.plansCoveredToday)} paid today on a plan was held back already.` : "",
+                safe?.allocations && safe.allocations.coveredToday > 0
+                  ? `${formatMoney(safe.allocations.coveredToday)} spent today came out of ${safe.allocations.lines
+                      .filter((l) => l.coveredToday > 0)
+                      .map((l) => l.name)
+                      .join(" and ")}, not today's share.`
+                  : "",
+              ].filter(Boolean);
+              return (
+                <div className="fms-today">
+                  <div className="fms-today-main">
+                    <span className="t-label" style={{ color: "var(--ink-2)" }}>
+                      You can spend today
                     </span>
-                  )}
-                  {coveredToday.map((line) => (
-                    <span key={line} className="t-caption" style={{ color: "var(--ink-3)" }}>
-                      {line}
-                    </span>
-                  ))}
-                  {summary && <SafeCheck summary={summary} />}
-                </div>
-                {summary && <SafeSummaryView summary={summary} skipToday hideCheck compact />}
-                {/*
-                  Setting money aside from here, where its effect shows (owner,
-                  21 December 2026: "add like set for allocation or plan"). Each
-                  opens the form it already has, on its own screen, so a plan or
-                  an allocation is made one way only.
-                */}
-                {(onNewPlan || onNewAllocation) && (
-                  <div className="fms-safe-acts">
-                    {summary && !summary.covered && (
-                      <p className="t-caption">To make room, move a plan to a later day or lower an allocation.</p>
+                    <Money value={safe?.perDay ?? 0} size="xl" tone={(safe?.perDay ?? 0) === 0 ? "var(--over)" : undefined} />
+                    {today && <span className="t-body fms-today-then">{today.hint}</span>}
+                    {spentWords && (
+                      <span className="t-caption" style={{ color: safe && safe.overToday > 0 ? "var(--over)" : "var(--ink-3)" }}>
+                        {spentWords}
+                      </span>
                     )}
-                    <div className="fms-safe-acts-row">
-                      {onNewPlan && (
-                        <Button variant="secondary" iconLeft={<Icon name="planner" size={16} />} onClick={onNewPlan}>
-                          Plan something
-                        </Button>
+                    {coveredToday.map((line) => (
+                      <span key={line} className="t-caption" style={{ color: "var(--ink-3)" }}>
+                        {line}
+                      </span>
+                    ))}
+                    {summary && <SafeCheck summary={summary} />}
+                  </div>
+                  {summary && <SafeSummaryView summary={summary} skipToday hideCheck compact />}
+                  {/*
+                    Setting money aside from here, where its effect shows (owner,
+                    21 December 2026: "add like set for allocation or plan"). Each
+                    opens the form it already has, on its own screen, so a plan or
+                    an allocation is made one way only.
+                  */}
+                  {(onNewPlan || onNewAllocation) && (
+                    <div className="fms-safe-acts">
+                      {summary && !summary.covered && (
+                        <p className="t-caption">To make room, move a plan to a later day or lower an allocation.</p>
                       )}
-                      {onNewAllocation && (
-                        <Button variant="secondary" iconLeft={<Icon name="budget" size={16} />} onClick={onNewAllocation}>
-                          Allocate
-                        </Button>
-                      )}
+                      <div className="fms-safe-acts-row">
+                        {onNewPlan && (
+                          <Button variant="secondary" iconLeft={<Icon name="planner" size={16} />} onClick={onNewPlan}>
+                            Plan something
+                          </Button>
+                        )}
+                        {onNewAllocation && (
+                          <Button variant="secondary" iconLeft={<Icon name="budget" size={16} />} onClick={onNewAllocation}>
+                            Allocate
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+            {/* How it is worked out: the same steps as Insights' "What the month needs", ticks and all (owner, 17 December 2026). */}
+            {needs ? (
+              <Fold summary="How it is worked out">
+                {/* Bills only, for plans made ahead of money still to come (owner, 8 December 2026: "I cannot see my actual usable"). Said once, here: on the card it was a third line under today's figure. */}
+                {safe?.beforePlans && safe.beforePlans.safe > 0 && (
+                  <p className="t-caption fms-month-fig-hint">
+                    {`${BILLS_ONLY_LABEL}: ${formatMoney(safe.beforePlans.perDay)} today, if plans and allocations wait. It leaves ${notHeldWords(safe, formatMoney)} unpaid: ${safe.safe === 0 ? "spending it leaves those for money still to come" : `spending past ${formatMoney(safe.perDay)} a day uses that money`}.`}
+                  </p>
+                )}
+                {safe && carried && safe.daysLeft > 1 && safe.overToday === 0 && (
+                  <p className="t-caption fms-month-fig-hint">
+                    {`Yesterday's unspent ${formatMoney(yesterday?.unspent ?? 0)} is split over these days. You can use up to ${formatMoney(carried.useToday)} of it today.`}
+                  </p>
+                )}
+                <MonthNeedsView needs={needs} name={name} compact />
+              </Fold>
+            ) : null}
+            {/* Next month, in the month's last week: one line (26 October 2026). */}
+            {next && (
+              <p className="t-body fms-month-next">
+                {`From 1 ${monthName(next.month)}: `}
+                <strong>{`${formatMoney(next.perDay)} a day`}</strong>
+                <span style={{ color: "var(--ink-3)" }}>{next.safe > 0 ? ", after its bills, if you keep to today's figure until then." : " until money comes in."}</span>
+              </p>
+            )}
+            {/* "No budget is set" is the Spending card's to say, beside its button; here it was said twice. */}
+            {brief.warnings.some((note) => !(noBudget && /^No budget (?:is|was) set for /.test(note))) && (
+              <ul className="fms-month-notes">
+                {brief.warnings.filter((note) => !(noBudget && /^No budget (?:is|was) set for /.test(note))).map((note) => (
+                  <li key={note} className="t-body">
+                    {note}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        </div>
+
+        {/* ── Spending this month: its own card, apart from what is safe ─────── */}
+        <div className="fms-home-spent">
+          <Card
+            title={`Spending in ${name}`}
+            subtitle={noBudget ? "No budget set yet" : `${formatMoney(t.combined.budget)} budgeted`}
+            action={
+              <Button size="sm" variant={noBudget ? "primary" : "secondary"} onClick={() => onGo("budget")}>
+                {noBudget ? "Set a budget" : "Open Budget"}
+              </Button>
+            }
+          >
+            <div className="fms-month-half">
+              <div className="fms-month-head">
+                <Money value={t.combined.spent} size="xl" tone={over ? "var(--over)" : undefined} />
+                {!noBudget && (
+                  <StatusPill status={over ? "over" : "ok"}>{over ? `${formatMoney(-t.combined.remaining)} over` : `${formatMoney(t.combined.remaining)} left`}</StatusPill>
+                )}
+              </div>
+              {!noBudget && <ProgressBar value={t.combined.spent} max={t.combined.budget} pace={elapsed} />}
+              <div className="fms-month-lines">
+                <TrackLine label="Spending" spent={t.spending.spent} budget={t.spending.budget} />
+                <TrackLine label="Bills and subscriptions" spent={t.billsSubs.spent} budget={t.billsSubs.budget} />
+                <Line label="Came in" value={brief.cameIn} tone="var(--flow-revenue-text)" />
+                <Line label={brief.kept < 0 ? "More out than in" : "Kept so far"} value={brief.kept} signed />
+              </div>
+            </div>
+          </Card>
+        </div>
+
+        {/* ── Still to pay ───────────────────────────────────────────────── */}
+        <div className="fms-home-due">
+          <Card
+            title="Still to pay this month"
+            subtitle={
+              brief.bills.bills.length > 0
+                ? `${paidBills.length} of ${brief.bills.bills.length} bills paid, ${formatMoney(brief.bills.paid)} so far`
+                : "Bills, subscriptions, debt payments and plans"
+            }
+          >
+            {upcoming.length === 0 ? (
+              <>
+                <p className="t-body" style={{ margin: 0, color: "var(--ink-2)" }}>
+                  Nothing left to pay in {name}.
+                  {brief.bills.bills.length === 0 && " Bills and subscriptions show here once one has been paid."}
+                </p>
+                {/* What was paid, so the box says what it covered rather than standing empty. */}
+                {paidBills.length > 0 && (
+                  <div className="fms-paidlist">
+                    <div className="t-label" style={{ color: "var(--ink-2)" }}>
+                      Paid in {name}
+                    </div>
+                    <div className="fms-month-lines" style={{ marginTop: 0 }}>
+                      {paidBills.map((b) => (
+                        <Line key={b.item} label={b.paidOn ? `${b.item}, ${shortDay(b.paidOn)}` : b.item} value={b.amount} />
+                      ))}
                     </div>
                   </div>
                 )}
-              </div>
-            );
-          })()}
-          {/* How it is worked out: the same steps as Insights' "What the month needs", ticks and all (owner, 17 December 2026). */}
-          {needs ? (
-            <Fold summary="How it is worked out">
-              {/* Bills only, for plans made ahead of money still to come (owner, 8 December 2026: "I cannot see my actual usable"). Said once, here: on the card it was a third line under today's figure. */}
-              {safe?.beforePlans && safe.beforePlans.safe > 0 && (
-                <p className="t-caption fms-month-fig-hint">
-                  {`${BILLS_ONLY_LABEL}: ${formatMoney(safe.beforePlans.perDay)} today, if plans and allocations wait. It leaves ${notHeldWords(safe, formatMoney)} unpaid: ${safe.safe === 0 ? "spending it leaves those for money still to come" : `spending past ${formatMoney(safe.perDay)} a day uses that money`}.`}
-                </p>
-              )}
-              {safe && carried && safe.daysLeft > 1 && safe.overToday === 0 && (
-                <p className="t-caption fms-month-fig-hint">
-                  {`Yesterday's unspent ${formatMoney(yesterday?.unspent ?? 0)} is split over these days. You can use up to ${formatMoney(carried.useToday)} of it today.`}
-                </p>
-              )}
-              <MonthNeedsView needs={needs} name={name} compact />
-            </Fold>
-          ) : null}
-          {/* Next month, in the month's last week: one line (26 October 2026). */}
-          {next && (
-            <p className="t-body fms-month-next">
-              {`From 1 ${monthName(next.month)}: `}
-              <strong>{`${formatMoney(next.perDay)} a day`}</strong>
-              <span style={{ color: "var(--ink-3)" }}>{next.safe > 0 ? ", after its bills, if you keep to today's figure until then." : " until money comes in."}</span>
-            </p>
-          )}
-          {/* "No budget is set" is the Spending card's to say, beside its button; here it was said twice. */}
-          {brief.warnings.some((note) => !(noBudget && /^No budget (?:is|was) set for /.test(note))) && (
-            <ul className="fms-month-notes">
-              {brief.warnings.filter((note) => !(noBudget && /^No budget (?:is|was) set for /.test(note))).map((note) => (
-                <li key={note} className="t-body">
-                  {note}
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
-      </div>
-
-      {/* ── Spending this month: its own card, apart from what is safe ─────── */}
-      <div className="fms-home-spent">
-        <Card
-          title={`Spending in ${name}`}
-          subtitle={noBudget ? "No budget set yet" : `${formatMoney(t.combined.budget)} budgeted`}
-          action={
-            <Button size="sm" variant={noBudget ? "primary" : "secondary"} onClick={() => onGo("budget")}>
-              {noBudget ? "Set a budget" : "Open Budget"}
-            </Button>
-          }
-        >
-          <div className="fms-month-half">
-            <div className="fms-month-head">
-              <Money value={t.combined.spent} size="xl" tone={over ? "var(--over)" : undefined} />
-              {!noBudget && (
-                <StatusPill status={over ? "over" : "ok"}>{over ? `${formatMoney(-t.combined.remaining)} over` : `${formatMoney(t.combined.remaining)} left`}</StatusPill>
-              )}
-            </div>
-            {!noBudget && <ProgressBar value={t.combined.spent} max={t.combined.budget} pace={elapsed} />}
-            <div className="fms-month-lines">
-              <TrackLine label="Spending" spent={t.spending.spent} budget={t.spending.budget} />
-              <TrackLine label="Bills and subscriptions" spent={t.billsSubs.spent} budget={t.billsSubs.budget} />
-              <Line label="Came in" value={brief.cameIn} tone="var(--flow-revenue-text)" />
-              <Line label={brief.kept < 0 ? "More out than in" : "Kept so far"} value={brief.kept} signed />
-            </div>
-          </div>
-        </Card>
-      </div>
-
-      {/* ── Your money ─────────────────────────────────────────────────── */}
-      <div className="fms-home-money">
-        <Card title="Your money" subtitle="Net worth and where your money is">
-          <Money value={v.worth.total} size="xl" />
-          <div className="fms-month-lines">
-            {/*
-              Lines that add up to the figure above, each said once, as every
-              screen says it (`owedTotals`, 6 October 2026). "Savings" here is
-              everything set aside, reserves and goals too, so it says so: the
-              sidebar's Savings heading is the savings accounts alone.
-            */}
-            <Line label="Wallets" value={v.worth.wallets} />
-            <Line label="Savings and reserves" value={v.worth.savings} />
-            {/* A line at ₱0.00 says nothing: left out until there is something to say (14 December 2026). */}
-            {v.worth.owedToYou !== 0 && <Line label="Owed to you" value={v.worth.owedToYou} />}
-            {v.worth.advancedForOthers > 0 && <Line label="Paid for others, coming back" value={v.worth.advancedForOthers} />}
-            {v.worth.youOwe > 0 && <Line label="You owe" value={-v.worth.youOwe} tone="var(--flow-debt-text)" />}
-            {v.worth.heldForOthers > 0 && <Line label="Held for others" value={-v.worth.heldForOthers} />}
-          </div>
-          {/*
-            Their own money, apart from what is borrowed or held for someone,
-            followed through transfers and withdrawals. The owner, 7 October
-            2026: "knows how much money I have that is not from loan or credit".
-          */}
-          {(v.own.inHand > 0 || v.own.heldForOthers > 0) && (
-            <p className="t-caption fms-ownmoney">
-              Your own money: <strong>{formatMoney(v.own.own)}</strong>.{" "}
-              {v.own.inHand > 0 ? `${formatMoney(v.own.inHand)} in your accounts is borrowed, from ${lenderNames(new Map([...v.own.byLender].filter(([id]) => debts.find((d) => d.id === id)?.form !== "pass-through")), debts)}. ` : ""}
-              {v.own.heldForOthers > 0 ? `${formatMoney(v.own.heldForOthers)} is held for others. ` : ""}
-              Spending past your own money spends that.
-            </p>
-          )}
-          {/*
-            On behalf: money a person owes back or money held for them, apart
-            from Debt. The two buttons are the ways it ends: settled, or
-            written off (which counts as spending) or retained (as income).
-          */}
-          {(() => {
-            const open = debts
-              .filter((d) => !d.archived && d.form === "pass-through")
-              .map((d) => ({ d, owed: outstandingOf(transactions, d.id) }))
-              .filter((x) => x.owed !== 0);
-            return open.length === 0 ? null : (
-              <div className="fms-behalfhome">
-                <div className="t-label" style={{ color: "var(--ink-2)" }}>
-                  {ON_BEHALF}
-                </div>
-                <ul className="fms-moneylist">
-                  {open.map(({ d, owed }) => {
-                    const theirs = d.kind === "payable";
-                    return (
-                      <li key={d.id} className="fms-moneyrow fms-behalfrow">
-                        <span className="t-caption fms-truncate">
-                          {d.name}
-                          <span style={{ color: "var(--ink-3)" }}>{owed < 0 ? (theirs ? " · you gave extra" : " · gave you extra") : theirs ? " · you hold" : " · owes you"}</span>
-                        </span>
-                        <span className="fms-moneyrow-end">
-                          <Money value={Math.abs(owed) as Centavos} size="s" tone={theirs ? "var(--flow-debt-text)" : undefined} />
-                        </span>
-                        <span className="fms-behalfrow-actions">
-                          {/*
-                            Paid past zero (Father gave PHP 600.00 back on a PHP 599.00
-                            bill): passing more on, or writing off a minus, means
-                            nothing. One press clears it instead.
-                          */}
-                          {owed < 0 ? (
-                            onSettle && settlementFor?.(d) ? (
-                              <button type="button" className="t-micro fms-linkbtn" title={settlementFor(d)!.words} onClick={() => onSettle(d)}>
-                                {settlementFor(d)!.action}
-                              </button>
-                            ) : null
-                          ) : (
-                            <>
-                              <button type="button" className="t-micro fms-linkbtn" onClick={() => onRecordDebt(d.id, theirs ? "repay" : "collect", owed)}>
-                                {theirs ? "Given to them" : "Paid you back"}
-                              </button>
-                              <button type="button" className="t-micro fms-linkbtn" onClick={() => onRecordDebt(d.id, "writeoff", owed)}>
-                                {theirs ? "Kept as yours" : "Let it go"}
-                              </button>
-                            </>
-                          )}
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            );
-          })()}
-          <ul className="fms-moneylist">
-            {/* An empty account is listed in the sidebar; here it only pushes the ones holding money apart. */}
-            {balances.filter((w) => w.balance !== 0).map((w) => {
-              const below = w.balance < 0;
-              const low = !below && !w.isSavings && lowBalanceThreshold > 0 && w.balance < lowBalanceThreshold;
-              return (
-                <li key={w.name} className="fms-moneyrow">
-                  <span className="t-caption fms-truncate" style={{ color: w.balance === 0 ? "var(--ink-3)" : "var(--ink)" }}>
-                    {w.name}
-                  </span>
-                  <span className="fms-moneyrow-end">
-                    {below && <StatusPill status="over">Below zero</StatusPill>}
-                    {low && <StatusPill status="warn">Low</StatusPill>}
-                    <Money value={w.balance} size="s" tone={below ? "var(--over)" : w.balance === 0 ? "var(--ink-3)" : undefined} />
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        </Card>
-      </div>
-
-      {/* ── Still to pay ───────────────────────────────────────────────── */}
-      <div className="fms-home-due">
-        <Card
-          title="Still to pay this month"
-          subtitle={
-            brief.bills.bills.length > 0
-              ? `${paidBills.length} of ${brief.bills.bills.length} bills paid, ${formatMoney(brief.bills.paid)} so far`
-              : "Bills, subscriptions, debt payments and plans"
-          }
-        >
-          {upcoming.length === 0 ? (
-            <>
-              <p className="t-body" style={{ margin: 0, color: "var(--ink-2)" }}>
-                Nothing left to pay in {name}.
-                {brief.bills.bills.length === 0 && " Bills and subscriptions show here once one has been paid."}
-              </p>
-              {/* What was paid, so the box says what it covered rather than standing empty. */}
-              {paidBills.length > 0 && (
-                <div className="fms-paidlist">
-                  <div className="t-label" style={{ color: "var(--ink-2)" }}>
-                    Paid in {name}
-                  </div>
-                  <div className="fms-month-lines" style={{ marginTop: 0 }}>
-                    {paidBills.map((b) => (
-                      <Line key={b.item} label={b.paidOn ? `${b.item}, ${shortDay(b.paidOn)}` : b.item} value={b.amount} />
-                    ))}
-                  </div>
-                </div>
-              )}
-            </>
-          ) : (
-            <>
-            <ul className="fms-duelist">
-              {(allDue ? upcoming : upcoming.slice(0, DUE_SHOWN)).map((u) => (
-                <li key={u.key} className="fms-duerow">
-                  <div className="fms-duerow-text">
-                    <span className="t-body-strong fms-truncate">{u.name}</span>
-                    <span className="t-caption" style={{ color: u.days !== undefined && u.days < 0 ? "var(--over)" : "var(--ink-3)" }}>
-                      {u.what} · {whenWords(u.days)}
-                      {u.on ? `, ${shortDay(u.on)}` : ""}
-                    </span>
-                  </div>
-                  <div className="fms-duerow-end">
-                    <Money value={u.amount} size="s" />
-                    <Button size="sm" onClick={u.record}>
-                      {u.action}
-                    </Button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-            {upcoming.length > DUE_SHOWN && (
-              <button type="button" className="t-caption fms-linkbtn fms-duemore" aria-expanded={allDue} onClick={() => setAllDue((v) => !v)}>
-                {allDue
-                  ? "Show the soonest only"
-                  : `Show all ${upcoming.length}: ${upcoming.length - DUE_SHOWN} more, ${formatMoney(upcoming.slice(DUE_SHOWN).reduce((s, u) => s + u.amount, 0))}`}
-              </button>
-            )}
-            </>
-          )}
-          {/*
-            What the allocations still hold: set aside like the bills above,
-            spent by the entries of their kind (docs/17, A8).
-          */}
-          {((safe?.allocations && safe.allocations.lines.length > 0) || (safe && safe.habits.length > 0)) && (
-          <Fold summary={safe?.allocations && safe.allocations.lines.length > 0 ? `Allocations, ${formatMoney(safe.allocations.lines.filter((l) => !l.twinOf).reduce((s, l) => s + l.held, 0))} set aside` : "What usually comes before the month ends"}>
-          {safe?.allocations && safe.allocations.lines.length > 0 && (
-            <div className="fms-paidlist">
-              <div className="fms-month-lines" style={{ marginTop: 0 }}>
-                {safe.allocations.lines
-                  .filter((l) => !l.twinOf)
-                  .map((l) => (
-                    <Line
-                      key={l.line.id}
-                      label={
-                        l.done
-                          ? `${l.name}, done`
-                          : l.over > 0
-                            ? `${l.name}, ${formatMoney(l.over)} over`
-                            : l.week && l.week.left >= 0
-                              ? `${l.name}, ${formatMoney(l.week.left)} left this week`
-                              : l.days?.today && l.days.today.left >= 0
-                                ? `${l.name}, ${formatMoney(l.days.today.left)} left today`
-                                : `${l.name}, of ${formatMoney(l.line.amount)}`
-                      }
-                      value={l.held}
-                    />
-                  ))}
-              </div>
-            </div>
-          )}
-          {safe && safe.habits.length > 0 && (
-            <p className="t-caption fms-habits">
-              Usually before the month ends:{" "}
-              {safe.habits
-                .map((h) => `${h.name} ${formatMoney(h.amount)} ${h.nextOn <= asOf ? "about now" : `around ${shortDay(h.nextOn)}`}`)
-                .join(", ")}
-              .
-            </p>
-          )}
-          </Fold>
-          )}
-        </Card>
-      </div>
-
-      {/* ── Needs attention ────────────────────────────────────────────── */}
-      <div className="fms-home-attn">
-        <Card
-          title="Needs attention"
-          subtitle={
-            alerts.length === 0
-              ? "Checked every time the ledger changes"
-              : alerts.length > 3
-                ? `The 3 most urgent of ${alerts.length}. See them all under the bell at the top.`
-                : "Most urgent first. These are also under the bell at the top."
-          }
-        >
-          {alerts.length === 0 ? (
-            <p className="t-body" style={{ margin: 0, color: "var(--ink-2)" }}>
-              Nothing right now: no bill late, no account below zero, nothing that looks entered twice.
-            </p>
-          ) : (
-            <ul className="fms-attn">
-              {alerts.slice(0, 3).map((a) => (
-                <li key={a.id}>
-                  <button type="button" className="fms-attn-item" onClick={() => onOpenAlert(a)}>
-                    <span aria-hidden className="fms-attn-dot" style={{ background: `var(--${a.level})` }} />
-                    <span className="fms-attn-text">
-                      <span className="t-body-strong">{a.title}</span>
-                      <span className="t-caption" style={{ color: "var(--ink-3)" }}>
-                        {a.detail}
+              </>
+            ) : (
+              <>
+              <ul className="fms-duelist">
+                {(allDue ? upcoming : upcoming.slice(0, DUE_SHOWN)).map((u) => (
+                  <li key={u.key} className="fms-duerow">
+                    <div className="fms-duerow-text">
+                      <span className="t-body-strong fms-truncate">{u.name}</span>
+                      <span className="t-caption" style={{ color: u.days !== undefined && u.days < 0 ? "var(--over)" : "var(--ink-3)" }}>
+                        {u.what} · {whenWords(u.days)}
+                        {u.on ? `, ${shortDay(u.on)}` : ""}
                       </span>
+                    </div>
+                    <div className="fms-duerow-end">
+                      <Money value={u.amount} size="s" />
+                      <Button size="sm" onClick={u.record}>
+                        {u.action}
+                      </Button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              {upcoming.length > DUE_SHOWN && (
+                <button type="button" className="t-caption fms-linkbtn fms-duemore" aria-expanded={allDue} onClick={() => setAllDue((v) => !v)}>
+                  {allDue
+                    ? "Show the soonest only"
+                    : `Show all ${upcoming.length}: ${upcoming.length - DUE_SHOWN} more, ${formatMoney(upcoming.slice(DUE_SHOWN).reduce((s, u) => s + u.amount, 0))}`}
+                </button>
+              )}
+              </>
+            )}
+            {/*
+              What the allocations still hold: set aside like the bills above,
+              spent by the entries of their kind (docs/17, A8).
+            */}
+            {((safe?.allocations && safe.allocations.lines.length > 0) || (safe && safe.habits.length > 0)) && (
+            <Fold summary={safe?.allocations && safe.allocations.lines.length > 0 ? `Allocations, ${formatMoney(safe.allocations.lines.filter((l) => !l.twinOf).reduce((s, l) => s + l.held, 0))} set aside` : "What usually comes before the month ends"}>
+            {safe?.allocations && safe.allocations.lines.length > 0 && (
+              <div className="fms-paidlist">
+                <div className="fms-month-lines" style={{ marginTop: 0 }}>
+                  {safe.allocations.lines
+                    .filter((l) => !l.twinOf)
+                    .map((l) => (
+                      <Line
+                        key={l.line.id}
+                        label={
+                          l.done
+                            ? `${l.name}, done`
+                            : l.over > 0
+                              ? `${l.name}, ${formatMoney(l.over)} over`
+                              : l.week && l.week.left >= 0
+                                ? `${l.name}, ${formatMoney(l.week.left)} left this week`
+                                : l.days?.today && l.days.today.left >= 0
+                                  ? `${l.name}, ${formatMoney(l.days.today.left)} left today`
+                                  : `${l.name}, of ${formatMoney(l.line.amount)}`
+                        }
+                        value={l.held}
+                      />
+                    ))}
+                </div>
+              </div>
+            )}
+            {safe && safe.habits.length > 0 && (
+              <p className="t-caption fms-habits">
+                Usually before the month ends:{" "}
+                {safe.habits
+                  .map((h) => `${h.name} ${formatMoney(h.amount)} ${h.nextOn <= asOf ? "about now" : `around ${shortDay(h.nextOn)}`}`)
+                  .join(", ")}
+                .
+              </p>
+            )}
+            </Fold>
+            )}
+          </Card>
+        </div>
+
+      </div>
+      <div className="fms-home-side">
+        {/* ── Your money ─────────────────────────────────────────────────── */}
+        <div className="fms-home-money">
+          <Card title="Your money" subtitle="Net worth and where your money is">
+            <Money value={v.worth.total} size="xl" />
+            <div className="fms-month-lines">
+              {/*
+                Lines that add up to the figure above, each said once, as every
+                screen says it (`owedTotals`, 6 October 2026). "Savings" here is
+                everything set aside, reserves and goals too, so it says so: the
+                sidebar's Savings heading is the savings accounts alone.
+              */}
+              <Line label="Wallets" value={v.worth.wallets} />
+              <Line label="Savings and reserves" value={v.worth.savings} />
+              {/* A line at ₱0.00 says nothing: left out until there is something to say (14 December 2026). */}
+              {v.worth.owedToYou !== 0 && <Line label="Owed to you" value={v.worth.owedToYou} />}
+              {v.worth.advancedForOthers > 0 && <Line label="Paid for others, coming back" value={v.worth.advancedForOthers} />}
+              {v.worth.youOwe > 0 && <Line label="You owe" value={-v.worth.youOwe} tone="var(--flow-debt-text)" />}
+              {v.worth.heldForOthers > 0 && <Line label="Held for others" value={-v.worth.heldForOthers} />}
+            </div>
+            {/*
+              Their own money, apart from what is borrowed or held for someone,
+              followed through transfers and withdrawals. The owner, 7 October
+              2026: "knows how much money I have that is not from loan or credit".
+            */}
+            {(v.own.inHand > 0 || v.own.heldForOthers > 0) && (
+              <p className="t-caption fms-ownmoney">
+                Your own money: <strong>{formatMoney(v.own.own)}</strong>.{" "}
+                {v.own.inHand > 0 ? `${formatMoney(v.own.inHand)} in your accounts is borrowed, from ${lenderNames(new Map([...v.own.byLender].filter(([id]) => debts.find((d) => d.id === id)?.form !== "pass-through")), debts)}. ` : ""}
+                {v.own.heldForOthers > 0 ? `${formatMoney(v.own.heldForOthers)} is held for others. ` : ""}
+                Spending past your own money spends that.
+              </p>
+            )}
+            {/*
+              On behalf: money a person owes back or money held for them, apart
+              from Debt. The two buttons are the ways it ends: settled, or
+              written off (which counts as spending) or retained (as income).
+            */}
+            {(() => {
+              const open = debts
+                .filter((d) => !d.archived && d.form === "pass-through")
+                .map((d) => ({ d, owed: outstandingOf(transactions, d.id) }))
+                .filter((x) => x.owed !== 0);
+              return open.length === 0 ? null : (
+                <div className="fms-behalfhome">
+                  <div className="t-label" style={{ color: "var(--ink-2)" }}>
+                    {ON_BEHALF}
+                  </div>
+                  <ul className="fms-moneylist">
+                    {open.map(({ d, owed }) => {
+                      const theirs = d.kind === "payable";
+                      return (
+                        <li key={d.id} className="fms-moneyrow fms-behalfrow">
+                          <span className="t-caption fms-truncate">
+                            {d.name}
+                            <span style={{ color: "var(--ink-3)" }}>{owed < 0 ? (theirs ? " · you gave extra" : " · gave you extra") : theirs ? " · you hold" : " · owes you"}</span>
+                          </span>
+                          <span className="fms-moneyrow-end">
+                            <Money value={Math.abs(owed) as Centavos} size="s" tone={theirs ? "var(--flow-debt-text)" : undefined} />
+                          </span>
+                          <span className="fms-behalfrow-actions">
+                            {/*
+                              Paid past zero (Father gave PHP 600.00 back on a PHP 599.00
+                              bill): passing more on, or writing off a minus, means
+                              nothing. One press clears it instead.
+                            */}
+                            {owed < 0 ? (
+                              onSettle && settlementFor?.(d) ? (
+                                <button type="button" className="t-micro fms-linkbtn" title={settlementFor(d)!.words} onClick={() => onSettle(d)}>
+                                  {settlementFor(d)!.action}
+                                </button>
+                              ) : null
+                            ) : (
+                              <>
+                                <button type="button" className="t-micro fms-linkbtn" onClick={() => onRecordDebt(d.id, theirs ? "repay" : "collect", owed)}>
+                                  {theirs ? "Given to them" : "Paid you back"}
+                                </button>
+                                <button type="button" className="t-micro fms-linkbtn" onClick={() => onRecordDebt(d.id, "writeoff", owed)}>
+                                  {theirs ? "Kept as yours" : "Let it go"}
+                                </button>
+                              </>
+                            )}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              );
+            })()}
+            <ul className="fms-moneylist">
+              {/* An empty account is listed in the sidebar; here it only pushes the ones holding money apart. */}
+              {balances.filter((w) => w.balance !== 0).map((w) => {
+                const below = w.balance < 0;
+                const low = !below && !w.isSavings && lowBalanceThreshold > 0 && w.balance < lowBalanceThreshold;
+                return (
+                  <li key={w.name} className="fms-moneyrow">
+                    <span className="t-caption fms-truncate" style={{ color: w.balance === 0 ? "var(--ink-3)" : "var(--ink)" }}>
+                      {w.name}
                     </span>
-                  </button>
-                </li>
-              ))}
+                    <span className="fms-moneyrow-end">
+                      {below && <StatusPill status="over">Below zero</StatusPill>}
+                      {low && <StatusPill status="warn">Low</StatusPill>}
+                      <Money value={w.balance} size="s" tone={below ? "var(--over)" : w.balance === 0 ? "var(--ink-3)" : undefined} />
+                    </span>
+                  </li>
+                );
+              })}
             </ul>
-          )}
-        </Card>
+          </Card>
+        </div>
+
+        {/* ── Needs attention ────────────────────────────────────────────── */}
+        <div className="fms-home-attn">
+          <Card
+            title="Needs attention"
+            subtitle={
+              alerts.length === 0
+                ? "Checked every time the ledger changes"
+                : alerts.length > 3
+                  ? `The 3 most urgent of ${alerts.length}. See them all under the bell at the top.`
+                  : "Most urgent first. These are also under the bell at the top."
+            }
+          >
+            {alerts.length === 0 ? (
+              <p className="t-body" style={{ margin: 0, color: "var(--ink-2)" }}>
+                Nothing right now: no bill late, no account below zero, nothing that looks entered twice.
+              </p>
+            ) : (
+              <ul className="fms-attn">
+                {alerts.slice(0, 3).map((a) => (
+                  <li key={a.id}>
+                    <button type="button" className="fms-attn-item" onClick={() => onOpenAlert(a)}>
+                      <span aria-hidden className="fms-attn-dot" style={{ background: `var(--${a.level})` }} />
+                      <span className="fms-attn-text">
+                        <span className="t-body-strong">{a.title}</span>
+                        <span className="t-caption" style={{ color: "var(--ink-3)" }}>
+                          {a.detail}
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        </div>
+
       </div>
 
       {/* ── Where it went ──────────────────────────────────────────────── */}
