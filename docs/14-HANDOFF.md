@@ -5011,6 +5011,48 @@ backup download vanishing on a tab switch.
   as no item on the device (the model reads them); a figure just under the
   money limit asks twice on its card.
 
+### 2026-12-21, evening: the open items closed
+
+Asked: fix everything still open.
+
+- **Bills by their everyday word** (`readEntry.ts`, `BILL_FAMILIES`).
+  "internet 1500 from maya bank" read as nothing and "paid electricity 1800"
+  had no item, because the bills on the list are named after the provider.
+  "internet", "wifi", "fiber", "broadband" find the one bill named with one
+  of those words; "electricity", "kuryente", "meralco", "electric bill" the
+  electric one; "water bill", "tubig", "maynilad" a water bill. Only when
+  exactly one bill is of that kind. A thing bought is never the bill:
+  "electric fan", "wifi router" and "internet cafe" are left for the owner
+  to name, also when past bill rows share the word (`infer.ts`,
+  `BOUGHT_NOT_BILL`).
+- **One question per card** (`entry.ts`). An amount far past anything of its
+  kind asked "This puts Cash at ... Save anyway?" and "Check the zeros" on
+  one card; the overdraft is now said inside the zeros question. The count
+  reads "100,100 times", with its comma, on the card and the form.
+- **"Food" to a Food card** answered "Food instead." It now says "The card
+  already says that, so nothing changed." (`capture.ts`, `amend`). A reply
+  that says why nothing changed ("not one of your kinds") is kept.
+- **Backup saved only when it was** (`backupJob.ts`). When the browser keeps
+  the file for one more tap, Settings stays on "ready" and the toast waits;
+  "Saved at" was said while the file still waited.
+- **Open item 14, back-dated entries** (`entry.ts`, `firstDip`). The check
+  looks at every day from the entry's date on, and asks when the entry takes
+  a day below zero at its close that was not below zero already: "This puts
+  Cash at −₱30.00 at the close of December 3, 2026. Save anyway?" The form
+  says the day under its before and after figures. Days already below zero
+  in old history are left to the integrity check. On the owner's backup a
+  small back-dated amount can now ask, because their wallets run close to
+  zero on some days; that is true, and it is a question, never a refusal.
+- **Open item 15, a rename cut short** (`accounts.ts`, `rememberRename`;
+  `alerts.ts`, `finishRename`). One write for both is not possible: a batch
+  holds 500 writes and an account can have more rows. Instead the renamed
+  account keeps its old name (`formerNames`, five at most) in the same
+  settings save as the new name. Money left under that old name shows in the
+  bell as "₱X is still under "old", the old name of New", with "Finish the
+  rename", which moves those rows, live and in the bin, and the debts, plans
+  and allocations that still name it. The owner presses it; nothing is moved
+  on its own. No rules change: the settings rule allows the extra field.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner
@@ -5145,10 +5187,10 @@ backup download vanishing on a tab switch.
 
 13. **"Cash on hand" counts as income** on every screen but is left out of
     true income. One rule should hold for both; the owner decides which.
-14. **The Add form's "This puts X at" check** compares with today's balance,
+14. ~~The Add form's "This puts X at" check~~ Done 21 December 2026 (`firstDip`); the original note: **The Add form's "This puts X at" check** compares with today's balance,
     not the balance on a back-dated entry's own day; a day closing below zero
     is now reported after saving instead.
-15. **A rename closed within a second of pressing it** can be lost whole:
+15. ~~A rename closed within a second~~ Done 21 December 2026: the bell finishes it (`finishRename`); the original note: **A rename closed within a second of pressing it** can be lost whole:
     the account list and the rows are saved separately. Since 9 November the
     browser asks "leave this page?" while the rows are written, the screen
     never shows the rename half done, and the race test still finds it lost

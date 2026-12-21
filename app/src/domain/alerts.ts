@@ -109,6 +109,12 @@ export interface Alert {
    * 15 December 2026: "what if the entry is real"). Every row but the first.
    */
   readonly keepIds?: readonly string[] | undefined;
+  /**
+   * A rename that stopped part way: rows still under the old name of an
+   * account. The bell's button moves them to its name, as the rename would
+   * have; nothing else changes.
+   */
+  readonly finishRename?: { readonly from: string; readonly to: string } | undefined;
 }
 
 /** A figure as the Database search reads an exact amount ("p120.00"), worked in whole centavos. */
@@ -1041,6 +1047,23 @@ export function financeAlerts(input: AlertInput): Alert[] {
       if (balance === 0 || active.has(name.trim())) continue;
       const sign = balance < 0 ? "−" : "";
       const deactivated = accounts.some((a) => a.archived && a.name.trim() === name.trim());
+      const renamedTo = deactivated
+        ? undefined
+        : accounts.find((a) => !a.archived && (a.formerNames ?? []).some((n) => n.trim() === name.trim()));
+      if (renamedTo) {
+        out.push({
+          id: `stray-${name}`,
+          level: "warn",
+          area: "review",
+          title: `${sign}${money(balance)} is still under "${name}", the old name of ${renamedTo.name}`,
+          detail: `The rename to ${renamedTo.name} stopped before every entry was moved, so this money is in no balance. Finish the rename to move them; nothing else changes.`,
+          weight: 70,
+          query: name,
+          finishRename: { from: name, to: renamedTo.name },
+          actionLabel: "Finish the rename",
+        });
+        continue;
+      }
       out.push({
         id: `stray-${name}`,
         level: "warn",

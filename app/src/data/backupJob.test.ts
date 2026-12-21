@@ -11,7 +11,7 @@ describe("backupJob", () => {
     await startBackup(async () => ({ kind: "ready", file }), "m", () => 5);
     expect(backupJob()).toMatchObject({ phase: "ready", madeAt: 5, mark: "m" });
     const saved: string[] = [];
-    saveReadyBackup((f) => saved.push(f.name), () => 9);
+    saveReadyBackup((f) => { saved.push(f.name); }, () => 9);
     expect(saved).toEqual([file.name]);
     expect(backupJob()).toEqual({ phase: "saved", at: 9, name: file.name });
   });
@@ -32,8 +32,16 @@ describe("backupJob", () => {
     expireReadyBackup("changed");
     expect(backupJob()).toEqual({ phase: "expired", madeAt: 5, why: "changed" });
     const saved: string[] = [];
-    saveReadyBackup((f) => saved.push(f.name));
+    saveReadyBackup((f) => { saved.push(f.name); });
     expect(saved).toEqual([]);
+  });
+
+  it("stays ready while the browser holds the file for one more tap", async () => {
+    await startBackup(async () => ({ kind: "ready", file }), "m", () => 5);
+    saveReadyBackup(() => "waiting", () => 9);
+    expect(backupJob()).toMatchObject({ phase: "ready", madeAt: 5 });
+    saveReadyBackup(() => "saved", () => 11);
+    expect(backupJob()).toEqual({ phase: "saved", at: 11, name: file.name });
   });
 
   it("says a failure, thrown or returned", async () => {

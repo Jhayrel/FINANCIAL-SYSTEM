@@ -62,10 +62,14 @@ export async function startBackup(run: () => Promise<BackupOutcome>, mark: strin
 }
 
 /** The ready file saved by the owner's tap; it is let go once handed over. */
-export function saveReadyBackup(save: (file: BackupFile) => void, now: () => number = Date.now): void {
+export function saveReadyBackup(save: (file: BackupFile) => "saved" | "waiting" | void, now: () => number = Date.now): void {
   if (job.phase !== "ready") return;
   const file = job.file;
-  save(file);
+  /*
+   * Kept ready when the browser held the file for one more tap: "Saved at"
+   * was said while the file still waited on the app's own notice.
+   */
+  if (save(file) === "waiting") return;
   set({ phase: "saved", at: now(), name: file.name });
 }
 

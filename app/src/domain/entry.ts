@@ -10,7 +10,7 @@
  * the app lie about reality rather than reflect it.
  */
 
-import { walletBalance } from "./balances";
+import { walletBalance, walletDelta } from "./balances";
 import type { Debt, DebtEffect } from "./debt";
 import { debtNamedBy, effectsFor, outstandingOf, partOf, splitRepayment, withFeesPaid } from "./debt";
 import { limitOn, takesLimit, usedOn } from "./creditLimit";
@@ -320,6 +320,53 @@ export interface RunningBalance {
   readonly before: Centavos;
   readonly after: Centavos;
   readonly goesNegative: boolean;
+  /**
+   * A back-dated entry that takes a day from its own date onward below zero
+   * at its close, when that day was not below zero already: the first such
+   * day and what it would close at. Today's balance alone missed it.
+   */
+  readonly dips?: { readonly day: IsoDate; readonly after: Centavos } | undefined;
+}
+
+/**
+ * The first day from `from` on that this outgoing amount takes below zero at
+ * its close, and was not below zero before. Days already below zero in old
+ * history are said by the integrity check, never again on every new entry.
+ */
+function firstDip(rows: readonly Transaction[], wallet: string, from: IsoDate, total: Centavos): RunningBalance["dips"] {
+  if (!from || total <= 0) return undefined;
+  const isIt = (w: string): boolean => w === wallet;
+  const moving = rows.filter((t) => walletDelta(t, isIt) !== 0);
+  let balance = 0;
+  const later: { date: IsoDate; delta: Centavos }[] = [];
+  for (const t of moving) {
+    if (t.date < from) balance += walletDelta(t, isIt);
+    else later.push({ date: t.date, delta: walletDelta(t, isIt) });
+  }
+  later.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  // The entry's own day closes even when nothing else moved on it.
+  const days: { day: IsoDate; close: Centavos }[] = [];
+  let i = 0;
+  if (later.length === 0 || later[0]!.date > from) days.push({ day: from, close: balance });
+  while (i < later.length) {
+    const day = later[i]!.date;
+    while (i < later.length && later[i]!.date === day) {
+      balance += later[i]!.delta;
+      i += 1;
+    }
+    days.push({ day, close: balance });
+  }
+  for (const d of days) {
+    if (d.close >= 0 && d.close - total < 0) return { day: d.day, after: d.close - total };
+  }
+  return undefined;
+}
+
+/** "This puts Cash at ...", the day said when it is a past day's close and not today's. */
+export function overdraftWords(balance: RunningBalance): string {
+  return balance.after < 0 || !balance.dips
+    ? `This puts ${balance.wallet} at ${money(balance.after)}. Save anyway?`
+    : `This puts ${balance.wallet} at ${money(balance.dips.after)} at the close of ${formatMedium(balance.dips.day)}. Save anyway?`;
 }
 
 /**
@@ -354,8 +401,9 @@ export function runningBalance(
   const before = walletBalance(base, wallet);
   const total = (draft.amount ?? 0) + (draft.fee || 0);
   const after = outgoing ? before - total : before + (draft.amount ?? 0);
+  const dips = outgoing ? firstDip(base, wallet, draft.date, total) : undefined;
 
-  return { wallet, before, after, goesNegative: after < 0 };
+  return { wallet, before, after, goesNegative: after < 0 || dips !== undefined, ...(dips ? { dips } : {}) };
 }
 
 // ── Validation, spec 5.11, rules D1 to D3 ────────────────────────────────────
@@ -682,7 +730,7 @@ export function checkDraft(
   if (balance?.goesNegative) {
     warnings.push({
       field: "fromWallet",
-      message: `This puts ${balance.wallet} at ${money(balance.after)}. Save anyway?`,
+      message: overdraftWords(balance),
     });
   }
 
@@ -772,9 +820,25 @@ export function checkDraft(
         unusual = found;
         const kind =
           type === "Revenue" ? "income" : type === "Debt" ? `${draft.debtEffect ?? "debt"} row` : type.toLowerCase();
+        /*
+         * One question, not two: "spent 99999999 on food cash" asked "This
+         * puts Cash at ... Save anyway?" and "Check the zeros" on one card
+         * (21 December 2026). The overdraft follows from the zeros, so it is
+         * said inside the one question.
+         */
+        const overdraft = balance?.goesNegative
+          ? warnings.findIndex((w) => w.field === "fromWallet" && w.message.startsWith(`This puts ${balance.wallet} at `))
+          : -1;
+        if (overdraft >= 0) warnings.splice(overdraft, 1);
+        const puts =
+          overdraft >= 0 && balance
+            ? balance.after < 0 || !balance.dips
+              ? `, and would put ${balance.wallet} at ${money(balance.after)}`
+              : `, and would put ${balance.wallet} at ${money(balance.dips.after)} at the close of ${formatMedium(balance.dips.day)}`
+            : "";
         warnings.push({
           field: "amount",
-          message: `${money(total)} is ${found.times} times the largest ${kind} ever recorded (${money(found.largest)}). Check the zeros before saving.`,
+          message: `${money(total)} is ${found.times.toLocaleString("en-US")} times the largest ${kind} ever recorded (${money(found.largest)})${puts}. Check the zeros before saving.`,
         });
       }
     }

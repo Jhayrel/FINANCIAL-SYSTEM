@@ -574,6 +574,25 @@ export function amend(
   reference: ReferenceLists,
   asOf: IsoDate,
 ): Amendment | null {
+  const out = amendAsSaid(draft, text, reference, asOf);
+  /*
+   * "food" to a card already booked as Food answered "Food instead." as if
+   * it had changed something (21 December 2026). Still read as about the
+   * card, so it goes nowhere else, but said as it is.
+   */
+  // Only a line that claims a change; one that says why nothing changed is kept as it is.
+  if (out && JSON.stringify(out.draft) === JSON.stringify(draft) && /\binstead\.$|^Dated |^Description: /.test(out.what)) {
+    return { draft, what: "The card already says that, so nothing changed." };
+  }
+  return out;
+}
+
+function amendAsSaid(
+  draft: Draft,
+  text: string,
+  reference: ReferenceLists,
+  asOf: IsoDate,
+): Amendment | null {
   const trimmed = text.trim();
   if (!trimmed) return null;
   // What an account holds is never a card's amount (`statesBalance`).

@@ -1921,6 +1921,27 @@ const GENERIC_NAME_WORDS = new Set(["home", "bill", "bills", "plan", "monthly", 
  * leaves no doubt: every word that tells the bill apart, or the name less its
  * last word, or one such word beside "bill"; and only when one name fits.
  */
+/**
+ * Everyday words for a bill, and the words its name on the list would carry.
+ * "electric fan", "wifi router" and "internet cafe" are things bought, never
+ * the bill, so a bare "electric" is not one of the words and a thing after
+ * "wifi" or "internet" stops the match.
+ */
+const BILL_FAMILIES: readonly { readonly said: RegExp; readonly name: RegExp }[] = [
+  {
+    said: /\b(?:internet|wi-?fi|fiber|fibre|broadband)\b(?!\s+(?:router|modem|extender|adapter|cable|card|cafe|shop|pisonet|piso))/i,
+    name: /\b(?:internet|wi-?fi|fiber|fibre|broadband)\b/i,
+  },
+  {
+    said: /\b(?:electricity|kuryente|meralco|(?:electric|power|light)\s+bill)\b/i,
+    name: /\b(?:electric|electricity|power|meralco|kuryente)\b/i,
+  },
+  {
+    said: /\b(?:water\s+bill|tubig|maynilad|manila\s+water)\b/i,
+    name: /\b(?:water|tubig|maynilad)\b/i,
+  },
+];
+
 export function recurringIn(
   text: string,
   names: readonly string[],
@@ -1954,6 +1975,18 @@ export function recurringIn(
   });
   if (fits.length === 1) return fits[0] ?? "";
   if (fits.length > 1) return "";
+  /*
+   * The everyday word for a bill, when its name on their list is a brand:
+   * "internet 1500 from maya bank" and "paid electricity 1800" read as
+   * nothing, or as spending with no item, because the bill is named after
+   * the provider and the plan (owner, 21 December 2026). Only when exactly
+   * one of their bills or subscriptions is of that kind.
+   */
+  const family = BILL_FAMILIES.find((f) => f.said.test(text));
+  if (family) {
+    const ofKind = listed.filter((name) => family.name.test(name));
+    if (ofKind.length === 1) return ofKind[0] ?? "";
+  }
   // One telling word ("globe"), when exactly one name with it is still being paid.
   const paying = /\b(?:paid|pay|payed|bayad|nagbayad|settled)\b/i.test(text);
   const alive = listed.filter((name) => {

@@ -50,6 +50,21 @@ export interface Account {
    * bank, because all but one account is one.
    */
   readonly channel?: "cash" | "bank" | undefined;
+  /**
+   * Names this account had before a rename, newest last, five at most. Saved
+   * with the rename itself, so money left under an old name by a rename that
+   * stopped part way is known as this account's, and the bell can finish it.
+   */
+  readonly formerNames?: readonly string[] | undefined;
+}
+
+/** The accounts after `from` was renamed to `to`: the renamed one remembers its old name. */
+export function rememberRename(accounts: readonly Account[], from: string, to: string): Account[] {
+  return accounts.map((a) =>
+    a.name.trim() === to.trim() && from.trim() !== to.trim()
+      ? { ...a, formerNames: [...(a.formerNames ?? []).filter((n) => n !== from && n !== to), from].slice(-5) }
+      : a,
+  );
 }
 
 // ── Balances ───────────────────────────────────────────────────────────────

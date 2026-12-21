@@ -166,6 +166,10 @@ const namesIt = (hint: string, name: string): boolean => {
   return escaped ? new RegExp(`\\b${escaped}\\b`).test(hint.toLowerCase()) : false;
 };
 
+/** Words for a thing bought that shares a word with a bill: an electric fan, a wifi router. */
+const BOUGHT_NOT_BILL =
+  /\belectric(?:al)?\s+(?!bills?\b|payments?\b|ko\b|namin\b)[a-z]{3,}|\b(?:wi-?fi|internet)\s+(?:router|modem|extender|adapter|cable|card|cafe|shop|pisonet|piso)\b|\b(?:router|modem|extender|electric fan|bulb|extension cord)\b/i;
+
 export interface ItemMatch {
   readonly item: string;
   /** How many past rows carry this item. */
@@ -391,10 +395,21 @@ export function inferFromHistory(
       unsure.push("item");
       because.push(`Booked as ${name}: you said you do not know what it was on.`);
     }
-    const match = planned || forgotWhat ? null : itemFromHistory(hint, sameFlow, [
+    const found = planned || forgotWhat ? null : itemFromHistory(hint, sameFlow, [
       ...reference.wallets,
       ...reference.savings,
     ]);
+    /*
+     * A thing bought is never the bill it shares a word with: "electric fan
+     * 1500 cash" and "wifi router 1200" were filed as the electric and wifi
+     * bills, because past bill rows say "electric" and "wifi" (21 December
+     * 2026). Only a match by words; a bill named outright still counts.
+     */
+    const recurring = new Set([...reference.bills, ...reference.subscriptions].map((n) => n.trim().toLowerCase()));
+    const match =
+      found && found.how === "pattern" && recurring.has(found.item.trim().toLowerCase()) && BOUGHT_NOT_BILL.test(hint)
+        ? null
+        : found;
     if (forgotWhat) {
       // Filed above.
     } else if (planned) {

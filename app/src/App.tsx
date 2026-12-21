@@ -107,7 +107,7 @@ import {
 import { mergeUnsaved, readUnsaved, unsavedLine, withoutSaved, writeUnsaved } from "./domain/unsaved";
 import { useCloud } from "./data/useCloud";
 import { SignIn } from "./features/SignIn";
-import { accountGroups, KIND_LABEL, migrateAccounts, renameAccount, renameItem, type Account } from "./domain/accounts";
+import { accountGroups, KIND_LABEL, migrateAccounts, rememberRename, renameAccount, renameItem, type Account } from "./domain/accounts";
 import { defaultSettings, isBlankSettings, type AppSettings } from "./domain/settings";
 import { Activity } from "./features/Activity";
 import { activityStore } from "./data/activityStore";
@@ -1697,6 +1697,28 @@ export default function App() {
   };
 
   /**
+   * The rows a rename left under an account's old name, moved to its name
+   * (the bell's "Finish the rename"). Pressed by the owner on a finding that
+   * says what it does; the debts, plans and allocations that still name the
+   * old name follow, as they do on a rename.
+   */
+  const finishRename = (from: string, to: string): void => {
+    const live = renameAccount(transactions, from, to);
+    const binned = renameAccount(deleted, from, to);
+    const changed: Transaction[] = [
+      ...live.filter((t, i) => t !== transactions[i]),
+      ...binned.filter((t, i) => t !== deleted[i]),
+    ];
+    setSettings((s) => ({ ...s, credits: renameDebtAccount(s.credits, from, to), plans: renamePlans(s.plans ?? [], "wallet", from, to), allocations: renameAllocations(s.allocations, "wallet", from, to) }));
+    record(settingsChanged(`Finished renaming "${from}" to "${to}": ${changed.length === 1 ? "1 entry" : `${changed.length.toLocaleString()} entries`} now carry the new name`));
+    flash(`Finished the rename: ${changed.length === 1 ? "1 entry" : `${changed.length.toLocaleString()} entries`} moved to ${to}.`);
+    if (changed.length === 0) return;
+    setTransactions(live);
+    setDeleted(binned);
+    push((l, progress) => l.saveMany(changed, progress), changed.length, { rows: changed });
+  };
+
+  /**
    * A kind moved between Bills, Subscriptions and Spending types (Settings,
    * Categories, Move): every row of it filed under the list it leaves, live
    * and in the bin, takes the new list's category, so the Budget screen, the
@@ -1939,9 +1961,11 @@ export default function App() {
    * one message out of date the moment it was cached.
    */
   /** The backup file saved to this device, said, and kept in Activity. */
-  const saveBackupFile = (file: BackupFile): void => {
-    download(file.name, file.body, "application/json", `${file.said.replace(/\.$/, "")}, as a file on this device.`);
-    flash(file.said);
+  const saveBackupFile = (file: BackupFile): "saved" | "waiting" => {
+    const how = download(file.name, file.body, "application/json", `${file.said.replace(/\.$/, "")}, as a file on this device.`);
+    // Said once it is saved; a file kept for one more tap has its own notice.
+    if (how === "saved") flash(file.said);
+    return how;
   };
 
   const handleBackup = async (): Promise<BackupOutcome> => {
@@ -2843,6 +2867,8 @@ export default function App() {
    */
   const openAlert = (finding: Finding): void => {
     openAlertScreen(finding);
+    // Done where it was pressed, with its own message: no screen opened, so no note to carry.
+    if (finding.finishRename) return;
     // Opened as a search of the Database: the rows shown are what it is about, so none is singled out.
     setBellNote({ id: finding.id, title: finding.title, detail: finding.detail, at: Date.now(), rows: (Boolean(finding.query) || Boolean(finding.topUp)) && !finding.id.startsWith("bills-") && !finding.id.startsWith("debt-below-zero") && !finding.id.startsWith("firestore-usage") });
   };
@@ -2869,6 +2895,11 @@ export default function App() {
     }
     if (finding.id.startsWith("debt-below-zero")) {
       go("dashboard");
+      return;
+    }
+    // A rename cut short: the rows left under the old name move to the account's name, as the rename would have.
+    if (finding.finishRename) {
+      finishRename(finding.finishRename.from, finding.finishRename.to);
       return;
     }
     // A wallet running low: the transfer into it, filled in and never saved, since topping it up is what the notice asks.
@@ -3454,8 +3485,9 @@ export default function App() {
                  */
                 const changes = settingsChanges(settings, next, kinds);
                 if (changes.length > 0) record({ ...settingsChanged(settingsChangesSummary(changes)), after: changes.map((c) => `${c.area}: ${c.line}`).join("\n") });
+                // The renamed account keeps its old name, in this same save: a rename cut short is then finished from the bell.
                 const withAccounts = renames.reduce<AppSettings>(
-                  (s, [from, to]) => ({ ...s, credits: renameDebtAccount(s.credits, from, to), plans: renamePlans(s.plans ?? [], "wallet", from, to), allocations: renameAllocations(s.allocations, "wallet", from, to) }),
+                  (s, [from, to]) => ({ ...s, accounts: rememberRename(s.accounts, from, to), credits: renameDebtAccount(s.credits, from, to), plans: renamePlans(s.plans ?? [], "wallet", from, to), allocations: renameAllocations(s.allocations, "wallet", from, to) }),
                   next,
                 );
                 /*

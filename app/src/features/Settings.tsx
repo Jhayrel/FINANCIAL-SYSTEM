@@ -180,7 +180,7 @@ export function Settings({
   onUndoKind?: ((undo: KindUndo) => UndoResult) | undefined;
   onExport: () => void;
   onBackup: () => Promise<BackupOutcome>;
-  onSaveBackup: (file: BackupFile) => void;
+  onSaveBackup: (file: BackupFile) => "saved" | "waiting" | void;
   onRestore: (backup: Backup, mode: RestoreMode | "clean") => void;
   /** Closing a goal writes real rows, so Settings needs a way to add them. */
   onAddTransactions: (rows: Transaction[]) => void;
@@ -4487,7 +4487,7 @@ function DataSection({
   quota: number;
   onExport: () => void;
   onBackup: () => Promise<BackupOutcome>;
-  onSaveBackup: (file: BackupFile) => void;
+  onSaveBackup: (file: BackupFile) => "saved" | "waiting" | void;
   onRestore: (backup: Backup, mode: RestoreMode | "clean") => void;
   onChangeSettings: (next: AppSettings) => void;
   signedInUid?: string | undefined;

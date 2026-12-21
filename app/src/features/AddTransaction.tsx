@@ -1771,7 +1771,7 @@ export function AddTransaction({
       const total = (draft.amount ?? 0) + draft.fee;
       const ok = await confirm({
         title: `Save ${formatMoney(total)}?`,
-        body: `That is ${check.unusual.times} times the largest entry of its kind so far (${formatMoney(check.unusual.largest)}). If a zero slipped in, go back and edit the amount first.`,
+        body: `That is ${check.unusual.times.toLocaleString("en-US")} times the largest entry of its kind so far (${formatMoney(check.unusual.largest)}). If a zero slipped in, go back and edit the amount first.`,
         confirmLabel: `Save ${formatMoney(total)}`,
         tone: "normal",
       });
@@ -3140,8 +3140,13 @@ export function AddTransaction({
             <div className="fms-afterbal">
               <Money value={balance.before} size="s" tone="var(--ink-3)" />
               <span aria-hidden style={{ color: "var(--ink-3)" }}>→</span>
-              <Money value={balance.after} size="l" tone={balance.goesNegative ? "var(--over)" : "var(--ink)"} />
+              <Money value={balance.after} size="l" tone={balance.after < 0 ? "var(--over)" : "var(--ink)"} />
             </div>
+            {balance.dips && balance.after >= 0 && (
+              <p className="t-small" style={{ color: "var(--over)", margin: "var(--space-2) 0 0" }}>
+                Dated {formatMedium(draft.date)}, it takes {balance.wallet} to {formatMoney(balance.dips.after)} at the close of {formatMedium(balance.dips.day)}. Check the date, or an entry for money that came in before then.
+              </p>
+            )}
           </div>
         )}
 
