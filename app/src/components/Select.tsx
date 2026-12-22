@@ -43,7 +43,6 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
-const CONTROL_HEIGHT = 44;
 /**
  * Roughly nine rows before it scrolls, room for a wallet list with its
  * headings. At seven the Add form's wallets scrolled with two still hidden,
@@ -58,6 +57,20 @@ const MAX_MENU_WIDTH = 420;
 const EDGE = 8;
 /** Past this many options the list opens with a search box. */
 const SEARCH_FROM = 8;
+
+/** Whether any of it still shows inside whatever scrolls around it. */
+function inSight(el: HTMLElement): boolean {
+  let top = 0;
+  let bottom = window.innerHeight;
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    if (!/auto|scroll|hidden/.test(getComputedStyle(p).overflowY)) continue;
+    const around = p.getBoundingClientRect();
+    top = Math.max(top, around.top);
+    bottom = Math.min(bottom, around.bottom);
+  }
+  const own = el.getBoundingClientRect();
+  return own.bottom > top && own.top < bottom;
+}
 
 export function Select({
   value,
@@ -172,12 +185,22 @@ export function Select({
       const t = e.target as Node;
       if (!button.current?.contains(t) && !menu.current?.contains(t)) close();
     };
-    // Scrolling an ancestor moves the anchor, and tracking that continuously
-    // costs more than it is worth, so the menu closes. Scrolling INSIDE the
-    // menu is not that, and closing on it made the list impossible to scroll.
+    /*
+     * The list follows its field while the page moves under it, and closes
+     * once the field is out of sight. It used to close on any scroll at all,
+     * so a list opened while the form was still moving (the end of a flick, or
+     * a field half under the edge being brought into view) shut within a frame
+     * and the press seemed to do nothing (22 December 2026). Scrolling INSIDE
+     * the list is neither.
+     */
+    let frame = 0;
     const onScroll = (e: Event): void => {
-      if (menu.current?.contains(e.target as Node)) return;
-      close();
+      if (menu.current?.contains(e.target as Node) || frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (button.current && inSight(button.current)) place();
+        else close();
+      });
     };
 
     document.addEventListener("mousedown", onPointer);
@@ -185,6 +208,7 @@ export function Select({
     window.addEventListener("resize", place);
     return () => {
       document.removeEventListener("mousedown", onPointer);
+      cancelAnimationFrame(frame);
       window.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("resize", place);
     };
@@ -231,6 +255,8 @@ export function Select({
     switch (e.key) {
       case "Escape":
         e.preventDefault();
+        // The list only: it reached the pop-up behind as well, and closed the form with everything typed in it (22 December 2026).
+        e.stopPropagation();
         close();
         button.current?.focus();
         break;
@@ -296,7 +322,6 @@ export function Select({
         onClick={() => (open ? close() : openAt(selectedIndex))}
         onKeyDown={onKeyDown}
         className={`t-body fms-select${invalid ? " fms-select--invalid" : ""}`}
-        style={{ height: CONTROL_HEIGHT }}
       >
         <span className={`fms-select-value${value ? "" : " fms-select-placeholder"}`}>{label}</span>
         {closedDetail && (

@@ -22,6 +22,9 @@ import {
   type Flow as FlowTone,
 } from "../components/primitives";
 import { AmountInput, Select, Switch, TextInput } from "../components/forms";
+import { Figures } from "../components/Figures";
+import { Icon } from "../components/Icon";
+import { Sheet } from "../components/Sheet";
 import { byWhen, isSave, paidSoFar, paysDebt, planPaidBy, type Plan } from "../domain/planner";
 import { suggest } from "../domain/autofill";
 import { categoryOf, formSuggest, type SuggestedItem } from "../domain/formSuggest";
@@ -40,6 +43,7 @@ import {
   itemsFor,
   needs,
   debtWalletDirection,
+  arrivingBalance,
   runningBalance,
   withDebtEffect,
   transactionToDraft,
@@ -49,6 +53,7 @@ import {
 import type { AiSettings, AppSettings } from "../domain/settings";
 import { classifyItem, describeDraft, suggestCategory } from "../data/aiClient";
 import { AskPanel } from "./AskPanel";
+import { useMediaQuery } from "./useMediaQuery";
 import { useProposalSink, type SinkInput } from "./useProposalSink";
 import { useConfirm } from "../components/Confirm";
 import type { Provenance } from "../domain/activity";
@@ -60,6 +65,7 @@ import { addDays, formatMedium, getMonth, getYear, MONTH_NAMES } from "../domain
 import { coversOn, insideCoverWords, savedInsideWords, savedWithin } from "../domain/covers";
 import { duplicateHeadline, duplicatesOf } from "../domain/duplicates";
 import { draftChanges } from "../domain/draftChanges";
+import { inPairs } from "../domain/formPairs";
 import { connectionWords } from "../domain/syncState";
 import { entryImpact, limitLine } from "../domain/entryImpact";
 import { whenWords } from "./Dashboard";
@@ -265,6 +271,18 @@ export function AddTransaction({
   }, [draft]);
   const [submitted, setSubmitted] = useState(false);
   const { confirm, dialog } = useConfirm();
+
+  /**
+   * A computer: the whole form on one screen, whatever the entry.
+   *
+   * The owner, 22 December 2026: "the add section that should not be
+   * scrollable like its only in 1 screen so all transactions will be done
+   * fast", and of the phone's, "in phone thats good". So on a computer the
+   * fields go two to a line, the bills due sit beside the title, and what the
+   * form has to say about an entry goes in the panel beside it, where it moves
+   * nothing. A phone and a tablet keep the one column.
+   */
+  const pc = useMediaQuery("(min-width: 1024px)");
 
   /**
    * Chosen "Someone else" as the destination, rather than left it empty.
@@ -594,6 +612,7 @@ export function AddTransaction({
   );
   const ghost = useMemo(() => suggest(draft, transactions), [draft, transactions]);
   const balance = runningBalance(draft, transactions, draft.id);
+  const arriving = arrivingBalance(draft, transactions, draft.id);
 
   /**
    * VBA rule 5a, which was written and never wired up.
@@ -665,6 +684,8 @@ export function AddTransaction({
    * form off the screen.
    */
   const [allDue, setAllDue] = useState(false);
+  /** The same list on a computer, over the page rather than pushing the fields down it. */
+  const [dueOpen, setDueOpen] = useState(false);
 
   /**
    * As many as fit on one line, then "Show all".
@@ -675,14 +696,16 @@ export function AddTransaction({
    */
   const [chipEl, setChipEl] = useState<HTMLDivElement | null>(null);
   const [perRow, setPerRow] = useState(DUE_SHOWN);
+  /** The narrowest a chip gets: a name with its amount beside it on a computer, over it on a phone. */
+  const chipWidth = pc ? 200 : 180;
   useEffect(() => {
     if (!chipEl || typeof ResizeObserver === "undefined") return;
-    const measure = (): void => setPerRow(Math.max(1, Math.floor((chipEl.clientWidth + 8) / (180 + 8))));
+    const measure = (): void => setPerRow(Math.max(1, Math.floor((chipEl.clientWidth + 8) / (chipWidth + 8))));
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(chipEl);
     return () => observer.disconnect();
-  }, [chipEl]);
+  }, [chipEl, chipWidth]);
   const chips = useMemo<DueChip[]>(() => {
     const fromDebts: DueChip[] = debtDues.map((d) => {
       const { debt } = d.position;
@@ -1181,6 +1204,8 @@ export function AddTransaction({
     return (
       <Field
         label={draft.behalf ? (draft.behalf === "owed" ? "On whose behalf" : "Whose money") : "Which debt"}
+        half={draft.behalf ? half("who") : undefined}
+        beside={!draft.behalf}
         required
         error={errorFor("debt")}
         aside={
@@ -1307,7 +1332,7 @@ export function AddTransaction({
           </div>
         )}
         {typing ? (
-          <div className="fms-newperson">
+          <div className="fms-notebox fms-newperson">
             <TextInput
               value={newPerson ?? ""}
               onChange={setNewPerson}
@@ -1726,6 +1751,58 @@ export function AddTransaction({
    * looking owed: "look why theres owe but I allready paid"). Said with the
    * fix, never made for them (`feeWasOwed`).
    */
+  /** How to type a payment on a line with fees in it: under the box on a phone, with the checks on a computer. */
+  const owedSplitWords = owedSplit
+    ? `${selectedDebt?.counterparty || selectedDebt?.name || "The lender"} added ${formatMoney(owedSplit.fees)} when you borrowed. Put it here, and what you borrowed (${formatMoney(owedSplit.borrowed)}) as the amount: one payment of ${formatMoney(owedSplit.owed)}.`
+    : "";
+  if (pc && owedSplit && !check.feesPaid && !feeOwed && !(draft.interest === owedSplit.fees && draft.amount === owedSplit.borrowed)) {
+    checks.push({
+      key: "owed-split",
+      text: owedSplitWords.replace("Put it here,", "Put it in Interest and fees,"),
+      action: (
+        <>
+          {" "}
+          <button
+            type="button"
+            className="t-caption fms-linkbtn"
+            onClick={() => setDraft((d) => ({ ...d, amount: owedSplit.borrowed, interest: owedSplit.fees }))}
+          >
+            Fill in {formatMoney(owedSplit.borrowed)} + {formatMoney(owedSplit.fees)}
+          </button>
+        </>
+      ),
+    });
+  }
+  /*
+   * Cash taken out with the machine's fee inside the figure: a machine gives
+   * whole hundreds, so PHP 1,018.00 is PHP 1,000.00 of cash and PHP 18.00 of
+   * fee. One tap splits it (4 October 2026: four September withdrawals were
+   * saved whole).
+   */
+  const cashSplit = (() => {
+    if (draft.flow !== "Transfer" || draft.fee || draft.amount === null) return null;
+    const cashName = cashWallet(reference.wallets);
+    const withdrawing = draft.status === "Withdrawn" || (cashName !== "" && draft.toWallet === cashName && !/\bcash\b/i.test(draft.fromWallet));
+    return withdrawing ? cashAndFee(draft.amount) : null;
+  })();
+  const cashSplitWords = `A machine gives whole hundreds: ${formatMoney(draft.amount ?? 0)} is likely cash and a fee.`;
+  const splitCash = (): void => {
+    if (cashSplit) setDraft((d) => ({ ...d, amount: cashSplit.cash, fee: cashSplit.fee }));
+  };
+  if (pc && cashSplit) {
+    checks.push({
+      key: "cash-split",
+      text: cashSplitWords,
+      action: (
+        <>
+          {" "}
+          <button type="button" className="t-caption fms-linkbtn" onClick={splitCash}>
+            Split: {formatMoney(cashSplit.cash)} cash + {formatMoney(cashSplit.fee)} fee
+          </button>
+        </>
+      ),
+    });
+  }
   if (feeOwed && debtAfter) {
     const lender = selectedDebt?.counterparty || debtAfter.name;
     checks.push({
@@ -1977,6 +2054,38 @@ export function AddTransaction({
   // A transfer's fee sits beside its amount; a spending fee is rare, so it waits in the fold.
   const feeInDetails = showFee && draft.flow !== "Transfer";
   const hasMore = showStatus || needs(draft.flow, "notes") || feeInDetails;
+  const showDescription = needs(draft.flow, "description") || Boolean(draft.behalf);
+  // On a computer notes alone are one field, shown as one: a fold holding a single box is a press for nothing.
+  const folds = pc ? showStatus || feeInDetails : hasMore;
+  const plainNotes = pc && !folds && needs(draft.flow, "notes");
+  /** "It is mine", asked beside the wallet on a computer and under it on a phone. */
+  const asksWhose = draft.flow === "Revenue" && Boolean(onAddDebt);
+  /** The fields that can share a line on a computer, in the order they are answered. */
+  const sharing = (
+    [
+      ["who", Boolean(draft.behalf)],
+      ["counts", Boolean(draft.behalf) && draft.debtEffect === "writeoff"],
+      ["amount", draft.flow === "Debt" || draft.flow === "Transfer"],
+      ["charges", borrowing],
+      ["interest", paying],
+      ["fee", sendsMoney || draft.flow === "Transfer"],
+      ["category", showCategory],
+      ["item", showItem],
+      ["from", showFrom],
+      ["to", showTo && draft.flow !== "Opening" && !sentOut],
+      ["whose", asksWhose],
+      ["description", showDescription],
+      ["date", true],
+      ["until", covering],
+      ["more", folds],
+      ["notes", plainNotes],
+    ] as const
+  )
+    .filter(([, shown]) => shown)
+    .map(([field]) => field);
+  const paired = inPairs(sharing, draft.behalf ? "first" : "last");
+  /** Half a line: by the pairs above on a computer, and as it was on a phone or a tablet. */
+  const half = (field: (typeof sharing)[number], elsewhere?: boolean): boolean | undefined => (pc ? paired.has(field) : elsewhere);
   // A problem inside the fold opens it: an error nobody can see cannot be fixed.
   const detailsOpen = moreOpen || (feeInDetails && Boolean(errorFor("fee")));
   const moreSummary = [
@@ -1999,9 +2108,416 @@ export function AddTransaction({
         })()
       : "Save";
 
+  /** A transfer reads from, to, then what it was for on a computer, so the two accounts share a line. On behalf the wallet comes first the same way. */
+  const accountsFirst = pc && (draft.flow === "Transfer" || Boolean(draft.behalf));
+  const descriptionField = showDescription && (
+    <Field
+      label="Description"
+      /*
+       * Beside the wallet on a wide form: one line each, they left
+       * the Add screen taller than a 1080px screen with the AI off
+       * (owner, 15 December 2026: "it also scrolls").
+       */
+      half={half("description", pairsDescription)}
+      aside={
+        descriptionIdea && !draft.description ? (
+          <button
+            type="button"
+            className="t-micro fms-linkbtn fms-truncate"
+            onClick={() => set("description", descriptionIdea)}
+          >
+            Use "{descriptionIdea}"
+          </button>
+        ) : undefined
+      }
+    >
+      <div className={suggested.has("description") ? "fms-suggested" : undefined}>
+        <TextInput
+          value={draft.description}
+          onChange={(v) => {
+            unmark("description");
+            set("description", v);
+          }}
+          placeholder={descriptionIdea || "What was it for?"}
+          ariaLabel="Description"
+          maxLength={160}
+          onKeyDown={(e) => {
+            // Tab takes the idea in the empty field; a second Tab moves on as usual.
+            if (e.key === "Tab" && !e.shiftKey && !draft.description && descriptionIdea) {
+              e.preventDefault();
+              set("description", descriptionIdea);
+            }
+          }}
+        />
+      </div>
+    </Field>
+  );
+
+  /**
+   * "Am I moving this or sending it away", because it is the answer that
+   * changes what the entry means: a line of its own before the accounts on a
+   * computer, and inside To on a phone.
+   */
+  const whereChoice = (
+    <div className={onAddDebt ? "fms-choicerow fms-choicerow--3" : "fms-choicerow"} role="radiogroup" aria-label="Where the money goes">
+      {[
+        { out: false, label: "To my own account" },
+        { out: true, label: "To someone else" },
+      ].map((option) => (
+        <button
+          key={option.label}
+          type="button"
+          role="radio"
+          aria-checked={sentOut === option.out}
+          className={sentOut === option.out ? "fms-choice t-body-strong" : "fms-choice t-body"}
+          onClick={() => setDraft((d) => ({ ...d, sentOut: option.out, toWallet: "" }))}
+        >
+          {option.label}
+        </button>
+      ))}
+      {onAddDebt && (
+        <button type="button" role="radio" aria-checked={false} className="fms-choice t-body" onClick={() => passThrough("lend")}>
+          On someone's behalf
+        </button>
+      )}
+    </div>
+  );
+  /** What the transfer counts as, worked out from that answer. */
+  const whereMeans = sentOut
+    ? "It leaves your accounts, so the whole amount is spending."
+    : draft.fee > 0
+      ? "Still your money, in another pocket. Only the fee is spending."
+      : "Still your money, in another pocket. Nothing here is spending.";
+  const whoseChoice = (
+    <div className="fms-choicerow" role="radiogroup" aria-label="Whose money it is">
+      <button type="button" role="radio" aria-checked={true} className="fms-choice t-body-strong">
+        It is mine
+      </button>
+      <button type="button" role="radio" aria-checked={false} className="fms-choice t-body" onClick={() => passThrough("draw")}>
+        On someone's behalf
+      </button>
+    </div>
+  );
+
+  const notesField = (share?: boolean): React.ReactNode => (
+    <Field label="Notes" half={share}>
+      <TextInput
+        value={draft.notes}
+        onChange={(v) => set("notes", v)}
+        placeholder="Anything worth remembering"
+        ariaLabel="Notes"
+        maxLength={500}
+      />
+    </Field>
+  );
+
+  /*
+   * An edit says what it changes before it is saved, and what to look at
+   * before saving is one quiet list.
+   *
+   * Each check was a box of its own, and a repayment against a line already
+   * paid off showed three, one of them "Principal ₱0.00 · Interest
+   * ₱8,950.00", which only restated the first. The list keeps every check,
+   * says each once, and puts its action beside it.
+   *
+   * Under the fields on a phone. On a computer both are at the top of the
+   * panel beside the form, with the rest of what the entry does: under the
+   * fields they pushed Save, or the fields, off a form that is one screen.
+   */
+  const changeList = editing && (
+    <div className={changes.length > 0 ? "fms-notebox fms-changes" : "fms-changes"} role="status" aria-live="polite">
+      <span className={changes.length > 0 ? "t-body-strong" : "t-caption"} style={{ color: changes.length > 0 ? "var(--ink)" : "var(--ink-2)" }}>
+        {changes.length === 0
+          ? editMoves
+            ? `Saving #${String(editingNumber).padStart(4, "0")} as it is puts its saved total right.`
+            : `Nothing changed yet. Change what is wrong in #${String(editingNumber).padStart(4, "0")}, then save.`
+          : `${changes.length} ${changes.length === 1 ? "change" : "changes"} to #${String(editingNumber).padStart(4, "0")}`}
+      </span>
+      {changes.length > 0 && (
+        <ul>
+          {changes.map((c) => (
+            <li key={c.field} className="t-caption">
+              <span className="fms-changes-label">{c.label}</span>
+              <span className="fms-changes-before">{changeWords(c.field, c.before)}</span>
+              <span aria-hidden className="fms-changes-arrow">→</span>
+              <span className="fms-changes-after">{changeWords(c.field, c.after)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {editEffect && (changes.length > 0 || editMoves) && (
+        <p className="t-caption fms-changes-effect">
+          <strong>When saved:</strong> {editEffect.words}
+          {editEffect.spending.length > 0 ? " The budget's own figures stay as they are." : ""}
+        </p>
+      )}
+    </div>
+  );
+  /** On a computer a field says its own mistake, so the box is for what no field on the form says. */
+  const unsaid = pc ? check.errors.filter((e) => !SAID_BY_FIELD.has(e.field) && !(e.field === "item" && draft.behalf)) : check.errors;
+  const checkList = (
+    <div className="fms-checks">
+      {submitted && unsaid.length > 0 && (
+        <Alert status="over" title={`${unsaid.length} thing${unsaid.length === 1 ? "" : "s"} to fix`}>
+          {unsaid.map(errorWords).join(" ")}
+        </Alert>
+      )}
+      {checks.length > 0 && (
+        <div className="fms-notebox fms-checklist" role="status">
+          <span className="t-body-strong fms-notebox-title">
+            <Icon name="statusWarn" size={18} />
+            Before you save
+          </span>
+          <ul>
+            {checks.map((c) => (
+              <li key={c.key} className="t-caption">
+                <Figures text={c.text} />
+                {c.action}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+
+  /** The days one press away, and the last day of an entry that covers several. */
+  const dayChoices = [
+    { label: "Today", date: asOf },
+    { label: "Yesterday", date: addDays(asOf, -1) },
+  ];
+  const startRange = (): void => set("coversTo", draft.coversTo ?? addDays(draft.date, 2));
+  const rangeEnd = (
+    <input
+      type="date"
+      aria-label="To"
+      min={addDays(draft.date, 1)}
+      value={draft.coversTo ?? ""}
+      onChange={(e) => set("coversTo", e.target.value || undefined)}
+      className="t-body fms-control"
+    />
+  );
+
+  /** What the chosen movement does, in a sentence: under the choices on a phone, in the panel beside the form on a computer. */
+  const meaning =
+    draft.flow === "Debt" && draft.debtEffect
+      ? effectMeaning(draft.debtEffect, debtShape, draft.debtId ? outstandingOf(editing ? transactions.filter((t) => t.id !== editing.id) : transactions, draft.debtId) : undefined)
+      : undefined;
+
+  const month = impact ? MONTH_NAMES[impact.month - 1]! : "";
+  const say = (key: string, text: string, tone?: "over" | "warn" | "quiet"): React.ReactNode => (
+    <p key={key} className={`t-caption fms-afterrow-say${tone ? ` is-${tone}` : ""}`}>
+      <Figures text={text} />
+    </p>
+  );
+  const afterRows: React.ReactNode[] = [];
+  if (debtAfter) {
+    afterRows.push(
+      <AfterRow
+        key="debt"
+        name={`${debtAfter.name}, ${debtAfter.owed ? "owed" : "owed to you"}`}
+        note={`now ${formatMoney(debtAfter.before)}`}
+        value={debtAfter.after}
+        tone={debtAfter.after < 0 ? "var(--over)" : debtAfter.owed ? "var(--flow-debt-text)" : "var(--ink)"}
+      >
+        {debtAfter.after < 0 && say("below", `Below zero after this: more ${debtAfter.owed ? "paid back than was borrowed" : "collected than was lent"}.`, "over")}
+        {/*
+          The extra on a payment is interest, said here beside the debt it
+          belongs to, as what it is. It is not an overpayment and not a budget
+          problem: the owner, 26 September 2026, "only show the over in the
+          credit, as its interest".
+        */}
+        {debtAfter.owed &&
+          debtAfter.before > 0 &&
+          debtAfter.after === 0 &&
+          say("paid", `Paid off${debtAfter.interest > 0 ? `, with ${formatMoney(debtAfter.interest)} of interest on top` : ""}.`)}
+        {debtAfter.owed && debtAfter.after > 0 && debtAfter.interest > 0 && say("interest", `${formatMoney(debtAfter.interest)} of this is interest, so it does not come off what you owe.`)}
+        {debtAfter.bill && say("bill", debtAfter.bill)}
+      </AfterRow>,
+    );
+    if (debtAfter.room) {
+      const { limit, leftBefore, leftAfter } = debtAfter.room;
+      afterRows.push(
+        <AfterRow
+          key="room"
+          name="Left to borrow"
+          note={`of the ${formatMoney(limit)} limit, now ${formatMoney(Math.max(0, leftBefore))}`}
+          value={Math.max(0, leftAfter)}
+          tone={leftAfter <= 0 ? "var(--ink-3)" : "var(--ink)"}
+        >
+          {leftAfter < 0
+            ? say("past", `${formatMoney(-leftAfter)} past the limit after this.`, "over")
+            : leftAfter === 0 && leftBefore > 0
+              ? say("used", "This uses up the limit: nothing more can be borrowed until it is paid down.", "warn")
+              : null}
+        </AfterRow>,
+      );
+    }
+  }
+  if (balance) {
+    afterRows.push(
+      <AfterRow key="wallet" name={balance.wallet} note={`now ${formatMoney(balance.before)}`} value={balance.after}>
+        {balance.dips &&
+          balance.after >= 0 &&
+          say(
+            "dips",
+            `Dated ${formatMedium(draft.date)}, it takes ${balance.wallet} to ${formatMoney(balance.dips.after)} at the close of ${formatMedium(balance.dips.day)}. Check the date, or an entry for money that came in before then.`,
+            "over",
+          )}
+      </AfterRow>,
+    );
+  }
+  // The other end of a transfer between your own accounts.
+  if (arriving) afterRows.push(<AfterRow key="arriving" name={arriving.wallet} note={`now ${formatMoney(arriving.before)}`} value={arriving.after} />);
+  if (impact && draft.flow === "Debt") {
+    /*
+     * A debt's interest or fees, measured against the month quietly.
+     *
+     * This was the budget panel as it is for a purchase, so paying off a
+     * credit line in a month already over its budget showed the whole overrun
+     * in red beside the payment, as if clearing a debt were overspending. The
+     * interest does count as spending and is said so, in ordinary ink, with
+     * the month's position after it.
+     */
+    afterRows.push(
+      <AfterRow
+        key="month"
+        name={`${month} spending`}
+        note={
+          // What the cost is, by what the row does: a write-off is not interest (3 October 2026).
+          draft.debtEffect === "writeoff"
+            ? "written off, which counts as spending"
+            : draft.debtEffect === "charge"
+              ? "added to what you owe, and counts as spending"
+              : `${
+                  draft.debtEffect === "draw"
+                    ? "the fees"
+                    : // A fee on a payment is the charge for sending it, not interest (2 December 2026: a fee was called interest here).
+                      draft.fee > 0
+                      ? (check.repaymentSplit?.interest ?? 0) > 0
+                        ? "the interest and your transfer fee"
+                        : "your transfer fee"
+                      : "the interest"
+                } in this, which counts as spending`
+        }
+        value={impact.cost}
+        signed
+      >
+        {impact.budget > 0 &&
+          say(
+            "budget",
+            impact.leftAfter < 0
+              ? `The month is ${formatMoney(-impact.leftAfter)} past its ${formatMoney(impact.budget)} budget with it.`
+              : `${formatMoney(impact.leftAfter)} of the ${formatMoney(impact.budget)} budget is left after it.`,
+          )}
+      </AfterRow>,
+    );
+  } else if (impact) {
+    // The same line the chat's entry card says (`limitLine`).
+    const limit = limitLine(impact);
+    const over = impact.budget > 0 && impact.leftAfter < 0;
+    afterRows.push(
+      <AfterRow
+        key="month"
+        name={`${month} ${impact.track === "billsSubs" ? "bills and subscriptions" : "spending"}`}
+        note={
+          impact.budget <= 0
+            ? `no budget for ${month} yet`
+            : `${over ? "over" : "left of"} its ${formatMoney(impact.budget)} budget, now ${
+                impact.spentBefore > impact.budget ? `${formatMoney(impact.spentBefore - impact.budget)} over` : `${formatMoney(impact.budget - impact.spentBefore)} left`
+              }`
+        }
+        value={impact.budget > 0 ? Math.abs(impact.leftAfter) : undefined}
+        tone={over ? "var(--over)" : "var(--ink)"}
+        action={
+          onOpenBudget && impact.lock.state !== "closed" ? (
+            <button type="button" className="t-caption fms-linkbtn" onClick={onOpenBudget}>
+              Set a budget
+            </button>
+          ) : undefined
+        }
+      >
+        {impact.later > 0 && say("later", `The other ${formatMoney(impact.later)} falls in the days after ${month}, and counts there.`)}
+        {limit && say("limit", limit.text, limit.over ? "over" : undefined)}
+        {impact.kind && impact.limit === null && impact.kindBefore > 0 && say("kind", `${impact.kind} so far in ${month}: ${formatMoney(impact.kindBefore)}`, "quiet")}
+        {pc && allocationNote && say("allocation", allocationNote.text, allocationNote.over ? "warn" : undefined)}
+        {impact.borrowed &&
+          say(
+            "borrowed",
+            `${formatMoney(impact.borrowed.amount)} of this would be ${
+              impact.borrowed.held ? `money held for ${impact.borrowed.from}` : `borrowed money, from ${impact.borrowed.from}`
+            }: your own money in ${draft.fromWallet || "that account"} runs out first.`,
+            "warn",
+          )}
+        {impact.paidAlready &&
+          say(
+            "paid",
+            `${draft.item.trim()} was already paid on ${formatMedium(impact.paidAlready.date)}, ${formatMoney(impact.paidAlready.cost)}. Save only if this is a second payment for ${month}.`,
+            "warn",
+          )}
+        {impact.lock.state === "closed" && say("closed", `${month} ${impact.year} is closed. This still counts against its budget as it stood.`, "quiet")}
+      </AfterRow>,
+    );
+  } else if (pc && allocationNote) {
+    // Before an amount is typed, what is left of the kind's allocation is still worth knowing.
+    afterRows.push(
+      <div key="allocation" className="fms-afterrow">
+        {say("allocation", allocationNote.text, allocationNote.over ? "warn" : undefined)}
+      </div>,
+    );
+  }
+
+  /** One thing due now: a press puts it in the form. */
+  const pickDue = (chip: DueChip): void => {
+    setDueOpen(false);
+    void fillFrom(chip);
+  };
+  const dueChip = (chip: DueChip): React.ReactNode => {
+    const here = chip.inForm(draft);
+    return (
+      <button
+        key={chip.key}
+        type="button"
+        className={here ? "fms-duechip is-in-form" : "fms-duechip"}
+        aria-pressed={here}
+        title={`${chip.name}, ${formatMoney(chip.amount)}. ${here ? "In the form" : chip.why}`}
+        onClick={() => pickDue(chip)}
+      >
+        <span className="t-body-strong fms-truncate fms-duechip-name" style={{ maxWidth: "100%" }}>
+          {chip.name}
+        </span>
+        <span className="t-num-s fms-duechip-amount">{formatMoney(chip.amount)}</span>
+        <span className={chip.late && !here ? "t-micro fms-duechip-why is-late" : "t-micro fms-duechip-why"}>{here ? "In the form" : chip.why}</span>
+      </button>
+    );
+  };
+
   return (
     <div className={showChat ? "fms-entry" : "fms-entry fms-entry--nochat"}>
       {dialog}
+      {dueOpen && (
+        <Sheet
+          title="Due now"
+          subtitle={`${chips.length} to pay or collect, ${formatMoney(chips.reduce((sum, c) => sum + c.amount, 0))} in all. One press fills the form, for checking before saving.`}
+          dialog={pc}
+          onClose={() => setDueOpen(false)}
+        >
+          <ul className="fms-duelist">
+            {chips.map((chip) => (
+              <li key={chip.key}>
+                <button type="button" className="fms-entryrow" onClick={() => pickDue(chip)}>
+                  <span className="fms-entryrow-what">
+                    <span className="t-body-strong">{chip.name}</span>
+                    <span className={chip.late ? "t-micro fms-duechip-why is-late" : "t-micro fms-duechip-why"}>{chip.inForm(draft) ? "In the form" : chip.why}</span>
+                  </span>
+                  <Money value={chip.amount} size="s" />
+                  <Icon name="chevronRight" size={16} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Sheet>
+      )}
       {/* ── Left: the form ─────────────────────────────────────────────── */}
       <section className="fms-panel fms-entryform">
         {/*
@@ -2012,6 +2528,7 @@ export function AddTransaction({
           looked like a new entry until Save. It says so at the top now, with the
           row as it was saved, and the list above Save says what will change.
         */}
+        <div className="fms-entrytop">
         <div className={editing ? "fms-entryhead is-editing" : "fms-entryhead"}>
           <div className="fms-entryhead-text">
             <span className="t-body-strong">
@@ -2024,8 +2541,8 @@ export function AddTransaction({
             </span>
           </div>
           <div className="fms-entryhead-end">
-            {/* Where a save goes, said beside the form (domain/syncState.ts). */}
-            {connection && (
+            {/* Where a save goes, said beside the form (domain/syncState.ts). A computer's title bar says it, always in view. */}
+            {connection && !pc && (
               <span className={`t-micro fms-conn fms-conn--${connection.tone}`} role="status">
                 {connection.text}
               </span>
@@ -2037,6 +2554,20 @@ export function AddTransaction({
             )}
           </div>
         </div>
+        {/* On a computer what is due sits beside the title, so it takes no line of its own. */}
+        {!editing && pc && chips.length > 0 && (
+          <div className="fms-dueline" role="group" aria-label="Due now. One press fills the form, for checking before saving.">
+            <div className="fms-duechips" ref={setChipEl}>
+              {chips.slice(0, perRow).map(dueChip)}
+            </div>
+            {chips.length > perRow && (
+              <button type="button" className="t-caption fms-linkbtn" onClick={() => setDueOpen(true)}>
+                Show all {chips.length}
+              </button>
+            )}
+          </div>
+        )}
+        </div>
 
         {countFeeOnOpen && editingProp && feeCountedOnOpen && draft.fee === 0 && (
           <p className="t-caption fms-proposalnote" role="status" style={{ margin: 0 }}>
@@ -2046,7 +2577,7 @@ export function AddTransaction({
         )}
 
         {/* Not while correcting a saved row: a tap here would turn that row into the bill. */}
-        {!editing && chips.length > 0 && (
+        {!editing && !pc && chips.length > 0 && (
           <div className="fms-duestrip">
             <div className="fms-duestrip-head">
               <span className="t-caption" style={{ color: "var(--ink-2)" }}>
@@ -2064,27 +2595,7 @@ export function AddTransaction({
               )}
             </div>
             <div className="fms-duechips" ref={setChipEl}>
-              {(allDue ? chips : chips.slice(0, perRow)).map((chip) => {
-                const here = chip.inForm(draft);
-                return (
-                  <button
-                    key={chip.key}
-                    type="button"
-                    className={here ? "fms-duechip is-in-form" : "fms-duechip"}
-                    aria-pressed={here}
-                    onClick={() => void fillFrom(chip)}
-                    style={here ? undefined : { borderColor: chip.late ? "var(--over)" : "var(--hairline-strong)" }}
-                  >
-                    <span className="t-body-strong fms-truncate" style={{ maxWidth: "100%" }}>
-                      {chip.name}
-                    </span>
-                    <span className="t-num-s">{formatMoney(chip.amount)}</span>
-                    <span className="t-micro" style={{ color: chip.late && !here ? "var(--over)" : "var(--ink-3)" }}>
-                      {here ? "In the form" : chip.why}
-                    </span>
-                  </button>
-                );
-              })}
+              {(allDue ? chips : chips.slice(0, perRow)).map(dueChip)}
             </div>
           </div>
         )}
@@ -2181,11 +2692,8 @@ export function AddTransaction({
                     label="What happened"
                     required
                     error={errorFor("debtEffect")}
-                    hint={
-                      draft.debtEffect
-                        ? effectMeaning(draft.debtEffect, debtShape, draft.debtId ? outstandingOf(editing ? transactions.filter((t) => t.id !== editing.id) : transactions, draft.debtId) : undefined)
-                        : "Pick one. The wallet it moves through appears below."
-                    }
+                    hint={meaning ? (pc ? undefined : meaning) : "Pick one. The wallet it moves through appears below."}
+                    brief={pc && !meaning ? "Pick one, then the wallet" : undefined}
                   >
                     <div className="fms-behalf">
                       {(["owed", "held"] as const).map((side) => {
@@ -2223,6 +2731,7 @@ export function AddTransaction({
                        */
                       <Field
                         label="What it bought (optional)"
+                        half={half("counts")}
                         hint={draft.item ? `Counts as spending on ${draft.item}.` : "Left empty, it counts as Money Send: money given to them."}
                         error={errorFor("item")}
                       >
@@ -2235,7 +2744,7 @@ export function AddTransaction({
                         />
                       </Field>
                     ) : (
-                      <Field label="Counts as income from" required error={errorFor("item")}>
+                      <Field label="Counts as income from" half={half("counts")} required error={errorFor("item")}>
                         <Select
                           value={draft.item}
                           onChange={(v) => set("item", v)}
@@ -2259,13 +2768,10 @@ export function AddTransaction({
                   */}
                   <Field
                     label="What it does"
+                    beside
                     required
                     error={errorFor("debtEffect")}
-                    hint={
-                      draft.debtEffect
-                        ? effectMeaning(draft.debtEffect, debtShape, draft.debtId ? outstandingOf(editing ? transactions.filter((t) => t.id !== editing.id) : transactions, draft.debtId) : undefined)
-                        : "Pick one, and the wallet it moves money through appears."
-                    }
+                    hint={meaning ? (pc ? undefined : meaning) : "Pick one, and the wallet it moves money through appears."}
                   >
                     <div className="fms-segpills" role="radiogroup" aria-label="What this does to the debt">
                       {effects.map((effect) => (
@@ -2289,7 +2795,7 @@ export function AddTransaction({
               <Field
                 label={paying ? "Amount paid" : "Amount"}
                 required
-                half={draft.flow === "Transfer" || sendsMoney}
+                half={half("amount", draft.flow === "Transfer" || sendsMoney)}
                 error={amountProblem ? undefined : errorFor("amount")}
               >
                 <div className="fms-amounthero">
@@ -2335,9 +2841,10 @@ export function AddTransaction({
               {borrowing && (
                 <Field
                   label="Fees added"
-                  half
+                  half={half("charges", true)}
                   error={chargesError}
                   hint={chargesError ? undefined : "Service fee, tax or interest added. Blank if none."}
+                  brief={pc ? "Blank if none" : undefined}
                 >
                   <div className="fms-amounthero fms-amounthero--quiet">
                     <AmountInput
@@ -2353,15 +2860,16 @@ export function AddTransaction({
               {paying && (
                 <Field
                   label={owedSplit ? "Interest and fees" : "Interest included"}
-                  half
+                  half={half("interest", true)}
                   error={interestError}
                   hint={
                     interestError
                       ? undefined
                       : owedSplit
-                        ? `${selectedDebt?.counterparty || selectedDebt?.name || "The lender"} added ${formatMoney(owedSplit.fees)} when you borrowed. Put it here, and what you borrowed (${formatMoney(owedSplit.borrowed)}) as the amount: one payment of ${formatMoney(owedSplit.owed)}.`
+                        ? owedSplitWords
                         : "From the bill or app. Blank if none."
                   }
+                  brief={pc ? "Blank if none" : undefined}
                 >
                   <div className="fms-amounthero fms-amounthero--quiet">
                     <AmountInput
@@ -2371,7 +2879,7 @@ export function AddTransaction({
                       ariaLabel="Interest included in the payment"
                     />
                   </div>
-                  {owedSplit && !(draft.interest === owedSplit.fees && draft.amount === owedSplit.borrowed) && (
+                  {owedSplit && !pc && !(draft.interest === owedSplit.fees && draft.amount === owedSplit.borrowed) && (
                     <button
                       type="button"
                       className="t-caption fms-linkbtn"
@@ -2386,8 +2894,9 @@ export function AddTransaction({
               {sendsMoney && (
                 <Field
                   label="Fee"
-                  half
+                  half={half("fee", true)}
                   error={errorFor("fee")}
+                  brief={pc ? (passingThrough ? "From your own money" : "For sending it") : undefined}
                   hint={
                     errorFor("fee")
                       ? undefined
@@ -2406,7 +2915,7 @@ export function AddTransaction({
                       ariaLabel="Fee paid to send it"
                     />
                   </div>
-                  {feeOwed && (
+                  {feeOwed && !pc && (
                     <button type="button" className="t-caption fms-linkbtn" onClick={() => setDraft((d) => withFeeCounted(d, feeOwed))}>
                       Count it in the payment
                     </button>
@@ -2414,52 +2923,40 @@ export function AddTransaction({
                 </Field>
               )}
 
-              {draft.flow === "Transfer" && (() => {
-                /*
-                 * Cash taken out with the machine's fee inside the figure: a
-                 * machine gives whole hundreds, so PHP 1,018.00 is PHP 1,000.00
-                 * of cash and PHP 18.00 of fee. One tap splits it (4 October
-                 * 2026: four September withdrawals were saved whole).
-                 */
-                const cashName = cashWallet(reference.wallets);
-                const withdrawing =
-                  !draft.fee &&
-                  draft.amount !== null &&
-                  (draft.status === "Withdrawn" || (cashName !== "" && draft.toWallet === cashName && !/\bcash\b/i.test(draft.fromWallet)));
-                const split = withdrawing && draft.amount !== null ? cashAndFee(draft.amount) : null;
-                return (
-                  <Field
-                    label="Fee"
-                    half
-                    error={errorFor("fee")}
-                    hint={split && !errorFor("fee") ? `A machine gives whole hundreds: ${formatMoney(draft.amount ?? 0)} is likely cash and a fee.` : undefined}
-                  >
-                    <div className="fms-amounthero fms-amounthero--quiet">
-                      <AmountInput
-                        value={draft.fee}
-                        onChange={(v) => set("fee", v ?? 0)}
-                        invalid={Boolean(errorFor("fee"))}
-                        ariaLabel="Fee"
-                      />
-                    </div>
-                    {split && (
-                      <button
-                        type="button"
-                        className="t-caption fms-linkbtn"
-                        onClick={() => setDraft((d) => ({ ...d, amount: split.cash, fee: split.fee }))}
-                      >
-                        Split: {formatMoney(split.cash)} cash + {formatMoney(split.fee)} fee
-                      </button>
-                    )}
-                  </Field>
-                );
-              })()}
+              {draft.flow === "Transfer" && (
+                <Field
+                  label="Fee"
+                  half={half("fee", true)}
+                  error={errorFor("fee")}
+                  hint={cashSplit && !pc && !errorFor("fee") ? cashSplitWords : undefined}
+                >
+                  <div className="fms-amounthero fms-amounthero--quiet">
+                    <AmountInput
+                      value={draft.fee}
+                      onChange={(v) => set("fee", v ?? 0)}
+                      invalid={Boolean(errorFor("fee"))}
+                      ariaLabel="Fee"
+                    />
+                  </div>
+                  {cashSplit && !pc && (
+                    <button type="button" className="t-caption fms-linkbtn" onClick={splitCash}>
+                      Split: {formatMoney(cashSplit.cash)} cash + {formatMoney(cashSplit.fee)} fee
+                    </button>
+                  )}
+                </Field>
+              )}
+
+              {draft.flow === "Transfer" && pc && (
+                <Field label="Where it goes" brief={sentOut ? "The whole amount is spending" : draft.fee > 0 ? "Only the fee is spending" : "Nothing here is spending"}>
+                  {whereChoice}
+                </Field>
+              )}
 
               {showCategory && (
                 <Field
                   label="Category"
                   required
-                  half={showItem}
+                  half={half("category", showItem)}
                   aside={
                     !draft.category && (itemIdea?.category || smart.category?.value || categoryHint?.category) ? (
                       <button
@@ -2498,7 +2995,7 @@ export function AddTransaction({
               {showItem && (
                 <Field
                   label="Item"
-                  half={showCategory}
+                  half={half("item", showCategory)}
                   aside={
                     itemIdea && !draft.item ? (
                       <button type="button" className="t-micro fms-linkbtn fms-truncate" title={itemIdea.why} aria-label={`Use ${itemIdea.value}. ${itemIdea.why}`} onClick={() => takeItem(itemIdea)}>
@@ -2508,10 +3005,10 @@ export function AddTransaction({
                   }
                 >
                   <Select value={draft.item} onChange={(v) => set("item", v)} options={items} placeholder="Pick an item" ariaLabel="Item" />
-                  {itemIdea && !draft.item && (
+                  {itemIdea && !draft.item && !pc && (
                     <p className="t-micro fms-field-hint">{itemIdea.why}</p>
                   )}
-                  {allocationNote && (
+                  {allocationNote && !pc && (
                     <p className={allocationNote.over ? "t-caption fms-allocnote fms-allocnote--over" : "t-micro fms-field-hint fms-allocnote"} role="status">
                       {allocationNote.text}
                     </p>
@@ -2519,53 +3016,12 @@ export function AddTransaction({
                 </Field>
               )}
 
-              {(needs(draft.flow, "description") || Boolean(draft.behalf)) && (
-                <Field
-                  label="Description"
-                  /*
-                   * Beside the wallet on a wide form: one line each, they left
-                   * the Add screen taller than a 1080px screen with the AI off
-                   * (owner, 15 December 2026: "it also scrolls").
-                   */
-                  half={pairsDescription}
-                  aside={
-                    descriptionIdea && !draft.description ? (
-                      <button
-                        type="button"
-                        className="t-micro fms-linkbtn fms-truncate"
-                        onClick={() => set("description", descriptionIdea)}
-                      >
-                        Use "{descriptionIdea}"
-                      </button>
-                    ) : undefined
-                  }
-                >
-                  <div className={suggested.has("description") ? "fms-suggested" : undefined}>
-                    <TextInput
-                      value={draft.description}
-                      onChange={(v) => {
-                        unmark("description");
-                        set("description", v);
-                      }}
-                      placeholder={descriptionIdea || "What was it for?"}
-                      ariaLabel="Description"
-                      maxLength={160}
-                      onKeyDown={(e) => {
-                        // Tab takes the idea in the empty field; a second Tab moves on as usual.
-                        if (e.key === "Tab" && !e.shiftKey && !draft.description && descriptionIdea) {
-                          e.preventDefault();
-                          set("description", descriptionIdea);
-                        }
-                      }}
-                    />
-                  </div>
-                </Field>
-              )}
+              {!accountsFirst && descriptionField}
 
               {showFrom && (
                 <Field
                   label={draft.flow === "Transfer" ? "From" : "Paid from"}
-                  half={pairsDescription}
+                  half={half("from", pairsDescription)}
                   required={draft.flow !== "Debt" || debtSide === "out"}
                   error={errorFor("fromWallet")}
                   aside={usualLink(smart.fromWallet?.value, draft.fromWallet, (v) => set("fromWallet", v), undefined, smart.fromWallet?.why)}
@@ -2581,10 +3037,10 @@ export function AddTransaction({
                 </Field>
               )}
 
-              {showTo && (
+              {showTo && !(pc && sentOut) && (
                 <Field
                   label={draft.flow === "Transfer" ? "To" : draft.flow === "Debt" ? "Lands in" : "Received into"}
-                  half={pairsDescription && draft.flow === "Revenue"}
+                  half={half("to", pairsDescription && draft.flow === "Revenue")}
                   required={draft.flow !== "Debt" || debtSide === "in"}
                   error={errorFor("toWallet")}
                   aside={
@@ -2593,34 +3049,13 @@ export function AddTransaction({
                       : usualLink(smart.toWallet?.value, draft.toWallet, (v) => set("toWallet", v), draft.flow === "Transfer" ? draft.fromWallet : undefined, smart.toWallet?.why)
                   }
                 >
-                  {draft.flow === "Transfer" ? (
+                  {draft.flow === "Transfer" && !pc ? (
                     <div className="fms-stack">
                       {/*
                         "Am I moving this or sending it away" first, because it is
                         the answer that changes what the entry means.
                       */}
-                      <div className={onAddDebt ? "fms-choicerow fms-choicerow--3" : "fms-choicerow"} role="radiogroup" aria-label="Where the money goes">
-                        {[
-                          { out: false, label: "To my own account" },
-                          { out: true, label: "To someone else" },
-                        ].map((option) => (
-                          <button
-                            key={option.label}
-                            type="button"
-                            role="radio"
-                            aria-checked={sentOut === option.out}
-                            className={sentOut === option.out ? "fms-choice t-body-strong" : "fms-choice t-body"}
-                            onClick={() => setDraft((d) => ({ ...d, sentOut: option.out, toWallet: "" }))}
-                          >
-                            {option.label}
-                          </button>
-                        ))}
-                        {onAddDebt && (
-                          <button type="button" role="radio" aria-checked={false} className="fms-choice t-body" onClick={() => passThrough("lend")}>
-                            On someone's behalf
-                          </button>
-                        )}
-                      </div>
+                      {whereChoice}
                       {!sentOut && (
                         <Select
                           value={draft.toWallet}
@@ -2637,11 +3072,7 @@ export function AddTransaction({
                           {sentOut ? "Money Send" : draft.fee > 0 ? "Transaction Fee" : "Not spending"}
                         </StatusPill>
                         <span className="t-caption" style={{ color: "var(--ink-2)" }}>
-                          {sentOut
-                            ? "It leaves your accounts, so the whole amount is spending."
-                            : draft.fee > 0
-                              ? "Still your money, in another pocket. Only the fee is spending."
-                              : "Still your money, in another pocket. Nothing here is spending."}
+                          {whereMeans}
                         </span>
                       </div>
                     </div>
@@ -2653,22 +3084,21 @@ export function AddTransaction({
                         placeholder="Pick a wallet"
                         ariaLabel="The wallet the money goes to"
                         invalid={Boolean(errorFor("toWallet"))}
-                        {...walletSelect(smart.toWallet?.value)}
+                        {...walletSelect(smart.toWallet?.value, draft.flow === "Transfer" ? draft.fromWallet : undefined)}
                       />
-                      {draft.flow === "Revenue" && onAddDebt && (
-                        <div className="fms-choicerow" role="radiogroup" aria-label="Whose money it is">
-                          <button type="button" role="radio" aria-checked={true} className="fms-choice t-body-strong">
-                            It is mine
-                          </button>
-                          <button type="button" role="radio" aria-checked={false} className="fms-choice t-body" onClick={() => passThrough("draw")}>
-                            On someone's behalf
-                          </button>
-                        </div>
-                      )}
+                      {asksWhose && !pc && whoseChoice}
                     </div>
                   )}
                 </Field>
               )}
+
+              {asksWhose && pc && (
+                <Field label="Whose money it is" half={half("whose")}>
+                  {whoseChoice}
+                </Field>
+              )}
+
+              {accountsFirst && descriptionField}
 
               {draft.flow === "Opening" && (
                 <Field label="Counts as">
@@ -2682,12 +3112,50 @@ export function AddTransaction({
                 </Field>
               )}
 
+              {pc ? (
+                <>
+                  {/* The same answers as the phone's buttons, in the label's own line: today, yesterday, any other day, or a run of days. */}
+                  <Field
+                    label={covering ? "From" : "Date"}
+                    half={half("date")}
+                    required
+                    error={errorFor("date")}
+                    aside={
+                      <span className="fms-datelinks">
+                        {dayChoices.map((c) => (
+                          <button key={c.label} type="button" className="t-micro fms-linkbtn" aria-pressed={draft.date === c.date} onClick={() => set("date", c.date)}>
+                            {c.label}
+                          </button>
+                        ))}
+                        {draft.flow === "Spending" && !covering && (
+                          <button type="button" className="t-micro fms-linkbtn" title="Spread it evenly over several days in the reports, the budget and the limits" onClick={startRange}>
+                            Range
+                          </button>
+                        )}
+                      </span>
+                    }
+                  >
+                    <input type="date" aria-label="Date" value={draft.date} onChange={(e) => set("date", e.target.value)} className="t-body fms-control" />
+                  </Field>
+                  {covering && (
+                    <Field
+                      label="To"
+                      half={half("until")}
+                      required
+                      aside={
+                        <button type="button" className="t-micro fms-linkbtn" onClick={() => set("coversTo", undefined)}>
+                          One day
+                        </button>
+                      }
+                    >
+                      {rangeEnd}
+                    </Field>
+                  )}
+                </>
+              ) : (
               <Field label={covering ? "From" : "Date"} required error={errorFor("date")}>
                 <div className="fms-datechips">
-                  {[
-                    { label: "Today", date: asOf },
-                    { label: "Yesterday", date: addDays(asOf, -1) },
-                  ].map((c) => (
+                  {dayChoices.map((c) => (
                     <button
                       key={c.label}
                       type="button"
@@ -2707,8 +3175,9 @@ export function AddTransaction({
                   />
                 </div>
               </Field>
+              )}
 
-              {draft.flow === "Spending" && (
+              {draft.flow === "Spending" && !pc && (
                 <div className="fms-covers">
                   <div className="fms-datechips" role="radiogroup" aria-label="One day or a date range">
                     <button type="button" role="radio" className="fms-datechip t-body" aria-checked={!covering} aria-pressed={!covering} onClick={() => set("coversTo", undefined)}>
@@ -2720,27 +3189,20 @@ export function AddTransaction({
                       className="fms-datechip t-body"
                       aria-checked={covering}
                       aria-pressed={covering}
-                      onClick={() => set("coversTo", draft.coversTo ?? addDays(draft.date, 2))}
+                      onClick={startRange}
                     >
                       Date range
                     </button>
                   </div>
                   {covering && (
                     <Field label="To" required error={errorFor("date")} hint="The amount is spread evenly over these days in the reports, the budget and the limits.">
-                      <input
-                        type="date"
-                        aria-label="To"
-                        min={addDays(draft.date, 1)}
-                        value={draft.coversTo ?? ""}
-                        onChange={(e) => set("coversTo", e.target.value || undefined)}
-                        className="t-body fms-control"
-                      />
+                      {rangeEnd}
                     </Field>
                   )}
                 </div>
               )}
 
-              {hasMore && (
+              {folds && !pc && (
                 <button
                   type="button"
                   className="fms-more"
@@ -2751,9 +3213,25 @@ export function AddTransaction({
                   <span className="t-caption fms-more-sum fms-truncate">{moreSummary}</span>
                 </button>
               )}
+              {/* On a computer it is a field like the ones beside it: its name on top, what is in it inside. */}
+              {folds && pc && (
+                <Field label="More details" half={half("more")}>
+                  <button
+                    type="button"
+                    className="fms-more"
+                    aria-label={`More details: ${moreSummary}`}
+                    aria-expanded={detailsOpen}
+                    title={moreSummary}
+                    onClick={() => setMoreOpen((open) => !open)}
+                  >
+                    <span className="t-body fms-more-sum fms-truncate">{moreSummary}</span>
+                  </button>
+                </Field>
+              )}
+              {plainNotes && notesField(half("notes"))}
 
-              {hasMore && detailsOpen && (
-                <>
+              {folds && detailsOpen && (
+                <Details row={pc}>
                   {feeInDetails && (
                     <Field label="Fee" half={showStatus} error={errorFor("fee")}>
                       <div className="fms-amounthero fms-amounthero--quiet">
@@ -2777,21 +3255,11 @@ export function AddTransaction({
                       />
                     </Field>
                   )}
-                  {needs(draft.flow, "notes") && (
-                    <Field label="Notes">
-                      <TextInput
-                        value={draft.notes}
-                        onChange={(v) => set("notes", v)}
-                        placeholder="Anything worth remembering"
-                        ariaLabel="Notes"
-                        maxLength={500}
-                      />
-                    </Field>
-                  )}
-                </>
+                  {needs(draft.flow, "notes") && notesField()}
+                </Details>
               )}
 
-              {showTotal && (
+              {showTotal && !pc && (
                 <div className="fms-totalline">
                   <span className="t-caption" style={{ color: "var(--ink-2)" }}>
                     Total, with the fee
@@ -2801,69 +3269,9 @@ export function AddTransaction({
               )}
             </div>
 
-            {/* A correction says what it changes before it is saved. */}
-            {editing && (
-              <div className={changes.length > 0 ? "fms-changes has-changes" : "fms-changes"} role="status" aria-live="polite">
-                <span className="t-label" style={{ color: "var(--ink-2)" }}>
-                  {changes.length === 0
-                    ? editMoves
-                      ? `Saving #${String(editingNumber).padStart(4, "0")} as it is puts its saved total right.`
-                      : `Nothing changed yet. Change what is wrong in #${String(editingNumber).padStart(4, "0")}, then save.`
-                    : `${changes.length} ${changes.length === 1 ? "change" : "changes"} to #${String(editingNumber).padStart(4, "0")}`}
-                </span>
-                {changes.length > 0 && (
-                  <ul>
-                    {changes.map((c) => (
-                      <li key={c.field} className="t-caption">
-                        <span className="fms-changes-label">{c.label}</span>
-                        <span className="fms-changes-before">{changeWords(c.field, c.before)}</span>
-                        <span aria-hidden className="fms-changes-arrow">→</span>
-                        <span className="fms-changes-after">{changeWords(c.field, c.after)}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {editEffect && (changes.length > 0 || editMoves) && (
-                  <p className="t-caption fms-changes-effect">
-                    <strong>When saved:</strong> {editEffect.words}
-                    {editEffect.spending.length > 0 ? " The budget's own figures stay as they are." : ""}
-                  </p>
-                )}
-              </div>
-            )}
+            {!pc && changeList}
 
-            {/*
-              What to look at before saving, as one quiet list.
-
-              Each check was a box of its own, and a repayment against a line
-              already paid off showed three, one of them "Principal ₱0.00 ·
-              Interest ₱8,950.00", which only restated the first. The owner
-              called the screen messy, and it was: the fields shrank to make
-              room for boxes. The list keeps every check, says each once, and
-              puts its action beside it.
-            */}
-            <div className="fms-checks">
-              {submitted && check.errors.length > 0 && (
-                <Alert status="over" title={`${check.errors.length} thing${check.errors.length === 1 ? "" : "s"} to fix`}>
-                  {check.errors.map(errorWords).join(" ")}
-                </Alert>
-              )}
-              {checks.length > 0 && (
-                <div className="fms-checklist" role="status">
-                  <span className="t-label" style={{ color: "var(--warn)" }}>
-                    Before you save
-                  </span>
-                  <ul>
-                    {checks.map((c) => (
-                      <li key={c.key} className="t-caption">
-                        {c.text}
-                        {c.action}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </div>
+            {!pc && checkList}
 
             {paysAPlan && (
               <Alert status="info" title={`The ${isSave(paysAPlan.plan) ? "money moved" : "payment"} for the "${paysAPlan.plan.title}" plan`}>
@@ -2927,7 +3335,20 @@ export function AddTransaction({
             )}
 
             <div className="fms-actions">
-              {tone && <FlowBadge flow={tone} label={draft.behalf ? ON_BEHALF : undefined} />}
+              {!pc && tone && <FlowBadge flow={tone} label={draft.behalf ? ON_BEHALF : undefined} />}
+              {pc && (
+                <span className="t-caption fms-actions-said" role="status">
+                  {submitted && check.errors.length > 0 ? (
+                    <span className="fms-actions-fix">
+                      {check.errors.length} {check.errors.length === 1 ? "thing" : "things"} to fix
+                    </span>
+                  ) : showTotal ? (
+                    <>
+                      Total, with the fee <Money value={(draft.amount ?? 0) + draft.fee} size="s" />
+                    </>
+                  ) : null}
+                </span>
+              )}
               <span className="fms-actions-spacer" />
               {editing ? (
                 <Button onClick={cancelEdit}>Cancel</Button>
@@ -2946,278 +3367,104 @@ export function AddTransaction({
 
       {/* ── Right: balances, exactly like the Excel INPUT PAGE ──────────── */}
       <aside className="fms-panel fms-side">
+        {pc && (changeList || checks.length > 0 || (submitted && unsaid.length > 0)) && (
+          <div className="fms-sidesaid">
+            {changeList}
+            {checkList}
+          </div>
+        )}
+        {/* What a movement means, while it is being chosen. Once an amount is in, what it does is said in figures below. */}
+        {pc && meaning && draft.amount === null && (
+          <div className="fms-after">
+            <h2 className="t-label fms-after-title">{effectLabel(draft.debtEffect!, debtShape)}</h2>
+            <p className="t-caption fms-afterrow-say">{meaning}</p>
+          </div>
+        )}
         {/*
-          What this entry does to its month's budget, beside the balance it
-          moves. The same figures the Budget screen shows, before saving
-          rather than after.
+          What this entry leaves behind, in one list: the account, the debt
+          and the month's budget, each its name on the left and one figure on
+          the right, like the balances under it. The figures are the ones the
+          Budget and Debt screens show, before saving rather than after.
         */}
-        {impact && draft.flow === "Debt" ? (
-          /*
-           * A debt's interest or fees, measured against the month quietly.
-           *
-           * This was the budget panel as it is for a purchase, so paying off
-           * a credit line in a month already over its budget showed the whole
-           * overrun in red beside the payment, as if clearing a debt were
-           * overspending. The interest does count as spending and is said so,
-           * in ordinary ink, with the month's position after it.
-           */
-          <div className="fms-impact">
-            <div className="t-label" style={{ color: "var(--ink-2)" }}>
-              {MONTH_NAMES[impact.month - 1]} spending
-            </div>
-            <p className="t-caption" style={{ color: "var(--ink-2)" }}>
-              {/* What the cost is, by what the row does: a write-off is not interest (3 October 2026). */}
-              {draft.debtEffect === "writeoff"
-                ? `${formatMoney(impact.cost)} written off counts as`
-                : draft.debtEffect === "charge"
-                  ? `${formatMoney(impact.cost)} added to what you owe counts as`
-                  : `${formatMoney(impact.cost)} of this is ${
-                      draft.debtEffect === "draw"
-                        ? "fees"
-                        : // A fee on a payment is the charge for sending it, not interest (2 December 2026: a fee was called interest here).
-                          draft.fee > 0
-                          ? (check.repaymentSplit?.interest ?? 0) > 0
-                            ? "interest and your transfer fee"
-                            : "your transfer fee"
-                          : "interest"
-                    }, and counts as`}{" "}
-              {MONTH_NAMES[impact.month - 1]} spending.{" "}
-              {impact.budget > 0
-                ? impact.leftAfter < 0
-                  ? `The month is ${formatMoney(-impact.leftAfter)} past its ${formatMoney(impact.budget)} budget with it.`
-                  : `${formatMoney(impact.leftAfter)} of the ${formatMoney(impact.budget)} budget is left after it.`
-                : ""}
-            </p>
-          </div>
-        ) : impact && draft.flow !== "Debt" && (
-          <div
-            className={
-              impact.budget > 0 && impact.leftAfter < 0 ? "fms-impact is-over" : "fms-impact"
-            }
-          >
-            <div className="t-label" style={{ color: "var(--ink-2)" }}>
-              {MONTH_NAMES[impact.month - 1]} {impact.track === "billsSubs" ? "bills and subscriptions" : "spending"}
-            </div>
-            {impact.budget > 0 ? (
-              <>
-                <div className="fms-afterbal">
-                  <Money value={impact.budget - impact.spentBefore} size="s" tone="var(--ink-3)" />
-                  <span aria-hidden style={{ color: "var(--ink-3)" }}>→</span>
-                  <Money
-                    value={impact.leftAfter}
-                    size="l"
-                    tone={impact.leftAfter < 0 ? "var(--over)" : "var(--ink)"}
-                  />
-                </div>
-                <p className="t-caption" style={{ color: "var(--ink-2)" }}>
-                  {impact.leftAfter < 0
-                    ? `${formatMoney(-impact.leftAfter)} over the ${formatMoney(impact.budget)} budget after this`
-                    : `left of the ${formatMoney(impact.budget)} budget after this`}
-                  {impact.later > 0 ? ` The other ${formatMoney(impact.later)} falls in the days after ${MONTH_NAMES[impact.month - 1]}, and counts there.` : ""}
-                </p>
-              </>
-            ) : (
-              <p className="t-caption" style={{ color: "var(--ink-2)" }}>
-                No budget for {MONTH_NAMES[impact.month - 1]} yet, so there is nothing to measure this against.{" "}
-                {onOpenBudget && impact.lock.state !== "closed" && (
-                  <button type="button" className="t-caption fms-linkbtn" onClick={onOpenBudget}>
-                    Set one
-                  </button>
-                )}
-              </p>
-            )}
-            {(() => {
-              // The same line the chat's entry card says (`limitLine`).
-              const line = limitLine(impact);
-              return line ? (
-                <p className="t-caption" style={{ color: line.over ? "var(--over)" : "var(--ink-2)" }}>
-                  {line.text}
-                </p>
-              ) : null;
-            })()}
-            {impact.borrowed && (
-              <p className="t-caption" style={{ color: "var(--warn)" }}>
-                {formatMoney(impact.borrowed.amount)} of this would be{" "}
-                {impact.borrowed.held ? `money held for ${impact.borrowed.from}` : `borrowed money, from ${impact.borrowed.from}`}: your own money in{" "}
-                {draft.fromWallet || "that account"} runs out first.
-              </p>
-            )}
-            {impact.kind && impact.limit === null && impact.kindBefore > 0 && (
-              <p className="t-caption" style={{ color: "var(--ink-3)" }}>
-                {impact.kind} so far in {MONTH_NAMES[impact.month - 1]}: {formatMoney(impact.kindBefore)}
-              </p>
-            )}
-            {impact.paidAlready && (
-              <p className="t-caption" style={{ color: "var(--warn)" }}>
-                {draft.item.trim()} was already paid on {formatMedium(impact.paidAlready.date)},{" "}
-                {formatMoney(impact.paidAlready.cost)}. Save only if this is a second payment for{" "}
-                {MONTH_NAMES[impact.month - 1]}.
-              </p>
-            )}
-            {impact.lock.state === "closed" && (
-              <p className="t-caption" style={{ color: "var(--ink-3)" }}>
-                {MONTH_NAMES[impact.month - 1]} {impact.year} is closed. This still counts against its budget as it stood.
-              </p>
-            )}
-          </div>
+        {afterRows.length > 0 && (
+          <section className="fms-after" aria-label="After this entry">
+            <h2 className="t-label fms-after-title">After this entry</h2>
+            {afterRows}
+          </section>
         )}
 
-        {debtAfter && (
-          <div className="fms-impact">
-            <div className="t-label" style={{ color: "var(--ink-2)" }}>
-              {debtAfter.name}, {debtAfter.owed ? "owed" : "owed to you"}
-            </div>
-            <div className="fms-afterbal">
-              <Money value={debtAfter.before} size="s" tone="var(--ink-3)" />
-              <span aria-hidden style={{ color: "var(--ink-3)" }}>→</span>
-              <Money
-                value={debtAfter.after}
-                size="l"
-                tone={debtAfter.after < 0 ? "var(--over)" : debtAfter.owed ? "var(--flow-debt-text)" : "var(--ink)"}
-              />
-            </div>
-            {debtAfter.after < 0 && (
-              <p className="t-caption" style={{ color: "var(--over)" }}>
-                Below zero after this: more {debtAfter.owed ? "paid back than was borrowed" : "collected than was lent"}.
-              </p>
-            )}
-            {/*
-              The extra on a payment is interest, said here beside the debt
-              it belongs to, as what it is. It is not an overpayment and not a
-              budget problem: the owner, 26 September 2026, "only show the
-              over in the credit, as its interest".
-            */}
-            {debtAfter.owed && debtAfter.before > 0 && debtAfter.after === 0 && (
-              <p className="t-caption" style={{ color: "var(--ink-2)" }}>
-                Paid off{debtAfter.interest > 0 ? `, with ${formatMoney(debtAfter.interest)} of interest on top` : ""}.
-              </p>
-            )}
-            {debtAfter.owed && debtAfter.after > 0 && debtAfter.interest > 0 && (
-              <p className="t-caption" style={{ color: "var(--ink-2)" }}>
-                {formatMoney(debtAfter.interest)} of this is interest, so it does not come off what you owe.
-              </p>
-            )}
-            {debtAfter.room && (
-              <>
-                <div className="t-label" style={{ color: "var(--ink-2)", marginTop: "var(--space-2)" }}>
-                  Left to borrow, of the {formatMoney(debtAfter.room.limit)} limit
-                </div>
-                <div className="fms-afterbal">
-                  <Money value={Math.max(0, debtAfter.room.leftBefore)} size="s" tone="var(--ink-3)" />
-                  <span aria-hidden style={{ color: "var(--ink-3)" }}>→</span>
-                  <Money
-                    value={Math.max(0, debtAfter.room.leftAfter)}
-                    size="m"
-                    tone={debtAfter.room.leftAfter <= 0 ? "var(--ink-3)" : undefined}
-                  />
-                </div>
-                {debtAfter.room.leftAfter < 0 ? (
-                  <p className="t-caption" style={{ color: "var(--over)" }}>
-                    {formatMoney(-debtAfter.room.leftAfter)} past the limit after this.
-                  </p>
-                ) : debtAfter.room.leftAfter === 0 && debtAfter.room.leftBefore > 0 ? (
-                  <p className="t-caption" style={{ color: "var(--warn)" }}>
-                    This uses up the limit: nothing more can be borrowed until it is paid down.
-                  </p>
-                ) : null}
-              </>
-            )}
-            {debtAfter.bill && (
-              <p className="t-caption" style={{ color: "var(--ink-2)", margin: "var(--space-2) 0 0" }}>
-                {debtAfter.bill}
-              </p>
-            )}
-          </div>
-        )}
-
-        {balance && (
-          <div
-            style={{
-              padding: "var(--space-3)",
-              borderRadius: "var(--radius-md)",
-              background: balance.goesNegative ? "var(--over-bg)" : "var(--brand-50)",
-              marginBottom: "var(--space-4)",
-            }}
-          >
-            <div className="t-label" style={{ color: "var(--ink-2)" }}>{balance.wallet} after this</div>
-            <div className="fms-afterbal">
-              <Money value={balance.before} size="s" tone="var(--ink-3)" />
-              <span aria-hidden style={{ color: "var(--ink-3)" }}>→</span>
-              <Money value={balance.after} size="l" tone={balance.after < 0 ? "var(--over)" : "var(--ink)"} />
-            </div>
-            {balance.dips && balance.after >= 0 && (
-              <p className="t-small" style={{ color: "var(--over)", margin: "var(--space-2) 0 0" }}>
-                Dated {formatMedium(draft.date)}, it takes {balance.wallet} to {formatMoney(balance.dips.after)} at the close of {formatMedium(balance.dips.day)}. Check the date, or an entry for money that came in before then.
-              </p>
-            )}
-          </div>
-        )}
-
-        {/* Under the headings Settings gives each account, the same as the wallet list above. */}
-        {sideGroups.map(([heading, list], i) => (
-          <Fragment key={heading}>
-            <div className="t-label" style={{ color: "var(--ink-2)", margin: i === 0 ? "0 0 var(--space-2)" : "var(--space-4) 0 var(--space-2)" }}>
-              {heading}
-            </div>
-            {list.map((w) => (
-              <BalanceRow key={w.name} wallet={w} />
-            ))}
-          </Fragment>
-        ))}
-
-        {debts.some((d) => !d.archived && d.form !== "pass-through") && (
-          <>
-            <div className="t-label" style={{ color: "var(--ink-2)", margin: "var(--space-4) 0 var(--space-2)" }}>
-              Debts
-            </div>
-            {debts
-              .filter((d) => !d.archived && d.form !== "pass-through")
-              .map((d) => (
-                <div key={d.id} className="fms-balrow">
-                  <span className="t-caption">
-                    {d.name}
-                    {d.kind === "receivable" && <span style={{ color: "var(--ink-3)" }}> · owed to you</span>}
-                  </span>
-                  <Money
-                    value={outstandingOf(transactions, d.id)}
-                    size="s"
-                    tone={d.kind === "payable" ? "var(--flow-debt-text)" : undefined}
-                  />
-                </div>
+        {/*
+          Under the headings Settings gives each account, the same as the wallet
+          list above. On a short window they step aside once the entry has
+          something of its own to say here: the picker beside them has every
+          balance, and a list cut off halfway is a list to scroll.
+        */}
+        <div className="fms-sidebal">
+          {sideGroups.map(([heading, list], i) => (
+            <Fragment key={heading}>
+              <div className="t-label" style={{ color: "var(--ink-2)", margin: i === 0 ? "0 0 var(--space-2)" : "var(--space-4) 0 var(--space-2)" }}>
+                {heading}
+              </div>
+              {list.map((w) => (
+                <BalanceRow key={w.name} wallet={w} />
               ))}
-          </>
-        )}
+            </Fragment>
+          ))}
 
-        {/* On behalf, apart from Debts: only the people with something still open. */}
-        {(() => {
-          const open = debts
-            .filter((d) => !d.archived && d.form === "pass-through")
-            .map((d) => ({ d, owed: outstandingOf(transactions, d.id) }))
-            .filter((x) => x.owed !== 0);
-          return open.length === 0 ? null : (
+          {debts.some((d) => !d.archived && d.form !== "pass-through") && (
             <>
               <div className="t-label" style={{ color: "var(--ink-2)", margin: "var(--space-4) 0 var(--space-2)" }}>
-                {ON_BEHALF}
+                Debts
               </div>
-              {open.map(({ d, owed }) => (
-                <div key={d.id} className="fms-balrow">
-                  <span className="t-caption">
-                    {d.name}
-                    <span style={{ color: "var(--ink-3)" }}>
-                      {owed < 0 ? (d.kind === "receivable" ? " · gave you extra" : " · you gave extra") : d.kind === "receivable" ? " · owes you" : " · you hold"}
+              {debts
+                .filter((d) => !d.archived && d.form !== "pass-through")
+                .map((d) => (
+                  <div key={d.id} className="fms-balrow">
+                    <span className="t-caption">
+                      {d.name}
+                      {d.kind === "receivable" && <span style={{ color: "var(--ink-3)" }}> · owed to you</span>}
                     </span>
-                  </span>
-                  <Money value={Math.abs(owed) as Centavos} size="s" tone={d.kind === "payable" ? "var(--flow-debt-text)" : undefined} />
-                  {owed < 0 && onSettle && settlementFor?.(d) && (
-                    <button type="button" className="t-micro fms-linkbtn" title={settlementFor(d)!.words} onClick={() => onSettle(d)}>
-                      {settlementFor(d)!.action}
-                    </button>
-                  )}
-                </div>
-              ))}
+                    <Money
+                      value={outstandingOf(transactions, d.id)}
+                      size="s"
+                      tone={d.kind === "payable" ? "var(--flow-debt-text)" : undefined}
+                    />
+                  </div>
+                ))}
             </>
-          );
-        })()}
+          )}
+
+          {/* On behalf, apart from Debts: only the people with something still open. */}
+          {(() => {
+            const open = debts
+              .filter((d) => !d.archived && d.form === "pass-through")
+              .map((d) => ({ d, owed: outstandingOf(transactions, d.id) }))
+              .filter((x) => x.owed !== 0);
+            return open.length === 0 ? null : (
+              <>
+                <div className="t-label" style={{ color: "var(--ink-2)", margin: "var(--space-4) 0 var(--space-2)" }}>
+                  {ON_BEHALF}
+                </div>
+                {open.map(({ d, owed }) => (
+                  <div key={d.id} className="fms-balrow">
+                    <span className="t-caption">
+                      {d.name}
+                      <span style={{ color: "var(--ink-3)" }}>
+                        {owed < 0 ? (d.kind === "receivable" ? " · gave you extra" : " · you gave extra") : d.kind === "receivable" ? " · owes you" : " · you hold"}
+                      </span>
+                    </span>
+                    <Money value={Math.abs(owed) as Centavos} size="s" tone={d.kind === "payable" ? "var(--flow-debt-text)" : undefined} />
+                    {owed < 0 && onSettle && settlementFor?.(d) && (
+                      <button type="button" className="t-micro fms-linkbtn" title={settlementFor(d)!.words} onClick={() => onSettle(d)}>
+                        {settlementFor(d)!.action}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </>
+            );
+          })()}
+        </div>
       </aside>
 
       {/*
@@ -3351,6 +3598,47 @@ function walletsOf(t: Transaction): string {
   return t.fromWallet || t.toWallet || "No wallet";
 }
 
+/**
+ * One thing an entry changes: what it is, what it is now, and what it comes to.
+ *
+ * Its name on the left and one figure on the right, as the balances under it
+ * read. Each was a tinted box with two figures and an arrow in it, so an
+ * entry put two or three slabs of green and red beside the form (owner, 22
+ * December 2026: "the ui also is ugly in the cash after this"). The only
+ * colour left is a figure's own, when it is below zero, over, or a debt.
+ */
+function AfterRow({
+  name,
+  note,
+  value,
+  tone,
+  signed,
+  action,
+  children,
+}: {
+  name: string;
+  note: string;
+  value?: Centavos | undefined;
+  tone?: string | undefined;
+  signed?: boolean | undefined;
+  /** What stands in the figure's place when there is none, such as "Set a budget". */
+  action?: React.ReactNode;
+  children?: React.ReactNode;
+}) {
+  return (
+    <div className="fms-afterrow">
+      <span className="fms-afterrow-what">
+        <span className="t-caption fms-afterrow-name">{name}</span>
+        <span className="t-micro fms-afterrow-note">
+          <Figures text={note} />
+        </span>
+      </span>
+      {value !== undefined ? <Money value={value} size="m" signed={signed} tone={tone} /> : action}
+      {children}
+    </div>
+  );
+}
+
 function BalanceRow({ wallet }: { wallet: WalletBalance }) {
   const empty = wallet.balance === 0;
   return (
@@ -3378,21 +3666,29 @@ function Field({
   required,
   error,
   hint,
+  brief,
   aside,
   half,
+  beside,
 }: {
   label: string;
   children: React.ReactNode;
   required?: boolean | undefined;
   error?: string | undefined;
   hint?: string | undefined;
+  /** The hint in a word or two on the label's own line, instead of a line under the box. */
+  brief?: string | undefined;
   /** A suggestion beside the label, such as "Use Food". */
   aside?: React.ReactNode;
   /** Shares a line with the field beside it, on a form wide enough for both. */
   half?: boolean | undefined;
+  /** Shares a line only on a computer's widest forms: a row of choices needs the room. */
+  beside?: boolean | undefined;
 }) {
+  // Said in a word or two on the label's line, it needs no line under the box.
+  const under = error || (brief ? undefined : hint);
   return (
-    <div className={half ? "fms-field fms-field--half" : "fms-field"}>
+    <div className={`fms-field${half ? " fms-field--half" : ""}${beside ? " fms-field--beside" : ""}`}>
       <div className="fms-field-head">
         <span className="t-label fms-field-label">
           {label}
@@ -3403,17 +3699,25 @@ function Field({
             </span>
           )}
         </span>
-        {aside}
+        {aside ?? (brief && <span className="t-micro fms-field-brief">{brief}</span>)}
       </div>
       {children}
-      {(error || hint) && (
+      {under && (
         <p className={error ? "t-caption fms-field-error" : "t-micro fms-field-hint"} role={error ? "alert" : undefined}>
-          {error || hint}
+          {under}
         </p>
       )}
     </div>
   );
 }
+
+/** What "More details" holds: one line of its own on a computer, more lines of the form elsewhere. */
+function Details({ row, children }: { row: boolean; children: React.ReactNode }) {
+  return row ? <div className="fms-details">{children}</div> : <>{children}</>;
+}
+
+/** The mistakes said under the field they are in, which on a computer is all that needs to say them. */
+const SAID_BY_FIELD: ReadonlySet<string> = new Set(["amount", "charges", "interest", "fee", "fromWallet", "toWallet", "date", "debt", "debtEffect"]);
 
 /**
  * Keeping a half-typed entry across a navigation or a reload.

@@ -17,8 +17,11 @@
  * returns data and this turns it into React elements.
  */
 
-import { useContext } from "react";
+import { Fragment, useContext, type ReactNode } from "react";
 
+import { barsOf, figureCell, placeCharts, shownByChart, tableItems, type AnswerBars, type BarNames } from "../domain/answerPicture";
+import type { Chart } from "../domain/charts";
+import { formatAmount } from "../domain/money";
 import { readRich, type Segment } from "../domain/richText";
 import { EntryPeekContext, EntryRow, RefText, useEntryLine } from "./EntryRefs";
 
@@ -67,9 +70,138 @@ function Item({ spans, size }: { spans: readonly Segment[]; size: string }) {
   );
 }
 
-export function Rich({ text: given, size = "t-caption" }: { text: string; size?: "t-caption" | "t-body" }) {
+/** An amount beside a bar: the peso sign muted, the figure in the money face (rule D4). */
+function BarMoney({ value, quiet = false }: { value: number; quiet?: boolean }) {
+  return (
+    <span className={`fms-proposalmoney${quiet ? " fms-richbar-quiet" : ""}`}>
+      <span className="fms-richbar-peso">₱</span>
+      {formatAmount(value)}
+    </span>
+  );
+}
+
+/**
+ * A list of amounts, drawn: the name and the figure on one line, the bar
+ * under them, and what was said of it. With two figures a line, a part is
+ * drawn inside its whole ("₱600.00 of ₱1,200.00"), and two times or the two
+ * directions of money are a bar each, named above.
+ */
+function BarList({ bars }: { bars: AnswerBars }) {
+  const tone = bars.tone === "spending" ? "var(--flow-spending)" : bars.tone === "revenue" ? "var(--flow-revenue)" : "var(--ink-3)";
+  const pair = bars.pair;
+  const first = pair?.kind === "flow" ? "var(--flow-revenue)" : tone;
+  const second = pair?.kind === "flow" ? "var(--flow-spending)" : "var(--ink-4)";
+  const width = (share: number): string => (share <= 0 ? "0%" : `${Math.max(share * 100, 1.5)}%`);
+  return (
+    <div className="fms-richbarbox">
+      {pair && pair.kind !== "of" && (
+        <p className="t-micro fms-richbar-key">
+          {[first, second].map((c, k) => (
+            <span key={k}>
+              <span className="fms-richbar-dot" style={{ background: c }} aria-hidden />
+              {pair.names[k]}
+            </span>
+          ))}
+        </p>
+      )}
+      <ul className="fms-richbars">
+        {bars.rows.map((r) => (
+          <li key={r.label} className="t-caption">
+            <span className="fms-richbar-name">{r.label}</span>
+            {pair && pair.kind !== "of" ? (
+              <>
+                <span className="fms-richbar-pair">
+                  <span className="fms-richbar-track" aria-hidden>
+                    <span style={{ width: width(r.share), background: first }} />
+                  </span>
+                  <BarMoney value={r.value} />
+                  <span className="fms-richbar-track" aria-hidden>
+                    <span style={{ width: width(r.secondShare ?? 0), background: second }} />
+                  </span>
+                  <BarMoney value={r.second ?? 0} quiet />
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="fms-richbar-money">
+                  <BarMoney value={r.value} />
+                  {pair && (
+                    <span className="fms-richbar-of">
+                      {" of "}
+                      <BarMoney value={r.second ?? 0} quiet />
+                      {pair.names[0] ? ` ${pair.names[0]}` : ""}
+                    </span>
+                  )}
+                </span>
+                <span className="fms-richbar-track" aria-hidden>
+                  <span style={{ width: width(r.share), background: first }} />
+                </span>
+              </>
+            )}
+            {r.rest.length > 0 && (
+              <span className="t-micro fms-richbar-rest">
+                <Spans spans={r.rest} />
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** What an answer may be drawn with: its charts, and the names and figures its lists are checked against. */
+export interface RichPicture {
+  readonly names: BarNames;
+  /** Amounts the app could not trace, never drawn. */
+  readonly loose: readonly number[];
+  /** Something said about its figures does not fit the ledger: a list stays words, since a picture of it would look more certain than it is. */
+  readonly doubted?: boolean | undefined;
+  readonly charts: readonly Chart[];
+  readonly draw: (chart: Chart) => ReactNode;
+}
+
+/** A small table the model wrote: names on the left, figures on the right, scrolled inside its own box when it is wider than the screen. */
+function RichTable({ head, rows, size }: { head: readonly (readonly Segment[])[]; rows: readonly (readonly (readonly Segment[])[])[]; size: string }) {
+  const figures = head.map((_, k) => rows.every((r) => (r[k] ?? []).length === 0 || figureCell(r[k] ?? [])));
+  return (
+    <div className="fms-richtable" role="region" aria-label="Table" tabIndex={0}>
+      <table className={size}>
+        <thead>
+          <tr>
+            {head.map((h, k) => (
+              <th key={k} scope="col" className={figures[k] ? "fms-richtable-figure" : undefined}>
+                <Spans spans={h} />
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i}>
+              {r.map((c, k) => (
+                <td key={k} className={figures[k] ? "fms-richtable-figure fms-proposalmoney" : undefined}>
+                  <Spans spans={c} />
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function Rich({ text: given, size = "t-caption", picture }: { text: string; size?: "t-caption" | "t-body"; picture?: RichPicture | undefined }) {
   const text = withPeso(given);
   const blocks = readRich(text);
+  const placed = picture && picture.charts.length > 0 ? placeCharts(blocks, picture.charts) : null;
+
+  const barsFor = (items: readonly (readonly Segment[])[]): AnswerBars | null => {
+    if (!picture || picture.doubted) return null;
+    const bars = barsOf(items, picture.names, picture.loose);
+    return bars && !shownByChart(bars, picture.charts) ? bars : null;
+  };
 
   // Nothing parsed: show it exactly as it came, rather than nothing at all.
   if (blocks.length === 0) {
@@ -82,33 +214,47 @@ export function Rich({ text: given, size = "t-caption" }: { text: string; size?:
 
   return (
     <div className="fms-rich">
-      {blocks.map((block, i) =>
-        block.kind === "list" ? (
-          block.ordered ? (
-            // Numbered as the model numbered it: a ranking keeps its order and its numbers.
-            <ol
-              key={i}
-              className="fms-richlist fms-richlist--ordered"
-              // The counter starts where the model's numbering did ("3." after a paragraph).
-              {...(block.start ? { start: block.start, style: { counterReset: `fms-rich ${block.start - 1}` } } : {})}
-            >
-              {block.items.map((item, j) => (
-                <Item key={j} spans={item} size={size} />
-              ))}
-            </ol>
-          ) : (
-            <ul key={i} className="fms-richlist">
-              {block.items.map((item, j) => (
-                <Item key={j} spans={item} size={size} />
-              ))}
-            </ul>
-          )
-        ) : (
-          <p key={i} className={size} style={{ margin: 0 }}>
+      {blocks.map((block, i) => {
+        const asBars = block.kind === "table" ? barsFor(tableItems(block) ?? []) : block.kind === "list" && !block.ordered ? barsFor(block.items) : null;
+        const shown = asBars ? (
+          <BarList key={i} bars={asBars} />
+        ) : block.kind === "table" ? (
+          <RichTable key={i} head={block.head} rows={block.rows} size={size} />
+        ) : block.kind === "paragraph" ? (
+          <p key={i} className={block.heading ? `${size} fms-richhead` : size} style={{ margin: 0 }}>
             <Spans spans={block.spans} />
           </p>
-        ),
-      )}
+        ) : block.ordered ? (
+          // Numbered as the model numbered it: a ranking keeps its order and its numbers.
+          <ol
+            key={i}
+            className="fms-richlist fms-richlist--ordered"
+            // The counter starts where the model's numbering did ("3." after a paragraph).
+            {...(block.start ? { start: block.start, style: { counterReset: `fms-rich ${block.start - 1}` } } : {})}
+          >
+            {block.items.map((item, j) => (
+              <Item key={j} spans={item} size={size} />
+            ))}
+          </ol>
+        ) : (
+          <ul key={i} className="fms-richlist">
+            {block.items.map((item, j) => (
+              <Item key={j} spans={item} size={size} />
+            ))}
+          </ul>
+        );
+        const here = placed?.get(i);
+        return here && picture ? (
+          <Fragment key={i}>
+            {shown}
+            {here.map((c, k) => (
+              <Fragment key={`c${k}`}>{picture.draw(c)}</Fragment>
+            ))}
+          </Fragment>
+        ) : (
+          shown
+        );
+      })}
     </div>
   );
 }

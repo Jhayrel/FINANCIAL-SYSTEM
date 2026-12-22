@@ -18,9 +18,10 @@
  * whole.
  */
 
+import { namesTheTrail } from "./activityAsk";
 import { readAddKindAsk } from "./kindAdd";
 
-export type PartKind = "entry" | "edit" | "bin" | "restore" | "kind" | "plan" | "limit" | "swap" | "question";
+export type PartKind = "entry" | "edit" | "bin" | "restore" | "kind" | "plan" | "limit" | "swap" | "trail" | "question";
 
 export interface MessagePart {
   readonly text: string;
@@ -82,6 +83,8 @@ function kindOf(raw: string, accounts: readonly string[] = []): { readonly kind:
   const none = { kind: null, whole: true } as const;
   if (!t || HYPO.test(t)) return none;
   if (KIND.test(t)) return { kind: "kind", whole: true };
+  // The record of what was done has a reader and a file of its own (activityAsk.ts).
+  if (namesTheTrail(t)) return { kind: "trail", whole: true };
   if (AGAIN.test(t)) return { kind: "entry", whole: true };
   if (SWAP.test(t) && numbered) return { kind: "swap", whole: true };
   if (BIN.test(t) && (numbered || LAST.test(t)) && !/\bdescription|notes?|fee\b/i.test(t)) return { kind: "bin", whole: true };
@@ -169,6 +172,8 @@ export function messageParts(said: string, { accounts = [], open = false }: Part
     }
     if (kind === null && before?.kind !== "question") loose += bare.split(/\s+/).length;
     const listed = kind === "question" && before?.kind === "question" && !(CHARTS_THEM.test(bare) && !LISTS.test(before.text.replace(POLITE, ""))) && (LISTS.test(bare) || LISTS.test(before.text.replace(POLITE, ""))) && SHOW.test(bare) && SHOW.test(before.text.replace(POLITE, ""));
+    // "Show my activity trail and summarize it", "and save it as pdf": the same one, still being asked for.
+    if (before?.kind === "trail" && !NUM.test(bare) && bare.split(/\s+/).length <= 9 && /\b(?:it|that|them|those|this(?!\s+(?:week|month|year|day|morning|afternoon|quarter)))\b/i.test(bare)) kind = null;
     // "Show my biggest food entry and delete it": one request, about the entry it describes.
     if (before?.kind === "question" && parts.length === 1 && !NUM.test(before.text) && /^(?:delete|remove|bin|trash|edit)\s+(?:it|that|this(?:\s+one)?|that\s+one)\s*[.!]*$/i.test(bare) && /\b(?:entry|transaction|record)\b/i.test(before.text) && SHOW.test(before.text.replace(POLITE, ""))) {
       const what = before.text.replace(POLITE, "").replace(SHOW, "").replace(/^\s*(?:me|us)\b/i, "").replace(/[?.!]+$/, "").trim();

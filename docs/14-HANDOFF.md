@@ -5373,6 +5373,66 @@ answers the model writes are not checked here.
 **Still open**: "grab 180 cash and undo that" is not read as two requests, and
 a chart plus "is it improving?" is the model's to answer.
 
+### 2026-12-22, night: every screen fits its window, and the activity trail as a file
+
+The owner tested on a computer with the browser's tools open beside the app
+and sent a picture of each thing that broke. Their words are beside each rule
+in `docs/04-STYLE-GUIDE.md`.
+
+**Screens**
+
+- **Add** is one screen tall from 1024px, AI on or off, for every kind of
+  entry. "After this entry" beside it lists every balance, budget and debt it
+  changes. Measured at ten window sizes: the page never scrolls; at 1280 x 600
+  and 1024 x 640 the "On behalf" form scrolls by up to 33px inside itself. Many bills
+  due at once are chips and a "Due now" dialog.
+- **Dashboard and Insights** are columns that end on one line
+  (`components/evenColumns.ts`, tested). Mark a column `data-column`, a list
+  `data-fit`, a chart `data-grow`. Never mark a column where cards are stacked
+  in one.
+- **Statements** has one row of filters, one band of figures and an Export
+  sheet. Colours follow the direction of the money (`sheetMode`): transfers
+  grey, borrowing amber.
+- **Pop-ups** are as tall as what is in them and scroll only when the window
+  is too short, the fields alone. Escape and the phone's Back close the one on
+  top (`data/backButton.ts`). A refused save goes to its first field.
+- **Short windows** (800px or less) give list rows the room first.
+- **No line down the side of anything**, held by `styles/look.test.ts`.
+
+**The activity trail**
+
+- `domain/trailFilter.ts` is the one filter the screen, the Export sheet and
+  the chat hold: days, who, kinds, words. PDF or spreadsheet, every detail or
+  one line each.
+- **Who did it is Everyone, You, Assistant.** It was taken out and put back
+  the same day ("I was wrong with everyone"): leave it in.
+- In the chat, "generate my activity trail this week", then "only the ai",
+  then "I want pdf" is one conversation about one trail (`activityAsk.ts`).
+
+**The chat**
+
+- An answer can hold small charts, bars and tables of its own
+  (`answerPicture.ts`, `components/Rich.tsx`), drawn from the ledger's figures
+  and never from the model's.
+- What the model claims about a kind, a month or a change is held to the
+  ledger before it is shown (`claimCheck.ts`, `answerCheck.ts`).
+- An entry asked about by "Ask about it", its number, or "that" is answered
+  from the ledger (`entryAbout.ts`), whatever chart is above it.
+- Where something is done in Settings is answered with a link that opens the
+  exact place (`settingsAsk.ts`). The chat still changes nothing there.
+
+**How it was checked**
+
+Every screen at 390, 768, 820, 1030, 1180, 1366, 1920 and 2560px wide, some at
+600 to 650px tall, with a large invented ledger and with one three days into
+January. The 42 test files that need the workbook give the same results as
+the version before, so no figure moved. The live site and the AI model cannot
+be reached from the sandbox.
+
+**Still open**: one Bin for plans and allocations as well as entries (asked
+for the same day); the AI button at a computer covers a band at the foot of
+the one-screen lists, and moving it beside the bell is the owner's call.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

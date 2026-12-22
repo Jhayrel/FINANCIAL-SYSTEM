@@ -45,7 +45,7 @@
 import { raiseQuestion, raisesFromSave, raiseWords } from "../domain/budgetRaise";
 import { AllocationsCard } from "./Allocations";
 import { monthAllocations, type AllocationChange } from "../domain/monthAllocation";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import {
   Alert,
@@ -77,6 +77,7 @@ import {
 import {
   categoryLimits,
   categoryLines,
+  kindLine,
   monthBills,
   monthPlanView,
   phaseOf,
@@ -348,6 +349,8 @@ export function Budget({
     const aside = setAsideFor({ transactions, asOf, stopped, debts, spendingTypes: reference.spendingTypes }, safe);
     return { safe, summary: safeSummary(safe, monthNeeds(brief), aside, monthLabel(month), formatMoney) };
   }, [transactions, reference, budgets, debts, year, month, asOf, stopped]);
+  /** What the month has spent on a kind and what it usually takes, for the form that sets money aside for it. */
+  const aboutKind = useCallback((kind: string) => kindLine(transactions, year, month, kind, limits, debts), [transactions, year, month, limits, debts]);
   const saveFromIncome = (value: { spending: Centavos; billsSubs: Centavos }, reason: string): boolean =>
     commitAsking(saveTracks(y.plan, year, month, value, "month", asOf, now(), reason), `Saved. ${name}'s budget now has ${formatMoney(value.spending)} for spending and ${formatMoney(value.billsSubs)} for bills and subscriptions, and the reason is kept with it.`);
   const name = monthLabel(month);
@@ -775,6 +778,9 @@ export function Budget({
                 spendingBudget={a.spending.budget}
                 balanceOf={balanceOf ?? (() => 0)}
                 asOf={asOf}
+                transactions={transactions}
+                safe={safeView?.safe.safe}
+                aboutKind={aboutKind}
                 onChange={onAllocation}
                 startNew={allocationFocus}
                 onStartedDone={onAllocationFocusDone}
@@ -1442,14 +1448,14 @@ function Planner({
       {dialog}
       <div className="fms-planner">
         {lock.state === "grace" && (
-          <div className="fms-lockbanner t-caption">
+          <div className="fms-notebox fms-lockbanner t-caption">
             {name} has ended. Its budget can still be set or changed until {shortDay(lock.editableUntil)},
             marked as changed after the month ended. After that the month closes.
           </div>
         )}
 
         {closed && (
-          <div className="fms-lockbanner t-caption">
+          <div className="fms-notebox fms-lockbanner t-caption">
             <span>
               Its budget stays as it was planned, so the month is judged against the plan it had rather
               than one set afterwards.

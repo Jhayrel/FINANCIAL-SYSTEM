@@ -153,7 +153,6 @@
   flex: 1 1 0;
   min-height: 96px;
   overflow-y: auto;
-  scrollbar-width: thin;
   margin-top: var(--space-4);
   padding: var(--space-4) var(--space-2) 0;
   border-top: 1px solid var(--hairline);
@@ -298,6 +297,99 @@
 
 .fms-topbar-titles {
   min-width: 0;
+}
+
+.fms-topbar-titles > h1 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The line under the title: facts apart by a space, never by a dot at a line's start. */
+.fms-topbar-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  margin: 2px 0 0;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.fms-topbar-fact {
+  flex: 0 0 auto;
+}
+
+.fms-topbar-sync {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fms-topbar-synctext {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fms-topbar-dot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--brand-600);
+}
+
+.fms-topbar-sync[data-level="info"] > .fms-topbar-dot {
+  background: var(--info);
+}
+
+.fms-topbar-sync[data-level="warn"] > .fms-topbar-dot {
+  background: var(--warn);
+}
+
+.fms-topbar-sync[data-level="over"] > .fms-topbar-dot {
+  background: var(--over);
+}
+
+/* Net worth is at the foot of the menu wherever the menu is open; the count is there instead. */
+@media (min-width: 1024px) {
+  .fms-topbar-fact--worth {
+    display: none;
+  }
+}
+
+@media (max-width: 639px) {
+  .fms-topbar-fact--count {
+    display: none;
+  }
+}
+
+.fms-topbar-slot {
+  display: flex;
+}
+
+.fms-topbar-slot[hidden] {
+  display: none;
+}
+
+/* Clear, at the top of the assistant on every device: words, since a bin would say delete. */
+.fms-askclear {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.fms-askclear:hover {
+  background: var(--surface-sunk);
+  color: var(--ink);
 }
 
 /* The gear that opens Settings on a phone, which has no Settings tab. */
@@ -469,12 +561,26 @@
   display: none;
 }
 
-/* A phone gives it the width of the screen, inside the page's own margins. */
+.fms-toasts {
+  display: contents;
+}
+
+/*
+ * A phone gives it the width of the screen, inside the page's own margins, and
+ * shows the newest toast alone: two of them were a third of the screen, over
+ * the filters under them. A pop-up has the screen to itself while it is open,
+ * and a toast still in its time is back when it closes.
+ */
 @media (max-width: 639px) {
   .fms-notices {
     left: var(--space-3);
     right: var(--space-3);
     width: auto;
+  }
+
+  .fms-toasts > :not(:last-child),
+  body:has(.fms-rowsheet) .fms-toasts > * {
+    display: none;
   }
 }
 
@@ -533,28 +639,6 @@
   display: grid;
   gap: var(--space-4);
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
-}
-
-/*
- * Two cards that belong together, one above the other until the screen is
- * wide enough to put them side by side: the short list narrower, the table
- * wider. One alone takes the whole row.
- */
-.fms-pair {
-  display: grid;
-  gap: var(--space-4);
-  grid-template-columns: minmax(0, 1fr);
-  min-width: 0;
-}
-
-@media (min-width: 1280px) {
-  .fms-pair {
-    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-  }
-
-  .fms-pair > :only-child {
-    grid-column: 1 / -1;
-  }
 }
 
 /*
@@ -1439,33 +1523,35 @@
   flex: 1 1 auto;
 }
 
-/* On a narrow form the two buttons share the line, Save the larger. */
-@container entry (max-width: 440px) {
-  .fms-actions-spacer,
-  .fms-actions > .fms-badge {
-    display: none;
-  }
+/* On a phone's form the two buttons share the line, Save the larger. */
+@media (max-width: 1023px) {
+  @container entry (max-width: 440px) {
+    .fms-actions-spacer,
+    .fms-actions > .fms-badge {
+      display: none;
+    }
 
-  .fms-actions > .fms-btn {
-    flex: 1 1 0;
-    min-height: 44px;
-  }
+    .fms-actions > .fms-btn {
+      flex: 1 1 0;
+      min-height: 44px;
+    }
 
-  .fms-actions > .fms-btn--primary {
-    flex-grow: 2;
+    .fms-actions > .fms-btn--primary {
+      flex-grow: 2;
+    }
   }
 }
 
 /*
  * Save stays under your thumb.
  *
- * Below the three column layout the form is as tall as its fields, and Save
- * was at the bottom of a page you had to scroll to reach, past the warnings,
- * on the screen where it is pressed most. Pinned to the bottom of the
+ * Below a computer's width the form is as tall as its fields, and Save was at
+ * the bottom of a page you had to scroll to reach, past the warnings, on the
+ * screen where it is pressed most. Pinned to the bottom of the
  * scrolling area it is always in reach, and it lets go at the end of the form
  * so it never floats over anything below it.
  */
-@media (max-width: 1279px) {
+@media (max-width: 1023px) {
   .fms-actions {
     position: sticky;
     /* The edge of the scrolling area itself, not the edge of its padding. */
@@ -1522,16 +1608,6 @@
     background: var(--paper);
     border-radius: 0;
   }
-}
-
-/* A wallet before and after this entry: before, an arrow, after. */
-.fms-afterbal {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 var(--space-2);
-  min-width: 0;
-  margin-top: 2px;
 }
 
 /* The same label and figure pattern as .fms-qrow, tighter. */
@@ -1667,70 +1743,112 @@
   font-weight: 500;
 }
 
-/* ── Statements toolbar ─────────────────────────────────────────────────── */
+/* ── Statements ─────────────────────────────────────────────────────────── */
 
+/*
+ * What the statement covers, in the dropdowns every list has, then its
+ * figures in one line. The names and the kind of file are in Export (22
+ * December 2026: they had taken five rows, and left two for the statement).
+ */
 .fms-stmttools {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: center;
+  justify-content: space-between;
   gap: var(--space-3);
-  padding: var(--space-4) var(--space-5);
+  padding: var(--space-3) var(--space-5);
   border-bottom: 1px solid var(--hairline);
 }
 
-/*
- * A picker is wide enough for "September" and no wider than it needs to be.
- *
- * minmax(0, 1fr) is what lets the select inside actually shrink. Left to size
- * itself, the grid track grew to the full length of the chosen option, and a
- * long statement name pushed the next picker off the card.
- */
-.fms-stmtfield {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-2);
-  flex: 1 1 150px;
-  min-width: min(150px, 100%);
-  max-width: 260px;
-}
-
-.fms-stmtfield--wide {
-  flex: 2 1 220px;
-  max-width: 320px;
-}
-
-.fms-stmtfield--narrow {
-  flex: 0 1 110px;
-  min-width: 96px;
-}
-
-/* A month and a year side by side: a statement can run from June 2024 to May 2026. */
-.fms-stmtfield--range {
-  flex: 1.4 1 230px;
-  max-width: 320px;
-}
-
-.fms-stmtpair {
-  display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
-  gap: var(--space-2);
-}
-
-/* The second row: who the statement is for, then the two exports, the PDF last so it sits under the right thumb. */
-.fms-stmttools--issue {
-  background: var(--surface-sunk);
-}
-
-/* What a download holds: its three choices on one line where they fit. */
-.fms-stmtfield--part {
-  flex: 0 1 auto;
-  max-width: none;
-}
-
-.fms-stmtexport {
-  margin-left: auto;
+.fms-stmtview {
   display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+/* The first month and the last, once the months are chosen one by one. */
+.fms-stmtmonths {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-5);
+  min-width: 0;
+}
+
+.fms-stmtmonths > div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 150px) minmax(0, 100px);
+  align-items: center;
   gap: var(--space-2);
+  min-width: 0;
+}
+
+.fms-stmtmonths .t-label {
+  color: var(--ink-2);
+}
+
+.fms-stmtsummary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-6);
+  padding: var(--space-3) var(--space-5);
+  background: var(--surface-sunk);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.fms-stmtabout {
+  display: grid;
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.fms-stmtabout > .t-caption,
+.fms-stmtfigs dt {
+  color: var(--ink-3);
+}
+
+.fms-stmtfigs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  margin: 0;
+}
+
+.fms-stmtfigs dd {
+  margin: 0;
+}
+
+/* A row opens the entry it stands for. */
+.fms-stmtopen {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.fms-stmtunder {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  color: var(--ink-3);
+}
+
+.fms-stmtrow {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
 }
 
 /* A phone row: what moved, then the balance under it. */
@@ -1741,39 +1859,49 @@
   gap: 2px;
 }
 
-.fms-stmtsummary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-5);
-  background: var(--surface-sunk);
-  border-bottom: 1px solid var(--hairline);
-}
-
 @container (max-width: 560px) {
   .fms-stmttools,
-  .fms-stmtsummary {
-    padding-left: var(--space-4);
-    padding-right: var(--space-4);
-  }
-
-  .fms-stmtfield,
-  .fms-stmtfield--range {
-    max-width: none;
-  }
-
-  .fms-stmtexport {
+  .fms-stmtsummary,
+  .fms-stmttools > .fms-dbfilterrow,
+  .fms-stmtview,
+  .fms-stmtmonths > div {
     flex: 1 1 100%;
   }
 
-  .fms-stmtexport > .fms-btn {
-    flex: 1 1 0;
+  /* The statement's name in full, and what narrows it two to a line under it. */
+  .fms-stmttools > .fms-dbfilterrow > :first-child {
+    grid-column: 1 / -1;
   }
 
-  .fms-stmtexport > .fms-btn--primary {
-    flex: 2 1 0;
+  .fms-stmttools > .fms-dbfilterrow > .fms-filterchip:last-of-type:nth-of-type(odd) {
+    grid-column: auto;
+  }
+
+  .fms-stmttools > .fms-dbfilterrow > .fms-filterchip:nth-of-type(2):last-of-type {
+    grid-column: 1 / -1;
+  }
+
+  .fms-stmtview > .fms-actpdf-phone {
+    flex: 0 1 132px;
+  }
+
+  .fms-stmtview > .fms-actpdf-phone:only-child {
+    flex: 1 1 auto;
+  }
+
+  .fms-stmtmonths > div {
+    grid-template-columns: 40px minmax(0, 3fr) minmax(0, 2fr);
+  }
+
+  /* Two or three figures share the line; four go two by two. */
+  .fms-stmtfigs {
+    flex: 1 1 100%;
+    justify-content: space-between;
+  }
+
+  .fms-stmtfigs:has(> :nth-child(4)) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -1846,6 +1974,32 @@
  */
 @media (min-width: 1024px) {
   .fms-main--fixed-lg { overflow: hidden; display: flex; flex-direction: column; }
+}
+
+/*
+ * A list on a short window: a laptop with its toolbars showing, or a window
+ * beside another one, is 600 to 800px tall. The top bar already says where
+ * you are, so the card's own heading keeps its name and its button and drops
+ * the rest, the margins tighten a step, and the rows have what that frees
+ * (22 December 2026: the Database showed one entry at 1093 by 615).
+ */
+@media (min-width: 1024px) and (max-height: 800px) {
+  .fms-main--fixed-lg {
+    padding-top: var(--space-4);
+  }
+
+  .fms-main--fixed-lg .fms-section--page > .fms-section-head {
+    align-items: center;
+    padding-top: var(--space-3);
+  }
+
+  .fms-main--fixed-lg .fms-section--page > .fms-section-head .fms-section-titles > p {
+    display: none;
+  }
+
+  .fms-main--fixed-lg .fms-stmthint {
+    display: none;
+  }
 }
 
 /* ══ Settings ═══════════════════════════════════════════════════════════════ */
@@ -2163,12 +2317,7 @@
 }
 
 .fms-aioff-box {
-  display: grid;
-  gap: var(--space-2);
   justify-self: stretch;
-  min-width: 0;
-  padding: var(--space-1) 0 var(--space-1) var(--space-3);
-  border-left: 2px solid var(--hairline-strong);
 }
 
 .fms-aioff-list {
@@ -2528,51 +2677,6 @@
    background beat every hover rule, so no button ever showed a hover. */
 
 
-/* ══ Scrollbars ═════════════════════════════════════════════════════════════
-   The platform default is a wide grey slab that fights the hairlines. Thin,
-   on-palette, and only visible against the surface it scrolls. */
-
-.fms-scroll,
-.fms-panel-scroll,
-.fms-main,
-.fms-tablewrap {
-  scrollbar-width: thin;
-  scrollbar-color: var(--hairline-strong) transparent;
-}
-
-.fms-scroll::-webkit-scrollbar,
-.fms-panel-scroll::-webkit-scrollbar,
-.fms-main::-webkit-scrollbar,
-.fms-tablewrap::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-
-.fms-scroll::-webkit-scrollbar-track,
-.fms-panel-scroll::-webkit-scrollbar-track,
-.fms-main::-webkit-scrollbar-track,
-.fms-tablewrap::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.fms-scroll::-webkit-scrollbar-thumb,
-.fms-panel-scroll::-webkit-scrollbar-thumb,
-.fms-main::-webkit-scrollbar-thumb,
-.fms-tablewrap::-webkit-scrollbar-thumb {
-  background: var(--hairline-strong);
-  border-radius: var(--radius-full);
-  border: 3px solid transparent;
-  background-clip: content-box;
-}
-
-.fms-scroll::-webkit-scrollbar-thumb:hover,
-.fms-panel-scroll::-webkit-scrollbar-thumb:hover,
-.fms-main::-webkit-scrollbar-thumb:hover,
-.fms-tablewrap::-webkit-scrollbar-thumb:hover {
-  background: var(--ink-3);
-  background-clip: content-box;
-}
-
 /* ══ Segmented control ══════════════════════════════════════════════════════
    Three mutually exclusive choices, shown at once. A dropdown would hide two
    of the three behind a click for no gain. */
@@ -2680,14 +2784,13 @@
 .fms-undo-text { display: grid; gap: 2px; min-width: 0; flex: 1 1 220px; }
 .fms-undo-actions { display: flex; gap: var(--space-2); }
 
+/* The question and its buttons stay put; what it says scrolls between them when a window is too short for it, as in `.fms-rowsheet`. */
 .fms-dialog {
   width: min(440px, 100%);
   max-height: calc(100dvh - var(--space-8));
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  display: grid;
-  gap: var(--space-4);
-  padding: var(--space-5);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
   background: var(--surface);
   border: 1px solid var(--hairline-strong);
   border-radius: var(--radius-lg);
@@ -2695,11 +2798,46 @@
   overflow-wrap: anywhere;
 }
 
+.fms-dialog > * {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.fms-dialog-title {
+  margin: 0;
+  padding: var(--space-5) var(--space-5) var(--space-3);
+  border-bottom: 1px solid transparent;
+}
+
+.fms-dialog > .fms-dialog-body {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-1) var(--space-5);
+}
+
+.fms-dialog-content {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
 .fms-dialog-actions {
   display: flex;
   gap: var(--space-2);
   justify-content: flex-end;
   flex-wrap: wrap;
+  padding: var(--space-4) var(--space-5) var(--space-5);
+  border-top: 1px solid transparent;
+}
+
+.fms-dialog[data-above] > .fms-dialog-title {
+  border-bottom-color: var(--hairline);
+}
+
+.fms-dialog[data-below] > .fms-dialog-actions {
+  border-top-color: var(--hairline);
 }
 
 /* The confirm button's wrapper is only there to be found; it takes no room. */
@@ -2725,11 +2863,11 @@
     max-height: calc(100dvh - var(--space-6));
     border-bottom-left-radius: 0;
     border-bottom-right-radius: 0;
-    padding-bottom: calc(var(--space-5) + env(safe-area-inset-bottom, 0px));
   }
 
   .fms-dialog-actions {
     flex-direction: column-reverse;
+    padding-bottom: calc(var(--space-5) + env(safe-area-inset-bottom, 0px));
   }
 
   .fms-dialog-actions .fms-btn {
@@ -3024,6 +3162,7 @@
   justify-content: flex-start;
   width: 100%;
   min-width: 0;
+  height: 44px;
   /* Room on the right for the chevron, so the value never runs under it. */
   padding: 0 var(--space-8) 0 var(--space-3);
   background: var(--surface);
@@ -3087,16 +3226,6 @@
   border: 1px solid var(--hairline-strong);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-overlay);
-  scrollbar-width: thin;
-  scrollbar-color: var(--hairline-strong) transparent;
-}
-.fms-menu::-webkit-scrollbar { width: 10px; }
-.fms-menu::-webkit-scrollbar-track { background: transparent; }
-.fms-menu::-webkit-scrollbar-thumb {
-  background: var(--hairline-strong);
-  border-radius: var(--radius-full);
-  border: 3px solid transparent;
-  background-clip: content-box;
 }
 
 /*
@@ -3228,38 +3357,6 @@
   gap: var(--space-1);
 }
 
-/* ══ Statements on a short window: the page scrolls ═══════════════════════
-   One screen tall, the statement's own controls (the kind, the months, issued
-   to and by, the summary and its notes) take most of a short window, and on a
-   laptop at 125 or 150% scaling (1093 by 615) the rows were left 0px to
-   scroll in (final test, 9 November 2026). Under 820px tall the statement
-   scrolls as a page, as it does on a phone: everything reachable, the rows
-   at their full height. Placed before the Database block, and beaten by it
-   only where these selectors are weaker, which they are not. */
-
-@media (min-width: 1024px) and (max-height: 819px) {
-  .fms-main--fixed-lg:has(.fms-stmttools) {
-    display: block;
-    overflow-y: auto;
-  }
-
-  .fms-main--fixed-lg:has(.fms-stmttools) .fms-db,
-  .fms-main--fixed-lg:has(.fms-stmttools) .fms-db > section,
-  .fms-main--fixed-lg:has(.fms-stmttools) .fms-db > section > div:last-child,
-  .fms-main--fixed-lg:has(.fms-stmttools) .fms-db .fms-tablewrap,
-  .fms-main--fixed-lg:has(.fms-stmttools) .fms-db .fms-tablewrap > div {
-    height: auto;
-    flex: none;
-    overflow: visible;
-  }
-
-  .fms-main--fixed-lg:has(.fms-stmttools) .fms-db .scroll-slim,
-  .fms-main--fixed-lg:has(.fms-stmttools) .fms-db .fms-stmtbudget-view {
-    flex: none;
-    overflow: visible;
-  }
-}
-
 /* ══ Database: only the rows move ═══════════════════════════════════════════
    The screen is exactly one viewport tall. The title, the search box, the
    filters, the column headers and the footer all stay put, and the rows
@@ -3341,87 +3438,38 @@
 }
 
 /* ══ Add screen: form, wallets, assistant ══════════════════════════════════
-   Three columns, widest first. The form is where the work happens, the
-   balances are what you check against while doing it, and the assistant
-   answers questions about the month you are typing into. */
+   The form is where the work happens, the balances are what you check against
+   while doing it, and beside them the assistant, or, with it switched off, the
+   latest entries. */
 
 /*
- * One box, filling the space the page gives it.
+ * On a computer the Add screen is one screen, whatever the entry.
  *
- * Height used to come from whatever was inside, so picking Revenue shrank the
- * row and picking Transfer grew it, and the two panels beside the form jumped
- * every time. The row is a frame now: it takes the full height of the main
- * area and the form scrolls inside its own box, so the size holds still while
- * you work and changes only when you resize the window.
+ * The owner, 22 December 2026: "the add section that should not be scrollable
+ * like its only in 1 screen so all transactions will be done fast no scrolling
+ * like when ai is turned on like that view". The row is the height of the
+ * window, Save is always at the bottom of the form, and nothing the form has
+ * to say pushes a field out of sight: the checks, and what an edit changes,
+ * are in the panel beside it.
  *
- * grid-template-rows names the row explicitly. Left implicit, the assistant
- * would land in a second auto row and take its height from the conversation
- * while the form was squeezed into what was left.
+ * The panels hold their height while you work. It used to come from whatever
+ * was inside, so picking Revenue shrank the row, picking Transfer grew it, and
+ * the panels beside the form jumped every time.
  *
- * No max-width: an earlier 1340px cap left a band of empty page down the
- * right on a wide screen.
- *
- * All of it is behind min-width so it cannot reach the narrower layouts,
- * where the columns stack and a fixed height would only cut the form off.
+ * Under about 460px there is no arranging it, and the page scrolls.
  */
-@media (min-width: 1280px) {
-  /*
-   * The form never goes narrower than 400px.
-   *
-   * The side columns used to be sized first and the form got what was left,
-   * which at 1280px was 320px: the flow tiles cut their words off and Save
-   * spilled out of the panel. The form has a floor now, and the balances and
-   * the assistant share whatever is spare above it.
-   */
+@media (min-width: 1024px) {
   .fms-entry {
     height: 100%;
-    min-height: 560px;
+    min-height: 460px;
     max-width: none;
-    grid-template-rows: minmax(0, 1fr);
-    grid-template-columns: minmax(400px, 1fr) minmax(200px, 260px) minmax(280px, 380px);
     align-items: stretch;
-  }
-
-  /*
-   * No assistant beside the form: the form and the balances, and no wider
-   * than a form reads well. Stretched across a 1920px screen, a label sat a
-   * hand's width from its field.
-   */
-  .fms-entry--nochat {
-    height: auto;
-    min-height: 0;
-    grid-template-columns: minmax(0, 1fr) minmax(260px, 340px);
-    max-width: 1280px;
-  }
-
-  /*
-   * Without the assistant nothing needs the screen's height, so the form is
-   * as tall as its fields and the page scrolls.
-   *
-   * Held to the window's height, the fields scrolled in a box of their own
-   * under the bills and the four tiles: at 1080px it showed six fields with
-   * Description cut in half, a second scrollbar with arrows beside the page's,
-   * and a column of empty space under the balances.
-   *
-   * The fields take any height the row gives the card beyond their own (see
-   * "The cards beside the form end where it ends"), so Save sits on the
-   * card's bottom edge rather than halfway up it.
-   */
-  .fms-entry--nochat .fms-entryform > .fms-fields {
-    flex: 1 0 auto;
-    overflow: visible;
-    padding-right: 0;
-  }
-
-  .fms-entry--nochat .fms-actions {
-    position: sticky;
-    bottom: calc(var(--main-pad-b, 0px) * -1);
-    z-index: 3;
-    margin: var(--space-4) calc(var(--space-4) * -1) calc(var(--space-4) * -1);
-    padding: var(--space-3) var(--space-4);
-    background: var(--surface);
-    border-bottom-left-radius: var(--radius-lg);
-    border-bottom-right-radius: var(--radius-lg);
+    /* Beside the form: the balances, and under them the assistant or the latest entries. */
+    grid-template-columns: minmax(0, 1fr) clamp(280px, 40%, 340px);
+    grid-template-rows: fit-content(48%) minmax(0, 1fr);
+    grid-template-areas:
+      "form side"
+      "form more";
   }
 
   .fms-entry > * {
@@ -3429,48 +3477,162 @@
     min-height: 0;
   }
 
-  /* Tabs and buttons hold still, only the fields scroll. */
-  .fms-entryform > .fms-fields {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    /* Keeps a field off the scrollbar when one appears. */
-    padding-right: var(--space-2);
-
-    /*
-     * Rows size to what is in them, and the box scrolls.
-     *
-     * ── The overlap this fixes ──────────────────────────────────────────
-     *
-     * The moment a field showed an error, the red line under it landed on
-     * top of the next field's label. "Pick the wallet the money leaves."
-     * sat across "Where to", on every flow, which is the state this form is
-     * in every single time you press Save with something missing.
-     *
-     * The cause is track sizing, not the error markup. `flex: 1` gives this
-     * grid a definite height, so its automatic rows are sized against that
-     * height rather than against their contents, and each row's floor is
-     * whatever its `min-height` says. `.fms-row` sets 44px for the touch
-     * target rule D10 asks for, so every track clamped to 44px and the
-     * error text, which lives below the 44px control, spilled out of it.
-     *
-     * `min-content` sizes each track to the row's own content instead. The
-     * 44px minimum still applies, so a row with nothing under its control
-     * is still 44px tall and still a full touch target; a row with an error
-     * or a hint grows to hold it, and the box scrolls, which is what the
-     * overflow rule above was already there for.
-     *
-     * `start` keeps spare space at the bottom rather than stretching the
-     * rows to fill it, which matters on the shorter flows.
-     */
-    grid-auto-rows: min-content;
-    align-content: start;
+  .fms-entry > .fms-entryform {
+    grid-area: form;
   }
 
-  /* A short list in a tall box, so it starts at the top. */
-  .fms-side {
-    overflow-y: auto;
+  /*
+   * Without the assistant the panel takes what it needs first: what an entry
+   * does matters more while it is typed than the entries before it, which
+   * show as many whole rows as the space left holds.
+   */
+  .fms-entry--nochat {
+    grid-template-rows: fit-content(68%) minmax(0, 1fr);
+  }
+
+  /* A long list of accounts scrolls in its own card. */
+  .fms-entry > .fms-side {
+    grid-area: side;
     align-content: start;
+    overflow-y: auto;
+  }
+
+  .fms-entry > .fms-ask,
+  .fms-entry > .fms-recent {
+    grid-area: more;
+  }
+
+  @media (max-height: 960px) {
+    .fms-side:has(> section.fms-after) > .fms-sidebal {
+      display: none;
+    }
+  }
+
+  @media (max-height: 800px) {
+    .fms-side:has(> .fms-sidesaid) > .fms-sidebal {
+      display: none;
+    }
+  }
+
+  /*
+   * Two fields to a line, and the lines share the height there is.
+   *
+   * `min-content` is the least a line can be, its label and its box; on a tall
+   * window each grows to a comfortable distance from the next, and an error
+   * under a field takes its room out of that instead of out of the screen.
+   * The box scrolls only when a window is too short for every line at its
+   * least. `min-content` also keeps an error off the next field's label: sized
+   * against the box alone, every line clamped to its 44px and the red line
+   * under it spilled over the label below.
+   */
+  .fms-entryform > .fms-fields {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: minmax(min-content, 96px);
+    align-content: start;
+    gap: var(--space-2) var(--space-3);
+    /* Room for a focused box's outline at the edges of what scrolls. */
+    margin-inline: -4px;
+    padding: 2px 4px;
+  }
+
+  .fms-fields > :not(.fms-field--half) {
+    grid-column: 1 / -1;
+  }
+
+  /* What is due, beside the title. */
+  .fms-entrytop {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    min-width: 0;
+    margin-bottom: var(--space-3);
+  }
+
+  .fms-entrytop > .fms-entryhead {
+    flex: 0 0 auto;
+    max-width: 100%;
+    margin-bottom: 0;
+  }
+
+  .fms-entrytop > .fms-entryhead.is-editing {
+    flex: 1 1 auto;
+  }
+
+  .fms-dueline {
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+
+  .fms-dueline > .fms-duechips {
+    flex: 1 1 auto;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 280px));
+    justify-content: end;
+    min-width: 0;
+  }
+
+  .fms-dueline > .fms-linkbtn {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  /* A bill in two lines: what and how much, then how late. */
+  .fms-dueline .fms-duechip {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-content: center;
+    gap: 0 var(--space-2);
+    padding: 4px var(--space-3);
+  }
+
+  .fms-dueline .fms-duechip-amount {
+    align-self: center;
+  }
+
+  .fms-dueline .fms-duechip-why {
+    grid-column: 1 / -1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .fms-flowrow {
+    flex: 0 0 auto;
+    margin-bottom: var(--space-3);
+  }
+
+  .fms-actions {
+    flex: 0 0 auto;
+    margin-top: var(--space-3);
+  }
+}
+
+@media (min-width: 1280px) {
+  /*
+   * With the assistant, three columns. The form gets what a computer has
+   * most of, width, before the two beside it do: at 400px beside a 380px chat
+   * its fields could not go two to a line.
+   */
+  .fms-entry:not(.fms-entry--nochat) {
+    grid-template-columns: minmax(0, 1fr) clamp(190px, 19%, 260px) clamp(290px, 31%, 380px);
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas: "form side more";
+  }
+
+  /*
+   * Without it, no wider than a form reads well. Stretched across a 1920px
+   * screen, a label sat a hand's width from its field.
+   */
+  .fms-entry--nochat {
+    max-width: 1280px;
   }
 }
 
@@ -3529,76 +3691,19 @@
   }
 }
 
-/* The assistant drops below the form before the balances do. */
-@media (min-width: 1024px) and (max-width: 1279px) {
-  /* The balances reach the form's bottom edge, with the chat full width under both. */
-  .fms-entry {
-    max-width: none;
-    grid-template-columns: minmax(0, 1fr) minmax(190px, 240px);
-    align-items: stretch;
-  }
-  .fms-entry > .fms-side {
-    align-content: start;
-  }
-  .fms-ask {
-    grid-column: 1 / -1;
-    height: 480px;
-  }
-}
-
 /*
- * Without the assistant: the form, and beside it the balances with the latest
- * entries under them, or three columns on a screen wide enough.
+ * Without the assistant: the latest entries under the balances, or in a
+ * column of their own on a screen wide enough.
  *
  * The chat column simply went, and at 1920px that left the balances as a
- * short card with a third of the screen empty to their right.
+ * short card with a third of the screen empty to their right. The cards share
+ * their edges with the form and reach the bottom of the screen with it (owner,
+ * 2026-09-17: "use all spaces").
  */
 @media (min-width: 1024px) {
-  /*
-   * The cards beside the form end where it ends.
-   *
-   * They sat at their own heights, so at 1440px the form stopped 72px above
-   * the latest entries beside it, and on a short flow the gap went the other
-   * way. The style guide asks for boxes that share their edges. Every card
-   * now stretches to the row, and the form, which is the reason for the
-   * page, sets the row's height: the latest entries are sized out of it
-   * (below), so they never push it taller.
-   */
-  /*
-   * And the page ends where the screen ends.
-   *
-   * On the short Debt form the three cards stopped a third of the way down a
-   * 1080px screen, over a band of empty page (owner, 2026-09-17: "use all
-   * spaces"). The row is at least as tall as the scrolling area, so the cards
-   * reach its bottom edge, and a longer form still grows past it and scrolls.
-   */
-  .fms-entry--nochat {
-    grid-template-areas:
-      "form side"
-      "form recent";
-    grid-template-rows: auto 1fr;
-    align-items: stretch;
-    min-height: 100%;
-  }
-
-  .fms-entry--nochat > .fms-entryform {
-    grid-area: form;
-  }
-
-  .fms-entry--nochat .fms-entryform > .fms-fields {
-    flex: 1 0 auto;
-  }
-
-  .fms-entry--nochat > .fms-side {
-    grid-area: side;
-    align-content: start;
-  }
-
-  .fms-entry--nochat > .fms-recent {
-    grid-area: recent;
+  .fms-entry > .fms-recent {
     display: flex;
     flex-direction: column;
-    min-height: 240px;
   }
 
   /*
@@ -3642,8 +3747,8 @@
 
   .fms-entry--nochat {
     grid-template-columns: minmax(0, 1fr) minmax(260px, 300px) minmax(300px, 360px);
-    grid-template-areas: "form side recent";
-    grid-template-rows: auto;
+    grid-template-areas: "form side more";
+    grid-template-rows: minmax(0, 1fr);
     max-width: 1600px;
   }
 }
@@ -3729,15 +3834,28 @@
  * The floating button on a computer. Brand green because it is an action,
  * round because it floats: nothing else on the page is either.
  */
+:root {
+  --fab: 56px;
+  --fab-foot: var(--space-6);
+}
+
+/* A short window: a step smaller and nearer the edge, so the page keeps the room. */
+@media (min-width: 1024px) and (max-height: 800px) {
+  :root {
+    --fab: 48px;
+    --fab-foot: var(--space-3);
+  }
+}
+
 .fms-chatfab {
   position: fixed;
   right: var(--space-6);
-  bottom: var(--space-6);
+  bottom: var(--fab-foot);
   z-index: 41;
   display: grid;
   place-items: center;
-  width: 56px;
-  height: 56px;
+  width: var(--fab);
+  height: var(--fab);
   border: none;
   border-radius: var(--radius-full);
   background: var(--brand-700);
@@ -3761,7 +3879,7 @@
  * underneath it.
  */
 .fms-app--fab .fms-main {
-  --main-pad-b: calc(var(--space-6) + 56px + var(--space-3));
+  --main-pad-b: calc(var(--fab-foot) + var(--fab) + var(--space-3));
 }
 
 /*
@@ -3771,7 +3889,7 @@
 .fms-chatpop {
   position: fixed;
   right: var(--space-6);
-  bottom: calc(var(--space-6) + 56px + var(--space-3));
+  bottom: calc(var(--fab-foot) + var(--fab) + var(--space-3));
   z-index: 40;
   display: flex;
   width: min(420px, calc(100vw - var(--space-12)));
@@ -3794,7 +3912,13 @@
 
 /* The heading keeps clear of the close button in its corner. */
 .fms-chatpop .fms-askhead {
-  padding-right: 44px;
+  padding-right: 32px;
+}
+
+/* The chat floats at a computer: its name and Clear on one line with the close button. */
+.fms-chatpop .fms-askclear {
+  min-height: 32px;
+  margin-block: -4px;
 }
 
 .fms-chatpop-close {
@@ -3854,7 +3978,11 @@
 }
 
 .fms-askhead {
+  display: flex;
   flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 28px;
 }
 
 /*
@@ -4291,33 +4419,8 @@
   overflow-wrap: anywhere;
 }
 
-/*
- * Already got this one.
- *
- * ── Why it is a rule and not a panel ──────────────────────────────────────
- *
- * It was a wash of --warn-bg with the rule on top, which made it the loudest
- * thing on a card whose job is to show a figure. The rule alone says the same
- * thing: this one is worth a look before you commit to it. The warn colour is
- * not a flow colour, so it cannot be read as a direction of money (rule D3),
- * and it clears 4.5:1 on the card surface in both themes, asserted in
- * contrast.test.ts.
- *
- * Square, like every other block on a ledger surface (rule D2). Separation
- * here is a 2px rule, never a fill and never a corner radius.
- */
-.fms-dupe {
-  display: grid;
-  gap: var(--space-2);
-  min-width: 0;
-  padding: var(--space-1) 0 var(--space-1) var(--space-3);
-  border-left: 2px solid var(--warn);
-}
-
+/* Already got this one: a note like any other (`.fms-notebox`), its title what was found. */
 .fms-dupehead {
-  margin: 0;
-  color: var(--warn);
-  font-weight: 650;
   overflow-wrap: anywhere;
 }
 
@@ -4327,20 +4430,13 @@
   overflow-wrap: anywhere;
 }
 
-/*
- * The evidence, as a list.
- *
- * Indented off a hairline rather than bulleted: these are four short
- * statements of fact about one row, and four dots down the side of a 280px
- * panel is more furniture than the content deserves.
- */
+/* The evidence, as a list: four short statements of fact about one row, a line each. */
 .fms-dupewhy {
   display: grid;
   gap: 2px;
   margin: var(--space-1) 0 0;
-  padding: 0 0 0 var(--space-2);
+  padding: 0;
   list-style: none;
-  border-left: 1px solid var(--hairline);
 }
 
 /*
@@ -4563,10 +4659,10 @@
   overflow-wrap: anywhere;
 }
 
-/* Who did it, as one bar: yours in green, the assistant's in its own accent. */
+/* Who did it, as one bar: yours in green, the assistant's in its own accent, and a row for each that is also its filter. */
 .fms-actwho {
   display: grid;
-  gap: var(--space-2);
+  gap: var(--space-1);
   margin-top: var(--space-4);
   padding-top: var(--space-4);
   border-top: 1px solid var(--hairline);
@@ -4574,6 +4670,7 @@
 
 .fms-actwho-bar {
   height: 8px;
+  margin-bottom: var(--space-1);
   overflow: hidden;
   border-radius: var(--radius-full);
   background: var(--brand-700);
@@ -4586,12 +4683,16 @@
   background: var(--ai-glow-ring);
 }
 
-.fms-actwho-legend {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: var(--space-1) var(--space-3);
-  color: var(--ink-3);
+.fms-actwho-dot {
+  justify-self: center;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background: var(--brand-700);
+}
+
+.fms-actwho-dot.is-ai {
+  background: var(--ai-glow-ring);
 }
 
 /* ══ List screens: only the rows move ═══════════════════════════════════════
@@ -4654,8 +4755,6 @@
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
-    scrollbar-width: thin;
-    scrollbar-color: var(--hairline-strong) transparent;
   }
 
   /* The day's heading stays at the top of its own events while they scroll. */
@@ -4713,8 +4812,6 @@
     align-content: start;
     overflow-y: auto;
     overscroll-behavior: contain;
-    scrollbar-width: thin;
-    scrollbar-color: var(--hairline-strong) transparent;
   }
 
   .fms-plans > .fms-section > .fms-section-body > .fms-empty {
@@ -4793,8 +4890,10 @@
     height: min(480px, 60vh);
     overflow-y: auto;
     overscroll-behavior: contain;
-    scrollbar-width: thin;
-    scrollbar-color: var(--hairline-strong) transparent;
+  }
+
+  .fms-section-head + .fms-section-flush > .fms-tablebox {
+    margin-top: var(--space-4);
   }
 
   .fms-tablebox > .fms-empty {
@@ -4977,11 +5076,7 @@
 /* ── Budget changes: locks, history, corrections ────────────────────────── */
 
 .fms-lockbanner {
-  display: grid;
   justify-items: start;
-  gap: var(--space-2);
-  padding: var(--space-1) 0 var(--space-1) var(--space-3);
-  border-left: 2px solid var(--hairline-strong);
   color: var(--ink-2);
 }
 
@@ -5035,23 +5130,78 @@
   color: var(--over);
 }
 
+.fms-note-warn {
+  color: var(--warn);
+}
+
 /* ── Add: what the entry does to the budget ─────────────────────────────── */
 
-.fms-impact {
+/*
+ * What an entry leaves behind, before it is saved: a name on the left, one
+ * figure on the right, a hairline between, as the balances under it read.
+ */
+.fms-after {
   display: grid;
-  gap: var(--space-1);
   margin-bottom: var(--space-4);
-  padding: var(--space-3);
-  border-radius: var(--radius-md);
-  background: var(--brand-50);
 }
 
-.fms-impact.is-over {
-  background: var(--over-bg);
+.fms-after-title {
+  margin: 0 0 var(--space-1);
+  color: var(--ink-2);
 }
 
-.fms-impact p {
+.fms-afterrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px var(--space-3);
+  min-width: 0;
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.fms-afterrow-what {
+  display: grid;
+  flex: 1 1 6rem;
+  gap: 1px;
+  min-width: 0;
+}
+
+.fms-afterrow > :not(.fms-afterrow-what) {
+  margin-left: auto;
+}
+
+.fms-afterrow-name {
+  color: var(--ink);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.fms-afterrow-note {
+  color: var(--ink-3);
+}
+
+/* What else there is to know about it, on lines of its own. */
+.fms-afterrow > .fms-afterrow-say {
+  flex: 1 1 100%;
+}
+
+.fms-afterrow-say {
   margin: 0;
+  color: var(--ink-2);
+}
+
+.fms-afterrow-say.is-over {
+  color: var(--over);
+}
+
+.fms-afterrow-say.is-warn {
+  color: var(--warn);
+}
+
+.fms-afterrow-say.is-quiet {
+  color: var(--ink-3);
 }
 
 /* The latest entries open for correcting, so each is a button that reads as a row. */
@@ -5288,8 +5438,6 @@ button.fms-recent-row:disabled {
   display: grid;
   gap: var(--space-1);
   margin: var(--space-1) 0 0;
-  padding: var(--space-1) 0 var(--space-1) var(--space-3);
-  border-left: 2px solid var(--hairline);
 }
 
 .fms-actchange {
@@ -5319,7 +5467,7 @@ button.fms-recent-row:disabled {
   color: var(--ink-3);
 }
 
-/* The count and Save as PDF, side by side in the card's corner. */
+/* The count and Export, side by side in the card's corner. */
 .fms-actactions {
   display: inline-flex;
   align-items: center;
@@ -5356,7 +5504,108 @@ button.fms-recent-row:disabled {
   content: none;
 }
 
-/* Save as PDF under the filters: a phone only, where the card heading is not shown. */
+/*
+ * The export sheet for the activity trail (22 December 2026): when, who, what
+ * kinds, which words and how much of each, then the count of what the file
+ * will hold. Two side by side where there is room, one under another where
+ * there is not. `dense` puts Who did it up beside When on two columns, with
+ * the two dates under both, and leaves it below the dates on one.
+ */
+.fms-trailform {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  grid-auto-flow: row dense;
+  align-items: start;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.fms-trailpart--wide,
+.fms-trailform > .fms-traildays,
+.fms-trailform > .fms-alert {
+  grid-column: 1 / -1;
+}
+
+.fms-trailpart {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.fms-trailpart-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 20px;
+}
+
+.fms-trailpart-head h3 {
+  margin: 0;
+  color: var(--ink-2);
+}
+
+.fms-trailhint {
+  color: var(--ink-3);
+}
+
+/* The text button sits in the heading's line without making it 44px tall: the padding reaches out, the margin gives it back. */
+.fms-trailpart-head .fms-linkbtn {
+  margin-block: -12px;
+}
+
+.fms-trailpart .fms-filterchip,
+.fms-trailpart .fms-filterselect {
+  width: 100%;
+  max-width: none;
+}
+
+.fms-trailpart .fms-filterchip > select {
+  width: 100%;
+  max-width: none;
+}
+
+/* A kind nothing is under stays there to pick, quieter: the days may be changed next. */
+.fms-trailpart .fms-pill.is-none {
+  color: var(--ink-3);
+}
+
+.fms-trailpart .fms-pill--on .fms-segcount {
+  color: inherit;
+}
+
+/* The two dates, when the days are picked one by one: on the sheet and under the screen's own filters. */
+.fms-traildays {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  width: 100%;
+  max-width: 420px;
+}
+
+.fms-traildays .fms-control {
+  width: 100%;
+}
+
+.fms-trailsum {
+  display: grid;
+  gap: 2px;
+}
+
+.fms-trailsum p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.fms-trailsum-n {
+  font-weight: 600;
+}
+
+.fms-trailsum .t-caption {
+  color: var(--ink-2);
+}
+
+/* Export under the filters: a phone only, where the card heading is not shown. */
 .fms-actpdf-phone {
   display: none;
 }
@@ -6049,7 +6298,13 @@ button.fms-recent-row:disabled {
    One control for "which month of which year", shared by every screen that
    shows a month. See components/PeriodPicker.tsx. */
 
+/* Read by its own width: a sidebar or a docked panel leaves it far less than the window. */
 .fms-period {
+  container: period / inline-size;
+  min-width: 0;
+}
+
+.fms-period-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -6065,10 +6320,12 @@ button.fms-recent-row:disabled {
   background: var(--surface-sunk);
 }
 
+/* Beside the months it is as wide as it needs; on a line of its own it takes the line. */
 .fms-period-year {
   display: inline-flex;
-  flex: 0 0 auto;
+  flex: 1 0 auto;
   align-items: center;
+  justify-content: space-between;
   gap: 2px;
 }
 
@@ -6101,27 +6358,26 @@ button.fms-recent-row:disabled {
   font-variant-numeric: tabular-nums;
 }
 
+/* Twelve to a row at 44px each and up (558px), six to a row under that. Never one hidden. */
 .fms-period-months {
-  position: relative;
-  display: flex;
-  flex: 1 1 auto;
+  display: grid;
+  flex: 1000 1 558px;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
   gap: 2px;
   min-width: 0;
-  max-width: 100%;
-  overflow-x: auto;
-  scrollbar-width: none;
 }
 
-.fms-period-months::-webkit-scrollbar {
-  display: none;
+@container period (max-width: 557px) {
+  .fms-period-months {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
 }
 
 .fms-period-month {
   position: relative;
-  flex: 1 0 auto;
-  min-width: 44px;
+  min-width: 0;
   min-height: 32px;
-  padding: 0 var(--space-2);
+  padding: 0;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -6229,13 +6485,10 @@ button.fms-recent-row:disabled {
   flex: 0 0 auto;
   display: grid;
   gap: var(--space-1);
-  /*
-   * Ruled, like every other block here, rather than a rounded green panel
-   * (rules D2 and D3). The rule is the brand green because this is the thing
-   * to act on, not because anything gained or lost money.
-   */
-  padding: var(--space-2) 0 var(--space-2) var(--space-3);
-  border-left: 2px solid var(--brand-700);
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-sunk);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
   color: var(--ink);
 }
 
@@ -6665,6 +6918,226 @@ button.fms-recent-row:disabled {
 .fms-rich strong {
   font-weight: 650;
   color: var(--ink);
+}
+
+/* A part of a long answer, named: room above it, none under. */
+.fms-richhead {
+  margin-top: var(--space-2) !important;
+  color: var(--ink);
+}
+
+.fms-richhead:first-child {
+  margin-top: 0 !important;
+}
+
+/*
+ * A list of amounts, drawn in the list's place (`domain/answerPicture.ts`).
+ * Name and figure share a line, so the bar has the whole width on a phone.
+ */
+.fms-richbars {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fms-richbars li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px var(--space-3);
+  align-items: baseline;
+}
+
+.fms-richbar-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+
+.fms-richbar-money {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  text-align: right;
+}
+
+.fms-richbar-peso {
+  color: var(--ink-3);
+}
+
+.fms-richbarbox {
+  display: grid;
+  gap: var(--space-2);
+}
+
+/* What each of two bars is. */
+.fms-richbar-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--space-3);
+  margin: 0;
+  color: var(--ink-3);
+}
+
+.fms-richbar-key > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fms-richbar-dot {
+  width: 10px;
+  height: 8px;
+}
+
+/* Two bars a row, each with its own figure on its own line. */
+.fms-richbar-pair {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px var(--space-3);
+  align-items: center;
+  text-align: right;
+}
+
+.fms-richbar-pair .fms-richbar-track {
+  grid-column: 1;
+  background: transparent;
+}
+
+.fms-richbar-quiet,
+.fms-richbar-of {
+  color: var(--ink-3);
+}
+
+.fms-richbar-track {
+  grid-column: 1 / -1;
+  display: block;
+  height: 8px;
+  background: var(--surface-sunk);
+}
+
+.fms-richbar-track > span {
+  display: block;
+  height: 100%;
+}
+
+.fms-richbar-rest {
+  grid-column: 1 / -1;
+  color: var(--ink-3);
+  overflow-wrap: anywhere;
+}
+
+/* A table the model wrote. Wider than the bubble, it scrolls in its own box and the page never does. */
+.fms-richtable {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.fms-richtable table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.fms-richtable :is(th, td) {
+  padding: var(--space-2) var(--space-3) var(--space-2) 0;
+  border-bottom: 1px solid var(--hairline);
+  color: var(--ink);
+  font-weight: 400;
+  text-align: left;
+  vertical-align: baseline;
+}
+
+.fms-richtable th {
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.fms-richtable tr:last-child td {
+  border-bottom: 0;
+}
+
+.fms-richtable :is(th, td):last-child {
+  padding-right: 0;
+}
+
+.fms-richtable .fms-richtable-figure {
+  text-align: right;
+}
+
+/* A chart inside an answer: a rule above and below, no frame in a frame. */
+.fms-answerchart {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.fms-answerchart .fms-proposalhead {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.fms-answerchart .fms-chartread {
+  margin-top: 0;
+}
+
+/* Rows as the drawn lists beside them: name and figure on a line, the bar under. The floating chat is as narrow as a phone. */
+.fms-answerchart .fms-chartrows {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.fms-answerchart .fms-chartrow:not(.fms-chartrow--compare) {
+  row-gap: 2px;
+}
+
+.fms-answerchart .fms-chartrow:not(.fms-chartrow--compare) .fms-chartlabel {
+  grid-column: 1;
+  grid-row: 1;
+  color: var(--ink);
+}
+
+.fms-answerchart .fms-chartrow:not(.fms-chartrow--compare) .fms-chartvalue {
+  grid-column: 2;
+  grid-row: 1;
+  text-align: right;
+}
+
+.fms-answerchart .fms-chartrow:not(.fms-chartrow--compare) .fms-charttrack {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  height: 8px;
+  border: 0;
+}
+
+.fms-answerchart .fms-chartrow--compare {
+  grid-template-rows: auto auto auto;
+}
+
+.fms-answerchart .fms-chartrow--compare .fms-chartlabel {
+  grid-column: 1 / -1;
+  grid-row: 1;
+}
+
+.fms-answerchart .fms-chartrow--compare .fms-charttrack {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.fms-answerchart .fms-chartrow--compare .fms-charttrack--before {
+  grid-row: 3;
+}
+
+.fms-answerchart .fms-chartrow--compare .fms-chartvalue {
+  grid-column: 2;
+  grid-row: 2 / span 2;
+}
+
+.fms-turn.fms-turn--wide {
+  justify-self: stretch;
+  max-width: 100%;
 }
 
 /* One row a sentence turned up, with its own button. Hairline separated,
@@ -7156,6 +7629,24 @@ button.fms-recent-row:disabled {
   }
 }
 
+/* Money in over money out: two bars of one weight, each figure on its own bar's line. */
+.fms-chartrow--flow .fms-charttrack,
+.fms-chartrow--flow .fms-charttrack--before {
+  height: 10px;
+  border-color: transparent;
+  background: transparent;
+}
+
+.fms-chartrow--flow .fms-chartvalue {
+  display: grid;
+  gap: 3px;
+  line-height: 1.25;
+}
+
+.fms-chartrow--flow .fms-chartbefore {
+  color: var(--ink-2);
+}
+
 /* What each bar is, above the chart: now in the money's ink, then in the quiet one. */
 .fms-chartkey {
   display: flex;
@@ -7410,16 +7901,36 @@ button.fms-recent-row:disabled {
 .fms-figcheck-line--off {
   color: var(--ink);
 }
+/* What does not fit, a line each. */
+.fms-figcheck-slips {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0 0 0 var(--space-3);
+  list-style: disc;
+  color: var(--ink);
+}
+/* The figures to open, and who answered: one line, the whole of it a target. */
 .fms-figcheck-more > summary {
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  justify-content: space-between;
+  gap: 0 var(--space-3);
   min-height: 44px;
   cursor: pointer;
   list-style: none;
+}
+.fms-figcheck-open {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
   color: var(--brand-700);
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+.fms-figcheck-by {
+  color: var(--ink-3);
 }
 .fms-figcheck-more > summary::-webkit-details-marker {
   display: none;
@@ -7736,18 +8247,24 @@ button.fms-recent-row:disabled {
   stroke-linecap: round;
 }
 
-/* The statement's own notes, under its rows, as the PDF prints them under its totals. */
-/* The budget under a statement: a month at a time, a hairline between, square like the ledger (D2). */
 /*
  * The budget, in the space the rows use, chosen with Entries / Budget: on a
  * computer it is the one scrolling region of a statement one screen tall; on a
- * phone the page scrolls as a page.
+ * phone the page scrolls as a page. The months sit side by side, as many as
+ * fit, so a name is never a whole screen away from its figure.
  */
 .fms-stmtbudget-view {
   display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr));
   align-content: start;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4) var(--space-4);
+  gap: var(--space-5) var(--space-8);
+  padding: var(--space-4) var(--space-5) var(--space-5);
+}
+
+@media (max-width: 639px) {
+  .fms-stmtbudget-view {
+    padding-inline: var(--space-3);
+  }
 }
 
 @media (min-width: 1024px) {
@@ -7756,41 +8273,61 @@ button.fms-recent-row:disabled {
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
-    scrollbar-width: thin;
-    scrollbar-color: var(--hairline-strong) transparent;
   }
 }
 
 .fms-stmtbudget-month {
+  min-width: 0;
+}
+
+.fms-stmtbudget-month h3 {
+  margin: 0;
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--hairline);
+  color: var(--ink-2);
+}
+
+.fms-stmtbudget-month dl {
+  margin: 0;
+}
+
+.fms-stmtbudget-month dl > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-2) 0;
+}
+
+.fms-stmtbudget-month dl > div + div {
+  border-top: 1px solid var(--hairline);
+}
+
+.fms-stmtbudget-month dt {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.fms-stmtbudget-month dd {
   display: grid;
+  flex: none;
+  justify-items: end;
+  margin: 0;
+}
+
+.fms-stmtbudget-month dd > .t-caption,
+.fms-stmtbudget-notes {
+  color: var(--ink-3);
+}
+
+.fms-stmtbudget-notes {
+  display: grid;
+  grid-column: 1 / -1;
   gap: var(--space-1);
 }
 
-.fms-stmtbudget-rows {
-  display: grid;
+.fms-stmtbudget-notes > p {
   margin: 0;
-}
-
-.fms-stmtbudget-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-1) var(--space-4);
-  padding: var(--space-1) 0;
-  border-bottom: 1px solid var(--hairline);
-}
-
-.fms-stmtbudget-row dd {
-  margin: 0;
-  text-align: right;
-}
-
-.fms-stmtnotes {
-  display: grid;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-4) var(--space-4);
-  border-top: 1px solid var(--hairline);
 }
 
 /* A statement row's description, with what a transfer moved and its fee under it. */
@@ -7895,19 +8432,13 @@ button.fms-recent-row:disabled {
  * lines take its place: one per file, naming the file and what was read out
  * of it.
  *
- * A container rather than loose text, because it is quoting something that
- * used to be a picture and should not be mistaken for what was typed. The
- * left rule is the same one the app uses elsewhere for a field it filled in
- * rather than you, so the meaning is already learned: this came from the
- * app, not from your keyboard.
+ * A panel of its own rather than loose text, because it is quoting something
+ * that used to be a picture and should not be mistaken for what was typed.
  */
 .fms-described {
-  display: grid;
   gap: var(--space-1);
   margin: 0 0 var(--space-2);
-  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
-  border-left: 2px solid var(--hairline-strong);
-  background: var(--surface-sunk);
+  padding: var(--space-2) var(--space-3);
 }
 
 /*
@@ -7963,8 +8494,8 @@ button.fms-recent-row:disabled {
 /* Set up and out to the corner, so the count sits on the bell's edge rather than over a third of it (D1). */
 .fms-notify-count {
   position: absolute;
-  top: 1px;
-  right: -2px;
+  top: 3px;
+  right: 3px;
   display: grid;
   place-items: center;
   min-width: 18px;
@@ -8273,117 +8804,121 @@ button.fms-recent-row:disabled {
 /* ══ Dashboard: the month, with your money beside it ════════════════════════ */
 
 /*
- * Boxes in rows, each sharing its top and bottom edge with the box beside it.
+ * Columns of cards, one, two or three by the window's width
+ * (features/Dashboard.tsx), each its own stack.
  *
- * The first version was a tall column of boxes beside a short one, so zoomed
- * out no edge met another. Every box is a grid cell now and fills it, the
- * page uses the whole width, and a row is as tall as its tallest box.
+ * As boxes in shared rows, a short card was stretched to the height of the
+ * one beside it: "Your money" first (owner, 21 December 2026: "the ui is
+ * ugly"), then "Needs attention", three alerts over a column of nothing
+ * (22 December: "fix the gap. i dont like gaps make eveyhting adaptive").
+ * No card is stretched here. The columns end on one line because a list with
+ * more to show shows more of it (components/evenColumns.ts).
  */
 .fms-home {
   display: grid;
   gap: var(--space-4);
   grid-template-columns: minmax(0, 1fr);
-  grid-template-areas:
-    "month"
-    "spent"
-    "due"
-    "money"
-    "attn"
-    "where"
-    "top"
-    "income"
-    "rev"
-    "bva";
 }
 
-.fms-home > * {
+.fms-home > *,
+.fms-col > * {
   min-width: 0;
 }
 
-/*
- * The two wrappers (the month on one side, your money on the other) step
- * aside below the widest layout: their cards are grid cells of .fms-home,
- * in the areas below, as if the wrappers were not there.
- */
-.fms-home-main,
-.fms-home-side {
-  display: contents;
+.fms-col {
+  display: flex;
+  flex-direction: column;
+  align-self: start;
+  gap: inherit;
 }
 
-.fms-home > * > .fms-section,
-.fms-home-main > * > .fms-section,
-.fms-home-side > * > .fms-section {
-  height: 100%;
+.fms-home--2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.fms-home-month { grid-area: month; }
-.fms-home-money { grid-area: money; }
-.fms-home-spent { grid-area: spent; }
-.fms-home-due { grid-area: due; }
-.fms-home-attn { grid-area: attn; }
-.fms-home-where { grid-area: where; }
-.fms-home-top { grid-area: top; }
-.fms-home-income { grid-area: income; }
-.fms-home-rev { grid-area: rev; }
-.fms-home-bva { grid-area: bva; }
-.fms-home-note { grid-area: note; }
-
-@media (min-width: 1024px) {
-  .fms-home {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-areas:
-      "month month"
-      "spent money"
-      "due attn"
-      "where top"
-      "income income"
-      "rev bva";
-  }
+.fms-home--2 > .fms-home-month {
+  grid-column: 1 / -1;
 }
 
-/*
- * A wide screen: two columns that stack on their own. Safe to spend, then
- * spending and what is still to pay, on the left; your money and what needs
- * attention on the right. As boxes in shared rows, "Your money" was
- * stretched to the height of Safe to spend and stood mostly empty (owner,
- * 21 December 2026, on a computer: "the ui is ugly"). The last card on the
- * right takes what height is left, so both columns end on one line.
- */
-@media (min-width: 1280px) {
-  .fms-home {
-    grid-template-columns: repeat(12, minmax(0, 1fr));
-    grid-template-areas:
-      "main main main main main main main main side side side side"
-      "where where where where top top top top income income income income"
-      "rev rev rev rev rev rev bva bva bva bva bva bva";
-  }
+/* Three columns: Safe to spend and two columns under it, and the third beside them from the top. */
+.fms-home--3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
 
-  .fms-home-main {
-    grid-area: main;
-    display: grid;
-    gap: inherit;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-areas:
-      "month month"
-      "spent due";
-    align-content: start;
-  }
+.fms-col--wide {
+  grid-column: span 2;
+}
 
-  .fms-home-side {
-    grid-area: side;
-    display: flex;
-    flex-direction: column;
-    gap: inherit;
-  }
+/* Two columns of cards that end on one line, on their own or under a wider card. */
+.fms-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+  min-width: 0;
+}
 
-  .fms-home-side > :last-child {
-    flex: 1 1 auto;
-  }
+/* A short list beside a table of four columns, which gets the wider side. */
+.fms-cols--table {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+}
 
-  .fms-home-main > *,
-  .fms-home-side > * {
-    min-width: 0;
-  }
+/* A chart in a column: this tall, and what the column has left. */
+.fms-plot {
+  height: calc(280px + var(--grow, 0px));
+}
+
+.fms-plot--low {
+  height: calc(224px + var(--grow, 0px));
+}
+
+/* What `evenColumns.ts` works with: rows left out keep their width, so they can be measured, and take no room. */
+[data-fit] {
+  position: relative;
+}
+
+[data-fit] > [data-beyond] {
+  position: absolute;
+  inset: 0 0 auto;
+  visibility: hidden;
+}
+
+[data-air] > .fms-line {
+  padding-block: calc(6px + var(--air, 0px) / 2);
+}
+
+[data-air] > .fms-needs-row,
+[data-air] > .fms-duerow {
+  padding-block: calc(var(--space-2) + var(--air, 0px) / 2);
+}
+
+.fms-month-notes[data-air] {
+  gap: calc(var(--space-2) + var(--air, 0px));
+}
+
+[data-air] > .fms-safe-sum-row {
+  padding-block: calc(var(--space-1) + var(--air, 0px) / 2);
+  min-height: calc(44px + var(--air, 0px));
+}
+
+/* Safe to spend on a wide card: the answer, and how it is worked out beside it. */
+.fms-safeside {
+  display: grid;
+  grid-template-columns: minmax(260px, 4fr) minmax(500px, 7fr);
+  align-items: start;
+  gap: var(--space-8);
+}
+
+.fms-safeside > * {
+  min-width: 0;
+}
+
+/* One column of its own: the card's two sides are the columns now. */
+.fms-safeside > .fms-today {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.fms-still > .fms-still-name {
+  margin: 0 0 var(--space-2);
 }
 
 /*
@@ -8667,11 +9202,14 @@ button.fms-recent-row:disabled {
   min-width: 0;
 }
 
-.fms-attn-text .t-caption {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+/* On a phone two lines of each, since pressing one opens it; with a column to itself, all of what it says. */
+@media (max-width: 743px) {
+  .fms-attn-text .t-caption {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
 }
 
 /* ══ Debt ═══════════════════════════════════════════════════════════════════ */
@@ -8756,10 +9294,9 @@ button.fms-recent-row:disabled {
   background: var(--surface-hover);
 }
 
-/* The one open below: marked by the brand rule down its edge, not a fill that reads as a status. */
+/* The one open below: sunk, as a picked row is everywhere. */
 .fms-debtrow[aria-pressed="true"] {
-  background: var(--surface-hover);
-  box-shadow: inset 2px 0 0 var(--brand-500);
+  background: var(--surface-sunk);
 }
 
 .fms-debtrow:focus-visible {
@@ -8786,6 +9323,20 @@ button.fms-recent-row:disabled {
 .fms-debtrow-label {
   display: none;
   color: var(--ink-3);
+}
+
+/* Not quite room for six columns: what is left to borrow is in the card that opens under the list. */
+@container (max-width: 899px) {
+  .fms-debtrows-head,
+  .fms-debtrow {
+    grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 0.9fr) 124px;
+    column-gap: var(--space-3);
+  }
+
+  .fms-debtrows-head > :nth-child(3),
+  .fms-debtrow > .fms-debtrow-room {
+    display: none;
+  }
 }
 
 /*
@@ -8868,18 +9419,7 @@ button.fms-recent-row:disabled {
   }
 }
 
-/*
- * Fees counted twice on a payment (DebtScreen, `feesCountedTwice`): a warning
- * in words with the rows to open, ruled in the warning colour rather than
- * boxed (rule D2).
- */
-.fms-debttwice {
-  display: grid;
-  gap: var(--space-2);
-  padding: var(--space-2) 0 var(--space-2) var(--space-3);
-  border-left: 2px solid var(--warn);
-}
-
+/* Fees counted twice on a payment (DebtScreen, `feesCountedTwice`): the rows to open, under the words. */
 .fms-debttwice-actions {
   display: flex;
   flex-wrap: wrap;
@@ -9221,11 +9761,7 @@ button.fms-recent-row:disabled {
 
 /* A person money passes through, added from the form. */
 .fms-newperson {
-  display: grid;
-  gap: var(--space-2);
-  padding: var(--space-1) 0 var(--space-2) var(--space-3);
   margin-bottom: var(--space-2);
-  border-left: 2px solid var(--hairline-strong);
 }
 
 .fms-newperson-actions {
@@ -9506,11 +10042,9 @@ button.fms-recent-row:disabled {
 
 /* The way out of an answer, under it. */
 /*
- * What the assistant makes of the finding, under the figures it read.
- *
- * Ruled rather than boxed, like every other block here, and the reading sits
- * above its own button so a long answer never pushes the button off the edge
- * of a phone.
+ * What the assistant makes of the finding, under the figures it read. The
+ * reading sits above its own button, so a long answer never pushes the button
+ * off the edge of a phone.
  */
 .fms-find-ask {
   display: flex;
@@ -9518,8 +10052,6 @@ button.fms-recent-row:disabled {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2) var(--space-3);
-  padding: var(--space-1) 0 var(--space-1) var(--space-3);
-  border-left: 2px solid var(--hairline-strong);
 }
 
 .fms-find-ask > p {
@@ -9807,7 +10339,7 @@ button.fms-recent-row:disabled {
   list-style: none;
   margin: 0;
   padding: 0;
-  border-top: 2px solid var(--ink);
+  border-top: 1px solid var(--hairline-strong);
 }
 
 .fms-needs-row {
@@ -9865,8 +10397,15 @@ button.fms-recent-row:disabled {
   margin: 0;
 }
 
+/* Beside the answer on the Dashboard: the figures' columns are as wide as six figures and a minus need. */
+@container (max-width: 679px) {
+  .fms-needs-row {
+    grid-template-columns: minmax(0, 1fr) 6.25rem 6.25rem 5.25rem;
+  }
+}
+
 /* A phone: the three figures stack, and each step puts its figures under its name. */
-@container (max-width: 599px) {
+@container (max-width: 499px) {
   .fms-needs-head {
     gap: var(--space-2);
     padding: var(--space-3);
@@ -9922,6 +10461,27 @@ button.fms-recent-row:disabled {
   background: var(--brand-50);
 }
 
+/* How late is said in words, in the status colour: a red frame round the whole chip read as an error in the form. */
+.fms-duechip-why {
+  color: var(--ink-3);
+}
+
+.fms-duechip-why.is-late {
+  color: var(--over);
+}
+
+/* Everything due, however many: a row each, as entries are listed everywhere. */
+.fms-duelist {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fms-duelist > li + li {
+  border-top: 1px solid var(--hairline);
+}
+
 /* ══ Screens that scroll only their rows, beside the AI button ══════════════
    These screens keep the button's whole reserve under the card, as a page
    that scrolls does. Giving the room to the rows instead left the card's own
@@ -9953,23 +10513,30 @@ button.fms-recent-row:disabled {
   display: none;
 }
 
-.fms-checklist {
-  display: grid;
-  gap: var(--space-1);
-  padding: var(--space-1) 0 var(--space-1) var(--space-3);
-  border-left: 2px solid var(--warn);
-}
-
+/* One check a line, a hairline between two: the text has the panel's whole width, which beside the form is not much. */
 .fms-checklist ul {
   display: grid;
-  gap: var(--space-1);
   margin: 0;
-  padding-left: var(--space-4);
-  color: var(--ink);
+  padding: 0;
+  list-style: none;
+  color: var(--ink-2);
 }
 
 .fms-checklist li {
+  padding: var(--space-2) 0;
   line-height: 1.45;
+}
+
+.fms-checklist li + li {
+  border-top: 1px solid var(--hairline);
+}
+
+.fms-checklist li:first-child {
+  padding-top: 0;
+}
+
+.fms-checklist li:last-child {
+  padding-bottom: 0;
 }
 
 .fms-linkbtn--danger {
@@ -10119,16 +10686,11 @@ button.fms-recent-row:disabled {
 /*
  * A correction is not a new entry, and it looks like one no longer.
  *
- * Said with a rule, not with a tint. Amber is what a debt is worth in this
- * app, and a correction is not a debt: wrapping the header in --warn-bg
- * borrowed a meaning it does not have, on top of a rounded panel that
- * matched nothing else on the screen. The rule is ink, the record number is
- * in the title, and the row as it was saved is on the line under it.
+ * Said in words, not with a tint or a line. Amber is what a debt is worth in
+ * this app, and a correction is not a debt: wrapping the header in --warn-bg
+ * borrowed a meaning it does not have. The record number is in the title, the
+ * row as it was saved is on the line under it, and Stop editing is beside it.
  */
-.fms-entryhead.is-editing {
-  padding: 0 0 var(--space-1) var(--space-3);
-  border-left: 2px solid var(--hairline-strong);
-}
 
 .fms-fields {
   row-gap: var(--space-4);
@@ -10172,6 +10734,11 @@ button.fms-recent-row:disabled {
 .fms-field-hint {
   margin: 0;
   color: var(--ink-3);
+}
+
+/* Text wraps and figures never do (F2). */
+.fms-figure {
+  white-space: nowrap;
 }
 
 @container entry (min-width: 760px) {
@@ -10296,15 +10863,7 @@ button.fms-recent-row:disabled {
 }
 
 .fms-changes {
-  display: grid;
-  gap: var(--space-1);
   margin-top: var(--space-3);
-  padding: var(--space-1) 0 var(--space-1) var(--space-3);
-  border-left: 2px solid var(--hairline);
-}
-
-.fms-changes.has-changes {
-  border-left-color: var(--ink-3);
 }
 
 .fms-changes ul {
@@ -10361,10 +10920,11 @@ button.fms-recent-row:disabled {
   gap: var(--space-4);
 }
 
+/* The same height at every pick; a taller window gives its lists more of it. */
 @media (min-width: 1024px) {
   .fms-ical {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    height: 560px;
+    height: clamp(560px, calc(100dvh - 220px), 680px);
   }
 }
 
@@ -10408,14 +10968,9 @@ button.fms-recent-row:disabled {
 
 .fms-ical-quick {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-1);
   margin: var(--space-3) 0 var(--space-2);
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.fms-ical-quick::-webkit-scrollbar {
-  display: none;
 }
 
 .fms-ical-pick {
@@ -10454,7 +11009,7 @@ button.fms-recent-row:disabled {
   .fms-ical-grid {
     flex: 1 1 auto;
     min-height: 0;
-    grid-template-rows: auto repeat(6, minmax(0, 1fr));
+    grid-template-rows: auto repeat(var(--weeks, 6), minmax(0, 1fr));
     grid-auto-rows: unset;
   }
 }
@@ -10657,9 +11212,10 @@ button.fms-recent-row:disabled {
   background: var(--brand-700);
 }
 
+/* Each column as wide as its figure needs, so a figure of millions takes room from the two beside it, never from over them. */
 .fms-ical-figs {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(3, auto);
   gap: var(--space-3);
   margin: var(--space-3) 0 var(--space-2);
   padding-bottom: var(--space-3);
@@ -10680,32 +11236,87 @@ button.fms-recent-row:disabled {
   color: var(--ink-3);
 }
 
+/*
+ * In one box like every segmented choice, the chosen one raised: bare tabs
+ * with one shaded read as stray buttons (owner, 27 October 2026). Four in a
+ * line where they fit, two to a line where they do not; never one cut off.
+ */
 .fms-ical-tabs {
-  display: flex;
-  gap: var(--space-1);
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  gap: 3px;
   margin-bottom: var(--space-2);
-  overflow-x: auto;
-  scrollbar-width: none;
+  padding: 3px;
+  background: var(--surface-sunk);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
 }
 
 .fms-ical-tab {
   display: inline-flex;
-  flex: 0 0 auto;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   min-height: 32px;
-  padding: 0 var(--space-3);
-  border: 0;
-  border-radius: var(--radius-md);
+  min-width: 0;
+  padding: 0 var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--ink-2);
+  white-space: nowrap;
   cursor: pointer;
 }
 
 .fms-ical-tab[aria-selected="true"] {
-  background: var(--surface-sunk);
+  background: var(--surface);
+  border-color: var(--hairline-strong);
+  box-shadow: var(--shadow-card);
   color: var(--ink);
   font-weight: 600;
+}
+
+/*
+ * A panel with a phone's width, on a phone or beside a sidebar: the tabs two
+ * to a line, and the three figures one to a line, the name and its note on the
+ * left and the figure on the right (owner, 27 October 2026: "make sure my
+ * system ui can handle big numbers even in phone").
+ */
+@container (max-width: 419px) {
+  .fms-ical-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 459px) {
+  .fms-ical-figs {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
+  }
+
+  .fms-ical-fig {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    column-gap: var(--space-3);
+  }
+
+  .fms-ical-fig > .t-label {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .fms-ical-fig > .fms-amount,
+  .fms-ical-fig > :nth-child(2) {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: center;
+    justify-self: end;
+  }
+
+  .fms-ical-fig > .t-caption {
+    grid-column: 1;
+    grid-row: 2;
+  }
 }
 
 .fms-ical-tab:disabled {
@@ -10717,7 +11328,7 @@ button.fms-recent-row:disabled {
   min-width: 18px;
   padding: 0 5px;
   border-radius: var(--radius-full);
-  background: var(--surface-sunk);
+  background: var(--surface);
   color: var(--ink-2);
   font-size: 11px;
   line-height: 18px;
@@ -10725,23 +11336,17 @@ button.fms-recent-row:disabled {
 }
 
 .fms-ical-tab[aria-selected="true"] .fms-ical-count {
-  background: var(--surface);
+  background: var(--surface-sunk);
 }
 
+/* A pressable row's wash reaches 8px past its words, inside the scrolling box and not past it. */
 .fms-ical-body {
   flex: 1 1 auto;
   min-height: 0;
-  padding-right: 2px;
+  margin-inline: calc(-1 * var(--space-2));
+  padding-inline: var(--space-2);
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-}
-
-/* Stacked under the calendar, the panel keeps a height of its own for the same reason. */
-@media (max-width: 1023px) {
-  .fms-ical-panel {
-    height: 480px;
-  }
 }
 
 .fms-ical-empty {
@@ -11153,6 +11758,21 @@ button.fms-recent-row:disabled {
   flex: 1 1 0;
 }
 
+/*
+ * Stacked under the calendar, the list is as long as it is, up to most of the
+ * screen, and scrolls inside only past that. The panel had a height of its
+ * own there, and on a phone the figures and the tabs took all but 122px of it:
+ * two kinds of spending showed, and the rest were a scroll inside a scroll
+ * (22 December 2026).
+ */
+@media (max-width: 1023px) {
+  .fms-ical-body {
+    flex: 0 0 auto;
+    min-height: 160px;
+    max-height: 64dvh;
+  }
+}
+
 /* A picked range reads as a light wash over the spending shades, not a brown mix. */
 .fms-ical-day.is-in::after {
   background: color-mix(in srgb, var(--brand-700) 12%, transparent);
@@ -11242,9 +11862,26 @@ button.fms-recent-row:disabled {
     display: none;
   }
 
+  /* The filters and Export, two by two and as wide as the search box above them. */
+  .fms-acttools > .fms-dbfilterrow {
+    flex: 1 1 100%;
+  }
+
+  .fms-acttools > .fms-dbfilterrow > .fms-filterchip:last-of-type:nth-of-type(odd) {
+    grid-column: auto;
+  }
+
+  .fms-acttools .fms-filterchip > select {
+    height: 44px;
+  }
+
   .fms-actpdf-phone {
     display: block;
-    margin-top: var(--space-2);
+    min-width: 0;
+  }
+
+  .fms-actpdf-phone > .fms-btn {
+    border-radius: var(--radius-full);
   }
 }
 
@@ -11269,6 +11906,13 @@ button.fms-recent-row:disabled {
   touch-action: manipulation;
 }
 
+/* In a card the rows stand on its padding, under its heading; on a phone they are the page. */
+@media (min-width: 640px) {
+  .fms-dbrow-tap {
+    padding-inline: var(--space-5);
+  }
+}
+
 .fms-dbrow-tap:active {
   background: var(--surface-hover);
 }
@@ -11284,7 +11928,6 @@ button.fms-recent-row:disabled {
 
 .fms-dbrow--warn {
   background: var(--warn-bg);
-  box-shadow: inset 3px 0 0 var(--warn);
 }
 
 .fms-dbrow--picked {
@@ -11410,17 +12053,23 @@ button.fms-recent-row:disabled {
   z-index: 39;
 }
 
+/*
+ * The title and the buttons stay where they are and only what is between them
+ * scrolls, so the bar, when there is one, is beside what it moves. The whole
+ * box scrolled, title and buttons stuck to its edges, with the bar down all
+ * of it and outside its round corners (owner, 22 December 2026: "if it can fit
+ * perfectly like no need to scroll but if not add it but cleaner").
+ */
 .fms-rowsheet {
   position: fixed;
   inset-inline: max(0px, calc((100vw - 560px) / 2));
   bottom: 0;
   z-index: 40;
-  display: grid;
-  gap: var(--space-3);
-  max-height: 88dvh;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 0 var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  /* All of a phone's screen but a strip of the page behind it, before anything in it scrolls. */
+  max-height: calc(100dvh - max(var(--space-6), env(safe-area-inset-top, 0px) + var(--space-2)));
+  overflow: hidden;
   background: var(--surface);
   border-top-left-radius: var(--radius-lg);
   border-top-right-radius: var(--radius-lg);
@@ -11432,36 +12081,33 @@ button.fms-recent-row:disabled {
   .fms-rowsheet { animation: fms-sheet-in var(--motion-sheet) var(--ease-sheet); }
 }
 
+/* One long name must not push a sheet off the screen. */
+.fms-rowsheet > * {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
 .fms-rowsheet .fms-sheethandle {
   margin-bottom: 0;
 }
 
-/*
- * The title stays while the sheet scrolls, as the actions do at the bottom:
- * scrolled, a long form cut "Allocate for November 2026" in half at the top
- * edge (owner's screenshot, 9 November 2026).
- */
+/* The line under the title is there only while something has scrolled past it. */
 .fms-rowsheet-head {
-  position: sticky;
-  top: 0;
-  z-index: 1;
   display: flex;
   align-items: flex-start;
   gap: var(--space-3);
-  margin: 0 calc(var(--space-4) * -1);
-  padding: var(--space-2) var(--space-4) var(--space-2);
-  background: var(--surface);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid transparent;
+}
+
+.fms-rowsheet[data-above] > .fms-rowsheet-head {
+  border-bottom-color: var(--hairline);
 }
 
 .fms-rowsheet-titles {
   flex: 1 1 auto;
   min-width: 0;
   overflow-wrap: anywhere;
-}
-
-/* A grid's items are as wide as their longest word unless told otherwise: one long name pushed a sheet off the screen. */
-.fms-rowsheet > * {
-  min-width: 0;
 }
 
 .fms-rowsheet-sub {
@@ -11487,38 +12133,100 @@ button.fms-recent-row:disabled {
   background: var(--surface-hover);
 }
 
+.fms-rowsheet > .fms-rowsheet-body {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-1) var(--space-4) var(--space-4);
+  container: sheet / inline-size;
+}
+
+.fms-rowsheet > .fms-rowsheet-body:last-child {
+  padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+}
+
+.fms-rowsheet-content {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.fms-rowsheet-content > * {
+  min-width: 0;
+}
+
+/* Side by side, the main one last: under the right thumb, and each a full 48px. */
+.fms-rowsheet-actions {
+  display: flex;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--hairline);
+}
+
+.fms-rowsheet-actions > .fms-btn {
+  flex: 1 1 0;
+  min-height: 48px;
+}
+
+/* What the buttons are about to do, on its own line above them. */
+.fms-rowsheet-actions:has(> .fms-rowsheet-note) {
+  flex-wrap: wrap;
+}
+
+.fms-rowsheet-note {
+  flex: 1 0 100%;
+  min-width: 0;
+  margin-bottom: var(--space-1);
+}
+
 /*
  * A panel in the middle of a computer's screen: the style guide's modal
- * (§3.11), 560px at most, its actions at the bottom right (26 October 2026:
- * "this isn't the phone", then "only follow branding").
+ * (3.11), as wide as what it holds needs and never taller than the window,
+ * its actions at the bottom right (26 October 2026: "this isn't the phone",
+ * then "only follow branding"). It stopped at 720px on a screen 995px tall,
+ * so a form 12px longer than that scrolled with 250px of screen to spare.
  */
 .fms-rowsheet--dialog {
   inset: 0;
   margin: auto;
   width: min(560px, calc(100vw - var(--space-8)));
   height: fit-content;
-  max-height: min(86dvh, 720px);
-  padding: var(--space-5) var(--space-5) 0;
-  gap: var(--space-4);
+  max-height: calc(100dvh - var(--space-6) * 2);
   border: 1px solid var(--hairline);
   border-radius: var(--radius-lg);
 }
 
-/* Stuck at the dialog's own top edge, not inside its padding, where text scrolled above it still showed. */
-.fms-rowsheet--dialog .fms-rowsheet-head {
-  top: calc(var(--space-5) * -1);
-  margin: calc(var(--space-5) * -1) calc(var(--space-5) * -1) 0;
-  padding: var(--space-5) var(--space-5) var(--space-3);
-  border-top-left-radius: var(--radius-lg);
-  border-top-right-radius: var(--radius-lg);
+/* A form with room for its fields in pairs. */
+.fms-rowsheet--form {
+  width: min(760px, calc(100vw - var(--space-8)));
 }
 
-.fms-rowsheet--dialog .fms-rowsheet-actions {
-  bottom: 0;
+.fms-rowsheet--dialog > .fms-rowsheet-head {
+  padding: var(--space-5) var(--space-5) var(--space-3);
+}
+
+.fms-rowsheet--dialog > .fms-rowsheet-body {
+  padding: var(--space-2) var(--space-5) var(--space-3);
+}
+
+.fms-rowsheet--dialog > .fms-rowsheet-body:last-child {
+  padding-bottom: var(--space-5);
+}
+
+.fms-rowsheet--dialog .fms-rowsheet-content {
+  gap: var(--space-4);
+}
+
+.fms-rowsheet--dialog > .fms-rowsheet-actions {
   justify-content: flex-end;
-  margin: 0 calc(var(--space-5) * -1);
-  padding: var(--space-4) var(--space-5) var(--space-5);
-  border-top: 0;
+  padding: var(--space-3) var(--space-5) var(--space-5);
+  border-top-color: transparent;
+}
+
+.fms-rowsheet--dialog[data-below] > .fms-rowsheet-actions {
+  padding-top: var(--space-4);
+  border-top-color: var(--hairline);
 }
 
 .fms-rowsheet--dialog .fms-rowsheet-actions > .fms-btn {
@@ -11527,10 +12235,92 @@ button.fms-recent-row:disabled {
 }
 
 /* A tablet shows the dialog and is still pressed with a thumb. */
-@media (max-width: 1023px) {
+@media (max-width: 1023px), (pointer: coarse) {
   .fms-rowsheet--dialog .fms-rowsheet-actions > .fms-btn {
     min-height: 44px;
   }
+}
+
+/* A laptop with its toolbars showing: the dialog tightens a step before anything in it scrolls. */
+@media (max-height: 760px) {
+  .fms-rowsheet--dialog {
+    max-height: calc(100dvh - var(--space-3) * 2);
+  }
+
+  .fms-rowsheet--dialog > .fms-rowsheet-head {
+    padding: var(--space-4) var(--space-5) var(--space-2);
+  }
+
+  .fms-rowsheet--dialog .fms-rowsheet-content {
+    gap: var(--space-3);
+  }
+
+  .fms-rowsheet--dialog > .fms-rowsheet-actions {
+    padding: var(--space-3) var(--space-5) var(--space-4);
+  }
+}
+
+/*
+ * A form in a pop-up: one field under another on a phone, in pairs where the
+ * pop-up has room for two. A choice and what it asks for sit side by side
+ * ("A month", then which month), so nothing jumps and no half is left empty.
+ */
+.fms-sheetform {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+  min-width: 0;
+}
+
+@container sheet (min-width: 620px) {
+  .fms-sheetform {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-4) var(--space-5);
+  }
+
+  .fms-sheetform > .is-whole,
+  .fms-sheetform > .fms-alert,
+  .fms-sheetform > .fms-more {
+    grid-column: 1 / -1;
+  }
+
+  /* A row of choices is as tall as the field beside it, so the two read on one line. */
+  .fms-sheetform > .fms-field > .fms-pills {
+    min-height: 44px;
+    align-content: center;
+    align-items: center;
+  }
+
+  /* What a choice means, where the field it does not need would be: level with the choices. */
+  .fms-sheetform > .fms-sheetform-say {
+    align-self: center;
+    margin: 0;
+    padding-top: 22px;
+  }
+}
+
+/* Under the choice it is about, on a phone: nearer to it than to the next field. */
+.fms-sheetform-say {
+  margin: calc(var(--space-2) * -1) 0 0;
+  color: var(--ink-3);
+}
+
+@container sheet (min-width: 620px) {
+  .fms-sheetform > .fms-sheetform-say {
+    margin: 0;
+  }
+}
+
+/* What the form would do, above its buttons and in view while the fields scroll. */
+.fms-draftsays {
+  margin: 0;
+  color: var(--ink-2);
+}
+
+.fms-draftsays > strong {
+  color: var(--ink);
+  font-weight: 600;
 }
 
 /* A choice in words: its name, then what it does. No box around it. */
@@ -11545,28 +12335,6 @@ button.fms-recent-row:disabled {
 
 .fms-reviewchoice .t-caption {
   color: var(--ink-2);
-}
-
-.fms-rowsheet-body {
-  display: grid;
-  gap: var(--space-3);
-}
-
-/* Side by side, the main one last: under the right thumb, and each a full 48px. */
-.fms-rowsheet-actions {
-  position: sticky;
-  bottom: calc((var(--space-4) + env(safe-area-inset-bottom, 0px)) * -1);
-  display: flex;
-  gap: var(--space-2);
-  margin: 0 calc(var(--space-4) * -1);
-  padding: var(--space-3) var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
-  background: var(--surface);
-  border-top: 1px solid var(--hairline);
-}
-
-.fms-rowsheet-actions > .fms-btn {
-  flex: 1 1 0;
-  min-height: 48px;
 }
 
 .fms-rowfacts {
@@ -11639,15 +12407,20 @@ button.fms-recent-row:disabled {
   }
 }
 
-@media (max-width: 639px) {
+@media (max-width: 1023px) {
   /*
-   * No card around it and no "Ask" heading over it: the top bar already says
-   * AI assistant. The thread runs edge to edge, and the composer sits on the
-   * surface at the bottom, above the navigation, with Send at the right.
+   * No card around it and no heading over it: the top bar already says AI
+   * assistant. The thread runs edge to edge, and the composer sits on the
+   * surface at the bottom, above the navigation, with Send at the right. A
+   * tablet is the same screen, its words kept to a column that can be read
+   * (22 December 2026: it had a second frame, heading and glow of its own).
    */
+  .fms-main:has(.fms-aiscreen:not([hidden])) {
+    padding: 0;
+  }
+
   .fms-aiscreen {
-    margin: calc(var(--space-3) * -1);
-    margin-bottom: calc(var(--main-pad-b, 0px) * -1);
+    --ask-gutter: max(var(--space-3), calc((100% - 760px) / 2));
   }
 
   .fms-aiscreen > .fms-ask {
@@ -11665,13 +12438,13 @@ button.fms-recent-row:disabled {
 
   /* A conversation starts at the bottom, by the composer and the thumb, like every chat. */
   .fms-aiscreen .fms-thread {
-    padding: var(--space-3);
+    padding: var(--space-3) var(--ask-gutter);
     align-content: start;
     align-content: safe end;
   }
 
   .fms-aiscreen .fms-askform {
-    padding: var(--space-2) var(--space-3) calc(var(--space-3) + var(--space-4));
+    padding: var(--space-2) var(--ask-gutter) calc(var(--space-2) + var(--space-4));
     background: var(--surface);
     border-top: 1px solid var(--hairline);
   }
@@ -11703,17 +12476,7 @@ button.fms-recent-row:disabled {
 
   /* The strips around the composer keep the page's own margins. */
   .fms-aiscreen .fms-ask > :not(.fms-thread):not(.fms-askform) {
-    margin-inline: var(--space-3);
-  }
-
-  /* Clearing the view is a toolbar action: top right, out of the way of the composer. */
-  .fms-aiscreen .fms-ask > .fms-linkish {
-    order: -1;
-    align-self: flex-end;
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-    margin-block: 0;
+    margin-inline: var(--ask-gutter);
   }
 }
 
@@ -11796,11 +12559,15 @@ button.fms-recent-row:disabled {
 }
 
 .fms-filterselect > .fms-select {
-  height: 40px;
-  min-height: 40px;
   border-radius: var(--radius-full);
   padding-left: var(--space-4);
   color: var(--ink-2);
+}
+
+/* As wide as its words: the zero basis every other select has cut "All changes" to "All change…" on a computer. */
+.fms-filterselect .fms-select-value {
+  flex: 0 1 auto;
+  width: auto;
 }
 
 .fms-filterselect.is-on > .fms-select {
@@ -11929,10 +12696,7 @@ button.fms-recent-row:disabled {
   @media (max-width: 1023px) {
     .fms-pills--scroll,
     .fms-tabs,
-    .fms-segmented--scroll,
-    .fms-period-months,
-    .fms-ical-quick,
-    .fms-ical-tabs {
+    .fms-segmented--scroll {
       mask-image: linear-gradient(
         to right,
         transparent 0,
@@ -11963,6 +12727,11 @@ button.fms-recent-row:disabled {
   .fms-proposalactions > .fms-btn {
     flex: 1 1 0;
     min-width: max-content;
+  }
+
+  /* Four of them: two and two, the main one still at the bottom right. Three and one left one alone across the top. */
+  .fms-proposalactions--four > .fms-btn {
+    flex: 1 1 calc(50% - var(--space-2));
   }
 }
 
@@ -12067,7 +12836,14 @@ button.fms-recent-row:disabled {
    stands in the calendar's place for a year or a range. See Insights.tsx and
    domain/insightWindow.ts. */
 
+/*
+ * One row of parts that wrap by themselves: month, year or range, then the
+ * year, then the months. In a narrow window the months go under, and the
+ * first line keeps the two that belong together (22 December 2026: the year
+ * stood above a cut strip of months, beside the choice of period).
+ */
 .fms-iperiod {
+  container: period / inline-size;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -12075,31 +12851,36 @@ button.fms-recent-row:disabled {
   min-width: 0;
 }
 
+.fms-iperiod:has(.fms-irange) {
+  align-items: flex-end;
+}
+
 .fms-iperiod > .fms-pills {
   flex: 0 0 auto;
 }
 
-.fms-iperiod-pick {
-  flex: 1 1 420px;
-  min-width: 0;
+/* Its parts sit in the bar itself, not in boxes of their own. */
+.fms-iperiod-pick,
+.fms-iperiod .fms-period,
+.fms-iperiod .fms-period-row {
+  display: contents;
+  container: none;
 }
 
-.fms-iperiod-pick > .fms-period {
-  width: 100%;
+/* Years: as many as there are, each wide enough to read at a glance. */
+.fms-period-months.fms-iperiod-years {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
 }
 
-/* Years as one strip: a few of them, each wide enough to read at a glance. */
 .fms-iperiod-years .fms-period-month {
-  flex: 0 1 88px;
-  min-width: 64px;
+  flex: 1 0 72px;
+  max-width: 120px;
 }
 
 .fms-irange {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-2) var(--space-3);
-  min-width: 0;
+  display: contents;
 }
 
 .fms-irange-dates {
@@ -12125,19 +12906,17 @@ button.fms-recent-row:disabled {
   height: 40px;
 }
 
+/* Beside the dates only where one line holds them all; otherwise a line of their own under. */
 .fms-irange-presets {
-  flex: 1 1 260px;
+  flex: 1 1 680px;
   margin: 0;
   min-width: 0;
 }
 
-@media (max-width: 639px) {
+@container period (max-width: 599px) {
   .fms-iperiod > .fms-pills,
-  .fms-iperiod-pick {
-    flex: 1 1 100%;
-  }
-
-  .fms-irange-dates {
+  .fms-irange-dates,
+  .fms-period-months.fms-iperiod-years {
     flex: 1 1 100%;
   }
 
@@ -12147,21 +12926,33 @@ button.fms-recent-row:disabled {
 
   .fms-irange-field > .fms-control {
     width: 100%;
+  }
+}
+
+@media (pointer: coarse), (max-width: 639px) {
+  .fms-irange-field > .fms-control {
     height: 44px;
   }
 }
 
 /* The chart in the calendar's place: the same frame, the chart filling it. */
 .fms-ical-chartbox {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-height: 0;
   margin-top: var(--space-3);
 }
 
+@media (max-width: 1023px) {
+  .fms-ical-chartbox {
+    flex: 0 0 auto;
+  }
+}
+
 .fms-ical-stats {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-2) var(--space-4);
+  flex: 0 0 auto;
+  grid-template-columns: repeat(3, auto);
+  gap: var(--space-2) var(--space-3);
   margin-top: var(--space-3);
   padding-top: var(--space-3);
   border-top: 1px solid var(--hairline);
@@ -12172,6 +12963,8 @@ button.fms-recent-row:disabled {
   gap: 2px;
   min-width: 0;
   align-content: start;
+  font-size: 13px;
+  line-height: 18px;
 }
 
 .fms-ical-stats .t-label {
@@ -12180,17 +12973,7 @@ button.fms-recent-row:disabled {
 
 .fms-ical-stats .fms-linkbtn {
   justify-self: start;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   text-align: left;
-}
-
-@container (max-width: 420px) {
-  .fms-ical-stats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 .fms-ical-headlinks {
@@ -12214,8 +12997,9 @@ button.fms-recent-row:disabled {
   gap: var(--space-1) var(--space-3);
   margin-bottom: var(--space-2);
   padding: var(--space-2) var(--space-3);
-  border-left: 2px solid var(--ink-2);
   background: var(--surface-sunk);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
   color: var(--ink-2);
 }
 
@@ -12395,6 +13179,7 @@ button.fms-recent-row:disabled {
    */
   .fms-dbfilterrow {
     display: grid;
+    flex: 1 1 100%;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 6px;
   }
@@ -12489,117 +13274,6 @@ button.fms-recent-row:disabled {
 }
 
 /*
- * Insights on a phone, 28 September 2026, at 360px: the quick picks ran off
- * the right edge ("Next 7 da..."), the fourth tab under the period sat past
- * it ("Still ahead" at 334 to 421), and "Heaviest day Sep 15" read
- * "Heaviest day S...". Everything wraps instead of hiding, and last in the
- * file so the fading edge set for a scrolling row does not apply.
- */
-@media (max-width: 639px) {
-  .fms-ical-quick {
-    flex-wrap: wrap;
-    overflow: visible;
-    mask-image: none;
-  }
-
-  /*
-   * The four tabs, two to a line, in one box like every segmented choice
-   * (Budget's "Save it to"): the chosen one raised, the rest on the box. Bare
-   * tabs in a grid with one shaded read as stray buttons (owner, 27 October
-   * 2026: "Fix ui the buttons etc").
-   */
-  .fms-ical-tabs {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 3px;
-    padding: 3px;
-    overflow: visible;
-    mask-image: none;
-    background: var(--surface-sunk);
-    border: 1px solid var(--hairline);
-    border-radius: var(--radius-md);
-  }
-
-  .fms-ical-tabs > .fms-ical-tab {
-    justify-content: center;
-    min-height: 44px;
-    border: 1px solid transparent;
-    border-radius: var(--radius-sm);
-  }
-
-  .fms-ical-tabs > .fms-ical-tab[aria-selected="true"] {
-    background: var(--surface);
-    border-color: var(--hairline-strong);
-    box-shadow: var(--shadow-card);
-  }
-
-  .fms-ical-fig > .t-caption {
-    white-space: normal;
-    overflow: visible;
-    text-overflow: clip;
-  }
-
-  /*
-   * The three figures, one to a line: the name and its note on the left, the
-   * figure on the right. Three to a line, a figure of millions ran into the
-   * next one (owner, 27 October 2026: "make sure my system ui can handle big
-   * numbers even in phone").
-   */
-  .fms-ical-figs {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-2);
-  }
-
-  .fms-ical-fig {
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: baseline;
-    column-gap: var(--space-3);
-  }
-
-  .fms-ical-fig > .t-label {
-    grid-column: 1;
-    grid-row: 1;
-  }
-
-  .fms-ical-fig > .fms-amount,
-  .fms-ical-fig > :nth-child(2) {
-    grid-column: 2;
-    grid-row: 1 / span 2;
-    align-self: center;
-    justify-self: end;
-  }
-
-  .fms-ical-fig > .t-caption {
-    grid-column: 1;
-    grid-row: 2;
-  }
-
-  /*
-   * The twelve months, all at once, six to a row. As one scrolling line,
-   * January to May sat hidden to the left of a 360px screen whenever
-   * September was picked (Budget and Insights).
-   */
-  /*
-   * A row of their own under the year: beside it each month had 32px of
-   * width, under the 44px a thumb needs (3 October 2026, "all buttons fix it
-   * in phones"). Across the screen each has about 56px.
-   */
-  .fms-period-months {
-    display: grid;
-    flex: 1 1 100%;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    overflow: visible;
-    mask-image: none;
-  }
-
-  .fms-period-month {
-    min-width: 0;
-    min-height: 44px;
-    padding: 0;
-  }
-}
-
-/*
  * The smallest phones, 320 to 359px wide.
  *
  * The line under the screen's name wrapped to two ("279 records · net
@@ -12608,10 +13282,6 @@ button.fms-recent-row:disabled {
  * and "Spending" and "On behalf" touched their edges.
  */
 @media (max-width: 359px) {
-  .fms-topbar-count {
-    display: none;
-  }
-
   .fms-flowtile .fms-flowname {
     font-size: 11px;
     letter-spacing: -0.01em;
@@ -13113,25 +13783,6 @@ button.fms-recent-row:disabled {
   color: var(--ink-3);
 }
 
-/* When: a day, a month, or no date yet. The label sits over the three choices like any field's. */
-.fms-planform-when {
-  display: grid;
-  gap: var(--space-2);
-}
-
-.fms-planform-whenlabel {
-  color: var(--ink-2);
-}
-
-.fms-planwhen {
-  display: grid;
-  gap: var(--space-3);
-}
-
-.fms-planwhen .fms-planform-hint {
-  color: var(--ink-3);
-}
-
 .fms-planform-switch {
   display: flex;
   align-items: center;
@@ -13325,13 +13976,6 @@ button.fms-recent-row:disabled {
   gap: var(--space-2);
 }
 
-.fms-alloc-need {
-  margin: 0;
-  color: var(--ink);
-  padding: var(--space-2) var(--space-3);
-  border-left: 2px solid var(--ink-3);
-  background: var(--info-bg);
-}
 
 .fms-alloc-list,
 .fms-alloc-removedlist {
@@ -13457,16 +14101,23 @@ button.fms-recent-row:disabled {
   min-width: 0;
 }
 
-.fms-alloc-form {
-  display: grid;
-  gap: var(--space-4);
-  min-width: 0;
-}
-
 .fms-alloc-pair {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
   gap: var(--space-3);
+}
+
+/* Seven days on one line at any width. */
+.fms-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--space-1);
+  max-width: 460px;
+}
+
+.fms-weekdays > .fms-pill {
+  padding: 0;
+  text-align: center;
 }
 
 /* The allocation an entry counts against, under the Item field (docs/17 A8). */
@@ -13474,8 +14125,6 @@ button.fms-recent-row:disabled {
   margin: var(--space-1) 0 0;
 }
 .fms-allocnote--over {
-  padding-left: var(--space-2);
-  border-left: 2px solid var(--warn);
   color: var(--warn);
 }
 
@@ -13551,20 +14200,10 @@ button.fms-recent-row:disabled {
   }
 }
 
-/*
- * Add, with the AI off, on a computer: as tall as the screen, not taller.
- * The three answers to "where does it go" sat on two lines, and the fields
- * were a little further apart than they need be; together they put Save
- * below a 1080px screen (owner, 15 December 2026: "it also scrolls").
- */
+/* The three answers to "where does it go", on one line where there is room for their words. */
 @container entry (min-width: 560px) {
   .fms-choicerow--3 {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-@media (min-width: 1024px) {
-  .fms-entry--nochat .fms-fields {
-    row-gap: var(--space-3);
   }
 }
 
@@ -13594,4 +14233,358 @@ button.fms-recent-row:disabled {
 }
 .fms-learned-row > .fms-btn {
   flex: none;
+}
+
+/* The Settings row the assistant opened on: the brand's own wash, which is what an active thing wears here. */
+.fms-row--found > td {
+  background: var(--brand-50);
+}
+
+/* ══ Add on a computer: every kind of entry in one screen ═══════════════════
+   Placed after the shared form rules, which it adjusts. The frame, the pairs
+   and the panels are with the Add screen above. */
+@media (min-width: 1024px) {
+  .fms-fields > :not(.fms-field--half) {
+    grid-column: 1 / -1;
+  }
+
+  /* Five kinds on one line at any width: the symbol over the word when there is no room beside it. */
+  @container entry (max-width: 640px) {
+    .fms-flowrow {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 6px;
+    }
+
+    .fms-flowrow > .fms-flowtile,
+    .fms-flowrow > .fms-flowtile:nth-child(n + 4) {
+      grid-column: auto;
+      align-items: center;
+      min-height: 52px;
+      padding: 4px 2px;
+      text-align: center;
+    }
+
+    .fms-flowtile .fms-flowname {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      font-size: 12.5px;
+      line-height: 16px;
+      white-space: nowrap;
+    }
+
+    .fms-flowtile .fms-flowglyph {
+      margin: 0;
+      font-size: 17px;
+      line-height: 18px;
+    }
+
+    .fms-flowtile .fms-flowhint {
+      display: none;
+    }
+  }
+
+  /* A row of choices shares its line only where every word fits. */
+  @container entry (min-width: 720px) {
+    .fms-fields {
+      column-gap: var(--space-5);
+    }
+
+    .fms-fields > .fms-field--beside {
+      grid-column: auto;
+    }
+  }
+
+  /* Where the money goes: its three answers on one line, each free to take two. */
+  .fms-entryform .fms-choicerow--3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  /* On behalf: the two sides next to each other, or one under the other with its name in front. */
+  .fms-entryform .fms-behalf {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+  }
+
+  .fms-entryform .fms-segpill {
+    padding-inline: var(--space-2);
+  }
+
+  @container entry (max-width: 560px) {
+    .fms-entryform .fms-behalf {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-1);
+    }
+
+    .fms-entryform .fms-behalf-side {
+      grid-template-columns: 5.25rem minmax(0, 1fr);
+      align-items: center;
+    }
+
+    /* Each as wide as its words: in three equal parts "Received for them" took two lines, and so did the row. */
+    .fms-entryform .fms-behalf-side .fms-segpills {
+      grid-template-columns: repeat(3, auto);
+      gap: 2px;
+    }
+
+    .fms-entryform .fms-behalf-side .fms-segpill {
+      padding-inline: 6px;
+      font-size: 13px;
+    }
+  }
+
+  @container entry (max-width: 440px) {
+    .fms-entryform .fms-behalf-side {
+      grid-template-columns: 3.75rem minmax(0, 1fr);
+    }
+  }
+
+  /*
+   * A label sits on its field, and two that share a line sit at one height.
+   *
+   * The label kept the 8px it has on a form without a line of its own for it,
+   * and a link beside it was a size larger, so labels floated 14px above their
+   * boxes and a box beside one with a link stood 3px higher than it.
+   */
+  .fms-entryform .fms-field-head .fms-field-label {
+    margin-bottom: 0;
+  }
+
+  .fms-entryform .fms-field-head .fms-linkbtn,
+  .fms-field-brief {
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+  }
+
+  /* A word or two about a field, on its label's line. */
+  .fms-field-brief {
+    min-width: 0;
+    color: var(--ink-3);
+    text-align: right;
+  }
+
+  .fms-datelinks {
+    display: flex;
+    flex: 0 0 auto;
+    gap: var(--space-2);
+  }
+
+  .fms-datelinks > .fms-linkbtn[aria-pressed="true"] {
+    color: var(--ink);
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  /* The fold, as one more field: what is in it, and the mark that opens it. */
+  .fms-field > .fms-more {
+    border-color: var(--hairline-strong);
+    background: var(--surface);
+  }
+
+  .fms-field > .fms-more .fms-more-sum {
+    color: var(--ink-2);
+  }
+
+  /* Fee, status and notes on one line. */
+  .fms-details {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    gap: var(--space-3);
+    align-items: start;
+    min-width: 0;
+  }
+
+  /* Save says its amount on one line; what is beside it wraps instead. */
+  .fms-entryform .fms-actions {
+    flex-wrap: nowrap;
+  }
+
+  .fms-entryform .fms-actions > .fms-btn {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  .fms-actions-said {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 var(--space-2);
+    min-width: 0;
+    color: var(--ink-2);
+  }
+
+  /* In the narrow panel a name gives way before its figure does. */
+  .fms-entry > .fms-side .fms-balrow > :first-child {
+    flex-basis: 3.5rem;
+  }
+
+  .fms-actions-fix {
+    color: var(--over);
+    font-weight: 600;
+  }
+
+  /* What to look at before saving, first in the panel beside the form. */
+  .fms-sidesaid {
+    display: grid;
+    gap: var(--space-3);
+    margin-bottom: var(--space-4);
+  }
+
+  .fms-sidesaid > .fms-changes,
+  .fms-sidesaid > .fms-checks {
+    margin-top: 0;
+  }
+
+  .fms-sidesaid > .fms-checks:empty {
+    display: none;
+  }
+
+}
+
+/* A narrow computer window: what is in More details takes two small lines before it is cut. */
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .fms-field > .fms-more .fms-more-sum {
+    font-size: 13px;
+    line-height: 16px;
+    white-space: normal;
+  }
+}
+
+/* A finger on a wide screen: the link still answers to 44px, reaching up and down from a line that stays 16px tall. */
+@media (min-width: 1024px) and (pointer: coarse) {
+  .fms-entryform .fms-field-head .fms-linkbtn {
+    margin-block: -14px;
+  }
+}
+
+/*
+ * A short window: a laptop with its toolbars showing is 600 to 760px tall.
+ * The form tightens a step, as the menu beside it does, before anything
+ * scrolls. Its fields are still 40px to press, and that only with a mouse:
+ * a finger keeps its 44px.
+ */
+@media (min-width: 1024px) and (max-height: 800px) {
+  .fms-main--add {
+    --main-pad-b: var(--space-5);
+    padding-block: var(--space-5);
+  }
+
+  .fms-entryform .fms-amounthero .fms-input--amount {
+    height: 48px;
+    font-size: 22px;
+  }
+
+  .fms-entryform .fms-amounthero--quiet .fms-input--amount {
+    font-size: 18px;
+  }
+
+  .fms-entryform .fms-field {
+    gap: 4px;
+  }
+
+  .fms-entryform .fms-flowrow > .fms-flowtile {
+    min-height: 46px;
+  }
+}
+
+@media (min-width: 1024px) and (max-height: 800px) and (pointer: fine) {
+  .fms-entryform .fms-input,
+  .fms-entryform .fms-control,
+  .fms-entryform .fms-select {
+    height: 40px;
+  }
+
+  .fms-entryform .fms-choice,
+  .fms-entryform .fms-more,
+  .fms-entryform .fms-duechip {
+    min-height: 40px;
+  }
+
+  .fms-entryform .fms-segpill {
+    min-height: 32px;
+  }
+
+  .fms-entryform .fms-behalf-side .fms-segpill {
+    min-height: 34px;
+  }
+}
+
+/* A tall one: the lines stand further apart before the space gathers under them. */
+@media (min-width: 1024px) and (min-height: 900px) {
+  .fms-entryform > .fms-fields {
+    grid-auto-rows: minmax(min-content, 112px);
+    row-gap: var(--space-3);
+  }
+}
+
+@media (min-width: 1024px) and (max-height: 680px) {
+  .fms-main--add {
+    --main-pad-b: var(--space-3);
+    padding-block: var(--space-3);
+  }
+
+  .fms-topbar {
+    padding-block: var(--space-2);
+  }
+
+  .fms-entry > .fms-panel {
+    padding: var(--space-3);
+  }
+
+  .fms-entryform > .fms-fields {
+    row-gap: 6px;
+  }
+
+  .fms-entrytop,
+  .fms-entryform .fms-flowrow {
+    margin-bottom: var(--space-2);
+  }
+
+  .fms-entryform .fms-actions {
+    margin-top: var(--space-2);
+    padding-top: var(--space-2);
+  }
+
+  .fms-entryform .fms-amounthero .fms-input--amount {
+    height: 44px;
+  }
+}
+
+/* A 1366 by 768 laptop with its bookmarks showing leaves about 610px: the title and what is due go on one line each. */
+@media (min-width: 1024px) and (max-height: 640px) {
+  .fms-entrytop .fms-entryhead:not(.is-editing) {
+    flex-direction: row;
+    align-items: baseline;
+  }
+
+  .fms-entryform .fms-dueline .fms-duechip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 32px;
+    padding-block: 0;
+  }
+
+  /* Read out, not shown: the frame's colour says it is late, and a hover says by how much. */
+  .fms-dueline .fms-duechip-why {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+
+  .fms-entryform > .fms-fields {
+    row-gap: 4px;
+  }
+
+  .fms-entryform .fms-field {
+    gap: 2px;
+  }
+
+  .fms-entryform .fms-behalf-side .fms-segpill {
+    min-height: 30px;
+  }
 }

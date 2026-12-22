@@ -11,7 +11,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Debt } from "./debt";
-import { fileOfAnswer, readExportAsk, withCut } from "./exportAsk";
+import { asksForFileOnly, fileOfAnswer, readExportAsk, trailOf, withCut } from "./exportAsk";
 import { ownFile, ownFileWords } from "./ownFile";
 import { makePlan } from "./planner";
 import { planSheetForAsk } from "./planSheet";
@@ -45,6 +45,24 @@ describe("a PDF asked for in words", () => {
     expect(plans?.fromMonth).toBeUndefined();
     expect(readExportAsk("export the activity log as pdf", asOf)).toMatchObject({ kind: "activity", format: "pdf" });
     expect(readExportAsk("activity this week as pdf", asOf)).toMatchObject({ kind: "activity", fromDate: "2026-11-02", toDate: "2026-11-04" });
+  });
+});
+
+describe("a file asked for and nothing else named", () => {
+  it("in whatever order it is said", () => {
+    for (const said of ["pdf", "I want pdf", "pdf please", "can I have it in excel", "can i have it as a spreadsheet", "export that", "save it as csv", "pa-pdf", "ok now make it a pdf", "print it for me", "what about pdf?"]) expect(asksForFileOnly(said), said).toBe(true);
+  });
+  it("is something else once it names something", () => {
+    for (const said of ["pdf of my spending", "export my expenses last month", "save 150 for food", "what is a pdf of my bills", "chart that", "add it", "delete that", "how much is it"]) expect(asksForFileOnly(said), said).toBe(false);
+  });
+});
+
+describe("the activity trail as a file, with its filters", () => {
+  it("holds what was said: the days, who, the kind and the format", () => {
+    const ask = readExportAsk("export the activity log of what the ai added this week as excel", asOf)!;
+    expect(ask).toMatchObject({ kind: "activity", format: "csv" });
+    expect(trailOf(ask)).toMatchObject({ who: "ai", kinds: ["added"], period: "d:2026-11-02..2026-11-04" });
+    expect(trailOf(readExportAsk("export the activity log as pdf", asOf)!)).toEqual({ period: "all", who: "all", kinds: [], words: "" });
   });
 });
 

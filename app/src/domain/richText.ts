@@ -19,11 +19,15 @@
  *
  * ── What it deliberately does not support ─────────────────────────────────
  *
- * Headings, links, tables, code blocks, images, raw HTML. This is emphasis,
- * bullets and paragraphs, which is everything a financial answer needs. A
- * parser that accepted more would be a parser with more ways to be wrong, and
- * nothing here ever becomes HTML: the output is data, and the component
+ * Links, code blocks, images, raw HTML. This is emphasis, headings, bullets,
+ * small tables and paragraphs, which is everything a financial answer needs.
+ * A parser that accepted more would be a parser with more ways to be wrong,
+ * and nothing here ever becomes HTML: the output is data, and the component
  * renders it with React elements.
+ *
+ * Tables were left out until 22 December 2026, when one written anyway
+ * reached the screen as "| Month | Spent | |---|---|". A model asked to
+ * compare months writes one whatever it is told, so it is read.
  */
 
 export interface Segment {
@@ -32,7 +36,8 @@ export interface Segment {
 }
 
 export type Block =
-  | { readonly kind: "paragraph"; readonly spans: readonly Segment[] }
+  /** `heading`: a line of its own that names what follows it. */
+  | { readonly kind: "paragraph"; readonly spans: readonly Segment[]; readonly heading?: boolean }
   /**
    * A list. `ordered` keeps the numbers the model wrote.
    *
@@ -46,7 +51,9 @@ export type Block =
       readonly ordered?: boolean;
       /** The first number, when a numbered list does not start at 1. */
       readonly start?: number;
-    };
+    }
+  /** A small table: its column names, then its rows, every row as wide as the head. */
+  | { readonly kind: "table"; readonly head: readonly (readonly Segment[])[]; readonly rows: readonly (readonly (readonly Segment[])[])[] };
 
 /** `**bold**` and `__bold__`. Single marks are left alone: a lone asterisk in
     "2 * 3" is arithmetic, and italics add nothing to a figure. */
@@ -63,6 +70,24 @@ const NUMBERED = /^[ \t]*(\d{1,3})[.)][ \t]+/;
  * is a label for what follows and the marks are not the point.
  */
 const HEADING = /^[ \t]*#{1,6}[ \t]+/;
+
+/** "**Where it went**" alone on its line: a heading written as emphasis. */
+const BOLD_LINE = /^\*\*[^*]{2,70}\*\*\s*:?$|^__[^_]{2,70}__\s*:?$/;
+
+/**
+ * "Spending habit and patterns" on a line of its own, with what it names on
+ * the next. Joined to it, a long answer read "Earning and Income Breakdown
+ * Your income this month totals" (22 December 2026).
+ */
+const TITLE_LINE = /^[A-Z][A-Za-z'&/ -]{3,48}:?$/;
+
+/** "| Month | Spent |": a row of a table, with or without its outer bars. */
+const TABLE_ROW = /^\|.*\|$|^[^|]+(?:\s\|\s[^|]+)+$/;
+
+/** "|---|:---:|": the line under a table's head. */
+const TABLE_RULE = /^\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)+\|?$/;
+
+const cellsOf = (line: string): string[] => line.replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
 
 /** `*a word*` and `_a word_`: the marks go and the words stay. */
 const ITALIC = /(^|[\s(])[*_](?=\S)([^*_\n]*?\S)[*_](?=[\s).,;:!?]|$)/g;
@@ -127,8 +152,33 @@ export function readRich(text: string): Block[] {
     numbered = null;
   };
 
-  for (const raw of text.split("\n")) {
+  const lines = text.split("\n");
+  /** Lines already read as part of a table. */
+  let readTo = -1;
+  for (const [at, raw] of lines.entries()) {
     const line = raw.trim();
+    if (at <= readTo) continue;
+
+    /*
+     * A table needs its rule line: without one, "Food | Transport" is a
+     * sentence somebody wrote. A row short of cells is filled out, and one
+     * with too many is cut, so nothing lines up under the wrong name.
+     */
+    if (TABLE_ROW.test(line) && TABLE_RULE.test((lines[at + 1] ?? "").trim())) {
+      const head = cellsOf(line);
+      const rows: string[][] = [];
+      let end = at + 1;
+      while (TABLE_ROW.test((lines[end + 1] ?? "").trim())) {
+        end += 1;
+        const cells = cellsOf((lines[end] ?? "").trim());
+        if (cells.some((c) => c !== "") && !TABLE_RULE.test((lines[end] ?? "").trim())) rows.push(head.map((_, k) => cells[k] ?? ""));
+      }
+      closeList();
+      closeParagraph();
+      if (rows.length > 0) blocks.push({ kind: "table", head: head.map(spansOf), rows: rows.map((r) => r.map(spansOf)) });
+      readTo = end;
+      continue;
+    }
 
     if (!line) {
       closeList();
@@ -140,7 +190,21 @@ export function readRich(text: string): Block[] {
       closeList();
       closeParagraph();
       const words = line.replace(HEADING, "").replace(/\*\*|__/g, "").trim();
-      if (words) blocks.push({ kind: "paragraph", spans: [{ text: words, bold: true }] });
+      if (words) blocks.push({ kind: "paragraph", spans: [{ text: words, bold: true }], heading: true });
+      continue;
+    }
+
+    // A title only where a title goes: at the start or after a gap, with its own words under it.
+    const alone = !(lines[at - 1] ?? "").trim() && paragraph.length === 0;
+    const next = (lines[at + 1] ?? "").trim() || (lines[at + 2] ?? "").trim();
+    if (BOLD_LINE.test(line) && next && (alone || paragraph.length === 0)) {
+      closeList();
+      blocks.push({ kind: "paragraph", spans: [{ text: line.replace(/\*\*|__/g, "").replace(/\s*:$/, "").trim(), bold: true }], heading: true });
+      continue;
+    }
+    if (alone && TITLE_LINE.test(line) && line.split(/\s+/).length <= 7 && (lines[at + 1] ?? "").trim() && !/^[a-z]/.test((lines[at + 1] ?? "").trim())) {
+      closeList();
+      blocks.push({ kind: "paragraph", spans: [{ text: line.replace(/\s*:$/, ""), bold: true }], heading: true });
       continue;
     }
 
@@ -168,5 +232,5 @@ export function readRich(text: string): Block[] {
   closeList();
   closeParagraph();
 
-  return blocks.filter((b) => (b.kind === "paragraph" ? b.spans.length > 0 : b.items.length > 0));
+  return blocks.filter((b) => (b.kind === "paragraph" ? b.spans.length > 0 : b.kind === "table" ? b.rows.length > 0 : b.items.length > 0));
 }

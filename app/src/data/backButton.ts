@@ -14,39 +14,90 @@
 
 import { useEffect, useRef } from "react";
 
-interface Overlay {
+/** One thing open over the screen, as the history holds it. */
+interface Held {
   readonly token: string;
-  readonly close: () => void;
+  /** Null once it closed some other way: its entry is still there to be taken off. */
+  close: (() => void) | null;
+  /** Its entry is in the history. Not yet, while a step back of ours is on its way. */
+  recorded: boolean;
 }
 
-/** Open overlays, newest last: Back closes the last. */
-const overlays: Overlay[] = [];
-/** Backs this module started itself, to take an overlay's entry away quietly. */
-let ignoring = 0;
-/** A screen to record once those have happened, so it is not undone by them. */
-let queued: string | null = null;
+/** Newest last: Back closes the last. */
+const held: Held[] = [];
+/** A step back this module started, whose `popstate` is still to come. */
+let stepping = false;
+let gaveUp = 0;
+/** One tidy a tick: a question and the sheet under it closed by one press are one step of two. */
+let tidying = false;
+/** What to record once that step has landed, so it is not the entry stepped off. */
+const after: (() => void)[] = [];
 let onScreen: ((screen: string) => void) | null = null;
 let installed = false;
 
 type Entry = { readonly fms?: string; readonly overlay?: string } | null;
 const current = (): Entry => (typeof window === "undefined" ? null : (window.history.state as Entry));
 
+function record(run: () => void): void {
+  if (stepping || tidying) after.push(run);
+  else run();
+}
+
+function landed(): void {
+  stepping = false;
+  window.clearTimeout(gaveUp);
+  for (const run of after.splice(0)) run();
+  tidy();
+}
+
+/**
+ * Takes the entries of what has closed off the top of the history.
+ *
+ * A question over a sheet, both closed by its one button, are two entries:
+ * taken off one `back()` each, the second was refused because the first had
+ * not happened yet, and the next Back did nothing (22 December 2026). One
+ * that closed under something still open waits for it.
+ */
+function tidy(): void {
+  if (tidying || stepping) return;
+  if (held.length === 0 || held[held.length - 1]!.close !== null) return;
+  tidying = true;
+  queueMicrotask(() => {
+    tidying = false;
+    let steps = 0;
+    let top: string | null = null;
+    while (held.length > 0 && held[held.length - 1]!.close === null) {
+      const gone = held.pop()!;
+      if (!gone.recorded) continue;
+      top ??= gone.token;
+      steps += 1;
+    }
+    // Only while the history still stands on them: a screen shown since is on top of them now.
+    if (steps > 0 && current()?.overlay === top) {
+      stepping = true;
+      // It always lands. If a browser ever says nothing, Back must not stay deaf.
+      gaveUp = window.setTimeout(landed, 2000);
+      window.history.go(-steps);
+      return;
+    }
+    for (const run of after.splice(0)) run();
+  });
+}
+
 function install(): void {
   if (installed || typeof window === "undefined") return;
   installed = true;
   window.addEventListener("popstate", (e) => {
-    if (ignoring > 0) {
-      ignoring -= 1;
-      if (ignoring === 0 && queued) {
-        const next = queued;
-        queued = null;
-        push(next);
-      }
+    if (stepping) {
+      landed();
       return;
     }
-    const top = overlays.pop();
+    const top = held.pop();
     if (top) {
-      top.close();
+      const close = top.close;
+      top.close = null;
+      close?.();
+      tidy();
       return;
     }
     const screen = (e.state as Entry)?.fms;
@@ -55,13 +106,40 @@ function install(): void {
 }
 
 function push(screen: string): void {
-  if (ignoring > 0) {
-    queued = screen;
-    return;
-  }
-  const state = current();
-  if (!state?.fms) window.history.replaceState({ fms: screen }, "");
-  else if (state.fms !== screen || state.overlay) window.history.pushState({ fms: screen }, "");
+  record(() => {
+    const state = current();
+    if (!state?.fms) window.history.replaceState({ fms: screen }, "");
+    else if (state.fms !== screen || state.overlay) window.history.pushState({ fms: screen }, "");
+  });
+}
+
+/** Something opened over the screen. Returns what to call when it closes by itself. */
+export function openOverlay(close: () => void): () => void {
+  install();
+  const entry: Held = { token: Math.random().toString(36).slice(2), close, recorded: false };
+  held.push(entry);
+  record(() => {
+    if (entry.close === null) return; // Closed before it was recorded.
+    window.history.pushState({ ...(current() ?? {}), overlay: entry.token }, "");
+    entry.recorded = true;
+  });
+  return () => {
+    if (!held.includes(entry)) return; // Back closed it: its entry is already gone.
+    entry.close = null;
+    tidy();
+  };
+}
+
+/** Records the screens shown, and answers Back with the one it lands on. */
+export function recordScreen(screen: string): void {
+  install();
+  push(screen);
+}
+
+/** Who shows the screen Back lands on. */
+export function answerBack(show: ((screen: string) => void) | null): void {
+  install();
+  onScreen = show;
 }
 
 /**
@@ -76,14 +154,11 @@ export function useScreenHistory(screen: string, show: (screen: string) => void)
   const cameBack = useRef(false);
 
   useEffect(() => {
-    install();
-    onScreen = (s) => {
+    answerBack((s) => {
       cameBack.current = true;
       showRef.current(s);
-    };
-    return () => {
-      onScreen = null;
-    };
+    });
+    return () => answerBack(null);
   }, []);
 
   useEffect(() => {
@@ -92,7 +167,7 @@ export function useScreenHistory(screen: string, show: (screen: string) => void)
       cameBack.current = false;
       return;
     }
-    push(screen);
+    recordScreen(screen);
   }, [screen]);
 }
 
@@ -109,20 +184,6 @@ export function useBackToClose(open: boolean, close: () => void): void {
 
   useEffect(() => {
     if (!open || typeof window === "undefined") return;
-    install();
-    const token = Math.random().toString(36).slice(2);
-    const entry: Overlay = { token, close: () => closeRef.current() };
-    overlays.push(entry);
-    window.history.pushState({ ...(current() ?? {}), overlay: token }, "");
-
-    return () => {
-      const at = overlays.indexOf(entry);
-      if (at === -1) return; // Back closed it: its entry is already gone.
-      overlays.splice(at, 1);
-      if (current()?.overlay === token) {
-        ignoring += 1;
-        window.history.back();
-      }
-    };
+    return openOverlay(() => closeRef.current());
   }, [open]);
 }

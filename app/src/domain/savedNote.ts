@@ -33,8 +33,9 @@ export function sheetSavedNote(
   return `Saved ${what}${subject}, ${sheet.period}, as ${FORMAT[format]}${also}${held}.${chat}`;
 }
 
-/** "Saved the record of what happened as a PDF: 42 changes, showing everyone, all changes." */
-export function trailSavedNote(changes: number, showing: string, from: SavedFrom = "screen"): string {
-  const shown = showing.trim() ? `, showing ${showing.trim()}` : "";
-  return `Saved the record of what happened as a PDF: ${count(changes, "change", "changes")}${shown}.${from === "chat" ? " Asked in the chat." : ""}`;
+/** "Saved the activity trail as a PDF: 42 changes (everyone, all changes, December 1 to 15, 2026)." */
+export function trailSavedNote(changes: number, showing: string, from: SavedFrom = "screen", format: SavedFormat = "pdf"): string {
+  const said = showing.trim();
+  const shown = said ? ` (${said.charAt(0).toLowerCase()}${said.slice(1)})` : "";
+  return `Saved the activity trail as ${format === "csv" ? "a spreadsheet" : "a PDF"}: ${count(changes, "change", "changes")}${shown}.${from === "chat" ? " Asked in the chat." : ""}`;
 }

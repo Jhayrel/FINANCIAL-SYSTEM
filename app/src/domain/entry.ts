@@ -387,23 +387,42 @@ export function runningBalance(
   const wallet = outgoing ? draft.fromWallet : draft.toWallet;
   if (!wallet) return null;
 
-  /*
-   * A payment being corrected is two rows when some of it was interest, and
-   * the draft holds both. Leaving the interest row in counted it twice: the
-   * wallet read PHP 120.00 lower before the correction and after it.
-   */
-  const edited = excludeId ? transactions.find((t) => t.id === excludeId) : undefined;
-  const itsPart = edited ? partOf(edited, transactions) : undefined;
-  const base = excludeId
-    ? transactions.filter((t) => t.id !== excludeId && t.id !== itsPart?.id)
-    : transactions;
-
+  const base = withoutEdited(transactions, excludeId);
   const before = walletBalance(base, wallet);
   const total = (draft.amount ?? 0) + (draft.fee || 0);
   const after = outgoing ? before - total : before + (draft.amount ?? 0);
   const dips = outgoing ? firstDip(base, wallet, draft.date, total) : undefined;
 
   return { wallet, before, after, goesNegative: after < 0 || dips !== undefined, ...(dips ? { dips } : {}) };
+}
+
+/**
+ * The other end of a transfer between the owner's own accounts: what arrives
+ * is the amount, never the fee, which leaves the account it is sent from.
+ * Null for anything else, and for one account sent to itself.
+ */
+export function arrivingBalance(
+  draft: Draft,
+  transactions: readonly Transaction[],
+  excludeId?: string,
+): Pick<RunningBalance, "wallet" | "before" | "after"> | null {
+  if (draft.flow !== "Transfer" || !draft.toWallet || draft.toWallet === draft.fromWallet) return null;
+  const before = walletBalance(withoutEdited(transactions, excludeId), draft.toWallet);
+  return { wallet: draft.toWallet, before, after: before + (draft.amount ?? 0) };
+}
+
+/**
+ * The ledger without the row being corrected.
+ *
+ * A payment being corrected is two rows when some of it was interest, and
+ * the draft holds both. Leaving the interest row in counted it twice: the
+ * wallet read PHP 120.00 lower before the correction and after it.
+ */
+function withoutEdited(transactions: readonly Transaction[], id: string | undefined): readonly Transaction[] {
+  if (!id) return transactions;
+  const edited = transactions.find((t) => t.id === id);
+  const itsPart = edited ? partOf(edited, transactions) : undefined;
+  return transactions.filter((t) => t.id !== id && t.id !== itsPart?.id);
 }
 
 // ── Validation, spec 5.11, rules D1 to D3 ────────────────────────────────────

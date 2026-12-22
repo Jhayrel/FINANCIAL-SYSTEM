@@ -15,7 +15,7 @@ import type { SafeSummary } from "../domain/safeSummary";
 export function SafeSummaryView({ summary, skipToday = false, compact = false, hideCheck = false }: { summary: SafeSummary; skipToday?: boolean; compact?: boolean; hideCheck?: boolean }) {
   return (
     <div className={`fms-safe-sum${compact ? " is-compact" : ""}`}>
-      <dl>
+      <dl data-air>
         {summary.lines
           // The Dashboard's short list shows no reasons, so a ₱0.00 "You can save" would say nothing there.
           .filter((l) => !(compact && l.key === "aside" && l.value === 0))

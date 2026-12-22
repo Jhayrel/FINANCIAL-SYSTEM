@@ -20,6 +20,8 @@
  * the only safe destination for it is the machine it was asked for on.
  */
 
+import { readActivityAsk, trailFilterOf } from "./activityAsk";
+import { daysPeriod } from "./activityFilter";
 import { windowOf } from "./charts";
 import { formatMedium, getMonth, getYear, monthName } from "./dates";
 import { describeRange } from "./dayRange";
@@ -29,6 +31,7 @@ import { spanIn } from "./periodIn";
 import type { Debt } from "./debt";
 import { canFilter, filterChoices } from "./statementFilter";
 import { belongsIn, type StatementType } from "./statements";
+import { WHOLE_TRAIL, type TrailDetail, type TrailFilter } from "./trailFilter";
 import type { IsoDate, ReferenceLists, Transaction } from "./types";
 import { cashWallet } from "./withdrawal";
 
@@ -75,7 +78,17 @@ export interface ExportAsk {
   readonly only?: string;
   /** Wallet statements only: the wallet. */
   readonly wallet?: string;
+  /**
+   * The activity trail only: which changes, with the days written out, so a
+   * card pressed tomorrow still makes the file it described. Cards kept from
+   * before 22 December 2026 have only `fromDate` and `toDate` (`trailOf`).
+   */
+  readonly trail?: TrailFilter;
+  readonly detail?: TrailDetail;
 }
+
+/** The changes an activity file holds, an older card's days included. */
+export const trailOf = (ask: ExportAsk): TrailFilter => ask.trail ?? { ...WHOLE_TRAIL, period: daysPeriod(ask.fromDate ?? "", ask.toDate ?? "") };
 
 /** Asking for a file at all. Without one of these, nothing here applies. */
 // A statement is always a file here, so asking for one is asking for a file.
@@ -403,7 +416,11 @@ export function readExportAsk(said: string, asOf: IsoDate): ExportAsk | null {
   const figure = /\d/.test(text.replace(/\b20\d{2}\b/g, "").replace(/\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?\b/gi, ""));
   if (figure && /\b(paid|spent|bought|bayad|gastos|received|natanggap)\b/i.test(text)) return null;
 
-  // "The activity log as pdf": the record of what happened, as the Activity screen saves it.
+  // "The activity log as pdf": the record of what happened, with whatever filters it names (`activityAsk.ts`).
+  const trail = readActivityAsk(text, asOf);
+  if (trail?.made) {
+    return { kind: "activity", year: yearIn(text) ?? getYear(asOf), ...(trail.from && trail.to ? { fromDate: trail.from, toDate: trail.to } : {}), trail: trailFilterOf(trail), format: trail.file ?? "pdf", said: text };
+  }
   if (/\b(?:activity|activities|audit\s*trail|trail|history of (?:changes|edits)|what happened|logs?|changelog)\b/i.test(text) && !/\b(?:statement|expenses?|spending|income|revenue|bills?)\b/i.test(text)) {
     const days = relativeIn(text, asOf) ?? (monthIn(text) !== null ? monthDays(monthIn(text)!, yearIn(text) ?? getYear(asOf)) : null);
     return { kind: "activity", year: yearIn(text) ?? getYear(asOf), ...(days ? { fromDate: days.from, toDate: days.to } : {}), format: "pdf", said: text };
@@ -519,9 +536,23 @@ function monthDays(month: number, year: number): { readonly from: IsoDate; reado
   return { from: `${year}-${mm}-01`, to: new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10) };
 }
 
-/** "pdf", "make it a pdf", "export that", "save it as csv", "pa-pdf": a file of something already said, naming nothing itself. */
-const BARE_FILE =
-  /^\s*(?:(?:ok(?:ay)?|yes|yeah|sure|pls|please|can\s+you|could\s+you|now|then|and)[\s,]+)*(?:(?:make|turn|export|save|download|print|send|give\s+me|put|get)(?:\s+me)?(?:\s+(?:it|that|this|them|those))?(?:\s+(?:as|in|to|into))?(?:\s+(?:a|an))?\s*)?(?:(?:as|in|into)\s+(?:a\s+|an\s+)?)?(?:pdf|file|csv|spreadsheet|statement|pa-?pdf)?(?:\s+(?:it|that|this|them|those|please|pls|po|na|file|version|copy|too))*\s*[.!?]*\s*$/i;
+/** A file named, or one of the ways of asking for one that says nothing else. */
+const FILE_SAID = /\b(?:pdfs?|pa-?pdf|csv|spread\s?sheets?|excel|xlsx?|google\s+sheets?|export|download|print|file|document|statement|(?:a|the)\s+copy|save\s+(?:it|that|this|them|those))\b/i;
+/** Everything that may stand around it and still name nothing: "can I have it in excel please". */
+const FILE_FILLER =
+  /\b(?:ok(?:ay)?|yes|yeah|yep|sure|pls|plz|please|po|can|could|would|will|may|you|i|i'd|we|me|us|it|that|this|them|those|these|one|now|then|and|also|too|again|make|turn|convert|export(?:ed)?|save|download|print(?:ed|able)?|send|give|put|get|have|want|need|wanna|like|to|as|in|into|on|for|of|from|a|an|the|my|its|files?|version|copy|format|form|document|instead|rather|so|just|only|let|let's|same|thing|above|here|na|naman|lang|nga|ng|yan|iyan|ito|yung|pa|pa-?pdf|pdfs?|csv|spread\s?sheets?|excel|xlsx?|google|sheets?|statement|what|about|how)\b/gi;
+
+/**
+ * "pdf", "I want pdf", "can I have it in excel", "export that", "save it as
+ * csv", "pa-pdf": a file of something already said, naming nothing itself.
+ *
+ * By what is left once the asking is taken out, never by one order of words:
+ * "I want pdf" and "can I have it as a spreadsheet" were not in the list of
+ * orders this knew, and were offered the year's statement and safe to spend
+ * (owner's phone, 22 December 2026).
+ */
+export const asksForFileOnly = (said: string): boolean =>
+  said.trim().split(/\s+/).length <= 10 && FILE_SAID.test(said) && said.replace(/[^\w'\s-]/g, " ").replace(FILE_FILLER, " ").replace(/-/g, " ").trim() === "";
 
 /**
  * A file of the answer just given. "Can you give me a break down of expenses
@@ -532,7 +563,7 @@ const BARE_FILE =
  */
 export function fileOfAnswer(said: string, previous: string | undefined, asOf: IsoDate): ExportAsk | null {
   const text = said.trim();
-  if (!previous || text.split(/\s+/).length > 7 || !BARE_FILE.test(text) || !/\b(?:pdf|pa-?pdf|export|download|print|save|csv|spreadsheet|file|statement)\b/i.test(text)) return null;
+  if (!previous || !asksForFileOnly(text)) return null;
   const format = AS_SPREADSHEET.test(text) ? "csv" : "pdf";
   const ask = readExportAsk(`${previous.replace(/[?.!]+\s*$/, "")} as ${format}`, asOf);
   return ask?.kind === "statement" ? { ...ask, format, said: `${previous} (${text})` } : null;
@@ -562,7 +593,7 @@ export function exportWords(ask: ExportAsk, asOf: IsoDate): string {
     return "The whole system as a spreadsheet: every entry, the bin, the budgets and the lists, each on its own sheet.";
   }
   if (ask.kind === "activity") {
-    return `The record of what happened${ask.fromDate && ask.toDate ? `, ${describeRange({ start: ask.fromDate, end: ask.toDate })}` : ", every change kept"}, as a PDF: each change with when, who and the amount, the same file the Activity screen saves.`;
+    return `The activity trail${ask.fromDate && ask.toDate ? `, ${describeRange({ start: ask.fromDate, end: ask.toDate })}` : ", every change kept"}, as a PDF: each change with when, who and the amount, the same file the Activity screen saves.`;
   }
 
   const SHEET: Partial<Record<StatementType, string>> = {

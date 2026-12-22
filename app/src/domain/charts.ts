@@ -185,7 +185,7 @@ export function chartDirection(chart: Chart): "spending" | "revenue" {
  * "either": written first, with the picture offered.
  */
 const WANTS_CHART =
-  /\b(chart|charts|graph|graphs|pie|bar|bars|bar chart|visual|visuals|visuali[sz]e|plot|diagram|trend|trends|trending|over time|shape of|line chart)\b/i;
+  /\b(chart|charts|graph|graphs|pie|bar|bars|bar chart|visual|visuals|visuali[sz]\w*|plot|diagram|trend|trends|trending|over time|shape of|line chart)\b/i;
 
 /** Asking for it written: a summary, a list, the details, in the chat. */
 const WANTS_TEXT =
@@ -849,7 +849,7 @@ export function windowOf(
  * by being shown something.
  */
 export const asksForProse = (question: string): boolean =>
-  /\b(?:tell me|explain|explain to me|why|what caused|what actually caused|walk me through|help me understand|i want to understand|i would like to understand|in words|rather than just|instead of just|not just|sabihin mo|bakit|ipaliwanag)\b/i.test(
+  /\b(?:tell me|let me know|explain|explain to me|why|what caused|what actually caused|walk me through|help me understand|i want to understand|i would like to understand|in words|rather than just|instead of just|not just|sabihin mo|bakit|ipaliwanag)\b/i.test(
     question,
   );
 
@@ -941,6 +941,8 @@ export function isChartFollowUp(question: string, chartOnScreen: boolean): boole
   if (!trimmed || trimmed.length > 48) return false;
   if (WANTS_CHART.test(trimmed)) return false;
   if (movesMoney(trimmed)) return false;
+  // An entry by its number is what the message is about: the day beside it is that entry's, not a period to draw (22 December 2026).
+  if (/#\s*\d/.test(trimmed)) return false;
 
   const namesPeriod =
     // Doubled on purpose: inside a template literal `\b` is the backspace
@@ -1107,6 +1109,8 @@ function aboutOf(text: string, transactions: readonly Transaction[], taken: read
   const skip = new Set([...ASKING_WORDS, ...months, ...months.map((m) => m.slice(0, 3)), ...taken.map((t) => t.toLowerCase()), ...taken.flatMap((t) => t.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean))]);
   const said = transactions.map((t) => ` ${`${t.description} ${t.notes}`.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `);
   const used = (w: string): number => said.filter((d) => d.includes(` ${w} `) || d.includes(` ${w}s `)).length;
+  // Three letters too ("gym", "bus", "tax"), with the little words and the ones that ask left out: "Gym spending trend" drew all spending (26 October 2026).
+  const SHORT_ASKING = new Set("and for the you can how see let its are was not but has had did get got put use say all any too why who now new old way per via day".split(" "));
   /*
    * A place said as one ("my trip in abra", "to baguio", "sa vigan") is the
    * topic, ahead of any other word: with nothing mentioning Abra, "trip"
@@ -1115,13 +1119,12 @@ function aboutOf(text: string, transactions: readonly Transaction[], taken: read
    */
   const places = [...question.toLowerCase().matchAll(/\b(?:in|to|at|sa|from|going)\s+(?:the\s+)?([a-z]{3,})\b/g)]
     .map((m) => m[1] ?? "")
-    .filter((w) => w && !skip.has(w) && !LITTLE_WORDS.has(w));
+    // "Money in and out" carried into the next chart read "and" as a place (22 December 2026).
+    .filter((w) => w && !skip.has(w) && !LITTLE_WORDS.has(w) && !SHORT_ASKING.has(w));
   if (places.length > 0) {
     const found = places.filter((w) => used(w) > 0).sort((a, b) => used(a) - used(b))[0];
     return found ?? places[places.length - 1] ?? "";
   }
-  // Three letters too ("gym", "bus", "tax"), with the little words and the ones that ask left out: "Gym spending trend" drew all spending (26 October 2026).
-  const SHORT_ASKING = new Set("and for the you can how see let its are was not but has had did get got put use say all any too why who now new old way per via day".split(" "));
   /*
    * A long question is a sentence, and the rarest word in it is whatever it
    * happens to be: "or was it just the trip? ... compare August to November
@@ -1338,6 +1341,13 @@ export function comparedPeriods(question: string, asOf: IsoDate): ComparedPeriod
    * question was answered from Monday and Tuesday of this week
    * (10 November 2026).
    */
+  /*
+   * "Income vs spending last month" sets income against spending, not one
+   * month against another: it drew August beside July (22 December 2026).
+   * Two periods still compare when both are named.
+   */
+  const sides = String.raw`(?:income|revenue|earnings?|money\s+in|spending|expenses?|money\s+out)`;
+  if (new RegExp(String.raw`\b${sides}\s+(?:vs\.?|versus|against|and|compared\s+(?:to|with))\s+(?:my\s+)?${sides}\b`).test(q) && !/\b(?:this|current)\s+(?:week|month|year)\b.*\b(?:last|previous|prior)\s+(?:week|month|year)\b|\b(?:vs\.?|versus|against|to|with|than|from)\s+(?:the\s+)?(?:last|previous|prior)\s+(?:week|month|year)\b|\bbefore\b/.test(q)) return null;
   const lastUnit = /\b(?:last|previous|past)\s+(week|month|year)\b/.exec(q)?.[1] ?? (/\byesterday\b/.test(q) ? "day" : null);
   const beforeUnit = /\b(?:the\s+)?(day|week|month|year)\s+before(?:\s+(?:that|it|last))?\b|\b(day|week|month|year)\s+prior\b/.exec(q);
   if (lastUnit && beforeUnit && (beforeUnit[1] ?? beforeUnit[2]) === lastUnit) {

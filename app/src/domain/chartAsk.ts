@@ -44,6 +44,7 @@ import {
   presentationFor,
   percentOf,
 } from "./charts";
+import { chartHeading } from "./answerPicture";
 import { budgetForMonth } from "./budget";
 import { monthsRead } from "./budgetAdvice";
 import { monthsSaid, outlookFor, type MonthOutlook } from "./outlook";
@@ -1287,23 +1288,33 @@ export function chartReading(chart: Chart): string {
 }
 
 /**
- * What the model is told when a chart sits above its answer.
+ * What the model is told when a chart is part of its answer.
  *
  * The owner, 17 December 2026, on a chart of the month's spending with an
  * answer under it that said the chart's headline again and listed its twelve
  * rows: "they have the same result but look its not the same and it didnt
  * explain the chart". The rows are on screen, so the words explain them:
  * what is counted, what stands out and why, and what it means now.
+ *
+ * On 22 December 2026 they asked for the two mixed: the words, then the
+ * picture they speak of, then the next. So with more than one chart each has
+ * a section under a heading the app knows (`chartHeading`), and is put there.
  */
-export function chartNote(count: number): string {
-  const it = count === 1 ? "this chart" : "these charts";
-  const its = count === 1 ? "Its" : "Their";
+export function chartNote(charts: readonly Chart[]): string {
+  const many = charts.length > 1;
+  const it = many ? "these charts" : "this chart";
+  const them = many ? "them" : "it";
   return [
-    `The app drew ${it} just above your answer, from the ledger. ${its} figures are correct and are exactly what the owner is looking at.`,
-    `The owner can already see every row, so never list the rows again and never repeat the headline sentence written under ${count === 1 ? "it" : "them"}: explain ${count === 1 ? "it" : "them"} instead, in two to four sentences.`,
+    `The app puts ${it} inside your answer, drawn from the ledger. ${many ? "Their" : "Its"} figures are correct and are exactly what the owner is looking at.`,
+    many
+      ? `Write it in sections. Open with one or two sentences that answer the question. Then one section for each chart, in this order, each starting with its heading alone on its own line, written exactly so: ${charts.map((c) => `"## ${chartHeading(c)}"`).join(", ")}. Under each heading, one to three sentences on what that chart shows: the app draws the chart right after them. You may end with "## What to do", at most three short steps that follow from the figures.`
+      : "",
+    `The owner can already see every row, so never list the rows again: explain ${them} instead${many ? "" : ", in two to four sentences"}.`,
     "Say what it counts (which entries are in it, and what is not: transfers between their own accounts, borrowing, money held for someone else), what stands out and why (how many entries make up the largest rows, and whether each is a bill, a subscription, a debt payment or everyday spending, going by Their settings), and what it means for them now, against the budget or what is left this month when those figures are given.",
     "Use the chart's own names and figures, quote a figure only to make a point the chart does not already show, never describe a different chart, and never say a chart cannot be drawn.",
-  ].join(" ");
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 /**
@@ -1317,7 +1328,7 @@ export function chartNote(count: number): string {
 export function chartsWorked(charts: readonly Chart[], inWordsOf: (c: Chart) => string): string {
   if (charts.length === 0) return "";
   return [
-    chartNote(charts.length),
+    chartNote(charts),
     ...charts.map((c) => `${c.title}: ${inWordsOf(c)} ${chartReading(c)}${c.scope ? ` ${c.scope}` : ""}`.trim()),
   ].join("\n");
 }

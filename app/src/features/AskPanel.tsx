@@ -161,7 +161,8 @@ import { creditWhatIf, creditWhatIfWords, readCreditWhatIf } from "../domain/cre
 import { plansNamedAll, readScheduleAsk, schedulePlans, scheduleWords } from "../domain/plansSchedule";
 import { certainEntry } from "../domain/entryCertain";
 import { planWhatIfWords } from "../domain/planWhatIf";
-import { answerChart, INVENTED_RULE, MADE_UP } from "../domain/answerChart";
+import { answerChart, INVENTED_RULE, SUPPOSED } from "../domain/answerChart";
+import { asksInvented as readsAsInvented } from "../domain/invented";
 import { asksChartIn, bareMeasure, forecastMeant, oneBar, sentencesOf } from "../domain/chartParts";
 import { inferFromHistory } from "../domain/infer";
 import { categoryLimits, monthBills } from "../domain/budgetView";
@@ -200,8 +201,11 @@ import { asksToRenameName, asksToSignOut, asksToStopBill, readGoAsk, settingsPla
 import { creditRoomAnswer, debtDetailChange, readDebtDetailAsk } from "../domain/debtDetailAsk";
 import { numbersInWords, readReviewRowAsk, reviewRowAnswer } from "../domain/reviewAsk";
 import { asksToShowHere, rowsNamedIn } from "../domain/shownHere";
-import { activityAnswer, asksUndoLast, readActivityAsk } from "../domain/activityAsk";
-import { activityStore } from "../data/activityStore";
+import { activityAnswer, asksUndoLast, changesAsked, nextTrail, readActivityAsk, trailBrief, trailFileWords, trailFilterOf, trailInTalk, wantsTrailRead, type ActivityAsk } from "../domain/activityAsk";
+import { localDay as clockDay } from "../domain/activityFilter";
+import { fixedDays, pickTrail, trailTally, trailWords } from "../domain/trailFilter";
+import { TrailExport } from "./TrailExport";
+import { trailFor } from "./trailFile";
 import type { PlanAction } from "./useProposalSink";
 import { PlanForm } from "./Planner";
 import { entryImpact, limitLine } from "../domain/entryImpact";
@@ -248,7 +252,7 @@ import { asksToAddTheDifference, differenceNextStep, namedForTheDifference, spre
 import { withoutFalseDenial } from "../domain/aiText";
 import { ownFile, ownFileWords } from "../domain/ownFile";
 import { planSheetForAsk } from "../domain/planSheet";
-import { asksAboutAFile, exportWords, fileOfAnswer, readExportAsk, sheetRequestOf, statementBrief, statementWords, withCut, withSheet, type ExportAsk } from "../domain/exportAsk";
+import { asksAboutAFile, asksForFileOnly, exportWords, fileOfAnswer, readExportAsk, sheetRequestOf, statementBrief, statementWords, trailOf, withCut, withSheet, type ExportAsk } from "../domain/exportAsk";
 import { readInvestigateAsk, type InvestigateAsk } from "../domain/investigateAsk";
 import { affordAnswer, followsUpDecision, goesByBalance, isAffordQuestion, readAffordAsk, recurringLaterAnswer, recurringNamed, usualCost } from "../domain/affordAsk";
 import {
@@ -268,7 +272,7 @@ import {
   routeMessage,
   type Intent as Routed,
 } from "../data/aiClient";
-import { checkWords, withCheckWords, type AnswerCheck } from "../domain/answerCheck";
+import { checkWords, slipLines, withCheckWords, type AnswerCheck } from "../domain/answerCheck";
 import { acceptsSuggestion, budgetLineIn, completedCommand, suggestedCommands, withoutCommandLines } from "../domain/answerCommands";
 import { chatStore } from "../data/chatStore";
 import { readOriginal, readPicture } from "../data/ocr";
@@ -283,7 +287,13 @@ import { pairCreditPurchases } from "../domain/creditPurchase";
 import { cashedOut, joinedCard } from "../domain/payback";
 import { paymentTitle, readInstalments } from "../domain/instalmentAsk";
 import { ABOUT_LISTED, listedChart, readFollowUp, type FollowUp, type JustShown } from "../domain/followUps";
-import { entryOnLine } from "../domain/entryRefs";
+import { claimNote } from "../domain/claimCheck";
+import type { BarNames } from "../domain/answerPicture";
+import { asksAboutThat, entryFacts, readAboutEntry } from "../domain/entryAbout";
+import { entriesTold, entryOnLine } from "../domain/entryRefs";
+import { entryNumber } from "../domain/entryWords";
+import { readSettingsAsk, readSettingsReply, type SettingsAsk } from "../domain/settingsAsk";
+import { KIND_LIST_WORD, checkRename, namesOn } from "../domain/kindRename";
 import { readRowFix } from "../domain/rowFix";
 import { readRowsAsk, rowsPlan } from "../domain/swapAsk";
 import { asksIfMuch, CHARTS_THEM, messageParts, type MessagePart } from "../domain/messageParts";
@@ -316,7 +326,7 @@ import { sameMoney, typedOnce } from "../domain/typedOnce";
 import { readSavedAsk, savedAnswer } from "../domain/savedAsk";
 import { debtAnswer, readDebtAsk } from "../domain/debtAsk";
 import { bridgeAnswer, readBridgeAsk, type BridgeAsk } from "../domain/bridgeAsk";
-import { periodOnly } from "../domain/spendAsk";
+import { overPeriod, periodOnly } from "../domain/spendAsk";
 import { balanceFromPicture, interestFromPicture } from "../domain/interestFromPicture";
 import { asksBudgetHistory, budgetChangeWords } from "../domain/settingsContext";
 import { spreadCovered } from "../domain/covers";
@@ -337,7 +347,7 @@ import { accountIn, interestFromBalance } from "../domain/interestAsk";
 import { saysWhen } from "../domain/when";
 import { describedAs, lessonsFrom } from "../domain/learning";
 import { AmountInput, Field as FormField } from "../components/forms";
-import type { Provenance } from "../domain/activity";
+import type { ActivityEvent, Provenance } from "../domain/activity";
 import { imageLimits, type AppSettings } from "../domain/settings";
 import type { BudgetYear, Budgets, DeletedTransaction, IsoDate, ReferenceLists, Transaction } from "../domain/types";
 import { changeRow, changeWords, onRowNow, planEdit, readEditAsk, type EditPlan } from "../domain/chatChanges";
@@ -1475,7 +1485,10 @@ export function AskPanel({
   formDraft,
   seed = null,
   ownerName = "",
+  barSlot = null,
 }: {
+  /** The top bar's place for Clear, where the assistant is the whole screen. */
+  barSlot?: HTMLElement | null;
   settings: AppSettings;
   transactions: readonly Transaction[];
   budgets: Budgets;
@@ -1553,6 +1566,8 @@ export function AskPanel({
    * (`drawReply`, 13 October 2026).
    */
   const offeredDraw = useRef<string | null>(null);
+  /** "What should Food be called?", waiting for a name. It ends when anything else is said after it. */
+  const namingAsk = useRef<{ readonly name: string; readonly what: "kind" | "account"; readonly question: string } | null>(null);
   /**
    * The last question about money answered in words, offered or not, so
    * "In pie", "Chart" or "in figures" after it is about it (21 October 2026:
@@ -2891,26 +2906,24 @@ export function AskPanel({
    * five months"), never a word of the owner's own items: "Random
    * necessities 50 cash" is an entry, and "Random" is an income item.
    */
-  const asksInvented = (text: string): boolean => {
-    // The owner's own names of two words or more go first: "random necessities 50 cash" is an entry.
-    const own = [...knownItems]
-      .filter((k) => k.trim().includes(" "))
-      .sort((a, b) => b.length - a.length)
-      .reduce((t, k) => t.replace(new RegExp(`\\b${k.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "gi"), " "), text);
-    const DATA = String.raw`(?:data|figures?|numbers?|budgets?|spending|expenses?|income|earnings?|savings?|plans?|list|table|charts?|graph|pie|scenarios?|examples?|samples?|months?|weeks?|years?|amounts?|breakdown)`;
-    // Said as a thing to make: "random data", "a sample budget", "fake numbers for 3 months". Never "random 200 from mom".
-    const madeThing = new RegExp(String.raw`\b(?:random|sample|example|fake|dummy|mock|made[\s-]?up|imaginary|hypothetical|pretend)\s+(?:\w+\s+){0,3}?${DATA}\b`, "i");
-    // Or asked to be made: "make up", "come up with", "generate", "invent", with something to make.
-    const makeIt = new RegExp(String.raw`\b(?:make\s+up|come\s+up\s+with|generate|invent|create\s+(?:a|some)\s+(?:random|sample|fake))\b[^.?!]*\b${DATA}\b`, "i");
-    /*
-     * A statement, report or export is of the owner's own records, whatever
-     * verb asks for it: "Generate a statement of spending last month only"
-     * came back as made-up figures (owner, 17 November 2026). Only a word
-     * that says the figures are invented makes it so.
-     */
-    const ownRecords = /\b(?:statements?|reports?|summary|summari[sz]e|pdf|csv|spreadsheet|sheet|export|my|mine|last\s+month|this\s+month|last\s+year|this\s+year|records?|ledger|entries)\b/i.test(own);
-    return madeThing.test(own) || (makeIt.test(own) && !ownRecords);
+  const asksInvented = (text: string): boolean => readsAsInvented(text, knownItems);
+
+  /**
+   * The activity trail asked for, or a short message about the one just
+   * asked for: "I want pdf", "only what the AI added", "last month instead"
+   * (`activityAsk.ts`). By the clock and not the ledger's day, because an
+   * event is stamped when it happened.
+   */
+  const trailNames = useMemo(
+    () => [...new Set([...knownItems, ...reference.wallets, ...reference.savings, ...reference.revenueCategories, ...debts.map((d) => d.name)].map((n) => n.trim()).filter((n) => n.length >= 3))],
+    [knownItems, reference, debts],
+  );
+  const trailAsked = (text: string): ActivityAsk | null => {
+    const today = clockDay(new Date());
+    return nextTrail(text, trailInTalk(turns.filter((t): t is Said => t.kind === "you").map((t) => t.text), today, trailNames), today, trailNames);
   };
+  /** The export sheet opened from a card, over the chat. */
+  const [trailSheet, setTrailSheet] = useState<{ readonly at: number; readonly ask: ExportAsk } | null>(null);
 
   /** How many spending entries use each word, item and description, for finding what a question is about. */
   const ledgerWords = useMemo(() => {
@@ -3156,6 +3169,13 @@ export function AskPanel({
     setTurns((prev) =>
       prev.map((t, i) => (i === index && (isChanging(t) || isBudgeting(t) || isExporting(t) || isSettling(t)) ? { ...t, state } : t)),
     );
+  };
+
+  /** A file handed over: the card keeps the format and the filters it was made with. */
+  const exported = (index: number, ask: ExportAsk): void => {
+    const was = turns[index];
+    if (was && isExporting(was)) recordCard({ ...was, ask, state: "applied" });
+    setTurns((prev) => prev.map((t, i) => (i === index && isExporting(t) ? { ...t, ask, state: "applied" as const } : t)));
   };
 
   /**
@@ -5723,6 +5743,42 @@ export function AskPanel({
   };
 
   /** The same chart, the same shape and the same figures, among the last few things said. */
+  /**
+   * The pictures one answer about their spending or earning is built around.
+   *
+   * What is worth seeing depends on what the figures cover, not on a word in
+   * the question: both directions want what came in beside what went out over
+   * the months, then where it went; one direction over a single month wants
+   * its split, then how that month sits among the ones before it. A question
+   * about one kind or one account gets its own chart, as it did.
+   */
+  const picturesFor = (asked: string, hint: ChartHint | null, words: string, both: boolean): Chart[] => {
+    const narrow = itemNamed(asked, knownItems) !== null || [...reference.wallets, ...reference.savings].some((w) => w && asked.toLowerCase().includes(w.toLowerCase())) || comparedPeriods(asked, asOf) !== null;
+    const own = chartsFor(asked, hint, null);
+    if (narrow) return own;
+    const w = windowOf(words, asOf);
+    const oneMonth = w.from.slice(0, 7) === w.to.slice(0, 7);
+    const over = oneMonth && w.from.slice(0, 7) === asOf.slice(0, 7) ? "last 6 months" : oneMonth ? w.from.slice(0, 4) : w.name;
+    const split = (side: "spending" | "revenue"): Chart[] => {
+      const c = buildChart(`${side === "revenue" ? "income" : "spending"} by item ${oneMonth ? w.name : words}`, reportRows, asOf, side);
+      return c ? [{ ...c, asked: `${side === "revenue" ? "income" : "spending"} by item ${w.name}` }] : [];
+    };
+    const moved = chartsFor(`${both ? "income vs spending" : /\b(?:income|earn\w*|revenue|salary|sahod)\b/i.test(asked) ? "income" : "spending"} by month ${over}`, null, null).filter((c) => c.rows.filter((r) => r.value > 0 || (r.previous ?? 0) > 0).length >= 2).slice(0, 1);
+    const split1 = both ? [...split("spending"), ...split("revenue")] : own;
+    const all = both ? [...moved, ...split1] : [...split1, ...moved];
+    return all.filter((c, i) => all.findIndex((d) => d.title === c.title) === i).slice(0, 3);
+  };
+
+  /** The names a list in an answer may be drawn as bars of. */
+  const barNames = useMemo<BarNames>(
+    () => ({
+      spending: [...reference.spendingTypes.map((k) => k.name), ...reference.bills, ...reference.subscriptions],
+      income: reference.revenueCategories,
+      accounts: [...reference.wallets, ...reference.savings],
+    }),
+    [reference],
+  );
+
   const drawnAlready = (chart: Chart): boolean =>
     turns
       .slice(-8)
@@ -5917,6 +5973,9 @@ export function AskPanel({
           ...(scenarioOn ? { whatIf: true } : {}),
           // The check on a line of its own under the answer, not a paragraph in it.
           checkApart: true,
+          // Each entry and kind it names, held to the ledger: a figure can be real and still be another one's.
+          claims: (text) =>
+            claimNote(text, { transactions: reportRows, binned: deleted.map((t) => t.recordNumber), spending: barNames.spending, income: barNames.income, asOf }),
           /*
            * A second look, said under the first when it holds fewer figures
            * the app cannot trace (`useAi.ts`). Only while nothing else has
@@ -6404,11 +6463,16 @@ export function AskPanel({
      * it would alone, questions last (domain/messageParts.ts). Half of one
      * was dropped without a word (22 December 2026 sweep).
      */
-    const parts = files.length === 0 && !as && pending === null ? messageParts(typed ?? draft, { accounts: [...reference.wallets, ...reference.savings], open: turns.some((t) => isOffer(t) && t.state === "open") }) : null;
+    // About one saved entry, by its number or as "that": read first, whatever chart is on screen (domain/entryAbout.ts).
+    const about = files.length === 0 && !as && pending === null && !readActivityAsk(typed ?? draft, clockDay(new Date()), trailNames) ? aboutEntry(typed ?? draft) : null;
+    const parts = files.length === 0 && !as && pending === null && !about ? messageParts(typed ?? draft, { accounts: [...reference.wallets, ...reference.savings], open: turns.some((t) => isOffer(t) && t.state === "open") }) : null;
     // "Delete the first one", "how much in all?": about what was just shown (domain/followUps.ts).
-    const follows = files.length === 0 && !as && pending === null && !parts ? readFollowUp(typed ?? draft, justShown()) : null;
+    const trail = files.length === 0 && !as && pending === null && !parts && !about ? trailAsked(typed ?? draft) : null;
+    const follows = files.length === 0 && !as && pending === null && !parts && !about && !trail ? readFollowUp(typed ?? draft, justShown()) : null;
     try {
-      if (parts) await sendParts((typed ?? draft).trim(), parts);
+      if (about?.kind === "rewrite") await sendFollowUp((typed ?? draft).trim(), { text: about.text });
+      else if (about) await sendAbout((typed ?? draft).trim(), about.rows, about.question, about.missing);
+      else if (parts) await sendParts((typed ?? draft).trim(), parts);
       else if (follows) await sendFollowUp((typed ?? draft).trim(), follows);
       else await sendNow(typed, as);
       // A Planner card waiting on an answer that took a route of its own still comes.
@@ -6464,10 +6528,25 @@ export function AskPanel({
     let onList = false;
     let listAsked = "";
     let newest = true;
+    let subject: Transaction | undefined;
+    let named = false;
+    let subjectNow = false;
     for (let i = turns.length - 1; i >= 0 && back < 3; i -= 1) {
       const t = turns[i];
       if (!t) continue;
       if (t.kind === "you") {
+        // "Why is #0045 so high?", answered without repeating its number: that entry is still the one spoken of.
+        if (back === 0 && rows.length === 0 && !subject && isSaid(t)) {
+          const spoke = entriesTold(t.text, transactions);
+          if (spoke.length === 1 && /#\s*\d/.test(t.text)) {
+            rows = spoke;
+            fresh = true;
+            named = true;
+            subject = spoke[0];
+            subjectNow = true;
+            break;
+          }
+        }
         // "Chart them", then "as a pie": the answer between was about the same list, so it is still the one meant.
         if (!onList) back += 1;
         onList = false;
@@ -6483,9 +6562,23 @@ export function AskPanel({
           const on = entryOnLine(l.replace(/^\s*-\s*/, ""));
           return on ? transactions.filter((x) => x.recordNumber === on.record) : [];
         });
-        if (listed.length === 0) continue;
+        if (listed.length === 0) {
+          // Entries an answer spoke of, by number or by their own amount and day (`entriesTold`): only the latest answer.
+          const told = back === 0 && rows.length === 0 && !t.ephemeral ? entriesTold(t.text, transactions) : [];
+          if (told.length === 0) continue;
+          rows = told;
+          fresh = true;
+          named = true;
+          if (told.length === 1) {
+            subject = told[0];
+            subjectNow = true;
+          }
+          break;
+        }
         rows = listed;
+        if (listed.length === 1) subject = listed[0];
         fresh = back === 0;
+        subjectNow = fresh && listed.length === 1;
         const before = turns.slice(0, i).reverse().find((x): x is Said => x.kind === "you");
         const ask = before ? readListAsk(before.text, reference, asOf) : null;
         listAsked = before?.text ?? "";
@@ -6493,13 +6586,16 @@ export function AskPanel({
         break;
       }
       const c = current(t);
+      const one = isOffer(c) ? c.recordNumber : isChanging(c) && c.plan.rows.length === 1 ? c.plan.rows[0]?.before.recordNumber : isFound(c) && c.candidates.length === 1 ? c.candidates[0]?.row.recordNumber : undefined;
+      if (one !== undefined) subject = transactions.find((x) => x.recordNumber === one);
       if (isChanging(c)) {
         if (newest && c.state === "open") card = { kind: "change", records: c.plan.rows.map((r) => r.before.recordNumber) };
         break;
       }
       if (isFound(c)) {
         const left = c.candidates.filter((x) => !c.done.includes(x.row.id)).map((x) => x.row);
-        if (newest && (c.action === "bin" || c.action === "edit")) card = { kind: c.action, records: left.map((r) => r.recordNumber) };
+        if (c.view && back === 0 && left.length === 1) subjectNow = true;
+        if (newest && !c.view && (c.action === "bin" || c.action === "edit")) card = { kind: c.action, records: left.map((r) => r.recordNumber) };
         // One entry on a card is already "it" to the reader below.
         if (left.length > 1) rows = left.filter((r) => transactions.some((x) => x.id === r.id));
         fresh = back === 0;
@@ -6508,7 +6604,41 @@ export function AskPanel({
       newest = false;
       break;
     }
-    return { rows, whole, fresh, drawn: chart !== null && / listed$/.test(chart), card, chart, listAsked, asked: said[said.length - 1]?.text ?? "", names };
+    return { rows, whole, fresh, subject, subjectNow, ledger: transactions, told: named, drawn: chart !== null && / listed$/.test(chart), card, chart, listAsked, asked: said[said.length - 1]?.text ?? "", names };
+  };
+
+  /** What is said back to a change of a name on the lists, and the row Settings opens on. */
+  const settingsReply = (ask: SettingsAsk): { readonly words: string; readonly go?: GoPlace; readonly question?: { readonly name: string; readonly what: "kind" | "account" } } => {
+    const { act, name, what, to } = ask;
+    const accounts = what === "account";
+    const tab = accounts ? ("accounts" as const) : ("categories" as const);
+    const go: GoPlace = { screen: "settings", tab, label: `Settings, ${accounts ? "Accounts" : "Categories"}` };
+    const noun = accounts ? "account" : "category";
+    if (!name) {
+      const names = accounts ? [...reference.wallets, ...reference.savings] : reference.spendingTypes.map((k) => k.name);
+      const some = names.length > 12 ? `${names.slice(0, 12).join(", ")} and ${names.length - 12} more` : names.join(", ");
+      const lead = ask.unknown ? `${ask.unknown} is not one of your ${accounts ? "accounts" : "categories"}.` : "";
+      if (act !== "rename") return { words: `${lead ? `${lead} ` : ""}Say which ${noun}: ${some}.`, go };
+      return { words: `${lead ? `${lead} ` : ""}Which ${noun} should I rename? ${some}.`, go, question: { name: "", what } };
+    }
+    const rows = [...transactions, ...deleted].filter((t) => (accounts ? t.fromWallet === name || t.toWallet === name : t.item === name)).length;
+    const uses = rows === 0 ? "No entry uses it yet." : `${rows === 1 ? "1 entry uses" : `${rows.toLocaleString()} entries use`} it.`;
+    const at = (edit: SettingsAsk["act"], label: string): GoPlace => ({ ...go, label, edit: { act: edit, what, name, to } });
+    if (act === "show") return { words: `**${name}** ${accounts ? "is one of your accounts" : "is on your lists"}. ${uses} ${accounts ? "Its name and type are" : "Its name, its list and whether it stays are"} changed in Settings, on its own row. To rename it, tell me the new name.`, go: at("show", `${name} in Settings`), question: { name, what } };
+    if (act === "remove") {
+      if (accounts) return { words: `An account is closed in Settings, on its own row, once it holds nothing. ${uses} They stay, so past totals do not change.`, go: at("show", `${name} in Settings`) };
+      return { words: `Removing **${name}** takes it off your list. ${uses}${rows > 0 ? " Settings asks whether they stay under the old name or move to another category." : ""} Nothing changes until you confirm it there.`, go: at("remove", `Remove ${name}`) };
+    }
+    if (!to) return { words: `What should ${name} be called? ${uses}${rows > 0 ? " They all take the new name; amounts and dates stay." : ""}`, go: at("rename", `${name} in Settings`), question: { name, what } };
+    const taken = accounts ? settings.accounts.find((a) => a.name.trim().toLowerCase() === to.toLowerCase() && a.name !== name) : undefined;
+    if (taken) return { words: `${taken.name} is already one of your accounts, and two with one name would share a balance. What should ${name} be called instead?`, question: { name, what } };
+    if (!accounts) {
+      const list = (Object.keys(KIND_LIST_WORD) as KindList[]).find((l) => namesOn(settings, l).includes(name));
+      const check = list ? checkRename(settings, list, name, to, { accounts: settings.accounts.map((a) => a.name), credits: settings.credits.map((c) => c.name) }) : null;
+      if (check && !check.ok) return { words: `${check.reason} What should ${name} be called instead?`, question: { name, what } };
+      if (check?.ok && check.merge) return { words: `You already have ${check.to}, so this joins ${name} into it. ${uses}${rows > 0 ? ` They become ${check.to}; amounts and dates stay.` : ""} Press the button, then Save there.`, go: at("rename", `Join ${name} into ${check.to}`) };
+    }
+    return { words: `**${name}** becomes **${to}**. ${uses}${rows > 0 ? " Each takes the new name, the ones in the bin too. Amounts and dates stay, so no balance moves." : ""} Press the button, then Save there: nothing changes before that.`, go: at("rename", `Rename to ${to}`) };
   };
 
   const sendFollowUp = async (note: string, follow: FollowUp): Promise<void> => {
@@ -6529,6 +6659,156 @@ export function AskPanel({
     }
     quietYou.current = true;
     await sendNow(follow.text);
+  };
+
+  /** What a message says about one saved entry, with the entries themselves; null when it is about something else. */
+  const aboutEntry = (said: string): { readonly kind: "rewrite"; readonly text: string } | { readonly kind: "explain"; readonly rows: readonly Transaction[]; readonly question: string; readonly missing: readonly number[] } | null => {
+    const read = readAboutEntry(said);
+    if (read?.kind === "rewrite") return read;
+    if (read) {
+      const rows = read.records.flatMap((n) => transactions.filter((t) => t.recordNumber === n));
+      return { kind: "explain", rows, question: read.question, missing: read.records.filter((n) => !rows.some((t) => t.recordNumber === n)) };
+    }
+    if (!asksAboutThat(said)) return null;
+    const shown = justShown();
+    // A chart drawn since is what "that" is now, and so is a card still waiting.
+    return shown.subject && shown.subjectNow && !shown.chart && !shown.card ? { kind: "explain", rows: [shown.subject], question: said.trim(), missing: [] } : null;
+  };
+
+  /** One entry explained: the app's own reading of it, put in words by the assistant. */
+  /**
+   * The activity trail, as asked: the changes in the chat, a card that saves
+   * them as a file when one was wanted, or the model's reading of them when
+   * the question needs one ("anything odd in it?").
+   */
+  const sendTrail = async (note: string, ask: ActivityAsk): Promise<void> => {
+    const began = generation.current;
+    const now = new Date();
+    // A file already offered for it gives way to this one, so there is only ever one to press.
+    const offered = turns.filter((t): t is Exporting => isExporting(t) && t.ask.kind === "activity" && t.state === "open");
+    for (const t of offered) recordCard({ ...t, state: "discarded" });
+    if (offered.length > 0) setTurns((prev) => prev.map((t) => (isExporting(t) && t.ask.kind === "activity" && t.state === "open" ? { ...t, state: "discarded" as const } : t)));
+    say({ kind: "you", text: note });
+    log(aiEvent("asked", "dashboard", { text: note }));
+    setBusy(true);
+    let events: readonly ActivityEvent[] = [];
+    let loaded = true;
+    try {
+      setStage("Reading the activity trail");
+      events = await trailFor(uid, trailFilterOf(ask), null, now);
+    } catch {
+      loaded = false;
+    } finally {
+      setStage("");
+      setBusy(false);
+    }
+    if (generation.current !== began) return;
+    const chosen = changesAsked(ask, events);
+    const format = ask.file ?? "pdf";
+    const offer = loaded && chosen.length > 0 && ask.made;
+    const card = (): void => {
+      if (!offer) return;
+      const trail = fixedDays(trailFilterOf(ask), now);
+      say({ kind: "export", ask: { kind: "activity", year: now.getFullYear(), trail, format, said: note, summary: trailTally(chosen) }, state: "open" });
+    };
+    const list = activityAnswer(ask, events, loaded, offer);
+    if (loaded && chosen.length > 0 && wantsTrailRead(note)) {
+      setBusy(true);
+      try {
+        await askQuestion(note, false, { text: trailBrief(events, ask), fallback: list });
+      } finally {
+        setBusy(false);
+      }
+      card();
+      return;
+    }
+    // "I want pdf", after the changes were listed: the file and how many are in it, never the list twice.
+    const words = offer && ask.file !== null ? trailFileWords(ask, events, format) : list;
+    say({ kind: "assistant", text: words, from: "this device", go: { screen: "activity", label: "Activity" } });
+    log(aiEvent("answered", "dashboard", { text: words, model: "this device" }));
+    card();
+  };
+
+  /** The question a file is of, for "pdf" or "export that" said after its answer (`fileOfAnswer`). */
+  const fileSubject = (): string | undefined => {
+    // "Pdf", then "as excel": both of what was asked before them.
+    const saidBefore = [...turns]
+      .reverse()
+      .slice(0, 14)
+      .filter((t): t is Said => t.kind === "you")
+      .map((t) => t.text)
+      .filter((text) => text.trim() !== "" && !asksForFileOnly(text));
+    /*
+     * A statement asked for just before is the one meant: "Generate a
+     * statement of spending last month only", then "Pdf", made a statement
+     * of the whole year, January to today (owner, 17 November 2026).
+     */
+    const justAsked = saidBefore[0] !== undefined && readExportAsk(saidBefore[0], asOf)?.kind === "statement" ? saidBefore[0] : undefined;
+    return justAsked ?? saidBefore.find((text) => !readExportAsk(text, asOf));
+  };
+
+  /*
+   * A file offered: which one, the exact days, what is in it, and the
+   * button that saves it. A statement is fitted to what is recorded and
+   * said to the day, with what is in it: "Can you be specific? Like look it
+   * say January" (the owner, 4 October 2026, of a statement that began four
+   * months before the first entry).
+   */
+  const offerFileFor = (note: string, read: ExportAsk): void => {
+    // "Subscriptions only", "Netflix", "cash withdrawals": the part of the statement named (`withCut`).
+    const exportAsked = withCut(read, transactions, reference, debts);
+    // The plans are laid out from the Planner, never the ledger: "pdf of my plans" was said to hold 0 entries (4 November 2026).
+    const offeredSheet =
+      exportAsked.kind === "statement"
+        ? exportAsked.type === "plans"
+          ? planSheetForAsk(settings.plans ?? [], { transactions, accounts: settings.accounts, asOf }, exportAsked)
+          : buildSheet(transactions, sheetRequestOf(exportAsked, asOf), reference, debts, budgets)
+        : null;
+    const askedToExport = offeredSheet ? withSheet(exportAsked, offeredSheet) : exportAsked;
+    const words = offeredSheet ? statementWords(offeredSheet, askedToExport.format) : exportWords(askedToExport, asOf);
+    // Said and cleared like every other message: it stayed in the box, unsent-looking (28 September 2026).
+    setDraft("");
+    say({ kind: "you", text: note });
+    say({ kind: "assistant", text: asksToSendFile(note) ? `${CANNOT_SEND} ${words}` : words, from: "this device" });
+    say({ kind: "export", ask: askedToExport, state: "open" });
+    log(aiEvent("answered", "statements", { text: words, model: "this device" }));
+  };
+
+  const sendAbout = async (note: string, rows: readonly Transaction[], question: string, missing: readonly number[]): Promise<void> => {
+    setDraftState((now) => (now.trim() === note ? "" : now));
+    say({ kind: "you", text: note });
+    log(aiEvent("asked", "database", { text: note }));
+    if (missing.length > 0) {
+      const words = missing
+        .map((n) => {
+          const no = `#${String(n).padStart(4, "0")}`;
+          return deleted.some((t) => t.recordNumber === n) ? `${no} is in the bin. Say "restore ${no}" to bring it back.` : `There is no ${no} in your entries. Say its kind and day instead, like "food on Aug 4".`;
+        })
+        .join(" ");
+      say({ kind: "assistant", text: words, from: "this device" });
+      log(aiEvent("answered", "database", { text: words, model: "this device" }));
+      if (rows.length === 0) return;
+    }
+    const lists = { wallets: [...reference.wallets, ...reference.savings], asOf };
+    const facts = rows
+      .slice(0, 5)
+      .map((t) => {
+        const checked = reviewRowAnswer({ recordNumber: t.recordNumber, keep: false }, transactions, lists);
+        return entryFacts(t, transactions, { plans: settings.plans ?? [], flagged: checked.flagged ? checked.words : "" });
+      })
+      .join("\n\n");
+    const one = rows.length === 1 ? rows[0] : undefined;
+    const kind = one?.item.trim() ?? "";
+    const drawn = kind && question && wantsChart(question) && !noPicture(question) ? chartsFor(`${kind} by month this year`, { by: "month" } as ChartHint, null).slice(0, 1) : [];
+    await aiFirst(
+      question || (one ? `Tell me about ${entryNumber(one)}` : note),
+      facts,
+      {
+        where: "database",
+        ...(drawn.length > 0 ? { charts: drawn } : {}),
+        rules: `They are asking about ${rows.length === 1 ? "this one saved entry" : "these saved entries"} and nothing else. The app worked out what is below from the ledger. Today is ${formatMedium(asOf)}. ${question ? "Answer the question itself first" : "Say what it was, how it compares with their usual, and what it did to that day and month"}, naming the entry once by its number so they can press it. Use only the figures below, do no arithmetic of your own, and never guess why it was bought: if the entry does not say, say so. End with one thing they can do with it (change it, move it, put it in the bin) only when something below looks off. Never write a Plan line or an Entry line.`,
+      },
+    );
   };
 
   /** Each part of a mixed message, answered in turn under the message as it was typed. */
@@ -6711,6 +6991,19 @@ export function AskPanel({
       if (typed === undefined) setDraftState("");
     };
     /*
+     * The record of what was done in the app, before anything that reads
+     * figures, files or entries out of a sentence: "Generate me an activity
+     * trail for this week" was taken as figures to make up, and "I want pdf"
+     * after it as the year's account statement (owner, 22 December 2026).
+     */
+    const trailNow = !as && files.length === 0 && pending === null ? trailAsked(ruled) : null;
+    if (trailNow) {
+      setDraft("");
+      emptyBox();
+      await sendTrail(note, trailNow);
+      return;
+    }
+    /*
      * Figures asked to be made up are the model's to make, never an entry, a
      * budget or the ledger: "come up with random data for my monthly
      * spending" asked how much it was, "make up a sample budget ... in a pie"
@@ -6809,6 +7102,17 @@ export function AskPanel({
       log(aiEvent("asked", "add", { text: note }));
       say({ kind: "assistant", text: words, from: "this device", ephemeral: true });
       log(aiEvent("answered", "add", { text: words, model: "this device" }));
+      return;
+    }
+    /*
+     * "I want pdf", "can I have it as a spreadsheet", after an answer: that
+     * answer as a file, before anything that hears "can I have" as a question
+     * of money.
+     */
+    const fileNow = !as && files.length === 0 && pending === null ? fileOfAnswer(ruled, fileSubject(), asOf) : null;
+    if (fileNow) {
+      emptyBox();
+      offerFileFor(note, fileNow);
       return;
     }
     /*
@@ -7350,7 +7654,7 @@ export function AskPanel({
      * ledger (owner, 10 November 2026; `answerChart.ts`).
      */
     const answerBefore = bareDraw && !as && files.length === 0 ? [...turns].reverse().find((t): t is Said => isSaid(t) && t.kind === "assistant" && Boolean(t.from) && !(t.from ?? "").startsWith("this device")) : undefined;
-    const ownFigures = answerBefore && meant && (MADE_UP.test(meant) || drawTopic === null) ? answerChart(answerBefore.text, lead) : null;
+    const ownFigures = answerBefore && meant && (asksInvented(meant) || SUPPOSED.test(meant) || drawTopic === null) ? answerChart(answerBefore.text, lead) : null;
     if (ownFigures) {
       emptyBox();
       say({ kind: "you", text: note });
@@ -7537,6 +7841,31 @@ export function AskPanel({
         detail: { label, now: before[ownerAsk.field] || "Not set", then: next[ownerAsk.field] },
         owner: { next },
       });
+      return;
+    }
+
+    /*
+     * A name on the owner's own lists, changed (domain/settingsAsk.ts). "Edit
+     * the food in settings lets changes the name" listed five food entries to
+     * edit (owner, 22 December 2026). Settings stays theirs to change, so it
+     * opens there on that row with the new name in the box, and the dialog
+     * there asks before anything is rewritten.
+     */
+    const listsNow = { kinds: [...reference.spendingTypes.map((k) => k.name), ...reference.bills, ...reference.subscriptions, ...reference.revenueCategories], accounts: [...reference.wallets, ...reference.savings], entryOpen: itsRecord !== null };
+    const beforeThis = turns[turns.length - 1];
+    const askedName = namingAsk.current && beforeThis && isSaid(beforeThis) && beforeThis.text === namingAsk.current.question ? namingAsk.current : null;
+    namingAsk.current = null;
+    const nameReply = files.length === 0 && !as && askedName ? readSettingsReply(note, askedName, listsNow) : null;
+    const settingsAsk = nameReply ?? (files.length === 0 && !as && pending === null && !essay ? readSettingsAsk(lead, listsNow) : null);
+    if (settingsAsk) {
+      setDraft("");
+      emptyBox();
+      say({ kind: "you", text: note });
+      log(aiEvent("asked", "settings", { text: note }));
+      const told = settingsAsk === "drop" ? { words: "Left as it is." } : settingsReply(settingsAsk);
+      if ("question" in told && told.question) namingAsk.current = { ...told.question, question: told.words };
+      say({ kind: "assistant", text: told.words, from: "this device", ...("go" in told && told.go ? { go: told.go } : {}) });
+      log(aiEvent("answered", "settings", { text: told.words, model: "this device" }));
       return;
     }
 
@@ -9259,30 +9588,6 @@ export function AskPanel({
         return;
       }
 
-      // "What did I change today?", "what did the AI add this week?": the activity trail, read here.
-      const activityAsked = readActivityAsk(lead, asOf);
-      if (activityAsked) {
-        setDraft("");
-        say({ kind: "you", text: note });
-        log(aiEvent("asked", "dashboard", { text: note }));
-        setBusy(true);
-        let events: Awaited<ReturnType<ReturnType<typeof activityStore>["recent"]>> = [];
-        let loaded = true;
-        try {
-          setStage("Reading the activity trail");
-          events = await activityStore(uid).recent();
-        } catch {
-          loaded = false;
-        } finally {
-          setBusy(false);
-        }
-        if (generation.current !== began) return;
-        const reply = activityAnswer(activityAsked, events, loaded);
-        say({ kind: "assistant", text: reply, from: "this device", go: { screen: "activity", label: "Activity" } });
-        log(aiEvent("answered", "dashboard", { text: reply, model: "this device" }));
-        return;
-      }
-
       /*
        * The Planner from the chat (docs/16-PLANNER.md, P4.23): list, add, move,
        * change, pay, skip, remove and put back, each change a card to press.
@@ -10314,8 +10619,11 @@ export function AskPanel({
     const period = files.length === 0 && !as && !waiting ? periodOnly(note) : null;
     const periodOf = period ? ([...turns].reverse().find((t): t is Said => t.kind === "you" && !periodOnly(t.text) && !/^\s*\/\//.test(t.text))?.text ?? "") : "";
     if (period && periodOf.trim().split(/\s+/).length >= 3) {
+      // What they typed is what is shown; the question it stands for is what is read.
       setDraft("");
-      await send(`${periodOf.trim().replace(/[\s?.!]+$/, "")} ${period}`);
+      say({ kind: "you", text: note });
+      quietYou.current = true;
+      await sendNow(overPeriod(periodOf, period));
       return;
     }
     if (files.length === 0 && !as && !waiting) {
@@ -12345,47 +12653,8 @@ export function AskPanel({
       return;
     }
 
-    // The question before this one, for "pdf" or "export that" said after its answer (`fileOfAnswer`).
-    const saidBefore = [...turns]
-      .reverse()
-      .slice(0, 10)
-      .filter((t): t is Said => t.kind === "you")
-      .map((t) => t.text)
-      .filter((text) => text.trim() !== "");
-    /*
-     * A statement asked for just before is the one meant: "Generate a
-     * statement of spending last month only", then "Pdf", made a statement
-     * of the whole year, January to today (owner, 17 November 2026).
-     */
-    const justAsked = saidBefore[0] !== undefined && readExportAsk(saidBefore[0], asOf)?.kind === "statement" ? saidBefore[0] : undefined;
-    const fileSubject = justAsked ?? saidBefore.find((text) => !readExportAsk(text, asOf));
-    const readAsked = as || aboutAFile ? null : fileOfAnswer(ruled, fileSubject, asOf) ?? readExportAsk(ruled, asOf) ?? (routed?.intent === "export" ? readExportAsk(`export ${ruled}`, asOf) : null);
-    // "Subscriptions only", "Spotify", "cash withdrawals": the part of the statement named (`withCut`).
-    /*
-     * A file offered: which one, the exact days, what is in it, and the
-     * button that saves it. A statement is fitted to what is recorded and
-     * said to the day, with what is in it: "Can you be specific? Like look it
-     * say January" (the owner, 4 October 2026, of a statement that began four
-     * months before the first entry).
-     */
-    const offerFile = (read: ExportAsk): void => {
-      const exportAsked = withCut(read, transactions, reference, debts);
-      // The plans are laid out from the Planner, never the ledger: "pdf of my plans" was said to hold 0 entries (4 November 2026).
-      const offeredSheet =
-        exportAsked.kind === "statement"
-          ? exportAsked.type === "plans"
-            ? planSheetForAsk(settings.plans ?? [], { transactions, accounts: settings.accounts, asOf }, exportAsked)
-            : buildSheet(transactions, sheetRequestOf(exportAsked, asOf), reference, debts, budgets)
-          : null;
-      const askedToExport = offeredSheet ? withSheet(exportAsked, offeredSheet) : exportAsked;
-      const words = offeredSheet ? statementWords(offeredSheet, askedToExport.format) : exportWords(askedToExport, asOf);
-      // Said and cleared like every other message: it stayed in the box, unsent-looking (28 September 2026).
-      setDraft("");
-      say({ kind: "you", text: note });
-      say({ kind: "assistant", text: asksToSendFile(note) ? `${CANNOT_SEND} ${words}` : words, from: "this device" });
-      say({ kind: "export", ask: askedToExport, state: "open" });
-      log(aiEvent("answered", "statements", { text: words, model: "this device" }));
-    };
+    const readAsked = as || aboutAFile ? null : fileOfAnswer(ruled, fileSubject(), asOf) ?? readExportAsk(ruled, asOf) ?? (routed?.intent === "export" ? readExportAsk(`export ${ruled}`, asOf) : null);
+    const offerFile = (read: ExportAsk): void => offerFileFor(note, read);
     if (readAsked) {
       offerFile(readAsked);
       return;
@@ -13415,6 +13684,15 @@ export function AskPanel({
      * through it draw by draw is still a question.
      */
     const owedChart = measureOf(localHint(ruled, credits)) === "owed";
+    /*
+     * With a chart above, the model read "Let me know about that" as another
+     * chart, and it was drawn of nothing they named (22 December 2026). A
+     * new chart needs something of its own to draw: a period, a grouping, a
+     * kind, an account or a measure.
+     */
+    const couldDraw =
+      localHint(ruled, credits) !== null || followUp || narrows || namesWindow(ruled) || itemNamed(ruled, knownItems) !== null ||
+      [...reference.wallets, ...reference.savings].some((w) => w && new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(ruled));
 
     /*
      * A summary of spending or income asked for in words, or not said either
@@ -13436,7 +13714,7 @@ export function AskPanel({
       !/^\s*(?:i\s+|i've\s+|ive\s+)?(?:bought|paid|pay|spent|got|received|sent|send|transfer\w*|add|record|log|plan|budget|set)\b/i.test(note) &&
       !/\?\s*$/.test(note);
     const writtenHint =
-      files.length === 0 && !as && !aboutADebt && !besideDebt && (presentation === "text" || (!followUp && !narrows)) && presentation !== "chart" &&
+      files.length === 0 && !as && !aboutADebt && !besideDebt && (presentation === "text" || (!followUp && !narrows)) && (presentation !== "chart" || (asksForProse(note) && !followUp && !narrows)) &&
       /\b(?:spend|spent|spending|expenses?|gastos|income|incoming|earn\w*|revenue|money (?:went|go)|subscriptions?|bills)\b/i.test(ruled) &&
       (bareSubject || /\b(?:summary|summari[sz]e|overview|breakdown|break down|detailed|details|list|show|where|what did i|vs\.?|versus|compared?)\b/i.test(ruled))
         ? (localHint(ruled, credits) ?? { by: "item" })
@@ -13462,7 +13740,15 @@ export function AskPanel({
          * October 2026), when it is still offered.
          */
         // One row is said, never drawn as a single bar, the same as a chart asked for by name.
-        const drawNow = presentation === "either" && !noPicture(note) && !asksForProse(note) && table.rows.length >= 2;
+        /*
+         * And with "explain", 22 December 2026: "mix like showing
+         * visualization in the chat it self like mix with the ai responses".
+         * The charts sit inside the answer now, so words and picture are not
+         * a choice between two. Only a list asked for as a list stays one,
+         * drawn as bars in its own place (`answerPicture.ts`).
+         */
+        const asRows = /\b(?:list|listed|itemi[sz]e|every|each|detailed|details)\b/i.test(note) && !wantsChart(note);
+        const drawNow = !noPicture(note) && !asRows && (table.rows.length >= 2 || (out !== null && out.rows.length >= 2));
         // Drawn as one in-and-out chart, the words are that chart's: both lists in full under it said everything twice (21 December 2026).
         const flow = out && drawNow ? flowChart(table, out) : null;
         const words = flow
@@ -13470,7 +13756,6 @@ export function AskPanel({
           : out
           ? [chartAsText(table), chartAsText(out), `Came in ${php(table.total)}, went out ${php(out.total)}: ${table.total >= out.total ? `${php(table.total - out.total)} kept` : `${php(out.total - table.total)} more went out than came in`}.`].join("\n\n")
           : chartAsText(table);
-        if (!noPicture(note) && !drawNow && table.rows.length >= 2) offerAfter.current = ruled;
         // A pie or a chart said next draws this table, offered or not ("In pie" drew the kinds instead, 21 October 2026).
         drawnNext.current = { question: asked, at: Date.now() };
         /*
@@ -13490,10 +13775,10 @@ export function AskPanel({
          * December 2026: "it didnt explain the chart"). Asked in words, with
          * no chart, the rows are the answer and are listed.
          */
-        const drawnHere = drawNow ? chartsFor(ruled, writtenHint, null) : [];
+        const drawnHere = drawNow ? picturesFor(ruled, writtenHint, asked, both).filter((c) => !oneBar(c)) : [];
         const how =
           drawnHere.length > 0
-            ? "The chart drawn above your answer shows every one of these rows: do not list them again. Explain what they show, in a few sentences, as the note about the chart says."
+            ? "The charts in your answer show these rows: do not list them again. Explain what they show, as the note about the charts says."
             : `Answer in words with them: lead with what matters most, then the rows they asked for, with each one's share.${rests ? ` ${rests}` : ""}`;
         await answerWithModel(
           `The figures the message asks about, worked out by the app from the ledger, every row. ${how} Do no arithmetic of your own.\n${words}`,
@@ -13520,7 +13805,7 @@ export function AskPanel({
       (!aboutADebt || owedChart) &&
       !wantsWords &&
       // The model routing it as a chart is not the owner asking for one: drawn only when asked for by name (13 October 2026).
-      ((saysChart && presentationFor(note) !== "text" && (presentationFor(note) === "chart" || turns.slice(-3).some(isChart))) ||
+      ((saysChart && presentationFor(note) !== "text" && (presentationFor(note) === "chart" || (turns.slice(-3).some(isChart) && couldDraw))) ||
         narrows ||
         (routed === null && (wantsChart(note) || followUp)) ||
         // The model said prose; a chart is on screen and this names a period.
@@ -14115,6 +14400,19 @@ export function AskPanel({
 
       setDraft("");
       say({ kind: "you", text: note });
+
+      /*
+       * "Delete that" with nothing shown it could mean. The words hold no day,
+       * item or amount, so no search can be right: asked, with the newest
+       * entries to press (22 December 2026).
+       */
+      if (recall.action !== "restore" && !wantsLatest && numbered.length === 0 && !whole && !pick && bare.length === 0) {
+        const near = [...transactions].filter((t) => !t.partOf).sort((a, b) => b.recordNumber - a.recordNumber).slice(0, 3);
+        const words = near.length === 0 ? "There are no entries yet, so there is nothing to change." : `Which entry? Say its number, or the day and what it was for. The last ones added, to press:\n${near.map(entryLine).join("\n")}`;
+        say({ kind: "assistant", text: words, from: "this device" });
+        log(aiEvent("answered", "add", { text: words, model: "this device" }));
+        return;
+      }
 
       if (candidates.length === 0) {
         say({
@@ -15274,6 +15572,27 @@ export function AskPanel({
     standing.set(i, t && isDebt(t) ? debtStanding(t) : heldBack(t as Offered, i) ?? "ready");
   }
   const placeOf = new Map(openIndexes.map((i, k) => [i, k + 1]));
+
+  /*
+   * Charts drawn for an answer belong in it: each goes under the part that
+   * speaks of it (domain/answerPicture.ts), not on a card above the words. A
+   * chart nobody has answered under yet stands on its own, so it is on screen
+   * the moment it is worked out.
+   */
+  const answerCharts = new Map<number, readonly Chart[]>();
+  const inAnswer = new Set<number>();
+  turns.forEach((t, i) => {
+    if (!isSaid(t) || t.kind !== "assistant" || t.retry) return;
+    const mine: Chart[] = [];
+    for (let j = i - 1; j >= 0; j -= 1) {
+      const c = turns[j];
+      if (!c || !isChart(c)) break;
+      mine.unshift(c.chart);
+      inAnswer.add(j);
+    }
+    if (mine.length > 0) answerCharts.set(i, mine);
+  });
+  const chartsOf = (i: number): readonly Chart[] => answerCharts.get(i) ?? NO_CHARTS;
   const groups = STANDING_ORDER.map((key) => ({ key, cards: openIndexes.filter((i) => standing.get(i) === key) })).filter((g) => g.cards.length > 0);
   const readyCount = groups.find((g) => g.key === "ready")?.cards.length ?? 0;
 
@@ -15414,6 +15733,44 @@ export function AskPanel({
    */
   const intent: Intent = attached ? "log" : detectIntent(draft);
 
+  /**
+   * Clears the screen, not the record. The collection is append only at the
+   * database, so there is no gesture here that could delete what was said.
+   */
+  const clearView = (): void => {
+    log(aiEvent("cleared", "add"));
+    /**
+     * Cleared here, kept there.
+     *
+     * The record is append only and nothing in this app can remove
+     * it, so clearing marks where you cleared rather than deleting
+     * anything: what comes back next time is what was said after
+     * that mark. Without it, clearing looked like it worked and then
+     * the whole conversation reappeared on the next visit.
+     *
+     * The mark is per device on purpose. It is a view preference,
+     * not a fact about the money, so it has no business in the
+     * database.
+     */
+    /*
+     * What is still open is thrown away first, in the record. The
+     * mark is per device, so a card left open behind it came back on
+     * the phone after being cleared on the laptop, and after a
+     * refresh wherever the mark was lost (26 September 2026).
+     */
+    discardEveryOpen("Clear this view");
+    forgetConversation();
+    markCleared();
+    setTurns([]);
+  };
+  /** At the top of the assistant, never under the box: in the top bar where it is the whole screen, else beside its name. */
+  const clearButton =
+    turns.length > 0 ? (
+      <button type="button" className="t-caption fms-askclear" aria-label="Clear this view" onClick={clearView}>
+        Clear
+      </button>
+    ) : null;
+
   return (
     /**
      * Dropping and pasting, as well as the button.
@@ -15461,13 +15818,10 @@ export function AskPanel({
       }}
     >
       <div className="fms-askhead">
-        <div className="t-label" style={{ color: "var(--ink-2)" }}>
-          Ask
-        </div>
-        <p className="t-caption" style={{ margin: "2px 0 0", color: "var(--ink-3)" }}>
-          Reads your figures and receipts. It suggests; you decide what to save.
-        </p>
+        <span className="t-body-strong">AI assistant</span>
+        {!barSlot && clearButton}
       </div>
+      {barSlot && createPortal(clearButton, barSlot)}
 
       {/*
         A batch gets one bar rather than eight decisions.
@@ -15601,6 +15955,8 @@ export function AskPanel({
 
         {turns.map((raw, i) => {
           const turn = current(raw);
+          // Drawn inside the answer under it, not as a card above it.
+          if (inAnswer.has(i)) return null;
           return isChanging(turn) ? (
             <ChangeCard
               key={i}
@@ -15802,11 +16158,13 @@ export function AskPanel({
             <ExportCard
               key={i}
               turn={turn}
-              onSave={() => {
-                sink.exportFile(turn.ask);
-                log(aiEvent("accepted", "statements", { entry: turn.ask.said }));
-                decide(i, "applied");
+              onSave={(format) => {
+                const ask: ExportAsk = format ? { ...turn.ask, format } : turn.ask;
+                sink.exportFile(ask);
+                log(aiEvent("accepted", ask.kind === "activity" ? "dashboard" : "statements", { entry: ask.said }));
+                exported(i, ask);
               }}
+              onFilters={turn.ask.kind === "activity" ? () => setTrailSheet({ at: i, ask: turn.ask }) : undefined}
               onDiscard={() => decide(i, "discarded")}
             />
           ) : isDebt(turn) ? (
@@ -15981,10 +16339,14 @@ export function AskPanel({
               }}
             />
           ) : (
-            <div key={i} className={turn.kind === "you" ? "fms-turn fms-turn--you" : "fms-turn"}>
+            <div key={i} className={turn.kind === "you" ? "fms-turn fms-turn--you" : chartsOf(i).length > 0 ? "fms-turn fms-turn--wide" : "fms-turn"}>
               {turn.kind === "assistant" ? (
                 <>
                   <AnswerWords
+                    charts={chartsOf(i)}
+                    names={barNames}
+                    loose={turn.checked?.loose ?? NO_FIGURES}
+                    doubted={Boolean(turn.checked?.slip)}
                     text={turn.text}
                     from={turn.from}
                     held={Boolean(turn.held)}
@@ -15998,11 +16360,11 @@ export function AskPanel({
                       void send(c);
                     }}
                   />
-                  {!turn.held && (turn.checked || turn.working) && <FigureCheck checked={turn.checked} working={turn.working} />}
+                  {!turn.held && (turn.checked || turn.working) && <FigureCheck checked={turn.checked} working={turn.working} from={turn.from ? answeredBy(turn.from) : ""} />}
                   {turn.go && sink.go && (
                     <div className="fms-proposalactions">
                       <Button size="sm" onClick={() => turn.go && sink.go?.(turn.go)}>
-                        Open {turn.go.label}
+                        {turn.go.edit && turn.go.edit.act !== "show" && turn.go.edit.to ? turn.go.label : turn.go.edit?.act === "remove" ? turn.go.label : `Open ${turn.go.label}`}
                       </Button>
                     </div>
                   )}
@@ -16059,7 +16421,7 @@ export function AskPanel({
                     never said twice in one message.
                   */}
                   {turn.described && turn.described.length > 0 && !turn.shown && (
-                    <div className="fms-described">
+                    <div className="fms-notebox fms-described">
                       {turn.described.map((line) => (
                         <p key={line} className="t-micro fms-describedline">
                           {line}
@@ -16108,7 +16470,8 @@ export function AskPanel({
                   Checking every figure against your records
                 </p>
               ) : (
-                turn.from && (
+                // With a check under the answer, who answered is on the check's own line.
+                turn.from && !(isSaid(turn) && turn.kind === "assistant" && (turn.checked || turn.working)) && (
                   <p className="t-micro" style={{ margin: "var(--space-1) 0 0", color: "var(--ink-3)" }}>
                     {answeredBy(turn.from)}
                   </p>
@@ -16574,46 +16937,26 @@ export function AskPanel({
           </div>
         </div>
       </form>
-
-      {turns.length > 0 && (
-        <button
-          type="button"
-          className="t-micro fms-linkish"
-          onClick={() => {
-            log(aiEvent("cleared", "add"));
-            /**
-             * Cleared here, kept there.
-             *
-             * The record is append only and nothing in this app can remove
-             * it, so clearing marks where you cleared rather than deleting
-             * anything: what comes back next time is what was said after
-             * that mark. Without it, clearing looked like it worked and then
-             * the whole conversation reappeared on the next visit.
-             *
-             * The mark is per device on purpose. It is a view preference,
-             * not a fact about the money, so it has no business in the
-             * database.
-             */
-            /*
-             * What is still open is thrown away first, in the record. The
-             * mark is per device, so a card left open behind it came back on
-             * the phone after being cleared on the laptop, and after a
-             * refresh wherever the mark was lost (26 September 2026).
-             */
-            discardEveryOpen("Clear this view");
-            forgetConversation();
-            markCleared();
-            setTurns([]);
+      {trailSheet && (
+        <TrailExport
+          uid={uid}
+          start={trailOf(trailSheet.ask)}
+          detail={trailSheet.ask.detail}
+          ownerName={ownerName}
+          from="chat"
+          over
+          onClose={() => setTrailSheet(null)}
+          onSaved={(made) => {
+            // The card says what was made: these filters, this many, in this format.
+            const { summary: _was, ...ask } = trailSheet.ask;
+            const now = new Date();
+            log(aiEvent("accepted", "dashboard", { entry: ask.said }));
+            void trailFor(uid, made.filter, null, now)
+              .then((all) => trailTally(pickTrail(all, made.filter, now)))
+              .catch(() => `${made.count.toLocaleString("en-US")} ${made.count === 1 ? "change" : "changes"}`)
+              .then((summary) => exported(trailSheet.at, { ...ask, trail: fixedDays(made.filter, now), format: made.format, detail: made.detail, summary }));
           }}
-        >
-          {/*
-            Clears the screen, not the record. The collection is append only
-            at the database, so there is no gesture here that could delete
-            what was said, and pretending otherwise would be a lie about
-            where your data is.
-          */}
-          Clear this view
-        </button>
+        />
       )}
     </aside>
   );
@@ -16684,13 +17027,23 @@ function Waited({ since }: { readonly since: number }) {
  * again; typing the words again still works, on purpose.
  */
 const NONE_PRESSED: ReadonlySet<string> = new Set();
+const NO_FIGURES: readonly number[] = [];
+const NO_CHARTS: readonly Chart[] = [];
 
-function AnswerWords({ text, from, held, busy, done, onCommand }: { readonly text: string; readonly from: string | undefined; readonly held: boolean; readonly busy: boolean; readonly done: ReadonlySet<string>; readonly onCommand: (command: string) => void }) {
-  if (held && !text) return null;
+function AnswerWords({ text, from, held, busy, done, onCommand, charts, names, loose, doubted }: { readonly charts: readonly Chart[]; readonly names: BarNames; readonly loose: readonly number[]; readonly doubted: boolean; readonly text: string; readonly from: string | undefined; readonly held: boolean; readonly busy: boolean; readonly done: ReadonlySet<string>; readonly onCommand: (command: string) => void }) {
+  // Its charts are right already, so they stay while the words are checked.
+  if (held && !text)
+    return charts.length > 0 ? (
+      <div className="fms-rich">
+        {charts.map((c, k) => (
+          <ChartView key={k} chart={c} within />
+        ))}
+      </div>
+    ) : null;
   const commands = from && !/^this device/i.test(from) ? suggestedCommands(text) : [];
   return (
     <>
-      <Rich text={commands.length > 0 ? withoutCommandLines(text, commands) : text} />
+      <Rich text={commands.length > 0 ? withoutCommandLines(text, commands) : text} picture={{ names, loose, doubted, charts, draw: (c) => <ChartView chart={c} within /> }} />
       {commands.length > 0 && (
         <div className="fms-answeractions">
           {commands.map((c) => {
@@ -16718,10 +17071,10 @@ function AnswerWords({ text, from, held, busy, done, onCommand }: { readonly tex
  * so it read as more of the model. The check is said where it can be read,
  * and the box says what it holds and who worked it out.
  */
-function FigureCheck({ checked, working }: { readonly checked: AnswerCheck | undefined; readonly working: string | undefined }) {
+function FigureCheck({ checked, working, from }: { readonly checked: AnswerCheck | undefined; readonly working: string | undefined; /** Who answered, in words. */ readonly from: string }) {
   const said = checked ? checkWords(checked) : "";
   const off = Boolean(checked && (checked.loose.length > 0 || checked.slip));
-  if (!said && !checked?.slip && !working) return null;
+  const slips = slipLines(checked);
   /*
    * One column on every width: the check, then the figures to open under it.
    * It sat side by side in a squeezed row and opened into a narrow right
@@ -16731,12 +17084,24 @@ function FigureCheck({ checked, working }: { readonly checked: AnswerCheck | und
   return (
     <div className="fms-figcheck">
       {said && <p className={`t-micro fms-figcheck-line${off ? " fms-figcheck-line--off" : ""}`}>{said}</p>}
-      {checked?.slip && <p className="t-micro fms-figcheck-line fms-figcheck-line--off">{checked.slip}</p>}
+      {slips.length > 0 && (
+        <ul className="t-micro fms-figcheck-slips">
+          {slips.map((s) => (
+            <li key={s}>
+              <RefText text={s} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {!working && from && <p className="t-micro fms-figcheck-line">{from}</p>}
       {working && (
         <details className="fms-figcheck-more">
           <summary className="t-micro">
-            <span className="fms-figcheck-mark" aria-hidden />
-            See the figures behind this answer
+            <span className="fms-figcheck-open">
+              <span className="fms-figcheck-mark" aria-hidden />
+              See the figures
+            </span>
+            {from && <span className="fms-figcheck-by">{from}</span>}
           </summary>
           <div className="fms-figcheck-body">
             <p className="t-micro fms-figcheck-lead">Worked out on this device from your ledger, not by the AI. The answer above was written from these, and each of its peso figures was checked against them.</p>
@@ -17403,8 +17768,11 @@ function ProposalCard({
         second purchase, and only the owner knows which.
       */}
       {!settled && repeatOfCard !== undefined && (
-        <div className="fms-dupe">
-          <p className="t-micro fms-dupehead">A card above already says this.</p>
+        <div className="fms-notebox">
+          <p className="t-body-strong fms-notebox-title fms-dupehead">
+            <Icon name="statusWarn" size={18} />
+            A card above already says this
+          </p>
           <p className="t-micro fms-dupeline">
             {repeatOfCard.date} {repeatOfCard.item || repeatOfCard.flow || "entry"},{" "}
             {formatMoney(repeatOfCard.amount ?? 0)}
@@ -17418,7 +17786,7 @@ function ProposalCard({
       )}
 
       {!settled && repeatOfCard === undefined && alreadyInLedger.length > 0 && (
-        <div className="fms-dupe">
+        <div className="fms-notebox">
           {/*
             Three identical rows are one warning, not three.
 
@@ -17429,7 +17797,10 @@ function ProposalCard({
           */}
           {groupDuplicates(alreadyInLedger).map((group) => (
             <div key={group.rows.map((d) => d.row.id).join()}>
-              <p className="t-micro fms-dupehead">{group.headline}</p>
+              <p className="t-body-strong fms-notebox-title fms-dupehead">
+                <Icon name="statusWarn" size={18} />
+                <span>{group.headline}</span>
+              </p>
               <p className="t-micro fms-dupeline">
                 {group.rows[0]!.row.date} {group.rows[0]!.row.item || group.rows[0]!.row.type}
                 {group.rows[0]!.row.description ? `, ${group.rows[0]!.row.description}` : ""}
@@ -17774,10 +18145,26 @@ function SettleCard({
   );
 }
 
-function ExportCard({ turn, onSave, onDiscard }: { turn: Exporting; onSave: () => void; onDiscard: () => void }) {
+function ExportCard({
+  turn,
+  onSave,
+  onFilters,
+  onDiscard,
+}: {
+  turn: Exporting;
+  /** The format pressed, for a file that comes in two. */
+  onSave: (format?: "pdf" | "csv") => void;
+  /** The activity trail's: the export sheet, starting from this card. */
+  onFilters?: (() => void) | undefined;
+  onDiscard: () => void;
+}) {
   const { ask, state } = turn;
   const what =
-    ask.kind === "backup" ? "Backup file" : ask.kind === "csv" ? "Spreadsheet of everything" : ask.kind === "activity" ? "Activity, as a PDF" : "Statement";
+    ask.kind === "backup" ? "Backup file" : ask.kind === "csv" ? "Spreadsheet of everything" : ask.kind === "activity" ? "Activity trail" : "Statement";
+  // A statement and the trail come as a PDF or a spreadsheet; the one asked for is the main button.
+  const both = ask.kind === "statement" || ask.kind === "activity";
+  const first = ask.format === "csv" ? "csv" : "pdf";
+  const FORMAT_WORDS = { pdf: "Save as PDF", csv: "Spreadsheet" } as const;
 
   return (
     <div className="fms-proposal">
@@ -17786,7 +18173,7 @@ function ExportCard({ turn, onSave, onDiscard }: { turn: Exporting; onSave: () =
           {what}
         </span>
         <span className="t-micro" style={{ color: "var(--ink-3)" }}>
-          {state === "applied" ? "saved to this device" : state === "discarded" ? "not saved" : "nothing is saved yet"}
+          {state === "applied" ? `saved to this device${both ? ` as ${first === "csv" ? "a spreadsheet" : "a PDF"}` : ""}` : state === "discarded" ? "not saved" : "nothing is saved yet"}
         </span>
       </div>
       {ask.summary && (
@@ -17794,14 +18181,31 @@ function ExportCard({ turn, onSave, onDiscard }: { turn: Exporting; onSave: () =
           {ask.summary}
         </p>
       )}
-      <p className="t-caption" style={{ margin: 0, color: "var(--ink-2)" }}>
-        It goes to this device's downloads and nowhere else.
-      </p>
+      {ask.kind === "activity" && (
+        <p className="t-caption" style={{ margin: 0, color: "var(--ink-2)" }}>
+          {trailWords(trailOf(ask), new Date())}
+        </p>
+      )}
       {state === "open" && (
-        <div className="fms-proposalactions">
-          <Button size="sm" variant="primary" onClick={onSave}>
-            Save the file
+        <p className="t-caption" style={{ margin: 0, color: "var(--ink-3)" }}>
+          It goes to this device's downloads and nowhere else.
+        </p>
+      )}
+      {state === "open" && (
+        <div className={onFilters ? "fms-proposalactions fms-proposalactions--four" : "fms-proposalactions"}>
+          <Button size="sm" variant="primary" onClick={() => onSave(both ? first : undefined)}>
+            {both ? FORMAT_WORDS[first] : "Save the file"}
           </Button>
+          {both && (
+            <Button size="sm" onClick={() => onSave(first === "pdf" ? "csv" : "pdf")}>
+              {FORMAT_WORDS[first === "pdf" ? "csv" : "pdf"]}
+            </Button>
+          )}
+          {onFilters && (
+            <Button size="sm" onClick={onFilters}>
+              Filters
+            </Button>
+          )}
           <Button size="sm" onClick={onDiscard}>
             Not now
           </Button>
@@ -18415,7 +18819,7 @@ function ChartRead({ chart, at }: { chart: Chart; at: number | null }) {
   );
 }
 
-function ChartView({ chart }: { chart: Chart }) {
+function ChartView({ chart, within = false }: { chart: Chart; /** Part of an answer: no card of its own, and nothing the words already say. */ within?: boolean }) {
   /**
    * Which part is being read, shared by every shape.
    *
@@ -18457,18 +18861,23 @@ function ChartView({ chart }: { chart: Chart }) {
   };
 
   return (
-    <div className="fms-proposal">
+    <div className={within ? "fms-answerchart" : "fms-proposal"}>
       <div className="fms-proposalhead">
         <span className="t-label" style={{ color: "var(--ink-2)" }}>
           {chart.title}
         </span>
         <span className="t-micro fms-proposalmoney" style={{ color: "var(--ink-3)" }}>
-          {(chart.measure === "balance" || chart.measure === "owed") && chart.by !== "wallet" ? `Now ${chartMoney(chart.total)}` : chartMoney(chart.total)}
+          {(chart.measure === "balance" || chart.measure === "owed") && chart.by !== "wallet"
+            ? `Now ${chartMoney(chart.total)}`
+            : chart.measure === "flow" && chart.against
+              ? // One of the two totals alone said nothing of the other: what was kept is the chart's one figure.
+                `${chart.total >= chart.against.total ? "Kept" : "Short"} ${chartMoney(Math.abs(chart.total - chart.against.total))}`
+              : chartMoney(chart.total)}
         </span>
       </div>
 
       {/* What the chart says, in a sentence worked out from its own rows (`chartAsk.ts`). */}
-      {chartReading(chart) && <p className="t-caption fms-chartsays">{withPeso(chartReading(chart))}</p>}
+      {!within && chartReading(chart) && <p className="t-caption fms-chartsays">{withPeso(chartReading(chart))}</p>}
 
       {chart.against && (
         <p className="t-micro fms-chartkey">
@@ -18518,7 +18927,7 @@ function ChartView({ chart }: { chart: Chart }) {
             <button
               key={r.label}
               type="button"
-              className={chart.against ? "fms-chartrow fms-chartrow--compare" : "fms-chartrow"}
+              className={chart.measure === "flow" ? "fms-chartrow fms-chartrow--compare fms-chartrow--flow" : chart.against ? "fms-chartrow fms-chartrow--compare" : "fms-chartrow"}
               aria-pressed={pinned && at === i}
               onMouseEnter={() => point(i)}
               onFocus={() => point(i)}
@@ -18548,7 +18957,7 @@ function ChartView({ chart }: { chart: Chart }) {
                 {chart.against && (
                   <span className="fms-chartbefore">
                     {chart.measure === "flow"
-                      ? ` in, ${chartMoney(r.previous ?? 0)} out`
+                      ? chartMoney(r.previous ?? 0)
                       : chart.measure === "budget"
                       ? r.previous
                         ? ` of ${chartMoney(r.previous)}`
@@ -18569,10 +18978,10 @@ function ChartView({ chart }: { chart: Chart }) {
         </div>
       )}
 
-      <ChartRead chart={chart} at={at} />
+      {(!within || at !== null) && <ChartRead chart={chart} at={at} />}
 
       {chart.scope ? <p className="t-micro fms-proposalfrom">{withPeso(chart.scope)}</p> : null}
-      <p className="t-micro fms-proposalfrom">
+      {!within && <p className="t-micro fms-proposalfrom">
         {chart.measure === "flow"
           ? "Money in is income, as Insights counts it: not transfers between your accounts, not borrowing. Money out is spending, bills, subscriptions and fees. Worked out on this device."
           : chart.measure === "budget"
@@ -18601,7 +19010,7 @@ function ChartView({ chart }: { chart: Chart }) {
           : chart.kind === "bars" && overTime(chart.by) && chart.measure !== "flow"
           ? ` Full colour marks the ${chart.by === "day" ? "days" : chart.by === "week" ? "weeks" : chart.by === "year" ? "years" : "months"} above the average of ${chartMoney(Math.round(chart.total / Math.max(chart.rows.length, 1)))}.`
           : ""}
-      </p>
+      </p>}
     </div>
   );
 }

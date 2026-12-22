@@ -1,8 +1,9 @@
 /**
  * The activity trail: what happened, when, and who did it.
  *
- * Newest first and grouped by day, filterable by who did it and what kind of
- * change it was, with an edit shown field by field. Nothing on this screen
+ * Newest first and grouped by day, filterable by the days, who did it, what
+ * kind of change it was and what it mentions, with an edit shown field by
+ * field. Nothing on this screen
  * writes: the collection is append only at the database, so there is no
  * button here that could change the record even if one were wanted.
  */
@@ -15,16 +16,14 @@ import { Alert, Button, Card, EmptyState } from "../components/primitives";
 import { FilterChip } from "../components/FilterChip";
 import { LoadingRows } from "../components/LoadingScreen";
 import { ACTIVITY_PAGE, activityStore } from "../data/activityStore";
-import { saveFile } from "../data/download";
-import { trailSavedNote } from "../domain/savedNote";
-import type { ActivityEvent, Actor } from "../domain/activity";
+import type { ActivityEvent } from "../domain/activity";
 import { factChanges, readRow } from "../domain/activityRead";
-import { eventDetails, trailFilename, trailSummary } from "../domain/activityExport";
-import { inPeriod, matchesSearch, monthPeriods, PERIODS, periodWords, type Period } from "../domain/activityFilter";
+import { eventDetails, withPesos } from "../domain/activityExport";
+import { dayOptions, periodPicked, periodWords } from "../domain/activityFilter";
+import { kindIdOf, narrowsTrail, pickTrail, doerOf, TRAIL_KINDS, TRAIL_WHO, trailCounts, whoCounts, whoWords, WHOLE_TRAIL, type TrailFilter, type TrailKind, type TrailWho } from "../domain/trailFilter";
 import { SearchInput } from "../components/forms";
-
-type Who = Actor | "all";
-type Kind = "all" | "added" | "changed" | "binned" | "budget" | "planner" | "settings" | "data";
+import { TrailDays, TrailExport } from "./TrailExport";
+import { wholeTrail } from "./trailFile";
 
 /** Enough to scan in one go. Three hundred rows at once was a wall. */
 const PAGE = 50;
@@ -37,35 +36,18 @@ function mergeTrail(live: readonly ActivityEvent[] | null, older: readonly Activ
   return [...live, ...older.filter((e) => !seen.has(e.id))].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
 }
 
-const WHO: readonly { id: Who; label: string; phrase: string }[] = [
-  { id: "all", label: "Everyone", phrase: "" },
-  { id: "owner", label: "You", phrase: " by you" },
-  { id: "ai", label: "Assistant", phrase: " by the assistant" },
-];
-
-const KIND: readonly {
-  id: Kind;
-  label: string;
-  phrase: string;
-  match: (action: string) => boolean;
-}[] = [
-  { id: "all", label: "All", phrase: "Nothing done", match: () => true },
-  { id: "added", label: "Added", phrase: "Nothing added", match: (a) => a === "transaction.create" },
-  { id: "changed", label: "Changed", phrase: "Nothing changed", match: (a) => a === "transaction.update" },
-  {
-    id: "binned",
-    label: "Bin",
-    phrase: "Nothing binned or restored",
-    match: (a) => a === "transaction.bin" || a === "transaction.restore",
-  },
-  // Budgets and limits: set, changed, corrected once closed, or undone.
-  { id: "budget", label: "Budget", phrase: "No budget or allocation changed", match: (a) => a === "budget.update" || a.startsWith("allocation.") },
-  // The Planner: plans added, moved, paid, skipped or removed (docs/16-PLANNER.md).
-  { id: "planner", label: "Planner", phrase: "Nothing planned or changed in the Planner", match: (a) => a.startsWith("plan.") },
-  { id: "settings", label: "Settings", phrase: "No settings changed", match: (a) => a.startsWith("settings.") },
-  // Copies taken or sent, restores, and rows deleted for good (3 November 2026).
-  { id: "data", label: "Data", phrase: "No backup, export, upload or restore", match: (a) => a.startsWith("data.") || a === "backup.restore" || a === "transaction.purge" },
-];
+/** A shape for each kind in the glance: the same ones the rows carry. */
+const KIND_ICON: Readonly<Record<TrailKind, IconName>> = {
+  added: "add",
+  changed: "edit",
+  binned: "bin",
+  restored: "ledger",
+  budget: "budget",
+  planner: "planner",
+  settings: "settings",
+  data: "statements",
+  cards: "ai",
+};
 
 /** The calendar day an event happened on, on this device, as YYYY-MM-DD. */
 function dayOf(at: string | Date): string {
@@ -147,6 +129,7 @@ export function Activity({
   reloadKey,
   onAdd,
   ownerName = "",
+  onSaid,
 }: {
   uid: string | null;
   reloadKey: number;
@@ -154,18 +137,23 @@ export function Activity({
   onAdd?: (() => void) | undefined;
   /** Who the PDF is issued to. */
   ownerName?: string;
+  /** One line about what was just done, shown the way the app shows every other. */
+  onSaid?: ((words: string) => void) | undefined;
 }) {
   const [events, setEvents] = useState<ActivityEvent[] | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
-  const [who, setWho] = useState<Who>("all");
-  const [kind, setKind] = useState<Kind>("all");
-  // When and what words: the list and its PDF follow both (owner, 27 October 2026: "the pdf in activity add filter").
-  const [period, setPeriod] = useState<Period>("all");
-  const [query, setQuery] = useState("");
+  /*
+   * Which days, who, what kind and what words: one filter, the same the
+   * export sheet and the chat hold (`trailFilter.ts`). The list and any file
+   * made from here follow it (owner, 27 October 2026: "the pdf in activity
+   * add filter").
+   */
+  const [filter, setFilter] = useState<TrailFilter>(WHOLE_TRAIL);
+  const set = (part: Partial<TrailFilter>): void => setFilter((f) => ({ ...f, ...part }));
   const [limit, setLimit] = useState(PAGE);
   const [attempt, setAttempt] = useState(0);
-  const [making, setMaking] = useState(false);
-  const [pdfFailed, setPdfFailed] = useState("");
+  const [exporting, setExporting] = useState(false);
+  const [olderFailed, setOlderFailed] = useState("");
   /*
    * The whole trail, read once when asked for. The screen is handed the
    * newest 300, and "Any time", "This year" and the PDF quietly stopped there
@@ -213,54 +201,33 @@ export function Activity({
   }, [uid, reloadKey, attempt]);
 
   // A new filter starts from the top of its own list.
-  useEffect(() => setLimit(PAGE), [who, kind, period, query]);
+  useEffect(() => setLimit(PAGE), [filter]);
 
   const trail = useMemo(() => mergeTrail(events, older), [events, older]);
   const total = trail?.length ?? 0;
   // A full first page and nothing older read yet: there may be more than is shown.
   const mayHaveMore = older === null && (events?.length ?? 0) >= ACTIVITY_PAGE;
 
-  const loadOlder = async (): Promise<ActivityEvent[] | null> => {
+  const loadOlder = async (): Promise<void> => {
     setLoadingOlder(true);
+    setOlderFailed("");
     try {
-      const all = await activityStore(uid).everything();
-      setOlder(all);
-      return mergeTrail(events, all);
+      setOlder([...(await wholeTrail(uid, events ?? []))]);
     } catch (e) {
-      setPdfFailed(`The older changes could not be read (${(e as Error).message || "no reason given"}). Check the connection and try again.`);
-      return null;
+      setOlderFailed(`The older changes could not be read (${(e as Error).message || "no reason given"}). Check the connection and try again.`);
     } finally {
       setLoadingOlder(false);
     }
   };
 
-  const pick = (list: readonly ActivityEvent[]): ActivityEvent[] => {
-    const now = new Date();
-    const test = KIND.find((k) => k.id === kind)?.match ?? (() => true);
-    return list.filter((e) => (who === "all" || e.actor === who) && inPeriod(e, period, now) && matchesSearch(e, query) && test(e.action));
-  };
-
-  const byWho = useMemo(() => {
-    const now = new Date();
-    return (trail ?? []).filter((e) => (who === "all" || e.actor === who) && inPeriod(e, period, now) && matchesSearch(e, query));
-  }, [trail, who, period, query]);
-
-  const periodOptions = useMemo(() => [...PERIODS, ...monthPeriods(trail ?? [])], [trail]);
-
-  /** How many of each kind, for whoever is picked: the filter says what it holds. */
-  const kindCounts = useMemo(
-    () =>
-      Object.fromEntries(KIND.map((k) => [k.id, byWho.filter((e) => k.match(e.action)).length])) as Record<
-        Kind,
-        number
-      >,
-    [byWho],
-  );
-
-  const shown = useMemo(() => {
-    const test = KIND.find((k) => k.id === kind)?.match ?? (() => true);
-    return byWho.filter((e) => test(e.action));
-  }, [byWho, kind]);
+  /** The moment "today" and "this week" are counted from, moved on when the list or the filter is. */
+  const now = useMemo(() => new Date(), [trail, filter]);
+  const shown = useMemo(() => pickTrail(trail ?? [], filter, now), [trail, filter, now]);
+  /** How many of each kind, for whatever else is picked: the filter says what it holds. */
+  const counts = useMemo(() => trailCounts(trail ?? [], filter, now), [trail, filter, now]);
+  const byWho = useMemo(() => whoCounts(trail ?? [], filter, now), [trail, filter, now]);
+  const ofAnyKind = useMemo(() => pickTrail(trail ?? [], { ...filter, kinds: [] }, now).length, [trail, filter, now]);
+  const kind: TrailKind | "all" = filter.kinds[0] ?? "all";
 
   const visible = shown.slice(0, limit);
 
@@ -281,58 +248,25 @@ export function Activity({
   /** The whole trail at a glance, whatever the filters are showing. */
   const summary = useMemo(() => {
     const list = trail ?? [];
-    const count = (test: (e: ActivityEvent) => boolean): number => list.filter(test).length;
+    const kinds = new Map<TrailKind, number>();
+    for (const e of list) {
+      const id = kindIdOf(e.action);
+      if (id) kinds.set(id, (kinds.get(id) ?? 0) + 1);
+    }
     return {
-      added: count((e) => e.action === "transaction.create"),
-      changed: count((e) => e.action === "transaction.update"),
-      binned: count((e) => e.action === "transaction.bin"),
-      restored: count((e) => e.action === "transaction.restore"),
-      settings: count((e) => e.action.startsWith("settings.")),
-      budget: count((e) => e.action === "budget.update" || e.action.startsWith("allocation.")),
-      planner: count((e) => e.action.startsWith("plan.")),
-      data: count((e) => e.action.startsWith("data.") || e.action === "backup.restore" || e.action === "transaction.purge"),
-      assistant: count((e) => e.actor === "ai"),
+      kinds,
+      assistant: list.filter((e) => e.actor === "ai").length,
       days: new Set(list.map((e) => dayOf(e.at))).size,
       since: list[list.length - 1]?.at,
     };
   }, [trail]);
 
-  const filtered = who !== "all" || kind !== "all" || period !== "all" || query.trim() !== "";
+  const filtered = narrowsTrail(filter);
+  const listedKinds = TRAIL_KINDS.filter((k) => k.id !== "cards" || (summary.kinds.get("cards") ?? 0) > 0);
 
-  /*
-   * What is shown, every one of it and not only the page on screen, as a PDF
-   * (26 October 2026: "i can export it as pdf with all details").
-   */
-  const savePdf = async (): Promise<void> => {
-    setMaking(true);
-    setPdfFailed("");
-    try {
-      // Older changes first, so the PDF holds every one the filters match, not only the newest page.
-      const full = mayHaveMore ? await loadOlder() : trail;
-      if (!full) return;
-      const chosen = pick(full);
-      const { activityPdf } = await import("../pdf/activityPdf");
-      const showing = [
-        WHO.find((w) => w.id === who)?.label ?? "Everyone",
-        kind === "all" ? "all changes" : (KIND.find((k) => k.id === kind)?.label ?? "").toLowerCase(),
-        period === "all" ? "" : periodWords(period, full).label.toLowerCase(),
-        query.trim() ? `matching "${query.trim()}"` : "",
-      ]
-        .filter(Boolean)
-        .join(", ");
-      const bytes = await activityPdf({ events: chosen, showing, issuedTo: ownerName, issuedAt: new Date() });
-      saveFile(trailFilename(trailSummary(chosen)), bytes as BlobPart, "application/pdf", trailSavedNote(chosen.length, showing));
-    } catch (e) {
-      setPdfFailed(`The PDF could not be made (${(e as Error).message || "no reason given"}). Reload the page and try again; nothing in the trail is affected.`);
-    } finally {
-      setMaking(false);
-    }
-  };
-  const now = new Date();
-
-  const nothingMatches = `${KIND.find((k) => k.id === kind)?.phrase ?? "Nothing done"}${WHO.find((w) => w.id === who)?.phrase ?? ""}${
-    period === "all" ? "" : ` ${periodWords(period, trail ?? []).phrase}`
-  }${query.trim() ? ` matching "${query.trim()}"` : ""} in this trail.`;
+  const nothingMatches = `${kind === "all" ? "Nothing was changed" : (TRAIL_KINDS.find((k) => k.id === kind)?.none ?? "Nothing was changed")}${filter.who === "all" ? "" : ` ${whoWords(filter.who)}`}${
+    filter.period === "all" ? "" : ` ${periodWords(filter.period, trail ?? []).phrase}`
+  }${filter.words.trim() ? `, mentioning "${filter.words.trim()}"` : ""}.`;
 
   return (
     <div className={uid ? "fms-activity" : "fms-activity fms-activity--note"}>
@@ -350,11 +284,11 @@ export function Activity({
           total > 0 ? (
             <span className="fms-actactions">
               <span className="t-micro fms-badge fms-badge--count">
-                {filtered ? `${shown.length} of ${total}${mayHaveMore ? "+" : ""}` : `${total}${mayHaveMore ? "+" : ""} ${total === 1 ? "event" : "events"}`}
+                {filtered ? `${shown.length.toLocaleString("en-US")} of ${total.toLocaleString("en-US")}${mayHaveMore ? "+" : ""}` : `${total.toLocaleString("en-US")}${mayHaveMore ? "+" : ""} ${total === 1 ? "change" : "changes"}`}
               </span>
-              {!failed && shown.length > 0 && (
-                <Button size="sm" onClick={() => void savePdf()} loading={making} title="Every change shown, with all its details, as a PDF">
-                  Save as PDF
+              {!failed && (
+                <Button size="sm" onClick={() => setExporting(true)} title="A PDF or a spreadsheet of the trail, with filters of its own">
+                  Export
                 </Button>
               )}
             </span>
@@ -371,40 +305,39 @@ export function Activity({
               September 2026: "fix the ui it broke like this").
             */}
             <div className="fms-actsearch">
-              <SearchInput value={query} onChange={setQuery} placeholder="Search words, #0442 or an amount" />
+              <SearchInput value={filter.words} onChange={(words) => set({ words })} placeholder="Words, #0442, amount" />
             </div>
             <div className="fms-dbfilterrow" role="group" aria-label="Filters">
-              <FilterChip label="When" value={period} on={period !== "all"} options={periodOptions} onChange={(id) => setPeriod(id as Period)} />
+              <FilterChip label="When" value={filter.period} on={filter.period !== "all"} options={dayOptions(filter.period, trail ?? [])} onChange={(id) => set({ period: periodPicked(id, filter.period, now) })} />
               <FilterChip
                 label="Who did it"
-                value={who}
-                on={who !== "all"}
-                options={WHO}
-                onChange={(id) => setWho(id as Who)}
+                value={filter.who}
+                on={filter.who !== "all"}
+                options={TRAIL_WHO.map((w) => ({ id: w.id, label: `${w.label} (${byWho[w.id].toLocaleString("en-US")})` }))}
+                onChange={(id) => set({ who: id as TrailWho })}
               />
               <FilterChip
                 label="What kind of change"
                 value={kind}
                 on={kind !== "all"}
-                options={KIND.map((k) => ({ id: k.id, label: `${k.id === "all" ? "All changes" : k.label} (${kindCounts[k.id]})` }))}
-                onChange={(id) => setKind(id as Kind)}
+                options={[{ id: "all", label: `All changes (${ofAnyKind.toLocaleString("en-US")})` }, ...listedKinds.map((k) => ({ id: k.id, label: `${k.label} (${counts[k.id].toLocaleString("en-US")})` }))]}
+                onChange={(id) => set({ kinds: id === "all" ? [] : [id as TrailKind] })}
               />
-            </div>
-            {/* A phone has no card heading to hold it, so it sits under the filters there. */}
-            {shown.length > 0 && (
-              <div className="fms-actpdf-phone">
-                <Button size="sm" fullWidth onClick={() => void savePdf()} loading={making}>
-                  Save {shown.length === total ? "all" : `these ${shown.length}`} as PDF
+              {/* A phone has no card heading to hold it, so it is the fourth of the filters' two by two there. */}
+              <span className="fms-actpdf-phone">
+                <Button size="sm" fullWidth onClick={() => setExporting(true)}>
+                  Export
                 </Button>
-              </div>
-            )}
+              </span>
+            </div>
+            <TrailDays period={filter.period} now={now} onChange={(period) => set({ period })} />
           </div>
         )}
 
-        {pdfFailed && (
+        {olderFailed && (
           <div className="fms-actlist">
-            <Alert status="over" title="The PDF was not made">
-              {pdfFailed}
+            <Alert status="over" title="The older changes were not read">
+              {olderFailed}
             </Alert>
           </div>
         )}
@@ -447,16 +380,7 @@ export function Activity({
                 </Button>
               ) : (
                 // Every filter, the words and the time too: clearing two of four still showed nothing.
-                <Button
-                  onClick={() => {
-                    setWho("all");
-                    setKind("all");
-                    setPeriod("all");
-                    setQuery("");
-                  }}
-                >
-                  Show everything
-                </Button>
+                <Button onClick={() => setFilter(WHOLE_TRAIL)}>Show everything</Button>
               )
             }
           />
@@ -516,46 +440,47 @@ export function Activity({
             }`}
           >
             <ul className="fms-actsum">
-              {(
-                [
-                  ["added", "Added", summary.added, "add"],
-                  ["changed", "Changed", summary.changed, "edit"],
-                  // One row, because it is one filter: two rows lit up together.
-                  ["binned", "Binned or restored", summary.binned + summary.restored, "bin"],
-                  ["budget", "Budget changed", summary.budget, "budget"],
-                  ["planner", "Planner", summary.planner, "planner"],
-                  ["settings", "Settings changed", summary.settings, "settings"],
-                  ["data", "Saved, backed up or restored", summary.data, "statements"],
-                ] as const
-              ).map(([id, label, n, icon]) => (
-                <li key={label}>
-                  <button
-                    type="button"
-                    className="fms-actsum-row"
-                    aria-pressed={kind === id}
-                    onClick={() => setKind(kind === id ? "all" : id)}
-                  >
+              {listedKinds.map((k) => (
+                <li key={k.id}>
+                  <button type="button" className="fms-actsum-row" aria-pressed={kind === k.id} onClick={() => set({ kinds: kind === k.id ? [] : [k.id] })}>
                     <span aria-hidden className="fms-acticon">
-                      <Icon name={icon} size={16} />
+                      <Icon name={KIND_ICON[k.id]} size={16} />
                     </span>
-                    <span className="t-body fms-actsum-label">{label}</span>
-                    <span className="t-num-s">{n}</span>
+                    <span className="t-body fms-actsum-label">{k.label}</span>
+                    <span className="t-num-s">{(summary.kinds.get(k.id) ?? 0).toLocaleString("en-US")}</span>
                   </button>
                 </li>
               ))}
             </ul>
 
-            <div className="fms-actwho">
+            <div className="fms-actwho" role="group" aria-label="Who did it">
               <div className="fms-actwho-bar" aria-hidden>
                 <span style={{ width: `${(summary.assistant / total) * 100}%` }} />
               </div>
-              <div className="t-caption fms-actwho-legend">
-                <span>Typed by you {total - summary.assistant}</span>
-                <span>Read by the assistant {summary.assistant}</span>
-              </div>
+              {(["owner", "ai"] as const).map((id) => (
+                <button key={id} type="button" className="fms-actsum-row" aria-pressed={filter.who === id} onClick={() => set({ who: filter.who === id ? "all" : id })}>
+                  <span aria-hidden className={id === "ai" ? "fms-actwho-dot is-ai" : "fms-actwho-dot"} />
+                  <span className="t-body fms-actsum-label">{id === "ai" ? "Read by the assistant" : "Typed by you"}</span>
+                  <span className="t-num-s">{(id === "ai" ? summary.assistant : total - summary.assistant).toLocaleString("en-US")}</span>
+                </button>
+              ))}
             </div>
           </Card>
         </aside>
+      )}
+
+      {exporting && (
+        <TrailExport
+          uid={uid}
+          events={trail}
+          start={filter}
+          ownerName={ownerName}
+          from="screen"
+          onClose={() => setExporting(false)}
+          onSaved={(made) => {
+            if (!made.waiting) onSaid?.(`Saved the activity trail as ${made.format === "csv" ? "a spreadsheet" : "a PDF"}: ${made.count.toLocaleString("en-US")} ${made.count === 1 ? "change" : "changes"}.`);
+          }}
+        />
       )}
     </div>
   );
@@ -579,15 +504,13 @@ function EventRow({ event: e }: { event: ActivityEvent }) {
       <div className="fms-actmain">
         <button type="button" className="fms-actrow" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
           <span className="fms-acthead">
-            <span className="t-body fms-actsummary">{e.summary}</span>
+            <span className="t-body fms-actsummary">{withPesos(e.summary)}</span>
             <time className="t-caption fms-actwhen" dateTime={e.at}>
               {timeOf(e.at)}
             </time>
           </span>
           <span className="t-caption fms-actmeta">
-            <span className={e.actor === "ai" ? "t-micro fms-actor fms-actor--ai" : "t-micro fms-actor"}>
-              {e.actor === "ai" ? "Assistant" : "You"}
-            </span>
+            <span className={e.actor === "ai" ? "t-micro fms-actor fms-actor--ai" : "t-micro fms-actor"}>{doerOf(e)}</span>
             {facts && <span>{facts}</span>}
             {e.model && <span>{e.model}</span>}
             <span aria-hidden className="fms-actchevron">

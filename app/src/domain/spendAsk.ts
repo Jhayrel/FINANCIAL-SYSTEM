@@ -359,6 +359,19 @@ export function periodOnly(said: string): string | null {
   return m?.[1] ? (/^20\d{2}$/.test(m[1]) ? `in ${m[1]}` : m[1].toLowerCase()) : null;
 }
 
+/**
+ * The question before, over the period just said: "income vs spending this
+ * year", then "last month", is last month's, not "this year last month"
+ * (22 December 2026). A question that names two periods to compare keeps
+ * them, and the new one is added after.
+ */
+export function overPeriod(question: string, period: string): string {
+  const asked = question.trim().replace(/[\s?.!]+$/, "");
+  const PERIODS = /\s*\b(?:(?:in|for|over|during|from|of)\s+)?(?:(?:the\s+)?(?:this|last|past|previous|current)\s+(?:year|month|week|quarter)|all\s+(?:years?|time)|(?:in\s+|since\s+)?20\d{2}|the\s+whole\s+(?:year|ledger))\b/gi;
+  const named = asked.match(PERIODS) ?? [];
+  return `${named.length === 1 ? asked.replace(PERIODS, "").replace(/\s{2,}/g, " ").trim() : asked} ${period}`;
+}
+
 /** "shoes" says shoe and shoes, "glasses" says glass; "grab" says Grab. */
 const saysWord = (word: string): RegExp => {
   const w = word.toLowerCase().trim();

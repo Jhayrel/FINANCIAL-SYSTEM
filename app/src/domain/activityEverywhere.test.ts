@@ -79,10 +79,10 @@ describe("what changed, asked in the chat", () => {
       dataTaken("data.backup", "Backed up."),
       settingsChanged("Changed in Settings, Display: Theme system to dark"),
     ];
-    const words = activityAnswer({ from: today, to: today, span: "today", by: null, action: null }, events, true);
+    const words = activityAnswer({ from: today, to: today, span: "today", by: null, kinds: [], words: "", file: null, made: false }, events, true);
     expect(words).toMatch(/1 plan added/);
     expect(words).toMatch(/1 plan payment\b/);
     expect(words).toMatch(/1 backup taken/);
-    expect(words).toMatch(/1 settings changes/);
+    expect(words).toMatch(/1 Settings change\b/);
   });
 });

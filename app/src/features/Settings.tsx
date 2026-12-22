@@ -8,7 +8,8 @@
  * field for an API key: see the AI section, and rule AI4.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import type { SettingsEdit } from "../domain/goAsk";
 
 import {
   Alert,
@@ -159,7 +160,7 @@ export function Settings({
   onSignOut,
 }: {
   /** A tab to open on, from a link elsewhere: the database-use notice opens Data. */
-  openTab?: { readonly tab: string; readonly at: number } | undefined;
+  openTab?: { readonly tab: string; readonly at: number; readonly edit?: SettingsEdit | undefined } | undefined;
   settings: AppSettings;
   transactions: readonly Transaction[];
   /** Derived from settings in App, passed in so it is derived exactly once. */
@@ -242,6 +243,7 @@ export function Settings({
   };
 
   return (
+    <SettingsFocus.Provider value={openTab?.edit}>
     <div className="fms-settings">
       <div ref={tabStrip} className="fms-tabs" role="tablist" aria-label="Settings sections">
         {TABS.map((t) => (
@@ -382,6 +384,7 @@ export function Settings({
         asOf={asOf}
       />
     </div>
+    </SettingsFocus.Provider>
   );
 }
 
@@ -1118,6 +1121,18 @@ function AccountRow({
   const [blocked, setBlocked] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);
   const [startAmount, setStartAmount] = useState<Centavos | null>(null);
+  // Opened from the chat on this account (`SettingsFocus`): the first row of the name.
+  const focus = useContext(SettingsFocus);
+  useEffect(() => {
+    if (!focus || focus.what !== "account" || focus.name !== account.name || accounts.find((a) => a.name === account.name) !== account) return;
+    if (focus.act === "rename") {
+      setName(focus.to || account.name);
+      setBlocked(null);
+      setEditing(true);
+    }
+    showRow(account.name);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus]);
 
   /**
    * Dated before everything else, so it is the position you started from.
@@ -1260,7 +1275,7 @@ function AccountRow({
 
   if (editing) {
     return (
-      <tr>
+      <tr data-name={account.name}>
         <td className="fms-cell-flex">
           <TextInput
             value={name}
@@ -1296,7 +1311,7 @@ function AccountRow({
 
   return (
     <>
-      <tr>
+      <tr data-name={account.name}>
         <td className="fms-cell-flex">
           <span className="t-body fms-truncate" title={account.name}>{account.name}</span>
           {twin && (
@@ -2504,6 +2519,40 @@ function useRename(tools: RenameTools, confirm: ReturnType<typeof useConfirm>["c
   return { editing, draft, error, begin, cancel, type, preview, save, keys };
 }
 
+/**
+ * The row the chat opened Settings on ("rename Food to Meals"), once: its
+ * Rename box open with the new name in it, or its Remove dialog up. Saving
+ * and confirming are the owner's, exactly as if they had pressed Rename.
+ */
+const SettingsFocus = createContext<SettingsEdit | undefined>(undefined);
+
+/** Brings a row into view and marks it, so the eye lands on it. */
+function showRow(name: string): void {
+  requestAnimationFrame(() => {
+    const row = [...document.querySelectorAll<HTMLElement>("tr[data-name]")].find((el) => el.dataset.name === name);
+    if (!row) return;
+    row.scrollIntoView({ block: "center" });
+    row.classList.add("fms-row--found");
+    row.querySelector<HTMLInputElement>("input")?.focus({ preventScroll: true });
+  });
+}
+
+function useOpenedOn(names: readonly string[], renaming: ReturnType<typeof useRename>, actions: ReturnType<typeof useKindActions>): void {
+  const focus = useContext(SettingsFocus);
+  const done = useRef<SettingsEdit | null>(null);
+  useEffect(() => {
+    if (!focus || focus.what !== "kind" || done.current === focus || !names.includes(focus.name)) return;
+    done.current = focus;
+    if (focus.act === "rename") {
+      renaming.begin(focus.name);
+      if (focus.to) renaming.type(focus.to);
+    }
+    showRow(focus.name);
+    if (focus.act === "remove") void actions.remove(focus.name);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus]);
+}
+
 /** Said in every dialog that changes a kind, so the way back is known before pressing. */
 const UNDO_LINE = "Changed your mind after? Undo at the top of Categories puts it back.";
 
@@ -3051,6 +3100,7 @@ function StringList({
   const { confirm, dialog } = useConfirm();
   const renaming = useRename(kind.rename, confirm);
   const actions = useKindActions(kind, confirm);
+  useOpenedOn(values, renaming, actions);
   const adder = useAddKind(kind, (name) => onChange([...values, name]), actions.moveHere);
 
   /*
@@ -3143,7 +3193,7 @@ function StringList({
       <tbody>
         {list.map((v) =>
           renaming.editing === v ? (
-            <tr key={v}>
+            <tr key={v} data-name={v}>
               <td>
                 <span className="fms-recurring-name">
                   <TextInput
@@ -3167,7 +3217,7 @@ function StringList({
               </td>
             </tr>
           ) : (
-          <tr key={v}>
+          <tr key={v} data-name={v}>
             <td>
               <span className="fms-recurring-name">
                 <span className="t-body" style={halted ? { color: "var(--ink-2)" } : undefined}>
@@ -3298,6 +3348,7 @@ function SpendingTypes({
   const { confirm, dialog } = useConfirm();
   const renaming = useRename(kind.rename, confirm);
   const actions = useKindActions(kind, confirm);
+  useOpenedOn(types.map((t) => t.name), renaming, actions);
   // The derived two are refused by the check (`checkAdd`), with the reason said.
   const adder = useAddKind(kind, (name) => onChange([...types, { name, remark: "" }]), actions.moveHere);
 
@@ -3332,7 +3383,7 @@ function SpendingTypes({
 
             if (renaming.editing === t.name) {
               return (
-                <tr key={t.name}>
+                <tr key={t.name} data-name={t.name}>
                   <td>
                     <TextInput
                       value={renaming.draft}
@@ -3363,7 +3414,7 @@ function SpendingTypes({
             }
 
             return (
-              <tr key={t.name}>
+              <tr key={t.name} data-name={t.name}>
                 <td>
                   <span className="t-body">{t.name}</span>
                 </td>
@@ -4212,7 +4263,7 @@ function AiSection({
               anywhere. The ledger and every figure work exactly the same without it.
             </p>
 
-            <div className="fms-aioff-box">
+            <div className="fms-notebox fms-aioff-box">
               <div className="t-label" style={{ color: "var(--ink-2)" }}>
                 Turning it on adds
               </div>

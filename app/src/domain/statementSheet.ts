@@ -178,6 +178,10 @@ export function fitPeriod(
 
 type Mode = "held" | "income" | "cost" | "bills" | "transfers" | "owed";
 
+/** What a statement's figures are, for a screen that colours them by the direction of the money (rule D3). */
+export type SheetMode = Mode | "plans";
+export const sheetMode = (type: StatementType): SheetMode => (type === "plans" ? "plans" : MODE[type]);
+
 const MODE: Record<StatementType, Mode> = {
   account: "held",
   wallet: "held",

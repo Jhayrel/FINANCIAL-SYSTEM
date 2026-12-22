@@ -57,9 +57,15 @@ interface Figure {
 
 const MONTH_BEFORE = /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s*$/i;
 
+/** The word after a figure when it is a thing in the plural: "2 shirts", "30 snacks". */
+const PLURAL_AFTER = /^\s+(?!pesos?\b|php\b|centavos?\b)([a-z]{2,}s)\b/i;
+/** Ends in s and is one thing all the same: "80 gas", "15 bus", "50 class". */
+const NOT_PLURAL = /(?:ss|us)$|^(?:gas|tennis|always|towards)$/i;
+
 /** Money figures in digits, with where they sit. Dates, times, counts and units are not money. */
 function figures(text: string): Figure[] {
   const out: Figure[] = [];
+  const counts: { readonly figure: Figure; readonly n: number }[] = [];
   const pattern =
     /(?:₱\s*|php\s*|p(?=\d))?(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(?![\d/%]|:\d|\s*(?:st|nd|rd|th|am|pm|x|pcs|pc|pieces?|kg|kgs|g|ml|l|days?|months?|years?|yrs?|hrs?|hours?|mins?|minutes?|times|people|persons?)\b)/gi;
   for (const match of text.matchAll(pattern)) {
@@ -68,13 +74,40 @@ function figures(text: string): Figure[] {
     // Part of a word ("iphone15", "g2") or of a date ("9/29", "sept 29").
     if (/[a-z0-9/]$/i.test(before) && !/(?:₱|php|p)$/i.test(match[0].slice(0, 1))) continue;
     if (MONTH_BEFORE.test(before)) continue;
-    // A small whole number before a plural thing is how many, not how much: "2 shirts", "3 packs".
-    if (/^\d{1,2}$/.test(match[1] ?? "") && /^\s+(?!pesos?\b|php\b|centavos?\b)[a-z]{2,}s\b/i.test(text.slice(start + match[0].length))) continue;
     const value = parseAmount(match[1] ?? "");
     if (value === null || value <= 0) continue;
-    out.push({ value, start, end: start + match[0].length });
+    const figure = { value, start, end: start + match[0].length };
+    // A small whole number before a plural thing is how many, not how much: "2 shirts", "3 packs".
+    const thing = /^\d{1,2}$/.test(match[0].trim()) ? PLURAL_AFTER.exec(text.slice(figure.end))?.[1] : undefined;
+    if (thing && !NOT_PLURAL.test(thing)) counts.push({ figure, n: Number(match[1]) });
+    else out.push(figure);
   }
-  return out;
+  /*
+   * "50 snacks cash", "75 meds": an entry has a price, so with no other
+   * figure in the message it is what they cost. It read as no money at all,
+   * and so did "80 gas cash", because gas ends in s (22 December 2026
+   * sweep). "24 eggs 200 cash" is still twenty four eggs, and "3 packs"
+   * alone is still asked for its price.
+   */
+  if (out.length > 0) return out;
+  return counts.filter((c) => c.n >= 10).map((c) => c.figure);
+}
+
+/** "12 pcs", "2.5 kg", "16 gb": measured, never priced. A box or a cup said in the singular may be the thing itself ("40 cup noodles"). */
+const MEASURED =
+  /(?<![\d.,₱/])(?<!\bphp\s?)\b\d{1,4}(?:\.\d+)?\s*(?:pcs|pc|pieces|packs|packets|sachets|kilos?|kgs?|grams|g|ml|l|liters|litres|boxes|bottles|cans|trays|cups|sacks|rolls|pairs|sets|slices|sticks|orders|servings|gb|mb|tb|mbps|watts|inch(?:es)?|cm|mm|ft|feet|persons|people|pax)\b/gi;
+
+/**
+ * The message with how many taken out, so what is left is how much: "bought
+ * 24 eggs 200 cash" was read as ₱24.00 and "12 pcs eggs 130" as ₱12.00, the
+ * first figure in each (22 December 2026 sweep).
+ */
+export function withoutCounts(text: string): string {
+  const t = text.replace(MEASURED, " ");
+  const money = new Set(figures(t).map((f) => f.start));
+  return t.replace(/(?<![\w.,₱/])(?<!\bphp\s?)\d{1,2}(?=\s+([a-z]{2,}s)\b)/gi, (n: string, thing: string, at: number) =>
+    money.has(at) || NOT_PLURAL.test(thing) || /^(?:pesos?|php|centavos?)$/i.test(thing) ? n : " ",
+  );
 }
 
 /**

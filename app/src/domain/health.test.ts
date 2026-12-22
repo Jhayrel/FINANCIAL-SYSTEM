@@ -155,3 +155,21 @@ describe("when there is nothing to divide", () => {
     expect(healthWords(empty)[0]).toContain("no savings rate to give");
   });
 });
+
+describe("wallets that would last less than a month", () => {
+  const spentFast = (balance: number): string[] => {
+    // PHP 9,000 a month for three months: PHP 300 a day.
+    const spent = ["2026-06-15", "2026-07-15", "2026-08-15"].map((date) => row({ date, amount: 900_000 }));
+    const held = row({ date: "2026-06-01", type: "Revenue", category: "Revenue", item: "Salary", fromWallet: "", toWallet: "Maya", amount: 2_700_000 + balance });
+    const transactions = [held, ...spent];
+    return healthWords(moneyHealth({ transactions, accounts, debts: [], positions: [], necessity: {}, asOf: AS_OF }));
+  };
+  const line = (words: string[]): string => words.find((w) => /last|hold nothing/.test(w) && /wallets/.test(w)) ?? "";
+
+  it("says days, one day as one, and nothing as nothing", () => {
+    expect(line(spentFast(300_000))).toMatch(/would last about \d+ days\.$/);
+    expect(line(spentFast(30_000))).toMatch(/would last about \d+ days?\.$/);
+    expect(line(spentFast(0))).toBe("The wallets hold nothing to last on until money comes in.");
+    for (const balance of [0, 30_000, 300_000]) expect(line(spentFast(balance))).not.toMatch(/0\.0 months|\b0 days|\b1 days/);
+  });
+});

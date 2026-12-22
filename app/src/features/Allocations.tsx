@@ -10,11 +10,13 @@
 import { Fold } from "../components/Fold";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { AmountInput, Field, TextInput } from "../components/forms";
-import { Button, Card, EmptyState, Money, ProgressBar, SegmentedControl } from "../components/primitives";
+import { AmountInput, Field, showFirstProblem, TextInput } from "../components/forms";
+import { Alert, Button, Card, EmptyState, Money, ProgressBar, SegmentedControl } from "../components/primitives";
 import { Select } from "../components/Select";
 import { Sheet } from "../components/Sheet";
 import { useConfirm } from "../components/Confirm";
+import { allocationDraft } from "../domain/allocationDraft";
+import type { CategoryLine } from "../domain/budgetView";
 import { formatMedium } from "../domain/dates";
 import { formatMoney, type Centavos } from "../domain/money";
 import {
@@ -43,7 +45,7 @@ import {
   type MonthAllocations,
 } from "../domain/monthAllocation";
 import { WEEKDAY_NAMES } from "../domain/dates";
-import type { IsoDate, ReferenceLists } from "../domain/types";
+import type { IsoDate, ReferenceLists, Transaction } from "../domain/types";
 import { useMediaQuery } from "./useMediaQuery";
 
 /** "Gas", "Gas and Gym", "Gas, Gym and Parking". */
@@ -63,6 +65,9 @@ export function AllocationsCard({
   spendingBudget,
   balanceOf,
   asOf,
+  transactions,
+  safe,
+  aboutKind,
   onChange,
   startNew,
   onStartedDone,
@@ -77,6 +82,12 @@ export function AllocationsCard({
   balanceOf: (wallet: string) => Centavos;
   /** Today: a weekday line made now counts from it. */
   asOf: IsoDate;
+  /** The ledger, for what a kind has spent already and what a change does (`allocationDraft`). */
+  transactions: readonly Transaction[];
+  /** Safe to spend now, for the month that is running. */
+  safe?: Centavos | undefined;
+  /** A kind's own line on this screen: spent so far and the usual (`kindLine`). */
+  aboutKind?: ((kind: string) => CategoryLine | null) | undefined;
   /** App's one path for a change; why it was refused, or null. */
   onChange: (change: AllocationChange) => string | null;
   /** When it changes, the form for a new allocation opens: the Dashboard's Allocate (21 December 2026). */
@@ -248,9 +259,9 @@ export function AllocationsCard({
         )}
 
         {needs.map((n) => (
-          <p key={n.wallet} className="t-caption fms-alloc-need" role="status">
-            Withdraw {formatMoney(n.short)} into {n.wallet}: its allocations still hold {formatMoney(n.needs)} and {n.wallet} has {formatMoney(Math.max(0, n.holds))}.
-          </p>
+          <Alert key={n.wallet} status="info" title={`Withdraw ${formatMoney(n.short)} into ${n.wallet}`}>
+            Its allocations still hold {formatMoney(n.needs)} and {n.wallet} has {formatMoney(Math.max(0, n.holds))}.
+          </Alert>
         ))}
 
         {refused && (
@@ -328,7 +339,12 @@ export function AllocationsCard({
           ym={ym}
           asOf={asOf}
           line={editing === "new" ? null : editing}
+          lines={lines}
+          phase={month.phase}
           reference={reference}
+          transactions={transactions}
+          safe={safe}
+          aboutKind={aboutKind}
           onClose={() => {
             setEditing(null);
             if (started.current) {
@@ -501,18 +517,43 @@ function monthsAfter(ym: string, count: number): string[] {
   return out;
 }
 
+/** What the month has spent on the kind picked, and what it usually takes: the figures an amount is chosen by. */
+function kindSays(kind: string, about: CategoryLine | null, ym: string, phase: MonthAllocations["phase"]): string {
+  if (!kind) return "Bills and subscriptions are held already, so they are not here.";
+  const usual = about?.usual ? ` Usually ${formatMoney(about.usual)} a month.` : "";
+  if (phase !== "running") return about?.usual ? `${kind} is usually ${formatMoney(about.usual)} a month.` : `Every ${kind} entry in ${monthWords(ym)} counts against it by itself.`;
+  return `${about && about.spent > 0 ? `${formatMoney(about.spent)} spent on ${kind} so far this month.` : `Nothing spent on ${kind} this month yet.`}${usual}`;
+}
+
+/**
+ * The form, one screen tall on a computer: what is needed in three lines, each
+ * a choice with what it asks for beside it, and the rest under More details,
+ * as on the Add form and the Planner's (owner, 22 December 2026: "if it can
+ * fit perfectly like no need to scroll"). What it would do is said above the
+ * buttons as it is typed (`allocationDraft`).
+ */
 function AllocationSheet({
   ym,
   asOf,
   line,
+  lines,
+  phase,
   reference,
+  transactions,
+  safe,
+  aboutKind,
   onClose,
   onSave,
 }: {
   ym: string;
   asOf: IsoDate;
   line: AllocationLine | null;
+  lines: readonly AllocationLine[];
+  phase: MonthAllocations["phase"];
   reference: ReferenceLists;
+  transactions: readonly Transaction[];
+  safe?: Centavos | undefined;
+  aboutKind?: ((kind: string) => CategoryLine | null) | undefined;
   onClose: () => void;
   onSave: (input: AllocationInput) => string | null;
 }) {
@@ -530,8 +571,12 @@ function AllocationSheet({
   const ends = useMemo(() => monthsAfter(ym, 12), [ym]);
   const [until, setUntil] = useState(start?.until ?? ends[2] ?? ends[0] ?? ym);
   const [wallet, setWallet] = useState(start?.wallet ?? "");
-  const [error, setError] = useState("");
-  const dialog = useMediaQuery("(min-width: 900px)");
+  const [tried, setTried] = useState(false);
+  // Refused by the save itself, after this form said it could be saved: another device got there first.
+  const [refused, setRefused] = useState("");
+  const [moreOpen, setMoreOpen] = useState(Boolean(start && (start.words || start.name || start.wallet)));
+  const form = useRef<HTMLDivElement>(null);
+  const dialog = useMediaQuery("(min-width: 640px)");
   const NOT_SAID = "Not said";
   const accounts = [...reference.wallets, ...reference.savings];
 
@@ -555,26 +600,63 @@ function AllocationSheet({
   const total = amountOf(said);
   const dates = shape === "day" ? scheduledDates(ym, days, from) : [];
 
-  const toggleDay = (d: number): void => setDays((now) => (now.includes(d) ? now.filter((x) => x !== d) : [...now, d]));
+  const change = line ? ({ kind: "edit", id: line.id, input, month: ym } as const) : ({ kind: "add", month: ym, input } as const);
+  const draft = allocationDraft(change, ym, { lines, reference, transactions, asOf, safe });
+  const about = useMemo(() => (kind ? (aboutKind?.(kind) ?? null) : null), [kind, aboutKind]);
+
+  // What is missing, on its own field once Save was pressed; anything else that stops it is said above the buttons.
+  const needsKind = tried && !kind ? "Pick a kind." : undefined;
+  const needsDays = tried && shape === "day" && days.length === 0 ? "Pick at least one day." : undefined;
+  const needsAmount = tried && (shape === "month" ? amount : each) === null ? "Put in how much." : undefined;
+  const needsTimes = tried && (shape === "week" || shape === "time") && !(Number.isInteger(count) && count > 0) ? "1 to 31." : undefined;
+  const stopped = refused || (tried && draft.why && !needsKind && !needsDays && !needsAmount && !needsTimes ? draft.why : "");
 
   const save = (): void => {
+    setTried(true);
+    if (draft.why) {
+      showFirstProblem(form.current);
+      return;
+    }
     const why = onSave(input);
-    if (why) setError(why);
+    if (why) setRefused(why);
     else onClose();
   };
+  /** Anything changed answers what the save refused. */
+  const edit =
+    <T,>(set: (v: T) => void) =>
+    (v: T): void => {
+      setRefused("");
+      set(v);
+    };
+  const toggleDay = (d: number): void => edit<readonly number[]>(setDays)(days.includes(d) ? days.filter((x) => x !== d) : [...days, d]);
 
   const repeatingFromBefore = Boolean(line?.repeat && line.month < ym);
+  const moreSummary = [words.trim() ? `Only entries that say ${words.trim()}` : "Every entry of the kind", label.trim() ? `called ${label.trim()}` : "", wallet ? `paid from ${wallet}` : ""].filter(Boolean).join(", ");
 
   return (
     <Sheet
+      form
       title={line ? `Edit the ${lineName(line)} allocation` : `Allocate for ${monthWords(ym)}`}
       subtitle={
         repeatingFromBefore
           ? `It repeats from ${monthWords(line!.month)}. A change here applies from ${monthWords(ym)} on; the months before keep what they had.`
-          : "Set aside for one kind of spending. Every entry of that kind this month counts against it by itself."
+          : "Money set aside for one kind of spending. Its entries count against it by themselves."
       }
       onClose={onClose}
       dialog={dialog}
+      note={
+        stopped ? (
+          <p className="t-caption fms-note-over" role="alert" style={{ margin: 0 }}>
+            {stopped}
+          </p>
+        ) : draft.why === null && total !== null ? (
+          <p className="t-caption fms-draftsays" role="status">
+            <strong>{`${formatMoney(total)} for ${monthWords(ym)}.`}</strong>{" "}
+            {shape === "day" ? `${dates.length} ${dates.length === 1 ? "day" : "days"}, ${daysWords(days)}${from ? ` from ${formatMedium(from)}` : ""}: ${dates.map((d) => Number(d.slice(8, 10))).join(", ")}. ` : ""}
+            <span className={draft.over ? "fms-note-warn" : undefined}>{draft.says}</span>
+          </p>
+        ) : undefined
+      }
       actions={
         <>
           <Button onClick={onClose}>Cancel</Button>
@@ -584,36 +666,66 @@ function AllocationSheet({
         </>
       }
     >
-      <div className="fms-alloc-form">
-        <Field label="Kind of spending" required help="Bills and subscriptions are held already, so they are not here." htmlFor="alloc-kind">
-          <Select id="alloc-kind" value={kind} onChange={setKind} options={kinds} placeholder="Pick a kind" ariaLabel="Kind of spending" />
+      <div ref={form} className="fms-sheetform">
+        <Field label="Kind of spending" required htmlFor="alloc-kind" error={needsKind}>
+          <Select id="alloc-kind" value={kind} onChange={edit(setKind)} options={kinds} placeholder="Pick a kind" ariaLabel="Kind of spending" searchable />
         </Field>
-        <Field label="Only entries that say" optional help="For one part of a kind: gym, for Self Care entries about the gym. Separate words with commas." htmlFor="alloc-words">
-          <TextInput id="alloc-words" value={words} onChange={setWords} placeholder="Every entry of the kind" maxLength={80} />
-        </Field>
-        <Field label="Name" optional htmlFor="alloc-name">
-          <TextInput id="alloc-name" value={label} onChange={setLabel} placeholder={kind || "The kind's name"} maxLength={40} />
-        </Field>
+        <p className="t-caption fms-sheetform-say" role="status">
+          {kindSays(kind, about, ym, phase)}
+        </p>
+
         <Field label="How much">
           <SegmentedControl
             label="How much"
             options={[
-              { id: "month", label: "For the month" },
+              { id: "month", label: "A month" },
               { id: "week", label: "A week" },
               { id: "time", label: "A time" },
               { id: "day", label: "Set days" },
             ]}
             value={shape}
-            onChange={(next) => {
+            onChange={edit((next: Shape) => {
               setShape(next);
               if (next === "time" && times === "4") setTimes("8");
               if (next === "week" && times === "8") setTimes("4");
-            }}
+            })}
           />
         </Field>
+        {shape === "month" ? (
+          <Field label={`For all of ${monthWords(ym)}`} required htmlFor="alloc-amount" error={needsAmount}>
+            <AmountInput id="alloc-amount" value={amount} onChange={edit(setAmount)} ariaLabel="Amount for the month" />
+          </Field>
+        ) : shape === "day" ? (
+          <Field label="Each day" required htmlFor="alloc-each" error={needsAmount}>
+            <AmountInput id="alloc-each" value={each} onChange={edit(setEach)} ariaLabel="Amount each day" />
+          </Field>
+        ) : (
+          <div className="fms-alloc-pair">
+            <Field label={shape === "week" ? "Each week" : "Each time"} required htmlFor="alloc-each" error={needsAmount}>
+              <AmountInput id="alloc-each" value={each} onChange={edit(setEach)} ariaLabel={shape === "week" ? "Amount a week" : "Amount each time"} />
+            </Field>
+            <Field label={shape === "week" ? "Weeks" : "Times"} required htmlFor="alloc-times" error={needsTimes}>
+              <input
+                id="alloc-times"
+                className="t-body fms-input"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                value={times}
+                onChange={(e) => edit(setTimes)(e.target.value.replace(/[^0-9]/g, "").slice(0, 2))}
+                aria-label={shape === "week" ? "How many weeks" : "How many times"}
+              />
+            </Field>
+          </div>
+        )}
         {shape === "day" && (
-          <Field label="On these days" required help="Only these days of the week: the gym on Tuesday and Thursday. The amount is worked out from how many of them the month has.">
-            <div className="fms-pills" role="group" aria-label="Days of the week">
+          <Field
+            label="On these days"
+            required
+            whole
+            error={needsDays ?? (days.length > 0 && dates.length === 0 ? `None of those days is left in ${monthWords(ym)}.` : undefined)}
+            help="Only these days of the week count, the gym on Tuesday and Thursday. The amount follows how many of them the month has."
+          >
+            <div className="fms-weekdays" role="group" aria-label="Days of the week">
               {WEEK_ORDER.map((d) => (
                 <button key={d} type="button" aria-pressed={days.includes(d)} className={days.includes(d) ? "t-caption fms-pill fms-pill--on" : "t-caption fms-pill"} onClick={() => toggleDay(d)} aria-label={WEEKDAY_NAMES[d]}>
                   {WEEKDAY_NAMES[d]!.slice(0, 3)}
@@ -622,71 +734,46 @@ function AllocationSheet({
             </div>
           </Field>
         )}
-        {shape === "month" ? (
-          <Field label={`Amount for ${monthWords(ym)}`} required htmlFor="alloc-amount">
-            <AmountInput id="alloc-amount" value={amount} onChange={setAmount} ariaLabel="Amount for the month" />
-          </Field>
-        ) : shape === "day" ? (
-          <Field label="Each day" required htmlFor="alloc-each">
-            <AmountInput id="alloc-each" value={each} onChange={setEach} ariaLabel="Amount each day" />
-          </Field>
-        ) : (
-          <div className="fms-alloc-pair">
-            <Field label={shape === "week" ? "A week" : "Each time"} required htmlFor="alloc-each">
-              <AmountInput id="alloc-each" value={each} onChange={setEach} ariaLabel={shape === "week" ? "Amount a week" : "Amount each time"} />
-            </Field>
-            <Field label={shape === "week" ? "Weeks" : "Times"} required htmlFor="alloc-times">
-              <input
-                id="alloc-times"
-                className="t-body fms-input"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                value={times}
-                onChange={(e) => setTimes(e.target.value.replace(/[^0-9]/g, "").slice(0, 2))}
-                aria-label={shape === "week" ? "How many weeks" : "How many times"}
-              />
-            </Field>
-          </div>
-        )}
-        <p className="t-caption" style={{ margin: 0, color: "var(--ink-2)" }} role="status">
-          {shape === "day" && days.length === 0
-            ? "Pick the days of the week."
-            : shape === "day" && dates.length === 0
-              ? `None of those days is left in ${monthWords(ym)}.`
-              : total !== null
-                ? `${formatMoney(total)} for ${monthWords(ym)}.${
-                    shape === "day"
-                      ? ` ${dates.length} ${dates.length === 1 ? "day" : "days"}, ${daysWords(days)}${from ? ` from ${formatMedium(from)}` : ""}: ${dates.map((d) => Number(d.slice(8, 10))).join(", ")}.`
-                      : ""
-                  }`
-                : shape === "day"
-                  ? `${dates.length} ${dates.length === 1 ? "day" : "days"} in ${monthWords(ym)}${from ? ` from ${formatMedium(from)}` : ""}. Say how much each day.`
-                  : "Say how much."}
-        </p>
-        <Field label="How long" help={span === "once" ? `For ${monthWords(ym)} only. Next month starts with none, unless you copy it.` : span === "every" ? "Every month from this one, until you stop it. Each month counts on its own: what one leaves unused is free money in the next." : `Every month from this one to the month picked, then it stops by itself.`}>
+
+        <Field label="How long">
           <SegmentedControl
             label="How long"
             options={[
-              { id: "once", label: "This month only" },
+              { id: "once", label: "This month" },
               { id: "every", label: "Every month" },
               { id: "until", label: "Until a month" },
             ]}
             value={span}
-            onChange={setSpan}
+            onChange={edit(setSpan)}
           />
         </Field>
-        {span === "until" && (
+        {span === "until" ? (
           <Field label="Last month" htmlFor="alloc-until">
-            <Select id="alloc-until" value={monthWords(until)} onChange={(v) => setUntil(ends.find((m) => monthWords(m) === v) ?? until)} options={ends.map(monthWords)} ariaLabel="Last month" />
+            <Select id="alloc-until" value={monthWords(until)} onChange={(v) => edit(setUntil)(ends.find((m) => monthWords(m) === v) ?? until)} options={ends.map(monthWords)} ariaLabel="Last month" />
           </Field>
-        )}
-        <Field label="Paid from" optional help="For what to withdraw into it. Entries count whichever wallet paid them." htmlFor="alloc-wallet">
-          <Select id="alloc-wallet" value={wallet || NOT_SAID} onChange={(v) => setWallet(v === NOT_SAID ? "" : v)} options={[NOT_SAID, ...accounts]} ariaLabel="Paid from" />
-        </Field>
-        {error && (
-          <p className="t-caption fms-note-over" role="alert" style={{ margin: 0 }}>
-            {error}
+        ) : (
+          <p className="t-caption fms-sheetform-say">
+            {span === "once" ? `${monthWords(ym)} only. The next month starts with none, unless you copy it.` : "Until you stop it. What one month leaves unused is free money in the next."}
           </p>
+        )}
+
+        <button type="button" className="fms-more" aria-expanded={moreOpen} onClick={() => setMoreOpen((o) => !o)}>
+          <span className="t-body-strong">More details</span>
+          <span className="t-caption fms-more-sum fms-truncate">{moreSummary}</span>
+        </button>
+        {moreOpen && (
+          <>
+            <Field label="Only entries that say" optional help="For one part of a kind: gym, for Self Care entries about the gym. Commas between words." htmlFor="alloc-words">
+              <TextInput id="alloc-words" value={words} onChange={edit(setWords)} placeholder="Every entry of the kind" maxLength={80} />
+            </Field>
+            <Field label="Name" optional htmlFor="alloc-name" help="What it is called here and in the chat.">
+              <TextInput id="alloc-name" value={label} onChange={edit(setLabel)} placeholder={kind || "The kind's name"} maxLength={40} />
+            </Field>
+            <Field label="Paid from" optional htmlFor="alloc-wallet">
+              <Select id="alloc-wallet" value={wallet || NOT_SAID} onChange={(v) => edit(setWallet)(v === NOT_SAID ? "" : v)} options={[NOT_SAID, ...accounts]} ariaLabel="Paid from" />
+            </Field>
+            <p className="t-caption fms-sheetform-say">For what to withdraw into it. Entries count whichever wallet paid them.</p>
+          </>
         )}
       </div>
     </Sheet>

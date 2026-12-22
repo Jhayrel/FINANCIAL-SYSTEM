@@ -56,7 +56,7 @@ export function MonthNeedsView({ needs, name, compact = false }: { needs: Needs;
           Nothing is still to pay. Everything in the wallets is free to spend.
         </p>
       ) : (
-        <ol className="fms-needs-steps" aria-label="The wallets, less each part kept back">
+        <ol className="fms-needs-steps" data-air aria-label="The wallets, less each part kept back">
           <li className="fms-needs-row fms-needs-row--start">
             <span className="t-body">In the wallets</span>
             <span />

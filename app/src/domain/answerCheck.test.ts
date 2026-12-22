@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { checkWords, withCheckWords } from "./answerCheck";
+import { checkWords, slipLines, withCheckWords } from "./answerCheck";
 
 const DASH = String.fromCharCode(0x2014);
 
@@ -21,6 +21,13 @@ describe("what the check found, in words", () => {
     expect(checkWords({ figures: 3, loose: [500], slip: "" })).toContain("Check it before you rely on it.");
     expect(checkWords({ figures: 4, loose: [], slip: "", madeUp: true })).toBe("Made-up figures, as you asked: none of them is from your records.");
   });
+  it("never says all is well over a line that says what is not", () => {
+    const checked = { figures: 3, loose: [], slip: "#0048 is ₱610.00, not ₱120.00.\nThere is no #0999 in your entries." };
+    expect(checkWords(checked)).toBe("The figures are in your records, but not everything said of them fits:");
+    expect(slipLines(checked)).toEqual(["#0048 is ₱610.00, not ₱120.00.", "There is no #0999 in your entries."]);
+    expect(withCheckWords("Words.", checked)).toBe(`Words.\n\n${checkWords(checked)}\n\n${checked.slip}`);
+    expect(slipLines({ figures: 1, loose: [], slip: "" })).toEqual([]);
+  });
   it("is kept in the record only when something did not match", () => {
     expect(withCheckWords("Spent ₱100.00.", { figures: 1, loose: [], slip: "" })).toBe("Spent ₱100.00.");
     expect(withCheckWords("Spent ₱123.45.", { figures: 1, loose: [12345], slip: "" })).toBe("Spent ₱123.45.\n\nChecked: the one figure in this answer, ₱123.45, is not in your records. Check it before you rely on it.");
@@ -32,7 +39,8 @@ describe("one answer, said once it is final", () => {
   const source = readFileSync(new URL("../features/AskPanel.tsx", import.meta.url), "utf8");
   it("a held answer shows nothing but the check until it settles, and never waits long", () => {
     expect(source).toContain('text: holding ? "" : answerText');
-    expect(source).toContain("if (held && !text) return null;");
+    // Its charts are the app's own figures, so they stay on screen while the words are checked.
+    expect(source).toContain("if (held && !text)\n    return charts.length > 0 ? (");
     expect(source).toContain("setTimeout(() => settleHeld(heldKey, null), SECOND_LOOK_WAIT_MS)");
     expect(source).toContain("if (settledHeld.current.has(key)) return;");
   });

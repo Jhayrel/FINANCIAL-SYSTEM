@@ -258,8 +258,8 @@ export function Database({
     const total = rows.reduce((sum, t) => sum + t.total, 0);
 
     const ok = await confirm({
-      title: `Delete ${rows.length} records?`,
-      body: `${rows.length} rows totalling ₱${formatAmount(total)}. They move to the bin, where you can restore them together. Balances and totals update straight away.`,
+      title: rows.length === 1 ? "Delete 1 entry?" : `Delete ${rows.length} entries?`,
+      body: `${rows.length === 1 ? `₱${formatAmount(total)}. It moves to the bin, where you can restore it` : `₱${formatAmount(total)} in all. They move to the bin, where you can restore them together`}. Balances and totals update straight away.`,
       confirmLabel: `Move ${rows.length} to bin`,
       tone: "danger",
     });
@@ -453,7 +453,7 @@ export function Database({
       header: "Wallet",
       render: (t) => (
         <span
-          className="t-caption fms-truncate"
+          className="t-caption fms-twolines"
           style={{ color: "var(--ink-2)" }}
           title={walletPath(t)}
         >
@@ -467,7 +467,7 @@ export function Database({
       sortable: true,
       render: (t) => (
         <>
-          <span className="t-body-strong fms-truncate" title={t.item}>
+          <span className="t-body-strong fms-twolines" title={t.item}>
             {t.item}
           </span>
           {/* Shown only while the Type and Description columns are gone. */}
@@ -476,7 +476,7 @@ export function Database({
               {badge(t)}
             </span>
             {t.description && (
-              <span className="t-caption fms-truncate" style={{ color: "var(--ink-2)" }} title={t.description}>
+              <span className="t-caption fms-twolines" style={{ color: "var(--ink-2)" }} title={t.description}>
                 {t.description}
               </span>
             )}
@@ -495,7 +495,7 @@ export function Database({
       header: "Description",
       hideBelow: "lg",
       render: (t) => (
-        <span className="t-caption fms-truncate" style={{ color: "var(--ink-2)" }} title={t.description}>
+        <span className="t-caption fms-twolines" style={{ color: "var(--ink-2)" }} title={t.description}>
           {t.description}
         </span>
       ),

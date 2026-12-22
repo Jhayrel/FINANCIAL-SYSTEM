@@ -83,7 +83,7 @@ export function comparedWords(w: Weighed, transactions: readonly Transaction[]):
   const dearest = Math.max(0, ...same.filter((x) => x.id !== w.row?.id).map(costOf));
   const lead =
     usual === null
-      ? `**There are too few ${item} entries to call an amount usual.** ${same.length === 0 ? "This is the first one." : `The highest so far is ${formatMoney(dearest)}.`}`
+      ? `**There are too few ${item} entries to call an amount usual.** ${same.every((x) => x.id === w.row?.id) ? "This is the first one." : `The highest so far is ${formatMoney(dearest)}.`}`
       : w.amount > usual
         ? `**${formatMoney(w.amount)} is above your usual ${item}**, by ${formatMoney(w.amount - usual)}: the ones before it were about ${formatMoney(usual)}.${w.amount > dearest ? " It is the most you have paid for it." : ""}`
         : w.amount < usual

@@ -39,7 +39,7 @@ import { SafeSummaryView } from "./SafeSummary";
 import { safeSummary } from "../domain/safeSummary";
 import { setAsideFor } from "../domain/setAside";
 import { monthNeeds } from "../domain/monthNeeds";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import {
   Button,
@@ -52,7 +52,8 @@ import {
 } from "../components/primitives";
 import { PeriodPicker } from "../components/PeriodPicker";
 import { AiAnswerView } from "../components/AiAnswer";
-import { AreaChart, BarChart, RankBars } from "../components/charts";
+import { AreaChart, BarChart, FillHeight, RankBars } from "../components/charts";
+import { useEvenColumns } from "../components/evenColumns";
 import { useAi } from "./useAi";
 import { useMediaQuery } from "./useMediaQuery";
 import { useReportScreen } from "./screenReport";
@@ -216,6 +217,15 @@ export function Insights({
   const nowYear = getYear(asOf);
   const nowMonth = getMonth(asOf);
   const wide = useMediaQuery("(min-width: 1024px)");
+  /*
+   * The cards under the calendar stand in columns that end on one line
+   * (evenColumns.ts). The first pair waits for more room than the others: one
+   * side of it is a table of four columns.
+   */
+  const two = useMediaQuery("(min-width: 1160px), (min-width: 900px) and (max-width: 1023px)");
+  const beside = useMediaQuery("(min-width: 1280px)");
+  const page = useRef<HTMLDivElement>(null);
+  useEvenColumns(page);
 
   const [period, setPeriodOnly] = useState<Period>(initial?.period ?? { kind: "month", year: nowYear, month: nowMonth });
   const [picked, setPicked] = useState<DayRange | null>(initial?.picked ?? null);
@@ -488,7 +498,8 @@ export function Insights({
   const cells = useMemo(() => {
     const lead = dayOfWeek(monthStart);
     const count = daysInMonth(year, month);
-    return Array.from({ length: 42 }, (_, i) => {
+    // Whole weeks and no more: a sixth row with nothing in it was an empty band over the legend (22 December 2026).
+    return Array.from({ length: Math.ceil((lead + count) / 7) * 7 }, (_, i) => {
       const day = i - lead + 1;
       return day >= 1 && day <= count ? makeDate(year, month, day) : null;
     });
@@ -737,22 +748,20 @@ export function Insights({
           />
         )}
         {period.kind === "year" && (
-          <div className="fms-period">
-            <div className="fms-period-months fms-iperiod-years" role="radiogroup" aria-label="Year">
-              {years.map((y) => (
-                <button
-                  key={y}
-                  type="button"
-                  role="radio"
-                  aria-checked={y === period.year}
-                  className={["fms-period-month", y === period.year && "is-on"].filter(Boolean).join(" ")}
-                  onClick={() => setPeriod({ kind: "year", year: y })}
-                >
-                  <span className="t-caption">{y}</span>
-                  {y === nowYear && <span aria-hidden className="fms-period-dot" />}
-                </button>
-              ))}
-            </div>
+          <div className="fms-period-months fms-iperiod-years" role="radiogroup" aria-label="Year">
+            {years.map((y) => (
+              <button
+                key={y}
+                type="button"
+                role="radio"
+                aria-checked={y === period.year}
+                className={["fms-period-month", y === period.year && "is-on"].filter(Boolean).join(" ")}
+                onClick={() => setPeriod({ kind: "year", year: y })}
+              >
+                <span className="t-caption">{y}</span>
+                {y === nowYear && <span aria-hidden className="fms-period-dot" />}
+              </button>
+            ))}
           </div>
         )}
         {period.kind === "range" && (
@@ -841,7 +850,7 @@ export function Insights({
         ))}
       </div>
 
-      <div className="fms-ical-grid" onKeyDown={moveFocus}>
+      <div className="fms-ical-grid" style={{ "--weeks": cells.length / 7 } as CSSProperties} onKeyDown={moveFocus}>
         {DAY_INITIALS.map((d, i) => (
           <div key={`dow${i}`} aria-hidden className="t-micro fms-ical-dow">
             {d}
@@ -915,6 +924,34 @@ export function Insights({
     </div>
   );
 
+  const trendChart = (height: number | undefined): ReactNode => (
+    <AreaChart
+      key={`${frame.start}|${frame.end}`}
+      labels={trend.map((p) => p.label)}
+      titles={trend.map((p) => p.title)}
+      series={[
+        { name: "Went out", values: trend.slice(0, started).map((p) => p.spent), colour: "var(--flow-spending)" },
+        { name: "Came in", values: trend.slice(0, started).map((p) => p.cameIn), colour: "var(--flow-revenue)" },
+      ]}
+      hidden={bucket === "month" ? [] : ["Came in"]}
+      height={height}
+      note={(i) => {
+        const p = trend[i];
+        if (!p) return null;
+        const kept = p.cameIn - p.spent;
+        return p.start > asOf ? "Still ahead" : `${kept < 0 ? "More out than in by" : "Kept"} ${formatMoney(Math.abs(kept))}`;
+      }}
+      onPick={(i) => {
+        const p = trend[i];
+        if (!p) return;
+        setPicked({ start: p.start, end: p.end });
+        setAnchor(null);
+        showPanel();
+      }}
+      pickLabel={(i) => `Show only ${trend[i]?.title ?? ""}`}
+    />
+  );
+
   const chart = (
     <div className="fms-ical-cal fms-ical-chart">
       <div className="fms-ical-head">
@@ -941,43 +978,17 @@ export function Insights({
           </Button>
         )}
       </div>
-      <div className="fms-ical-chartbox">
-        {/*
-          Keyed by the period, so a new one starts with its own series shown:
-          by month both lines are on, by day or week the income line starts
-          off, because one allowance day would flatten every day of spending.
-        */}
-        <AreaChart
-          key={`${frame.start}|${frame.end}`}
-          labels={trend.map((p) => p.label)}
-          titles={trend.map((p) => p.title)}
-          series={[
-            { name: "Went out", values: trend.slice(0, started).map((p) => p.spent), colour: "var(--flow-spending)" },
-            { name: "Came in", values: trend.slice(0, started).map((p) => p.cameIn), colour: "var(--flow-revenue)" },
-          ]}
-          hidden={bucket === "month" ? [] : ["Came in"]}
-          height={wide ? 330 : undefined}
-          note={(i) => {
-            const p = trend[i];
-            if (!p) return null;
-            const kept = p.cameIn - p.spent;
-            return p.start > asOf ? "Still ahead" : `${kept < 0 ? "More out than in by" : "Kept"} ${formatMoney(Math.abs(kept))}`;
-          }}
-          onPick={(i) => {
-            const p = trend[i];
-            if (!p) return;
-            setPicked({ start: p.start, end: p.end });
-            setAnchor(null);
-            showPanel();
-          }}
-          pickLabel={(i) => `Show only ${trend[i]?.title ?? ""}`}
-        />
-      </div>
+      {/*
+        Keyed by the period, so a new one starts with its own series shown:
+        by month both lines are on, by day or week the income line starts
+        off, because one allowance day would flatten every day of spending.
+      */}
+      {wide ? <FillHeight className="fms-ical-chartbox">{trendChart}</FillHeight> : <div className="fms-ical-chartbox">{trendChart(undefined)}</div>}
       {busiest && trendPast.length > 1 && (
         <div className="fms-ical-stats">
           <div>
             <span className="t-label">Busiest {BUCKET_WORD[bucket]}</span>
-            <button type="button" className="t-caption fms-linkbtn" onClick={() => setPicked({ start: busiest.start, end: busiest.end })}>
+            <button type="button" className="fms-linkbtn" onClick={() => setPicked({ start: busiest.start, end: busiest.end })}>
               {busiest.title}
             </button>
             <Money value={busiest.spent} size="s" tone="var(--flow-spending-text)" />
@@ -985,7 +996,7 @@ export function Insights({
           {quietest && (
             <div>
               <span className="t-label">Quietest</span>
-              <button type="button" className="t-caption fms-linkbtn" onClick={() => setPicked({ start: quietest.start, end: quietest.end })}>
+              <button type="button" className="fms-linkbtn" onClick={() => setPicked({ start: quietest.start, end: quietest.end })}>
                 {quietest.title}
               </button>
               <Money value={quietest.spent} size="s" />
@@ -1009,7 +1020,7 @@ export function Insights({
     <div className="fms-ical-panel" ref={panelRef}>
       <div className="fms-ical-panelhead">
         <div className="fms-ical-title">
-          <h2 className="t-display-m fms-truncate">{selWords}</h2>
+          <h2 className="t-display-m">{selWords}</h2>
           <span className="t-caption fms-ical-sub">
             {picked ? when : `${when}. Pick ${period.kind === "month" ? "a day or a range" : "a point on the chart"} to narrow it.`}
           </span>
@@ -1281,7 +1292,7 @@ export function Insights({
       {healthLines.length === 0 ? (
         <EmptyState message="Not enough recorded yet to say." />
       ) : (
-        <ul className="fms-month-notes fms-month-notes--plain">
+        <ul className="fms-month-notes fms-month-notes--plain" data-air>
           {healthLines.map((line) => (
             <li key={line} className="t-body">
               {line}
@@ -1327,428 +1338,514 @@ export function Insights({
     </Card>
   );
 
-  const monthCards = (
+  const healthAndWords = (
     <>
-      {/*
-        What the month needs, first: every part safe to spend keeps back,
-        each with what is left after it, and a tick to leave one out (owner,
-        17 December 2026: "a real insight like how much money I need to cover
-        this month ... with allocation, without allocation").
-      */}
-      {/* Side by side on a computer, so the table's figures sit near their labels (owner, 21 December 2026, on a PC: "make it adaptive"). */}
-      {(summary || needs) && (
-        <div className="fms-pair">
-          {summary && (
-            <Card title="Safe to spend, in short" subtitle="What the wallets allow, after everything due, and what you can save without going under a usual day.">
-              <SafeSummaryView summary={summary} />
-            </Card>
-          )}
-          {needs && (
-            <Card title={`What ${name} needs`} subtitle="Your wallets, less each part still to pay. Untick a part to see the figure without it.">
-              <MonthNeedsView needs={needs} name={name} />
-            </Card>
-          )}
-        </div>
-      )}
-      {/*
-        The Planner first, under the calendar, with its own button: below the
-        month in brief it was a screen's height down and not seen (owner, 2
-        November 2026: "I cannot see the planner in insight and budgeting").
-      */}
-      {plannedHere && (
-        <Card
-          title={`Planner: ${name}`}
-          subtitle="Not paid or moved yet, against what the budget has left"
-          action={
-            onOpenPlanner ? (
-              <Button size="sm" onClick={onOpenPlanner}>
-                Open the Planner
-              </Button>
-            ) : undefined
-          }
-        >
-          <PlannedInMonth
-            planned={plannedHere}
-            undated={undatedHere}
-            name={name}
-            noPlan={t.combined.budget === 0}
-            spendingLeft={t.spending.remaining}
-            billsLeft={t.billsSubs.remaining}
-            room={null}
-            asOf={asOf}
-            where="elsewhere"
-          />
-        </Card>
-      )}
-
-      {/* ── The month in brief ─────────────────────────────────────────── */}
-      <Card
-        title={`${name} ${year} in brief`}
-        subtitle={phaseWords}
-        action={
-          onOpenBudget ? (
-            <Button size="sm" onClick={onOpenBudget}>
-              Open Budget
-            </Button>
-          ) : undefined
-        }
-      >
-        <div className="fms-brief">
-          <div className="fms-brief-words">
-            {brief.notes.length === 0 ? (
-              <p className="t-body" style={{ margin: 0, color: "var(--ink-2)" }}>
-                Nothing recorded for {name} yet.
-              </p>
-            ) : (
-              <ul className="fms-month-notes">
-                {/* "No budget is set" is said by the two badges and the Budgeted figure beside it. */}
-                {brief.notes.filter((note) => !(t.combined.budget <= 0 && /^No budget (?:is|was) set for /.test(note))).map((note) => (
-                  <li key={note} className="t-body">
-                    {note}
-                  </li>
-                ))}
-              </ul>
-            )}
-            <div className="fms-brief-tracks">
-              <Track label="Spending" spent={t.spending.spent} budget={t.spending.budget} pace={pace} />
-              <Track label="Bills and subscriptions" spent={t.billsSubs.spent} budget={t.billsSubs.budget} pace={pace} />
-            </div>
-          </div>
-          {/* Six figures, each with a line under it, in three columns or two: always whole rows. */}
-          <div className="fms-brief-figs">
-            <Fig label="Came in" value={brief.cameIn} tone="var(--flow-revenue-text)" hint="Income, not starting balances" />
-            <Fig label="Went out" value={brief.wentOut} tone="var(--flow-spending-text)" hint="Everything the budget counts" />
-            <Fig
-              label={brief.kept < 0 ? "More out than in" : "Kept"}
-              value={brief.kept}
-              signed
-              hint={brief.cameIn > 0 ? `${Math.round((brief.kept / brief.cameIn) * 100)}% of what came in` : "No income"}
-            />
-            <Fig
-              label="Budgeted"
-              value={t.combined.budget}
-              hint={
-                t.combined.budget <= 0
-                  ? "No budget set"
-                  : t.combined.remaining < 0
-                    ? `${formatMoney(-t.combined.remaining)} over`
-                    : `${formatMoney(t.combined.remaining)} left`
-              }
-            />
-            <Fig label="Wallets" value={brief.wallets} hint={brief.phase === "past" ? "At the end of the month" : "Today"} />
-            <Fig label="Savings and reserves" value={brief.savings} hint={brief.phase === "past" ? "At the end of the month" : "Today"} />
-          </div>
-        </div>
-      </Card>
-
-      <div className="fms-charts">
-        {burn && (
-          <Card
-            title={`Spending through ${name}`}
-            subtitle={
-              burn.budget > 0
-                ? "Running total by day, against an even pace to the budget"
-                : "Running total by day. Set a budget to compare it with a pace."
-            }
-          >
-            <AreaChart
-              key={monthStart}
-              labels={burn.points.map((p) => p.label)}
-              titles={burn.points.map((p) => p.title)}
-              series={[
-                { name: "Spent so far", values: burn.spent, colour: "var(--flow-spending)" },
-                ...(burn.budget > 0 ? [{ name: "Budget pace", values: burn.pace, colour: "var(--ink-3)", guide: true }] : []),
-              ]}
-              note={(i) => {
-                const spent = burn.spent[i];
-                if (spent === undefined) return "Still ahead";
-                const day = burn.points[i]?.spent ?? 0;
-                const gap = burn.budget > 0 ? (burn.pace[i] ?? 0) - spent : null;
-                return `${formatMoney(day)} that day${
-                  gap === null ? "" : gap >= 0 ? `, ${formatMoney(gap)} under the pace` : `, ${formatMoney(-gap)} over the pace`
-                }`;
-              }}
-              onPick={(i) => {
-                const p = burn.points[i];
-                if (!p) return;
-                setPicked({ start: p.start, end: p.end });
-                setAnchor(null);
-                showPanel();
-              }}
-              pickLabel={(i) => `Read ${burn.points[i]?.title ?? "that day"}`}
-            />
-          </Card>
-        )}
-
-        {safe ? (
-          /*
-           * Line by line: the figure itself is in "Safe to spend, in short"
-           * above, so it is not said a second time here (owner, 21 December
-           * 2026: "cleaner ... and sync").
-           */
-          <Card title="Safe to spend, line by line" subtitle="Each amount the wallets keep back, in order, and what is left">
-            <div className="fms-month-lines">
-              <Row label="In your wallets" value={safe.wallets} />
-              {open.map((b) => (
-                <Row
-                  key={`bill-${b.item}`}
-                  label={b.daysToDue === undefined ? b.item : `${b.item}, ${whenWords(b.daysToDue).toLowerCase()}`}
-                  value={-b.amount}
-                  quiet
-                />
-              ))}
-              {brief.debts
-                .filter((d) => d.kind === "payable")
-                .map((d) => (
-                  <Row key={`debt-${d.debtId}`} label={`${d.name}, ${whenWords(d.daysToDue).toLowerCase()}`} value={-d.amount} quiet />
-                ))}
-              {/* Plans and allocations set aside: without them the lines did not add up to the figure under them. */}
-              {safe.plansDue
-                .filter((p) => p.left > 0)
-                .map((p) => (
-                  <Row key={`plan-${p.id}`} label={`${p.title}, planned`} value={-p.left} quiet />
-                ))}
-              {(safe.allocations?.lines ?? [])
-                .filter((l) => l.held > 0)
-                .map((l) => (
-                  <Row key={`alloc-${l.line.id}`} label={`${l.name}, allocated`} value={-l.held} quiet />
-                ))}
-              {/* Next month's first days, which the money has to last into (owner, 2 December 2026). */}
-              {safe.ahead.map((a, i) => (
-                <Row
-                  key={`ahead-${a.kind}-${a.name}-${i}`}
-                  label={a.kind === "allocation" ? `${a.name}, allocated to ${onDayWords(a.dueOn)}` : a.kind === "plan" ? `${a.name}, planned ${onDayWords(a.dueOn)}` : `${a.name}, ${onDayWords(a.dueOn)}`}
-                  value={-a.amount}
-                  quiet
-                />
-              ))}
-              <Row label={`Safe to spend ${lastsWords(safe, brief.month)}`} value={safe.safe} strong />
-              {safe.daysLeft > 1 && <Row label={`Then a day, ${lastsWords(safe, brief.month)}`} value={safe.perDayAfter} quiet />}
-              {/* Nothing held back for plans or allocations, for plans made ahead of money still to come (8 December 2026). */}
-              {safe.beforePlans && <Row label={`${BILLS_ONLY_LABEL}, today`} value={safe.beforePlans.perDay} quiet />}
-              {safe.budgetLeft !== null && <Row label="Left in the spending budget" value={safe.budgetLeft} quiet />}
-            </div>
-            {safe.habits.length > 0 && (
-              <div style={{ marginTop: "var(--space-4)" }}>
-                <div className="t-label" style={{ color: "var(--ink-2)", marginBottom: "var(--space-2)" }}>
-                  Usually spent before the month ends
-                </div>
-                <div className="fms-month-lines">
-                  {safe.habits.map((h) => (
-                    <Row
-                      key={h.name}
-                      label={`${h.name}, ${h.nextOn <= asOf ? "about now" : `around ${shortDay(h.nextOn)}`}`}
-                      value={h.amount}
-                      quiet
-                    />
-                  ))}
-                </div>
-              </div>
-            )}
-          </Card>
-        ) : (
-          <Card
-            title={brief.phase === "past" ? "How it ended" : "Planned"}
-            subtitle={brief.phase === "past" ? `${name} against its budget` : `${name} has not started`}
-          >
-            <div className="fms-month-lines">
-              <Row label="Budgeted" value={t.combined.budget} />
-              <Row label={brief.phase === "past" ? "Spent" : "Spent so far"} value={t.combined.spent} />
-              {t.combined.budget > 0 && (
-                <Row
-                  label={t.combined.remaining < 0 ? "Over the budget by" : "Left unspent"}
-                  value={Math.abs(t.combined.remaining)}
-                  strong
-                  tone={t.combined.remaining < 0 ? "var(--over)" : undefined}
-                />
-              )}
-              <Row label={brief.kept < 0 ? "More out than in" : "Kept"} value={brief.kept} signed strong />
-            </div>
-            {/* How the month's allocations went: used, not used, over (docs/17, A7). */}
-            {allocations.lines.some((l) => !l.twinOf) && (
-              <div className="fms-month-lines" style={{ marginTop: "var(--space-4)" }}>
-                <Row label={brief.phase === "past" ? "Allocated" : "Allocated for the month"} value={allocations.allocated} />
-                {allocations.lines
-                  .filter((l) => !l.twinOf)
-                  .map((l) => (
-                    <Row
-                      key={l.line.id}
-                      label={l.over > 0 ? `${l.name}, over by` : brief.phase === "past" ? `${l.name}, not used` : `${l.name}, of ${formatMoney(l.line.amount)}`}
-                      value={l.over > 0 ? l.over : Math.max(0, l.left)}
-                      quiet
-                      tone={l.over > 0 ? "var(--over)" : undefined}
-                    />
-                  ))}
-              </div>
-            )}
-          </Card>
-        )}
-      </div>
-
-      <div className="fms-charts">
-        <Card
-          title="Bills and subscriptions"
-          subtitle={
-            brief.bills.bills.length === 0
-              ? `None expected in ${name}`
-              : `${paid.length} of ${brief.bills.bills.length} paid, ${formatMoney(brief.bills.paid)}${
-                  brief.bills.stillExpected > 0 ? `, and ${formatMoney(brief.bills.stillExpected)} still to come` : ""
-                }`
-          }
-        >
-          {brief.bills.bills.length === 0 ? (
-            <EmptyState message="No bill has been paid in the two months before this one, so there is nothing to expect yet." />
-          ) : (
-            <div className="fms-billgroups">
-              {open.length > 0 && (
-                <section>
-                  <div className="t-label" style={{ color: "var(--ink-2)", marginBottom: "var(--space-2)" }}>
-                    Still to pay
-                  </div>
-                  <ul className="fms-duelist">
-                    {open.map((b) => (
-                      <li key={b.item} className="fms-duerow">
-                        <div className="fms-duerow-text">
-                          <span className="t-body-strong fms-truncate">{b.item}</span>
-                          <span className="t-caption" style={{ color: b.state === "late" ? "var(--over)" : "var(--ink-3)" }}>
-                            {whenWords(b.daysToDue)}
-                            {b.dueOn ? `, ${shortDay(b.dueOn)}` : ""}
-                          </span>
-                        </div>
-                        <div className="fms-duerow-end">
-                          <Money value={b.amount} size="s" />
-                          {onRecordBill && (
-                            <Button size="sm" onClick={() => onRecordBill(b)}>
-                              Record
-                            </Button>
-                          )}
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )}
-              {paid.length > 0 && (
-                <section>
-                  <div className="t-label" style={{ color: "var(--ink-2)", marginBottom: "var(--space-2)" }}>
-                    Paid
-                  </div>
-                  <div className="fms-month-lines">
-                    {paid.map((b) => (
-                      // A payment with no date on it is named alone, not "Dito Prepaid," with nothing after the comma.
-                      <Row key={b.item} label={b.paidOn ? `${b.item}, ${shortDay(b.paidOn)}` : b.item} value={b.amount} />
-                    ))}
-                  </div>
-                </section>
-              )}
-              {missed.length > 0 && (
-                <section>
-                  <div className="t-label" style={{ color: "var(--ink-2)", marginBottom: "var(--space-2)" }}>
-                    {brief.phase === "past" ? "Not paid in the month" : "Expected"}
-                  </div>
-                  <div className="fms-month-lines">
-                    {missed.map((b) => (
-                      <Row key={b.item} label={b.item} value={b.amount} quiet />
-                    ))}
-                  </div>
-                </section>
-              )}
-            </div>
-          )}
-          {brief.bills.neverPaid.length > 0 && (
-            <p className="t-micro" style={{ margin: "var(--space-3) 0 0", color: "var(--ink-3)" }}>
-              Never paid, so not expected: {brief.bills.neverPaid.join(", ")}.
-            </p>
-          )}
-        </Card>
-        {health}
-      </div>
+      {health}
+      {sentence}
     </>
   );
 
-  const spanCards = (
-    <>
-      <div className="fms-charts">
-        <Card
-          title="Budget against spending"
-          subtitle={
-            budgetMonths.length === 1
-              ? `${monthName(budgetMonths[0]!.month)} ${budgetMonths[0]!.year}, the whole month's budget`
-              : `Each month ${selWords} touches, its whole budget`
-          }
-          action={
-            onOpenBudget ? (
-              <Button size="sm" onClick={onOpenBudget}>
-                Open Budget
-              </Button>
-            ) : undefined
-          }
-        >
-          <div className="fms-spanfigs">
-            <Fig label="Budgeted" value={budgetTotal} hint={budgetTotal > 0 ? `${budgetMonths.length} ${budgetMonths.length === 1 ? "month" : "months"}` : "No budget set"} />
-            <Fig label="Spent" value={budgetSpent} tone="var(--flow-spending-text)" hint="What the budget counts" />
-            <Fig
-              label={budgetSpent > budgetTotal && budgetTotal > 0 ? "Over by" : "Left"}
-              value={Math.abs(budgetTotal - budgetSpent)}
-              tone={budgetSpent > budgetTotal && budgetTotal > 0 ? "var(--over)" : undefined}
-              hint={monthsOver > 0 ? `${monthsOver} ${monthsOver === 1 ? "month" : "months"} over` : budgetTotal > 0 ? "No month over" : ""}
-            />
-          </div>
-          <BarChart
-            labels={budgetMonths.map((m) => (getYear(sel.start) === getYear(sel.end) ? MONTH_NAMES_SHORT[m.month - 1]! : `${MONTH_NAMES_SHORT[m.month - 1]} ${String(m.year).slice(2)}`))}
-            titles={budgetMonths.map((m) => `${monthName(m.month)} ${m.year}`)}
-            budget={budgetMonths.map((m) => m.budget)}
-            actual={budgetMonths.map((m) => m.spent)}
-            onPick={(i) => {
-              const m = budgetMonths[i];
-              if (!m) return;
-              setPeriod({ kind: "month", year: m.year, month: m.month });
-              showPanel();
-            }}
-            pickLabel={(i) => `Open ${monthName(budgetMonths[i]?.month ?? 1)} ${budgetMonths[i]?.year ?? ""} on the calendar`}
-          />
-        </Card>
+  /*
+   * What the month needs, first: every part safe to spend keeps back, each
+   * with what is left after it, and a tick to leave one out (owner, 17
+   * December 2026: "a real insight like how much money I need to cover this
+   * month ... with allocation, without allocation").
+   */
+  const shortCard = summary && (
+    <Card title="Safe to spend, in short" subtitle="What the wallets allow, after everything due, and what you can save without going under a usual day.">
+      <SafeSummaryView summary={summary} />
+    </Card>
+  );
+  const needsCard = needs && (
+    <Card title={`What ${name} needs`} subtitle="Your wallets, less each part still to pay. Untick a part to see the figure without it.">
+      <MonthNeedsView needs={needs} name={name} />
+    </Card>
+  );
 
-        <Card
-          title="Bills and subscriptions paid"
-          subtitle={
-            billsPaid.length === 0
-              ? `None in ${selWords}`
-              : `${formatMoney(billsPaid.reduce((s, b) => s + b.total, 0))} in ${billsPaid.reduce((s, b) => s + b.times, 0)} payments`
-          }
-        >
-          {billsPaid.length === 0 ? (
-            <EmptyState message="No bill or subscription was paid in this stretch. Pick a longer one above." />
+  /*
+   * The Planner first, under the calendar, with its own button: below the
+   * month in brief it was a screen's height down and not seen (owner, 2
+   * November 2026: "I cannot see the planner in insight and budgeting").
+   */
+  const plannerCard = plannedHere && (
+    <Card
+      title={`Planner: ${name}`}
+      subtitle="Not paid or moved yet, against what the budget has left"
+      action={
+        onOpenPlanner ? (
+          <Button size="sm" onClick={onOpenPlanner}>
+            Open the Planner
+          </Button>
+        ) : undefined
+      }
+    >
+      <PlannedInMonth
+        planned={plannedHere}
+        undated={undatedHere}
+        name={name}
+        noPlan={t.combined.budget === 0}
+        spendingLeft={t.spending.remaining}
+        billsLeft={t.billsSubs.remaining}
+        room={null}
+        asOf={asOf}
+        where="elsewhere"
+      />
+    </Card>
+  );
+
+  // ── The month in brief ──
+  const briefCard = (
+    <Card
+      title={`${name} ${year} in brief`}
+      subtitle={phaseWords}
+      action={
+        onOpenBudget ? (
+          <Button size="sm" onClick={onOpenBudget}>
+            Open Budget
+          </Button>
+        ) : undefined
+      }
+    >
+      <div className="fms-brief">
+        <div className="fms-brief-words">
+          {brief.notes.length === 0 ? (
+            <p className="t-body" style={{ margin: 0, color: "var(--ink-2)" }}>
+              Nothing recorded for {name} yet.
+            </p>
           ) : (
-            <div className="fms-month-lines">
-              {billsPaid.map((b) => (
-                <Row
-                  key={`${b.category}-${b.item}`}
-                  label={
-                    <>
-                      {b.item}
-                      <span style={{ color: "var(--ink-3)" }}>
-                        {" "}
-                        · {b.category === "Subscriptions" ? "Subscription" : "Bill"}, {b.times === 1 ? `paid ${shortDay(b.last)}` : `${b.times} times, last ${shortDay(b.last)}`}
-                      </span>
-                    </>
-                  }
-                  value={b.total}
-                />
+            <ul className="fms-month-notes">
+              {/* "No budget is set" is said by the two badges and the Budgeted figure beside it. */}
+              {brief.notes.filter((note) => !(t.combined.budget <= 0 && /^No budget (?:is|was) set for /.test(note))).map((note) => (
+                <li key={note} className="t-body">
+                  {note}
+                </li>
               ))}
-            </div>
+            </ul>
           )}
-        </Card>
+          <div className="fms-brief-tracks">
+            <Track label="Spending" spent={t.spending.spent} budget={t.spending.budget} pace={pace} />
+            <Track label="Bills and subscriptions" spent={t.billsSubs.spent} budget={t.billsSubs.budget} pace={pace} />
+          </div>
+        </div>
+        {/* Six figures, each with a line under it, in three columns or two: always whole rows. */}
+        <div className="fms-brief-figs">
+          <Fig label="Came in" value={brief.cameIn} tone="var(--flow-revenue-text)" hint="Income, not starting balances" />
+          <Fig label="Went out" value={brief.wentOut} tone="var(--flow-spending-text)" hint="Everything the budget counts" />
+          <Fig
+            label={brief.kept < 0 ? "More out than in" : "Kept"}
+            value={brief.kept}
+            signed
+            hint={brief.cameIn > 0 ? `${Math.round((brief.kept / brief.cameIn) * 100)}% of what came in` : "No income"}
+          />
+          <Fig
+            label="Budgeted"
+            value={t.combined.budget}
+            hint={
+              t.combined.budget <= 0
+                ? "No budget set"
+                : t.combined.remaining < 0
+                  ? `${formatMoney(-t.combined.remaining)} over`
+                  : `${formatMoney(t.combined.remaining)} left`
+            }
+          />
+          <Fig label="Wallets" value={brief.wallets} hint={brief.phase === "past" ? "At the end of the month" : "Today"} />
+          <Fig label="Savings and reserves" value={brief.savings} hint={brief.phase === "past" ? "At the end of the month" : "Today"} />
+        </div>
       </div>
-      <div className="fms-charts">
+    </Card>
+  );
+
+  const burnChart = (height: number | undefined): ReactNode =>
+    burn && (
+      <AreaChart
+        key={monthStart}
+        height={height}
+        labels={burn.points.map((p) => p.label)}
+        titles={burn.points.map((p) => p.title)}
+        series={[
+          { name: "Spent so far", values: burn.spent, colour: "var(--flow-spending)" },
+          ...(burn.budget > 0 ? [{ name: "Budget pace", values: burn.pace, colour: "var(--ink-3)", guide: true }] : []),
+        ]}
+        note={(i) => {
+          const spent = burn.spent[i];
+          if (spent === undefined) return "Still ahead";
+          const day = burn.points[i]?.spent ?? 0;
+          const gap = burn.budget > 0 ? (burn.pace[i] ?? 0) - spent : null;
+          return `${formatMoney(day)} that day${
+            gap === null ? "" : gap >= 0 ? `, ${formatMoney(gap)} under the pace` : `, ${formatMoney(-gap)} over the pace`
+          }`;
+        }}
+        onPick={(i) => {
+          const p = burn.points[i];
+          if (!p) return;
+          setPicked({ start: p.start, end: p.end });
+          setAnchor(null);
+          showPanel();
+        }}
+        pickLabel={(i) => `Read ${burn.points[i]?.title ?? "that day"}`}
+      />
+    );
+  const burnCard = burn && (
+    <Card
+      title={`Spending through ${name}`}
+      subtitle={
+        burn.budget > 0
+          ? "Running total by day, against an even pace to the budget"
+          : "Running total by day. Set a budget to compare it with a pace."
+      }
+    >
+      {two ? (
+        <FillHeight className="fms-plot fms-plot--low" grow={320}>
+          {burnChart}
+        </FillHeight>
+      ) : (
+        burnChart(undefined)
+      )}
+    </Card>
+  );
+
+  const linesCard = safe ? (
+    /*
+     * Line by line: the figure itself is in "Safe to spend, in short"
+     * above, so it is not said a second time here (owner, 21 December
+     * 2026: "cleaner ... and sync").
+     */
+    <Card title="Safe to spend, line by line" subtitle="Each amount the wallets keep back, in order, and what is left">
+      <div className="fms-month-lines" data-air>
+        <Row label="In your wallets" value={safe.wallets} />
+        {open.map((b) => (
+          <Row
+            key={`bill-${b.item}`}
+            label={b.daysToDue === undefined ? b.item : `${b.item}, ${whenWords(b.daysToDue).toLowerCase()}`}
+            value={-b.amount}
+            quiet
+          />
+        ))}
+        {brief.debts
+          .filter((d) => d.kind === "payable")
+          .map((d) => (
+            <Row key={`debt-${d.debtId}`} label={`${d.name}, ${whenWords(d.daysToDue).toLowerCase()}`} value={-d.amount} quiet />
+          ))}
+        {/* Plans and allocations set aside: without them the lines did not add up to the figure under them. */}
+        {safe.plansDue
+          .filter((p) => p.left > 0)
+          .map((p) => (
+            <Row key={`plan-${p.id}`} label={`${p.title}, planned`} value={-p.left} quiet />
+          ))}
+        {(safe.allocations?.lines ?? [])
+          .filter((l) => l.held > 0)
+          .map((l) => (
+            <Row key={`alloc-${l.line.id}`} label={`${l.name}, allocated`} value={-l.held} quiet />
+          ))}
+        {/* Next month's first days, which the money has to last into (owner, 2 December 2026). */}
+        {safe.ahead.map((a, i) => (
+          <Row
+            key={`ahead-${a.kind}-${a.name}-${i}`}
+            label={a.kind === "allocation" ? `${a.name}, allocated to ${onDayWords(a.dueOn)}` : a.kind === "plan" ? `${a.name}, planned ${onDayWords(a.dueOn)}` : `${a.name}, ${onDayWords(a.dueOn)}`}
+            value={-a.amount}
+            quiet
+          />
+        ))}
+        <Row label={`Safe to spend ${lastsWords(safe, brief.month)}`} value={safe.safe} strong />
+        {safe.daysLeft > 1 && <Row label={`Then a day, ${lastsWords(safe, brief.month)}`} value={safe.perDayAfter} quiet />}
+        {/* Nothing held back for plans or allocations, for plans made ahead of money still to come (8 December 2026). */}
+        {safe.beforePlans && <Row label={`${BILLS_ONLY_LABEL}, today`} value={safe.beforePlans.perDay} quiet />}
+        {safe.budgetLeft !== null && <Row label="Left in the spending budget" value={safe.budgetLeft} quiet />}
+      </div>
+      {safe.habits.length > 0 && (
+        <div style={{ marginTop: "var(--space-4)" }}>
+          <div className="t-label" style={{ color: "var(--ink-2)", marginBottom: "var(--space-2)" }}>
+            Usually spent before the month ends
+          </div>
+          <div className="fms-month-lines" data-air>
+            {safe.habits.map((h) => (
+              <Row
+                key={h.name}
+                label={`${h.name}, ${h.nextOn <= asOf ? "about now" : `around ${shortDay(h.nextOn)}`}`}
+                value={h.amount}
+                quiet
+              />
+            ))}
+          </div>
+        </div>
+      )}
+    </Card>
+  ) : (
+    <Card
+      title={brief.phase === "past" ? "How it ended" : "Planned"}
+      subtitle={brief.phase === "past" ? `${name} against its budget` : `${name} has not started`}
+    >
+      <div className="fms-month-lines" data-air>
+        <Row label="Budgeted" value={t.combined.budget} />
+        <Row label={brief.phase === "past" ? "Spent" : "Spent so far"} value={t.combined.spent} />
+        {t.combined.budget > 0 && (
+          <Row
+            label={t.combined.remaining < 0 ? "Over the budget by" : "Left unspent"}
+            value={Math.abs(t.combined.remaining)}
+            strong
+            tone={t.combined.remaining < 0 ? "var(--over)" : undefined}
+          />
+        )}
+        <Row label={brief.kept < 0 ? "More out than in" : "Kept"} value={brief.kept} signed strong />
+      </div>
+      {/* How the month's allocations went: used, not used, over (docs/17, A7). */}
+      {allocations.lines.some((l) => !l.twinOf) && (
+        <div className="fms-month-lines" data-air style={{ marginTop: "var(--space-4)" }}>
+          <Row label={brief.phase === "past" ? "Allocated" : "Allocated for the month"} value={allocations.allocated} />
+          {allocations.lines
+            .filter((l) => !l.twinOf)
+            .map((l) => (
+              <Row
+                key={l.line.id}
+                label={l.over > 0 ? `${l.name}, over by` : brief.phase === "past" ? `${l.name}, not used` : `${l.name}, of ${formatMoney(l.line.amount)}`}
+                value={l.over > 0 ? l.over : Math.max(0, l.left)}
+                quiet
+                tone={l.over > 0 ? "var(--over)" : undefined}
+              />
+            ))}
+        </div>
+      )}
+    </Card>
+  );
+
+  const billsCard = (
+    <Card
+      title="Bills and subscriptions"
+      subtitle={
+        brief.bills.bills.length === 0
+          ? `None expected in ${name}`
+          : `${paid.length} of ${brief.bills.bills.length} paid, ${formatMoney(brief.bills.paid)}${
+              brief.bills.stillExpected > 0 ? `, and ${formatMoney(brief.bills.stillExpected)} still to come` : ""
+            }`
+      }
+    >
+      {brief.bills.bills.length === 0 ? (
+        <EmptyState message="No bill has been paid in the two months before this one, so there is nothing to expect yet." />
+      ) : (
+        <div className="fms-billgroups">
+          {open.length > 0 && (
+            <section>
+              <div className="t-label" style={{ color: "var(--ink-2)", marginBottom: "var(--space-2)" }}>
+                Still to pay
+              </div>
+              <ul className="fms-duelist" data-air>
+                {open.map((b) => (
+                  <li key={b.item} className="fms-duerow">
+                    <div className="fms-duerow-text">
+                      <span className="t-body-strong fms-truncate">{b.item}</span>
+                      <span className="t-caption" style={{ color: b.state === "late" ? "var(--over)" : "var(--ink-3)" }}>
+                        {whenWords(b.daysToDue)}
+                        {b.dueOn ? `, ${shortDay(b.dueOn)}` : ""}
+                      </span>
+                    </div>
+                    <div className="fms-duerow-end">
+                      <Money value={b.amount} size="s" />
+                      {onRecordBill && (
+                        <Button size="sm" onClick={() => onRecordBill(b)}>
+                          Record
+                        </Button>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {paid.length > 0 && (
+            <section>
+              <div className="t-label" style={{ color: "var(--ink-2)", marginBottom: "var(--space-2)" }}>
+                Paid
+              </div>
+              <div className="fms-month-lines" data-air>
+                {paid.map((b) => (
+                  // A payment with no date on it is named alone, not "Water," with nothing after the comma.
+                  <Row key={b.item} label={b.paidOn ? `${b.item}, ${shortDay(b.paidOn)}` : b.item} value={b.amount} />
+                ))}
+              </div>
+            </section>
+          )}
+          {missed.length > 0 && (
+            <section>
+              <div className="t-label" style={{ color: "var(--ink-2)", marginBottom: "var(--space-2)" }}>
+                {brief.phase === "past" ? "Not paid in the month" : "Expected"}
+              </div>
+              <div className="fms-month-lines" data-air>
+                {missed.map((b) => (
+                  <Row key={b.item} label={b.item} value={b.amount} quiet />
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
+      )}
+      {brief.bills.neverPaid.length > 0 && (
+        <p className="t-micro" style={{ margin: "var(--space-3) 0 0", color: "var(--ink-3)" }}>
+          Never paid, so not expected: {brief.bills.neverPaid.join(", ")}.
+        </p>
+      )}
+    </Card>
+  );
+
+  /*
+   * One under the other on a phone, in the order they are read. With room for
+   * two columns each is its own stack: what the money has to do on one side,
+   * the figures behind it on the other, and the chart takes the height its
+   * neighbour needs, so no card stands half empty beside a longer one (owner,
+   * 22 December 2026: "i dont like gaps make eveyhting adaptive").
+   */
+  const monthCards =
+    beside && shortCard && needsCard ? (
+      <>
+        <div className="fms-cols fms-cols--table" data-columns>
+          <div className="fms-col" data-column>
+            {shortCard}
+            {plannerCard}
+            {billsCard}
+            {burnCard}
+          </div>
+          <div className="fms-col" data-column>
+            {needsCard}
+            {linesCard}
+          </div>
+        </div>
+        {briefCard}
+        {healthAndWords}
+      </>
+    ) : (
+      <>
+        {shortCard}
+        {needsCard}
+        {plannerCard}
+        {briefCard}
+        {two ? (
+          <>
+            <div className="fms-cols" data-columns>
+              <div className="fms-col" data-column>
+                {burnCard}
+                {billsCard}
+              </div>
+              <div className="fms-col" data-column>
+                {linesCard}
+                {health}
+              </div>
+            </div>
+            {sentence}
+          </>
+        ) : (
+          <>
+            {burnCard}
+            {linesCard}
+            {billsCard}
+            {healthAndWords}
+          </>
+        )}
+      </>
+    );
+
+  const budgetChart = (height: number | undefined): ReactNode => (
+    <BarChart
+      height={height}
+      labels={budgetMonths.map((m) => (getYear(sel.start) === getYear(sel.end) ? MONTH_NAMES_SHORT[m.month - 1]! : `${MONTH_NAMES_SHORT[m.month - 1]} ${String(m.year).slice(2)}`))}
+      titles={budgetMonths.map((m) => `${monthName(m.month)} ${m.year}`)}
+      budget={budgetMonths.map((m) => m.budget)}
+      actual={budgetMonths.map((m) => m.spent)}
+      onPick={(i) => {
+        const m = budgetMonths[i];
+        if (!m) return;
+        setPeriod({ kind: "month", year: m.year, month: m.month });
+        showPanel();
+      }}
+      pickLabel={(i) => `Open ${monthName(budgetMonths[i]?.month ?? 1)} ${budgetMonths[i]?.year ?? ""} on the calendar`}
+    />
+  );
+  const budgetCard = (
+    <Card
+      title="Budget against spending"
+      subtitle={
+        budgetMonths.length === 1
+          ? `${monthName(budgetMonths[0]!.month)} ${budgetMonths[0]!.year}, the whole month's budget`
+          : `Each month ${selWords} touches, its whole budget`
+      }
+      action={
+        onOpenBudget ? (
+          <Button size="sm" onClick={onOpenBudget}>
+            Open Budget
+          </Button>
+        ) : undefined
+      }
+    >
+      <div className="fms-spanfigs">
+        <Fig label="Budgeted" value={budgetTotal} hint={budgetTotal > 0 ? `${budgetMonths.length} ${budgetMonths.length === 1 ? "month" : "months"}` : "No budget set"} />
+        <Fig label="Spent" value={budgetSpent} tone="var(--flow-spending-text)" hint="What the budget counts" />
+        <Fig
+          label={budgetSpent > budgetTotal && budgetTotal > 0 ? "Over by" : "Left"}
+          value={Math.abs(budgetTotal - budgetSpent)}
+          tone={budgetSpent > budgetTotal && budgetTotal > 0 ? "var(--over)" : undefined}
+          hint={monthsOver > 0 ? `${monthsOver} ${monthsOver === 1 ? "month" : "months"} over` : budgetTotal > 0 ? "No month over" : ""}
+        />
+      </div>
+      {two ? (
+        <FillHeight className="fms-plot" grow={300}>
+          {budgetChart}
+        </FillHeight>
+      ) : (
+        budgetChart(undefined)
+      )}
+    </Card>
+  );
+  const paidCard = (
+    <Card
+      title="Bills and subscriptions paid"
+      subtitle={
+        billsPaid.length === 0
+          ? `None in ${selWords}`
+          : `${formatMoney(billsPaid.reduce((s, b) => s + b.total, 0))} in ${billsPaid.reduce((s, b) => s + b.times, 0)} payments`
+      }
+    >
+      {billsPaid.length === 0 ? (
+        <EmptyState message="No bill or subscription was paid in this stretch. Pick a longer one above." />
+      ) : (
+        <div className="fms-month-lines" data-air>
+          {billsPaid.map((b) => (
+            <Row
+              key={`${b.category}-${b.item}`}
+              label={
+                <>
+                  {b.item}
+                  <span style={{ color: "var(--ink-3)" }}>
+                    {" "}
+                    · {b.category === "Subscriptions" ? "Subscription" : "Bill"}, {b.times === 1 ? `paid ${shortDay(b.last)}` : `${b.times} times, last ${shortDay(b.last)}`}
+                  </span>
+                </>
+              }
+              value={b.total}
+            />
+          ))}
+        </div>
+      )}
+    </Card>
+  );
+  const spanCards = two ? (
+    <div className="fms-cols" data-columns>
+      <div className="fms-col" data-column>
+        {budgetCard}
         {health}
+      </div>
+      <div className="fms-col" data-column>
+        {paidCard}
         {sentence}
       </div>
+    </div>
+  ) : (
+    <>
+      {budgetCard}
+      {paidCard}
+      {healthAndWords}
     </>
   );
 
   return (
-    <div className="fms-dash">
+    <div ref={page} className="fms-dash">
       {periodBar}
 
       <section className="fms-ical" aria-label={`${periodWords(period)}, and what the pick holds`}>
@@ -1757,8 +1854,6 @@ export function Insights({
       </section>
 
       {period.kind === "month" ? monthCards : spanCards}
-
-      {period.kind === "month" && sentence}
 
       {/*
         Where a difference went (owner, 2026-09-17): an account holds a
@@ -1823,7 +1918,7 @@ function IFig({
     <div className="fms-ical-fig">
       <span className="t-label">{label}</span>
       <Money value={value} size="l" tone={tone} signed={signed} />
-      {hint && <span className="t-caption fms-truncate">{hint}</span>}
+      {hint && <span className="t-caption">{hint}</span>}
     </div>
   );
 }

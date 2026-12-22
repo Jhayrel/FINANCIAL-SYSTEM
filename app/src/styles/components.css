@@ -179,14 +179,14 @@
   min-width: 0;
 }
 
+/* The gap above and below the control is the field's own (`.fms-field` in layout.css). A margin here as well put a label 14px above its box. */
 .fms-field-label {
   display: block;
-  margin-bottom: var(--space-2);
   color: var(--ink-2);
 }
 
 .fms-field-note {
-  margin: var(--space-2) 0 0;
+  margin: 0;
 }
 
 /*
@@ -533,6 +533,40 @@
   border-radius: var(--radius-md);
 }
 
+/*
+ * A note with more in it than a line or two: a list, a few figures, a form of
+ * its own. The same sunken panel, the icon beside its title the only coloured
+ * thing in it.
+ *
+ * Never a line down the side. Twenty places marked a note, a change or a
+ * picked row that way, against the rule written for the alert above (owner,
+ * 22 December 2026: "this is not align to the branding and this is look ai
+ * generated. The dark line in the side"). `contrast.test.ts` keeps it out.
+ */
+.fms-notebox {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3);
+  background: var(--surface-sunk);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+}
+
+.fms-notebox-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  color: var(--ink);
+}
+
+.fms-notebox-title > svg {
+  flex: none;
+  color: var(--warn);
+}
+
 .fms-alert-icon {
   flex: 0 0 auto;
   display: grid;
@@ -826,9 +860,20 @@
   table-layout: fixed;
 }
 
+/*
+ * The first and last column stand on the card's own padding, so a column
+ * starts under the heading above it and its figures end where the heading's
+ * do. At the 16px of every other cell they were 4px off on every table.
+ */
+.fms-dt-th,
+.fms-dt-td {
+  --cell-l: var(--space-4);
+  --cell-r: var(--space-4);
+}
+
 .fms-dt-th {
   height: 40px;
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-3) var(--cell-r) var(--space-3) var(--cell-l);
   background: var(--surface-sunk);
   border-bottom: 1px solid var(--hairline);
   white-space: nowrap;
@@ -838,7 +883,7 @@
 }
 
 .fms-dt-td {
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-3) var(--cell-r) var(--space-3) var(--cell-l);
   border-bottom: 1px solid var(--hairline);
   vertical-align: middle;
 }
@@ -848,9 +893,17 @@
 @container (max-width: 879px) {
   .fms-dt-th,
   .fms-dt-td {
-    padding-left: var(--space-3);
-    padding-right: var(--space-3);
+    --cell-l: var(--space-3);
+    --cell-r: var(--space-3);
   }
+}
+
+.fms-dt-table tr > :first-child {
+  --cell-l: var(--space-5);
+}
+
+.fms-dt-table tr > :last-child {
+  --cell-r: var(--space-5);
 }
 
 .fms-dt-pick {
@@ -878,20 +931,12 @@
   align-items: center;
   gap: 4px;
   max-width: none;
-  width: calc(100% + var(--space-4) * 2);
-  margin: calc(var(--space-3) * -1) calc(var(--space-4) * -1);
-  padding: var(--space-3) var(--space-4);
+  width: calc(100% + var(--cell-l) + var(--cell-r));
+  margin: calc(var(--space-3) * -1) calc(var(--cell-r) * -1) calc(var(--space-3) * -1) calc(var(--cell-l) * -1);
+  padding: var(--space-3) var(--cell-r) var(--space-3) var(--cell-l);
   border: none;
   background: none;
   color: inherit;
-}
-
-@container (max-width: 879px) {
-  .fms-dt-sort {
-    width: calc(100% + var(--space-3) * 2);
-    margin: calc(var(--space-3) * -1);
-    padding: var(--space-3);
-  }
 }
 
 .fms-dt-sortlabel {
@@ -906,7 +951,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2) var(--space-4);
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-3) var(--space-5);
   border-top: 1px solid var(--hairline);
 }
 
@@ -921,9 +966,19 @@
   margin-top: 2px;
 }
 
-.fms-dt-sub > .fms-truncate {
-  flex: 1 1 auto;
+.fms-dt-sub > .fms-truncate,
+.fms-dt-sub > .fms-twolines {
+  flex: 1 1 0;
   min-width: 0;
+}
+
+/* Words wrap before they are cut (F2): two lines, and the whole of it under the pointer. */
+.fms-twolines {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
 }
 
 .fms-dt-sub > .fms-badge {
@@ -979,6 +1034,17 @@
   padding: var(--space-2) var(--space-4);
   border-bottom: 1px solid var(--hairline);
   vertical-align: middle;
+}
+
+/* On the card's own padding, like the tables above; under 601px each row is a block of its own. */
+@container (min-width: 601px) {
+  .fms-rtable tr > :first-child {
+    padding-left: var(--space-5);
+  }
+
+  .fms-rtable tr > :last-child {
+    padding-right: var(--space-5);
+  }
 }
 
 .fms-rtable .fms-rnum {
@@ -1119,6 +1185,13 @@
   .fms-rtable .fms-amount {
     flex: 0 1 11rem;
     min-width: 0;
+  }
+}
+
+/* Its rows under the heading of a card that has 20px of padding rather than 16px. */
+@container (min-width: 521px) and (max-width: 600px) {
+  .fms-rtable tr {
+    padding-inline: var(--space-5);
   }
 }
 
@@ -1345,17 +1418,32 @@
   gap: 2px;
 }
 
+/* In a column that ends level with its neighbours (evenColumns.ts), the rows share what is less than one more row. */
+.fms-rankbars[data-air] {
+  row-gap: calc(var(--space-3) + var(--air, 0px));
+}
+
+.fms-rankbars.is-pickable[data-air] {
+  row-gap: calc(2px + var(--air, 0px));
+}
+
 .fms-rankrow {
   display: grid;
   gap: 4px;
   min-width: 0;
 }
 
+/* Left out for want of room, a row that is a button is still measured at the width it would have. */
+.fms-rankbars.is-pickable > .fms-rankrow[data-beyond] {
+  inset-inline: 0 auto;
+}
+
 button.fms-rankrow {
-  width: 100%;
   padding: var(--space-2);
   margin: 0 calc(-1 * var(--space-2));
+  /* Its wash reaches past the words on both sides, so its bar ends where the card's other rows do. */
   width: calc(100% + 2 * var(--space-2));
+  max-width: none;
   border: 0;
   border-radius: var(--radius-sm);
   background: none;
@@ -1371,7 +1459,10 @@ button.fms-rankrow:hover {
 
 button.fms-rankrow[aria-pressed="true"] {
   background: var(--surface-sunk);
-  box-shadow: inset 2px 0 0 var(--ink-2);
+}
+
+button.fms-rankrow[aria-pressed="true"] .fms-rankname {
+  font-weight: 600;
 }
 
 .fms-ranktrack {

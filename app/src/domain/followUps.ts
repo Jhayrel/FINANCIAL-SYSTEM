@@ -23,6 +23,14 @@ export interface JustShown {
   readonly rows: readonly Transaction[];
   /** Every entry the list was of, when it was too long to show. */
   readonly whole: readonly Transaction[];
+  /** The one entry the last answer or card was about, when there is one: "the one before it". */
+  readonly subject?: Transaction | undefined;
+  /** That entry was the latest answer's one subject, so "that" is it and nothing else. */
+  readonly subjectNow?: boolean | undefined;
+  /** The whole ledger, to find what came before or after it. */
+  readonly ledger?: readonly Transaction[] | undefined;
+  /** The entries were named in an answer's sentences, not listed. */
+  readonly told?: boolean | undefined;
   /** The list was in the latest answer, so "that" is the list. */
   readonly fresh: boolean;
   /** An open card that edits one entry, or bins some. */
@@ -132,6 +140,21 @@ export function readFollowUp(said: string, shown: JustShown): FollowUp | null {
     }
   }
 
+  // "What about the one before that?", "delete the previous one": its neighbour, of the same kind when that is what was asked about.
+  const side = /\b(?:the\s+)?(?:(?:one|entry)\s+(before|after)\s+(?:that|it|this)(?:\s+one)?|(previous|prior|next)\s+(?:one|entry))\b/i.exec(t);
+  if (side && shown.subject && shown.ledger && !/#\s*\d/.test(t) && t.split(/\s+/).length <= 14) {
+    const it = shown.subject;
+    const kind = it.item && [shown.asked, shown.listAsked].some((s) => new RegExp(String.raw`\b${escaped(it.item)}\b`, "i").test(s)) ? it.item : "";
+    const line = shown.ledger.filter((x) => !x.partOf && (!kind || x.item === kind)).sort((a, b) => a.date.localeCompare(b.date) || a.recordNumber - b.recordNumber);
+    const at = line.findIndex((x) => x.id === it.id);
+    const earlier = /before|previous|prior/i.test(side[1] ?? side[2] ?? "");
+    const next = at < 0 ? undefined : line[at + (earlier ? -1 : 1)];
+    const of = kind ? `${kind} entry` : "entry";
+    if (!next) return { say: `${no(it.recordNumber)} is the ${earlier ? "first" : "latest"} ${of}, so there is none ${earlier ? "before" : "after"} it.` };
+    if (new RegExp(String.raw`^${LEAD}(?:${BIN}|edit|change|make|move|switch|set|rename|update|fix|duplicate|copy|repeat|explain)\b`, "i").test(t)) return { text: t.replace(side[0], no(next.recordNumber)) };
+    return { say: `**The ${of} ${earlier ? "before" : "after"} ${no(it.recordNumber)}:**\n${entryLine(next)}` };
+  }
+
   if (rows.length === 0) return null;
   // A kind, a number or an amount of its own says which entries it means.
   const own = shown.names.some((n) => n.trim().length > 1 && new RegExp(String.raw`^${LEAD}${VERB}\s+(?:all\s+|the\s+|my\s+|\w+\s+)?${escaped(n)}\b`, "i").test(t));
@@ -183,6 +206,14 @@ export function readFollowUp(said: string, shown: JustShown): FollowUp | null {
     if (/\bboth\b/i.test(t) && whole.length !== 2) return null;
     if (whole.length > 20) return { say: `That is ${whole.length} entries, more than I change on one card. Narrow the list first, by a month, a kind or a wallet, then say it again.` };
     return { text: t.replace(ALL, joined(whole.map((r) => no(r.recordNumber)))) };
+  }
+  /*
+   * "Delete that" after an answer that spoke of several: which one is theirs
+   * to say. Taking all of them, or searching the ledger for "that", offers
+   * entries nobody meant.
+   */
+  if (rows.length > 1 && shown.fresh && new RegExp(String.raw`^${LEAD}${VERB}\s+(?:it|that|this)(?:\s+(?:one|entry))?\b`, "i").test(t)) {
+    return { say: `Which one? ${shown.told ? "That answer was about" : "The list has"} ${whole.length} entries. Say "the first one" or its number, or press it here:\n${rows.slice(0, 5).map(entryLine).join("\n")}` };
   }
   // "Delete it" after one entry was shown in an answer.
   if (rows.length === 1 && shown.fresh && /\b(?:it|that|this)(?:\s+(?:one|entry))?\b/i.test(t)) return { text: t.replace(/\b(?:it|that|this)(?:\s+(?:one|entry))?\b/i, no(rows[0]!.recordNumber)) };

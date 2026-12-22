@@ -19,12 +19,9 @@
  */
 import { chartLabel, type Chart, type ChartKind, type ChartRow } from "./charts";
 
-/** Asking for figures that are not the ledger's: made up, imagined, projected. */
-export const MADE_UP =
-  /\b(?:random|sample|samples|example|examples|made[\s-]?up|make\s+up|fake|dummy|mock|hypothetical\w*|imagine|imaginary|suppose|supposing|what\s+if|simulat\w*|scenarios?|projection|project(?:ed)?|forecast\s+for\s+me|estimate|pretend|generate|invent|create\s+(?:a|some)\s+(?:data|figures|numbers|budget|plan))\b/i;
-
-/** Asking for figures invented outright: never traced to the ledger, since they are not from it. */
-export const INVENTED = /\b(?:random|sample|example|made[\s-]?up|make\s+up|fake|dummy|mock|pretend|invent\w*|imaginary|generate\w*)\b/i;
+/** Asking for figures supposed rather than recorded: imagined, projected, worked out. Ones made up outright are `invented.ts`. */
+export const SUPPOSED =
+  /\b(?:hypothetical\w*|imagine|imaginary|suppose|supposing|what\s+if|simulat\w*|scenarios?|projection|project(?:ed)?|forecast\s+for\s+me|estimate|pretend|create\s+(?:a|some)\s+(?:data|figures|numbers|budget|plan))\b/i;
 
 /** What the model is told when it is asked to make figures up, so they can be drawn exactly as written. */
 export const INVENTED_RULE =

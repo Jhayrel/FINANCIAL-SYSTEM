@@ -390,8 +390,8 @@ function notCopiedWords(lines: readonly AllocationLine[], from: string, to: stri
   return out.length > 0 ? ` Not copied: ${out.join("; ")}.` : "";
 }
 
-/** What the change does to safe to spend this month, in words. */
-function effectWords(before: readonly AllocationLine[], after: readonly AllocationLine[], ctx: ChangeContext): string {
+/** What the change does to safe to spend this month, in words: the chat's card and Budget's form (`allocationDraft.ts`). */
+export function allocationEffect(before: readonly AllocationLine[], after: readonly AllocationLine[], ctx: Pick<ChangeContext, "transactions" | "asOf" | "safe">): string {
   const h = heldChange(before, after, ctx.transactions, ctx.asOf);
   const d = h.after - h.before;
   if (d === 0) return "Safe to spend this month is unchanged.";
@@ -510,7 +510,7 @@ export function readAllocationChange(text: string, ctx: ChangeContext): Allocati
       kind: "change",
       change,
       action: "Copy them",
-      words: `Copy ${copied.length} ${copied.length === 1 ? "allocation" : "allocations"} from ${monthWords(from)} into ${monthWords(to)}: amounts and pace, never what was left. ${to === now ? effectWords(ctx.lines, done.lines, ctx) : `They hold from ${monthWords(to)} 1.`}${notCopiedWords(ctx.lines, from, to, ctx.reference)} Nothing is saved until you press Copy them.`,
+      words: `Copy ${copied.length} ${copied.length === 1 ? "allocation" : "allocations"} from ${monthWords(from)} into ${monthWords(to)}: amounts and pace, never what was left. ${to === now ? allocationEffect(ctx.lines, done.lines, ctx) : `They hold from ${monthWords(to)} 1.`}${notCopiedWords(ctx.lines, from, to, ctx.reference)} Nothing is saved until you press Copy them.`,
       rows: copied.map((l) => ROW(lineName(l), `${money(l.amount)}${paceWords(l) ? `, ${paceWords(l)}` : ""}`)),
     };
   }
@@ -531,7 +531,7 @@ export function readAllocationChange(text: string, ctx: ChangeContext): Allocati
       kind: "change",
       change,
       action: "Put it back",
-      words: `Put back the ${lineName(l)} allocation${done.unstopped && l.stoppedFrom ? ` from ${monthWords(l.stoppedFrom)} on` : ""}. ${effectWords(ctx.lines, done.lines, ctx)} Nothing is saved until you press Put it back.`,
+      words: `Put back the ${lineName(l)} allocation${done.unstopped && l.stoppedFrom ? ` from ${monthWords(l.stoppedFrom)} on` : ""}. ${allocationEffect(ctx.lines, done.lines, ctx)} Nothing is saved until you press Put it back.`,
       rows: lineRows(done.line ?? l, l.stoppedFrom ?? l.month),
     };
   }
@@ -559,7 +559,7 @@ export function readAllocationChange(text: string, ctx: ChangeContext): Allocati
     const done = apply(change);
     if (!done.ok) return { kind: "ask", text: done.why };
     return again
-      ? { kind: "change", change, action: "Hold it again", words: `Hold the ${lineName(l)} allocation again for ${monthWords(ym)}. ${effectWords(ctx.lines, done.lines, ctx)} Nothing is saved until you press Hold it again.`, rows: lineRows(l, ym) }
+      ? { kind: "change", change, action: "Hold it again", words: `Hold the ${lineName(l)} allocation again for ${monthWords(ym)}. ${allocationEffect(ctx.lines, done.lines, ctx)} Nothing is saved until you press Hold it again.`, rows: lineRows(l, ym) }
       : {
           kind: "change",
           change,
@@ -590,7 +590,7 @@ export function readAllocationChange(text: string, ctx: ChangeContext): Allocati
           kind: "change",
           change,
           action: "Remove it",
-          words: `Remove the ${lineName(l)} allocation for ${monthWords(l.month)}. ${effectWords(ctx.lines, done.lines, ctx)} It is kept under Removed on Budget and in the Bin, to put back; entries are not changed. To keep it with what was spent and free only what is left, say "${lineName(l)} is done" instead. Nothing is saved until you press Remove it.`,
+          words: `Remove the ${lineName(l)} allocation for ${monthWords(l.month)}. ${allocationEffect(ctx.lines, done.lines, ctx)} It is kept under Removed on Budget and in the Bin, to put back; entries are not changed. To keep it with what was spent and free only what is left, say "${lineName(l)} is done" instead. Nothing is saved until you press Remove it.`,
           rows: lineRows(l, ym),
         };
   }
@@ -620,7 +620,7 @@ export function readAllocationChange(text: string, ctx: ChangeContext): Allocati
       kind: "change",
       change,
       action: "Save the change",
-      words: `Change ${lineName(l)}${done.from ? ` from ${monthWords(done.from)} on (the months before keep what they had)` : ""}: ${money(amountIn(l, shown))}${paceWords({ ...l, times: timesIn(l, shown) }) ? ` (${paceWords({ ...l, times: timesIn(l, shown) })})` : ""}, ${spanWords(l)}, becomes ${money(amountIn(after, shown))}${paceWords({ ...after, times: timesIn(after, shown) }) ? ` (${paceWords({ ...after, times: timesIn(after, shown) })})` : ""}, ${spanWords(after)}. ${effectWords(ctx.lines, done.lines, ctx)} Nothing is saved until you press Save the change.`,
+      words: `Change ${lineName(l)}${done.from ? ` from ${monthWords(done.from)} on (the months before keep what they had)` : ""}: ${money(amountIn(l, shown))}${paceWords({ ...l, times: timesIn(l, shown) }) ? ` (${paceWords({ ...l, times: timesIn(l, shown) })})` : ""}, ${spanWords(l)}, becomes ${money(amountIn(after, shown))}${paceWords({ ...after, times: timesIn(after, shown) }) ? ` (${paceWords({ ...after, times: timesIn(after, shown) })})` : ""}, ${spanWords(after)}. ${allocationEffect(ctx.lines, done.lines, ctx)} Nothing is saved until you press Save the change.`,
       rows: [ROW("Now", lineSummary(l)), ROW("After", lineSummary(after))],
     };
   }
@@ -646,7 +646,7 @@ export function readAllocationChange(text: string, ctx: ChangeContext): Allocati
       kind: "change",
       change,
       action: "Add the allocation",
-      words: `Allocate ${lineSummary(line)}.${line.from ? ` It counts from today, ${line.from}: the days before were not in it.` : ""} ${ym === now ? effectWords(ctx.lines, done.lines, ctx) : `It holds from ${monthWords(ym)} 1.`} Nothing is saved until you press Add the allocation.`,
+      words: `Allocate ${lineSummary(line)}.${line.from ? ` It counts from today, ${line.from}: the days before were not in it.` : ""} ${ym === now ? allocationEffect(ctx.lines, done.lines, ctx) : `It holds from ${monthWords(ym)} 1.`} Nothing is saved until you press Add the allocation.`,
       rows: lineRows(line, ym),
     };
   }

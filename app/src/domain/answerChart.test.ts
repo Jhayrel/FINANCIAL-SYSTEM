@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { answerChart, answerFigures, INVENTED } from "./answerChart";
+import { answerChart, answerFigures } from "./answerChart";
 import { chartReading } from "./chartAsk";
 import { planWhatIfWords } from "./planWhatIf";
 
@@ -42,11 +42,6 @@ describe("figures read back out of an answer, exactly as written", () => {
   it("draws nothing it cannot draw truthfully: one figure, or shares with no pesos", () => {
     expect(answerFigures("Only one:\n- Snacks: PHP 100")).toBeNull();
     expect(answerChart("A split:\n- Needs: 50%\n- Wants: 30%\n- Savings: 20%", "chart that")).toBeNull();
-  });
-  it("knows a request to make figures up", () => {
-    expect(INVENTED.test("come up with random data for my spending")).toBe(true);
-    expect(INVENTED.test("make up a sample budget")).toBe(true);
-    expect(INVENTED.test("how much did I spend on food")).toBe(false);
   });
 });
 

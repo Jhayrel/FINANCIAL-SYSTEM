@@ -5,7 +5,7 @@ import { readRich, type Block } from "./richText";
 const text = (b: Block): string =>
   b.kind === "paragraph"
     ? b.spans.map((s) => s.text).join("")
-    : b.items.map((i) => i.map((s) => s.text).join("")).join(" | ");
+    : (b.kind === "table" ? [b.head, ...b.rows].flat() : b.items).map((i) => i.map((s) => s.text).join("")).join(" | ");
 
 describe("readRich: structure", () => {
   it("keeps a plain sentence as one paragraph", () => {
@@ -118,7 +118,7 @@ describe("readRich: numbers, headings and emphasis", () => {
 
   it("reads a heading as a bold line, with no hash marks", () => {
     const blocks = readRich("## Where it went\nMostly on food.");
-    expect(blocks[0]).toEqual({ kind: "paragraph", spans: [{ text: "Where it went", bold: true }] });
+    expect(blocks[0]).toEqual({ kind: "paragraph", spans: [{ text: "Where it went", bold: true }], heading: true });
     expect(text(blocks[1]!)).toBe("Mostly on food.");
   });
 
@@ -137,5 +137,30 @@ describe("readRich: numbers, headings and emphasis", () => {
     expect(text(readRich("The answer came from gpt_oss_120b and _was_ short.")[0]!)).toBe(
       "The answer came from gpt_oss_120b and was short.",
     );
+  });
+});
+
+describe("readRich: a small table", () => {
+  it("reads the names, the rows, and nothing of the marks", () => {
+    const blocks = readRich("Side by side:\n\n| Month | In | Out |\n|---|---:|:---:|\n| July | PHP 900.00 | **PHP 435.10** |\n| August | PHP 500.00 | PHP 95.00 |\n\nAugust is lower.");
+    expect(blocks.map((b) => b.kind)).toEqual(["paragraph", "table", "paragraph"]);
+    const table = blocks[1];
+    expect(table?.kind === "table" && table.head.map((h) => h[0]?.text)).toEqual(["Month", "In", "Out"]);
+    expect(table?.kind === "table" && table.rows[0]?.[2]).toEqual([{ text: "PHP 435.10", bold: true }]);
+    expect(blocks.map(text).join(" ")).not.toMatch(/---|\*\*/);
+  });
+
+  it("fills a short row and cuts a long one, so nothing sits under the wrong name", () => {
+    const table = readRich("| A | B |\n|---|---|\n| one |\n| two | 2 | 3 |")[0];
+    expect(table?.kind === "table" && table.rows.map((r) => r.length)).toEqual([2, 2]);
+  });
+
+  it("reads one without outer bars, and one cut off mid-way", () => {
+    expect(readRich("Month | Spent\n--- | ---\nJuly | PHP 1.00\nAugust | PHP 2.00")[0]?.kind).toBe("table");
+    expect(readRich("| Month | Spent |\n|---|---|")).toEqual([]);
+  });
+
+  it("leaves a sentence with a bar in it alone", () => {
+    expect(readRich("Food | Transport are the two.")[0]?.kind).toBe("paragraph");
   });
 });

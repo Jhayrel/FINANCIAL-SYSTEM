@@ -25,7 +25,7 @@ import { RefText } from "../components/EntryRefs";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Icon, type IconName } from "../components/Icon";
-import { AmountInput, Field, Switch, TextInput } from "../components/forms";
+import { AmountInput, Field, showFirstProblem, Switch, TextInput } from "../components/forms";
 import { Alert, Button, Card, EmptyState, Money, ProgressBar, SegmentedControl, StatusPill, Tabs } from "../components/primitives";
 import { Select } from "../components/Select";
 import { Sheet } from "../components/Sheet";
@@ -1190,16 +1190,20 @@ function monthsFrom(asOf: IsoDate, keep: IsoDate): IsoDate[] {
  * NO DATE LIKE NO IDEA WHEN". A day, a month ("sometime in November", counted
  * in November), or no date at all (counted nowhere until it has one).
  */
-function WhenPicker({ value, onChange, asOf, id, error, dayLabel = "Pay by" }: { value: When; onChange: (w: When) => void; asOf: IsoDate; id: string; error?: string | undefined; dayLabel?: string }) {
+function WhenPicker({ value, onChange, asOf, id, error, dayLabel = "Pay by", label = "When" }: { value: When; onChange: (w: When) => void; asOf: IsoDate; id: string; error?: string | undefined; dayLabel?: string; label?: string }) {
   const kind = value.kind === "year" ? "month" : value.kind;
   const fallback = value.due !== NO_DATE ? value.due : nextMonthEnd(asOf);
+  // Two parts of the form's grid: the choice, and what it asks for beside it (or under it on a phone).
   return (
-    <div className="fms-planwhen">
-      <SegmentedControl
-        options={WHEN_KINDS}
-        value={kind}
-        onChange={(k) => onChange({ kind: k, due: k === "none" ? NO_DATE : dueFor(k, fallback) })}
-      />
+    <>
+      <Field label={label}>
+        <SegmentedControl
+          label={label}
+          options={WHEN_KINDS}
+          value={kind}
+          onChange={(k) => onChange({ kind: k, due: k === "none" ? NO_DATE : dueFor(k, fallback) })}
+        />
+      </Field>
       {kind === "day" && (
         <Field label={dayLabel} htmlFor={id} error={error}>
           <input id={id} type="date" value={value.due === NO_DATE ? "" : value.due} onChange={(e) => onChange({ kind: "day", due: e.target.value })} className="t-body fms-control" />
@@ -1219,12 +1223,8 @@ function WhenPicker({ value, onChange, asOf, id, error, dayLabel = "Pay by" }: {
           />
         </Field>
       )}
-      {kind === "none" && (
-        <p className="t-caption fms-planform-hint" style={{ margin: 0 }}>
-          Kept on the Planner, counted nowhere until you give it a month or a day.
-        </p>
-      )}
-    </div>
+      {kind === "none" && <p className="t-caption fms-sheetform-say">Kept on the Planner, counted nowhere until you give it a month or a day.</p>}
+    </>
   );
 }
 
@@ -1353,6 +1353,7 @@ export function PlanForm(props: {
     },
   );
   const paidProblem = check.problems.find((p) => p.includes("is paid on it already"));
+  const form = useRef<HTMLDivElement>(null);
   const { confirm, dialog: confirmDialog } = useConfirm();
   // The goal it would get, or the one picked, checked and said before anything is made (`planGoal.ts`).
   const goalPlan = newGoal || goalId ? goalForPlan({ id: editing?.id, title, amount, due, dueKind: when.kind }, { accounts, plans: props.plans, transactions: props.transactions, asOf, parentId: goalHome, goalId: newGoal ? undefined : goalId }) : null;
@@ -1386,15 +1387,40 @@ export function PlanForm(props: {
 
   // The rest folds under More details, as on the Add form; open when something in it is set.
   const [moreOpen, setMoreOpen] = useState(Boolean(editing && (!editing.need || editing.goalId || !editing.setAside || editing.notes)));
-  const moreSummary = saving
+  const moreParts = saving
     ? [counted ? (when.kind === "none" ? "held back once it has a date" : "held back from safe to spend") : "not held back", notes ? "a note" : ""].filter(Boolean).join(", ")
     : paying
       ? [!line ? "pick the debt first" : line.scheduled ? "its payment is held back already" : counted ? "counted in safe to spend" : "not counted", notes ? "a note" : ""].filter(Boolean).join(", ")
       : [need ? "A need" : "A want", goalName ? `saved in ${goalName}` : "", counted ? (when.kind === "none" ? "counted once it has a date" : "counted in safe to spend") : "not counted", notes ? "a note" : ""].filter(Boolean).join(", ");
+  const moreSummary = moreParts.charAt(0).toUpperCase() + moreParts.slice(1);
+
+  /*
+   * What stops the save is said on its own field, or on the alert that says
+   * what the change does. Anything with no place of its own is said above the
+   * buttons: a paid plan changed to one to save, with its payments linked,
+   * was refused without a word (22 December 2026).
+   */
+  const goalStops = planType === "spend" && newGoal && (goalPlan?.problems.length ?? 0) > 0;
+  const kindSaid = Boolean(isEdit && editing && !paying && !paysDebt(editing) && isSave(editing) !== saving && editing.status === "open");
+  const onField = (problem: string): boolean =>
+    problem === "Say what it is for." ||
+    problem.startsWith("Put in how much") ||
+    problem.startsWith("Pick the month") ||
+    problem.startsWith("Pick the day") ||
+    problem === paidProblem ||
+    (problem === debtProblem && paying) ||
+    (problem === intoProblem && saving) ||
+    (problem === kindProblem && kindSaid);
+  const elsewhere = tried ? check.problems.find((problem) => !onField(problem)) : undefined;
 
   const save = async (): Promise<void> => {
     setTried(true);
-    if (check.problems.length > 0 || (planType === "spend" && newGoal && (goalPlan?.problems.length ?? 0) > 0)) return;
+    if (check.problems.length > 0 || goalStops) {
+      // Its goal is under More details: opened, or the words are out of sight.
+      if (goalStops) setMoreOpen(true);
+      showFirstProblem(form.current);
+      return;
+    }
     /*
      * A new plan for a day already gone (owner, 27 October 2026: "what if I
      * create a plan but in the past?"): asked, since it is either a payment
@@ -1432,6 +1458,14 @@ export function PlanForm(props: {
       subtitle={isEdit && editing && editing.status !== "open" ? `It stays ${editing.status === "done" ? "paid" : "skipped"}; its payments are not changed.` : saving ? "No money moves until you move it." : paying ? "No money moves until you record the repayment." : "No money moves until you pay."}
       onClose={props.onClose}
       dialog={props.dialog}
+      form
+      note={
+        elsewhere ? (
+          <p className="t-caption fms-note-over" role="alert" style={{ margin: 0 }}>
+            {elsewhere}
+          </p>
+        ) : undefined
+      }
       actions={
         <>
           <Button onClick={props.onClose}>Cancel</Button>
@@ -1441,8 +1475,8 @@ export function PlanForm(props: {
         </>
       }
     >
-      <div className="fms-planform">
-        <Field label="This plan is" help={saving ? "Money you will put into savings, a goal or another wallet. It is moved, not spent." : paying ? "A payment on a loan or credit line. It lowers what you owe; it is not spending." : undefined}>
+      <div ref={form} className="fms-sheetform">
+        <Field label="This plan is" whole help={saving ? "Money you will put into savings, a goal or another wallet. It is moved, not spent." : paying ? "A payment on a loan or credit line. It lowers what you owe; it is not spending." : undefined}>
           <SegmentedControl
             options={[
               { id: "spend", label: "To spend" },
@@ -1455,7 +1489,7 @@ export function PlanForm(props: {
         </Field>
         {/* The debt first: picking it fills the name, the amount, the day and the account (3 November 2026). */}
         {paying && debtLines.some((d) => !d.archived) && (
-          <div className="fms-planform-pair">
+          <>
             <Field label="Which debt" error={tried || debtId ? debtProblem : undefined}>
               <Select
                 value={line?.name ?? NO_INTO}
@@ -1486,7 +1520,7 @@ export function PlanForm(props: {
                 ariaLabel="Pay from"
               />
             </Field>
-          </div>
+          </>
         )}
         {paying && !debtLines.some((d) => !d.archived) && (
           <Alert status="info">No loan or credit line is in Settings yet. Add one in Settings, Credit and loans, then plan its payment here.</Alert>
@@ -1502,22 +1536,19 @@ export function PlanForm(props: {
         >
           <AmountInput id="plan-amount" value={amount} onChange={setAmount} />
         </Field>
-        <div className="fms-planform-when">
-          <span className="t-label fms-planform-whenlabel">When</span>
-          <WhenPicker
-            value={when}
-            onChange={(w) => {
-              setWhenTouched(true);
-              setWhen(w);
-            }}
-            asOf={asOf}
-            id="plan-due"
-            dayLabel={saving ? "Move by" : "Pay by"}
-            error={tried && when.kind !== "none" && !/^\d{4}-\d{2}-\d{2}$/.test(due) ? (when.kind === "month" ? "Pick the month." : "Pick the day it is to be paid by.") : undefined}
-          />
-        </div>
+        <WhenPicker
+          value={when}
+          onChange={(w) => {
+            setWhenTouched(true);
+            setWhen(w);
+          }}
+          asOf={asOf}
+          id="plan-due"
+          dayLabel={saving ? "Move by" : "Pay by"}
+          error={tried && when.kind !== "none" && !/^\d{4}-\d{2}-\d{2}$/.test(due) ? (when.kind === "month" ? "Pick the month." : "Pick the day it is to be paid by.") : undefined}
+        />
         {paying ? null : saving ? (
-          <div className="fms-planform-pair">
+          <>
             <Field label="Into" error={tried || into ? intoProblem : undefined}>
               <Select value={into || NO_INTO} onChange={(v) => setInto(v === NO_INTO ? "" : v)} options={[NO_INTO, ...intoChoices.options]} groups={intoChoices.groups} ariaLabel="Into" />
             </Field>
@@ -1530,10 +1561,10 @@ export function PlanForm(props: {
                 ariaLabel="From"
               />
             </Field>
-          </div>
+          </>
         ) : (
-        <div className="fms-planform-pair">
-          <Field label="Kind">
+        <>
+          <Field label="Kind" help={suggested ? `${suggested}, as your entries about it are.` : undefined}>
             <Select
               value={kind || NO_KIND}
               onChange={(v) => {
@@ -1555,12 +1586,7 @@ export function PlanForm(props: {
               ariaLabel="Pay from"
             />
           </Field>
-        </div>
-        )}
-        {planType === "spend" && suggested && (
-          <p className="t-caption fms-planform-hint">
-            {suggested}, as your entries about it are. Counted under it when it is paid.
-          </p>
+        </>
         )}
 
         <button type="button" className="fms-more" aria-expanded={moreOpen} onClick={() => setMoreOpen((o) => !o)}>
@@ -1570,7 +1596,7 @@ export function PlanForm(props: {
 
         {moreOpen && saving && (
           <>
-            <div className="fms-planform-switch">
+            <div className="fms-planform-switch is-whole">
               <span className="fms-planform-switchtext">
                 <span className="t-body">Hold it back from safe to spend</span>
                 <span className="t-caption" style={{ color: "var(--ink-3)" }}>
@@ -1589,14 +1615,14 @@ export function PlanForm(props: {
               </span>
               {into && outOfSpending && <Switch checked={counted} onChange={setSetAside} label="Hold it back from safe to spend" />}
             </div>
-            <Field label="Notes" optional>
+            <Field label="Notes" optional whole>
               <TextInput value={notes} onChange={setNotes} maxLength={300} placeholder="Why, what it is for, anything to remember" />
             </Field>
           </>
         )}
         {moreOpen && paying && (
           <>
-            <div className="fms-planform-switch">
+            <div className="fms-planform-switch is-whole">
               <span className="fms-planform-switchtext">
                 <span className="t-body">Count it in safe to spend</span>
                 <span className="t-caption" style={{ color: "var(--ink-3)" }}>
@@ -1615,7 +1641,7 @@ export function PlanForm(props: {
               </span>
               {line && !line.scheduled && <Switch checked={counted} onChange={setSetAside} label="Count it in safe to spend" />}
             </div>
-            <Field label="Notes" optional>
+            <Field label="Notes" optional whole>
               <TextInput value={notes} onChange={setNotes} maxLength={300} placeholder="What it is for, anything to remember" />
             </Field>
           </>
@@ -1656,11 +1682,11 @@ export function PlanForm(props: {
               />
             </Field>
             {newGoal && goalPlan && !goalPlan.reuse && goalHomes.length > 1 && (
-              <Field label="Kept inside" help="The savings account the goal's money sits in, as on Settings, Goals.">
+              <Field label="Kept inside" whole help="The savings account the goal's money sits in, as on Settings, Goals.">
                 <Select value={goalHomes.find((h) => h.id === goalHome)?.name ?? goalHomes[0]?.name ?? ""} onChange={(v) => setGoalHome(goalHomes.find((h) => h.name === v)?.id ?? goalHome)} options={goalHomes.map((h) => h.name)} ariaLabel="Account the goal sits in" />
               </Field>
             )}
-            <div className="fms-planform-switch">
+            <div className="fms-planform-switch is-whole">
               <span className="fms-planform-switchtext">
                 <span className="t-body">Count it in safe to spend</span>
                 <span className="t-caption" style={{ color: "var(--ink-3)" }}>
@@ -1677,7 +1703,7 @@ export function PlanForm(props: {
               </span>
               <Switch checked={counted} onChange={setSetAside} label="Count it in safe to spend" />
             </div>
-            <Field label="Notes" optional>
+            <Field label="Notes" optional whole>
               <TextInput value={notes} onChange={setNotes} maxLength={300} placeholder="Where, what for, anything to remember" />
             </Field>
           </>
@@ -1989,7 +2015,7 @@ function MoveSheet(props: { plan: Plan; view?: PlanView | undefined; asOf: IsoDa
         </>
       }
     >
-      <div className="fms-planform">
+      <div className="fms-sheetform">
         {quick.length > 0 && (
           <SegmentedControl options={quick.map(([label, d]) => ({ id: d, label }))} value={when.kind === "day" ? (quick.find(([, d]) => d === to)?.[1] ?? "") : ""} onChange={(d) => setWhen({ kind: "day", due: d })} />
         )}

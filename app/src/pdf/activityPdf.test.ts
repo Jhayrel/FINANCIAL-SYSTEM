@@ -79,6 +79,23 @@ describe("the PDF", () => {
     expect(text).toContain(hexOf("**Nothing Follows**", bold));
   });
 
+  it("one line each leaves the details out, and says whose each was", async () => {
+    const of = async (detail: "full" | "short"): Promise<string> =>
+      new TextDecoder("latin1").decode(await activityPdf({ events, showing: "Everyone, all changes", detail, issuedTo: "Ana Cruz", issuedAt: new Date(2026, 9, 26, 10, 44), compress: false }));
+    const [full, short] = [await of("full"), await of("short")];
+    expect(short).toContain(hexOf("Changed #3812: amount."));
+    expect(short).not.toContain(hexOf("Amount: ₱1,018.00 to ₱300.00"));
+    expect(short.length).toBeLessThan(full.length);
+    for (const text of [full, short]) for (const who of ["Assistant", "You"]) expect(text, who).toContain(hexOf(who));
+  });
+
+  it("names the days asked for, not only the days with changes in them", async () => {
+    const text = new TextDecoder("latin1").decode(
+      await activityPdf({ events, showing: "Everyone, all changes", span: { from: "2026-10-01", to: "2026-10-31" }, issuedTo: "", issuedAt: new Date(2026, 9, 31), compress: false }),
+    );
+    expect([hexOf("October 1 to 31, 2026"), hexOf("October 1 to 31, 2026", bold)].some((h) => text.includes(h))).toBe(true);
+  });
+
   it("says so when nothing is shown", async () => {
     const bytes = await activityPdf({ events: [], showing: "You, budget", issuedTo: "", issuedAt: new Date(2026, 9, 26), compress: false });
     expect(new TextDecoder("latin1").decode(bytes)).toContain(hexOf("No changes in what is shown."));

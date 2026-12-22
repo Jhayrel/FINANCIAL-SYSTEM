@@ -179,12 +179,8 @@ export function DataTable<T>({
                    * selection is a neutral sink plus the ticked box.
                    *
                    * A flag outranks a selection, because the flag is the part
-                   * you did not already know.
-                   *
-                   * The edge is an inset shadow rather than a border. A 3px
-                   * border on the row widened the first cell by 3px on flagged
-                   * rows only, so their checkboxes sat out of line with every
-                   * other row's.
+                   * you did not already know. No line down the row's side for
+                   * either (style guide 3.7).
                    */
                   style={{
                     background: tone
@@ -192,11 +188,6 @@ export function DataTable<T>({
                       : selected
                         ? "var(--surface-sunk)"
                         : "var(--surface)",
-                    boxShadow: tone
-                      ? `inset 3px 0 0 var(--${tone})`
-                      : selected
-                        ? "inset 3px 0 0 var(--ink-3)"
-                        : undefined,
                     cursor: onRowClick ? "pointer" : undefined,
                   }}
                 >

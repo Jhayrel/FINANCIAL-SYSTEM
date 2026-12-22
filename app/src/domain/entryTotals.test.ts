@@ -12,7 +12,7 @@
 import { describe, expect, it } from "vitest";
 
 import { emptyDraft, type Draft } from "./entry";
-import { namedIn, readTotals, totalWords, withSaidItem, withoutTheTotal, withoutTheWhole, withoutTotals } from "./entryTotals";
+import { namedIn, readTotals, totalWords, withSaidItem, withoutCounts, withoutTheTotal, withoutTheWhole, withoutTotals } from "./entryTotals";
 import { formatMoney } from "./money";
 import { readEntry, splitEntries } from "./readEntry";
 import type { ReferenceLists } from "./types";
@@ -119,6 +119,19 @@ describe("what is not a total", () => {
   it("keeps a later sentence that is an entry of its own", () => {
     expect(readTotals("I paid 300 for food. I also paid spotify.").restated).toEqual([]);
     expect(readTotals("I paid 300 for food and 150 for gas. All school.").restated).toEqual(["All school."]);
+  });
+});
+
+describe("how many, beside how much", () => {
+  const left = (text: string): string => withoutCounts(text).replace(/\s+/g, " ").trim();
+  it("takes out a count or a measure, and keeps the price", () => {
+    expect(left("bought 24 eggs 200 cash")).toBe("bought eggs 200 cash");
+    expect(left("12 pcs eggs 130")).toBe("eggs 130");
+    expect(left("2.5 kg rice 140 cash")).toBe("rice 140 cash");
+    expect(left("3 packs noodles 45")).toBe("noodles 45");
+  });
+  it("keeps a figure that can only be the price", () => {
+    for (const text of ["50 snacks cash", "80 gas cash", "75 meds", "20 pesos candies", "₱12 sweets", "php 15 stickers", "150 food cash"]) expect(left(text), text).toBe(text);
   });
 });
 

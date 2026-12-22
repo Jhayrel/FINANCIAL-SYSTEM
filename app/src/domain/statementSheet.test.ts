@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Debt } from "./debt";
-import { buildSheet, periodLabel } from "./statementSheet";
+import { buildSheet, periodLabel, sheetMode } from "./statementSheet";
 import type { ReferenceLists, Transaction } from "./types";
 
 let n = 0;
@@ -365,5 +365,16 @@ describe("a range across months on a spending sheet (13 October 2026)", () => {
     expect(september.lines.find((l) => l.description === "Trip")?.moneyOut).toBe(200000);
     const account = buildSheet(rows, { type: "account", year: 2026, fromMonth: 9, toMonth: 9 }, reference);
     expect(account.lines.find((l) => l.description === "Trip")?.moneyOut).toBe(400000);
+  });
+});
+
+describe("which way the money on a statement goes, for its colours", () => {
+  it("money moved between your own accounts and money owed are never income or spending", () => {
+    expect(sheetMode("transfers")).toBe("transfers");
+    for (const type of ["debt", "borrowed", "credit", "lent", "onbehalf"] as const) expect(sheetMode(type), type).toBe("owed");
+    for (const type of ["account", "wallet", "savings"] as const) expect(sheetMode(type), type).toBe("held");
+    expect([sheetMode("revenue"), sheetMode("expense"), sheetMode("bills")]).toEqual(["income", "cost", "bills"]);
+    // A plan is money that has not moved.
+    expect(sheetMode("plans")).toBe("plans");
   });
 });

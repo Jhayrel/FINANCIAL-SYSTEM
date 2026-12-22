@@ -27,6 +27,7 @@
  */
 
 import { RefText } from "../components/EntryRefs";
+import { Icon } from "../components/Icon";
 import { isClearing, type Settlement } from "../domain/settleLine";
 import { useMemo, useState } from "react";
 
@@ -816,9 +817,13 @@ function DebtCard({
           const n = (row: Transaction): string => `#${String(row.recordNumber).padStart(4, "0")}`;
           const meant = t.paid + t.interest.amount === t.leftShown + t.payment.amount ? t.paid + t.interest.amount : t.paid;
           return (
-            <div key={t.payment.id} className="fms-debttwice" role="note">
-              <p className="t-caption" style={{ margin: 0 }}>
-                <span className="t-body-strong">{formatMoney(t.interest.amount)} was counted twice</span> on {formatMedium(t.payment.date)}. It is the fees{" "}
+            <div key={t.payment.id} className="fms-notebox" role="note">
+              <p className="t-body-strong fms-notebox-title">
+                <Icon name="statusWarn" size={18} />
+                {formatMoney(t.interest.amount)} was counted twice
+              </p>
+              <p className="t-caption" style={{ margin: 0, color: "var(--ink-2)" }}>
+                On {formatMedium(t.payment.date)}. It is the fees{" "}
                 {debt.name} added when you borrowed, already in what you owed, and <RefText text={n(t.payment)} /> saved it again as interest. That is why{" "}
                 {formatMoney(t.leftShown)} looked owed after you paid.
               </p>

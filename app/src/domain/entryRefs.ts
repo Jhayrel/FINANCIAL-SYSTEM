@@ -11,6 +11,9 @@
  * beside them, and "#3,948 entries" is a count.
  */
 
+import { formatLong, formatMedium } from "./dates";
+import type { Transaction } from "./types";
+
 export type RefPart = { readonly text: string } | { readonly text: string; readonly record: number };
 
 const REF = /#(\d{3,6})(?![\d,]*\d|\.\d)|\b((?:entry|record)\s+(?:no\.?\s*|number\s+)?#?)(\d{1,6})\b(?![,.]\d|\s*(?:pesos?|entries|records|days?|times|months?)\b)/gi;
@@ -27,6 +30,33 @@ export function refParts(text: string): RefPart[] {
   }
   if (at < text.length || out.length === 0) out.push({ text: text.slice(at) });
   return out;
+}
+
+/**
+ * The entries an answer is about, in the order it names them.
+ *
+ * "Your last food entry is #0046, for PHP 120.00", then "Delete that": the
+ * answer's own subject is what "that" is, and it was searched for in the
+ * whole ledger instead (22 December 2026). When its opening names one entry
+ * the rest are only compared with it, so that one is the subject. An answer
+ * that gives no number but one entry's exact amount and day names it too.
+ */
+export function entriesTold(text: string, transactions: readonly Transaction[]): Transaction[] {
+  const named = (part: string): Transaction[] => {
+    const numbers = [...new Set(refParts(part).flatMap((p) => ("record" in p ? [p.record] : [])))];
+    return numbers.flatMap((n) => transactions.filter((t) => t.recordNumber === n));
+  };
+  const all = named(text);
+  if (all.length > 1) {
+    const opening = named(text.trim().split(/\n|(?<=[a-z)*\d][.!?])\s+(?=[A-Z])/)[0] ?? "");
+    return opening.length === 1 ? opening : all;
+  }
+  if (all.length === 1) return all;
+  const amounts = new Set([...text.matchAll(/(?:₱|PHP\s?)([\d,]+\.\d{2})\b/g)].map((m) => Number((m[1] ?? "").replace(/[,.]/g, ""))));
+  if (amounts.size === 0) return [];
+  const plain = text.replace(/\*/g, "");
+  const hits = transactions.filter((t) => amounts.has(t.total) && [formatMedium(t.date), formatLong(t.date), formatMedium(t.date).replace(/^([A-Z][a-z]{2})[a-z]*/, "$1")].some((d) => plain.includes(d)));
+  return hits.length === 1 ? hits : [];
 }
 
 /**

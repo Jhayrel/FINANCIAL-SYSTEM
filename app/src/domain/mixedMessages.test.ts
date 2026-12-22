@@ -337,3 +337,14 @@ describe("a category said outright", () => {
     expect(underNewKind("change #0046 to Snacks", "Snacks")).toBe("change #0046 to Snacks");
   });
 });
+
+describe("the activity trail beside something else", () => {
+  const kinds = (said: string): string[] | null => messageParts(said, { accounts: ["Cash", "Wallet A", "Wallet B"] })?.map((p) => p.kind) ?? null;
+  it("is a part of its own, in the order it was said", () => {
+    expect(kinds("delete #0045 and show my activity trail this week")).toEqual(["bin", "trail"]);
+    expect(kinds("show my activity trail this week, and how much did I spend on food?")).toEqual(["trail", "question"]);
+  });
+  it("what is asked of the trail itself stays with it", () => {
+    for (const said of ["show my activity trail and summarize it", "generate my activity trail this week and save it as pdf"]) expect(kinds(said), said).toBeNull();
+  });
+});

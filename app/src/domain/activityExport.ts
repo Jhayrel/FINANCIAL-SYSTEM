@@ -11,7 +11,7 @@
 import type { ActivityEvent, Via } from "./activity";
 import { factChanges, readRow, type FactChange } from "./activityRead";
 import { MONTH_NAMES, WEEKDAY_NAMES } from "./dates";
-import { formatMoney } from "./money";
+import { formatMoney, parseAmount, type Centavos } from "./money";
 
 export interface EventDetail {
   readonly label: string;
@@ -35,6 +35,10 @@ export function kindOf(action: string): string {
   if (action === "transaction.update") return "Edited";
   if (action === "transaction.bin") return "Moved to the bin";
   if (action === "transaction.restore") return "Restored";
+  if (action === "transaction.purge") return "Deleted for good";
+  if (action === "data.backup") return "Backup taken";
+  if (action === "data.export") return "File saved";
+  if (action === "data.upload") return "Sent to the cloud";
   if (action === "budget.update") return "Budget";
   if (action.startsWith("allocation.")) return "Allocation";
   if (action.startsWith("settings.")) return "Settings";
@@ -108,8 +112,8 @@ export function eventDetails(e: ActivityEvent): EventDetail[] {
     if (facts.item) out.push({ label: "Item", value: facts.item });
     if (facts.from) out.push({ label: "From", value: facts.from });
     if (facts.to) out.push({ label: "To", value: facts.to });
-    if (facts.amount) out.push({ label: "Amount", value: facts.amount.replace(/^PHP\s*/, "₱") });
-    if (facts.fee) out.push({ label: "Fee", value: facts.fee.replace(/^PHP\s*/, "₱") });
+    if (facts.amount) out.push({ label: "Amount", value: withPesos(facts.amount) });
+    if (facts.fee) out.push({ label: "Fee", value: withPesos(facts.fee) });
     if (facts.status) out.push({ label: "Status", value: facts.status });
   } else if (e.amount !== undefined) {
     out.push({ label: "Amount", value: formatMoney(e.amount) });
@@ -120,6 +124,16 @@ export function eventDetails(e: ActivityEvent): EventDetail[] {
     if (e.after) out.push({ label: "After", value: e.after });
   }
   return out;
+}
+
+/** The trail keeps money as "PHP 80.00"; it is read as "₱80.00", like everywhere else. */
+export const withPesos = (text: string): string => text.replace(/\bPHP\s?(?=[\u2212-]?\d)/g, "₱");
+
+/** The figure a change was about: the entry's own amount, or the event's. */
+export function entryAmount(e: ActivityEvent): Centavos | null {
+  const facts = readRow(e.after ?? e.before);
+  const said = facts?.amount ? parseAmount(facts.amount.replace(/^PHP\s*/, "")) : null;
+  return said ?? e.amount ?? null;
 }
 
 /** An edit, field by field. */
@@ -166,7 +180,7 @@ export function byDay(events: readonly ActivityEvent[]): { readonly day: string;
   return groups;
 }
 
-/** "activity-2026-10-20-to-2026-10-26.pdf". */
-export function trailFilename(s: TrailSummary): string {
-  return s.from && s.to ? `activity-${s.from}${s.to !== s.from ? `-to-${s.to}` : ""}.pdf` : "activity.pdf";
+/** "activity-2026-10-20-to-2026-10-26.pdf", or .csv. */
+export function trailFilename(s: Pick<TrailSummary, "from" | "to">, format: "pdf" | "csv" = "pdf"): string {
+  return s.from && s.to ? `activity-${s.from}${s.to !== s.from ? `-to-${s.to}` : ""}.${format}` : `activity.${format}`;
 }

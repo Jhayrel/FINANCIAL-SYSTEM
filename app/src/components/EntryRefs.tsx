@@ -14,6 +14,7 @@ import { entryOnLine, refParts } from "../domain/entryRefs";
 import { entryNumber, flowSign, rowTitle, toneOf, walletPath } from "../domain/entryWords";
 import type { Debt } from "../domain/debt";
 import type { Transaction } from "../domain/types";
+import { Figures } from "./Figures";
 import { Icon } from "./Icon";
 import { Money } from "./primitives";
 
@@ -35,13 +36,13 @@ export const EntryPeekContext = createContext<EntryPeek | null>(null);
 /** Words with every entry they name made a button. The words themselves are never changed. */
 export function RefText({ text }: { text: string }) {
   const peek = useContext(EntryPeekContext);
-  if (!peek) return <>{text}</>;
+  if (!peek) return <Figures text={text} />;
   const parts = refParts(text);
   return (
     <>
       {parts.map((p, i) => {
         const found = "record" in p ? peek.find(p.record) : null;
-        if (!found) return <span key={i}>{p.text}</span>;
+        if (!found) return <Figures key={i} text={p.text} />;
         return (
           <button
             key={i}

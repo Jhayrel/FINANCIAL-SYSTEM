@@ -204,12 +204,13 @@ describe("one flagged entry, by its number", () => {
 });
 
 describe("the activity trail", () => {
-  it("reads what changed, by whom and over what span", () => {
+  it("reads what changed and over what span", () => {
     // "Change" is any change: added, edited, binned or restored.
-    expect(readActivityAsk("what did I change today?", asOf)).toMatchObject({ from: asOf, to: asOf, span: "today", by: "owner", action: null });
-    expect(readActivityAsk("which entries did I edit this week?", asOf)).toMatchObject({ by: "owner", action: "edit" });
-    expect(readActivityAsk("what did the ai add this week?", asOf)).toMatchObject({ from: "2026-10-19", to: asOf, by: "ai", action: "add" });
-    expect(readActivityAsk("show my activity", asOf)).toMatchObject({ span: "in the last seven days", by: null, action: null });
+    // "I" is every change, the ones they pressed in the chat with it, each marked (22 December 2026).
+    expect(readActivityAsk("what did I change today?", asOf)).toMatchObject({ from: asOf, to: asOf, span: "today", by: null, kinds: [] });
+    expect(readActivityAsk("which entries did I edit this week?", asOf)).toMatchObject({ by: null, kinds: ["changed"] });
+    expect(readActivityAsk("what did the ai add this week?", asOf)).toMatchObject({ from: "2026-10-19", to: asOf, by: "ai", kinds: ["added"] });
+    expect(readActivityAsk("show my activity", asOf)).toMatchObject({ span: "in the last seven days", by: null, kinds: [] });
   });
 
   it("leaves questions about money to the money readers", () => {
@@ -225,10 +226,11 @@ describe("the activity trail", () => {
       { id: "2", at: at(asOf, 8), actor: "ai", via: "ai_chat", action: "transaction.update", summary: "Edited #0041: wallet to Cash." },
       { id: "3", at: at("2026-10-20", 8), actor: "owner", via: "manual", action: "transaction.bin", summary: "Moved #0040 to the bin." },
     ];
-    const today = activityAnswer({ from: asOf, to: asOf, span: "today", by: null, action: null }, events, true);
-    expect(today.split("\n")).toEqual(["**2 changes today**: 1 added, 1 edited.", "- 09:00: Added #0044, Food PHP 150.00.", "- 08:00: Edited #0041: wallet to Cash. (assistant)"]);
-    expect(activityAnswer({ from: asOf, to: asOf, span: "today", by: "owner", action: "bin" }, events, true)).toBe("Nothing was moved to the bin by you today. Activity shows everything further back.");
-    expect(activityAnswer({ from: asOf, to: asOf, span: "today", by: null, action: null }, [], false)).toMatch(/could not be read/);
+    const ask = { from: asOf, to: asOf, span: "today", by: null, kinds: [], words: "", file: null, made: false } as const;
+    const today = activityAnswer(ask, events, true);
+    expect(today.split("\n")).toEqual(["**2 changes today**: 1 added, 1 edited.", "- 9:00 AM: Added #0044, Food PHP 150.00.", "- 8:00 AM: Edited #0041: wallet to Cash. (assistant)"]);
+    expect(activityAnswer({ ...ask, by: "owner", kinds: ["binned"] }, events, true)).toBe("Nothing was moved to the bin by you today. The latest before that was on October 20: Moved #0040 to the bin.");
+    expect(activityAnswer(ask, [], false)).toMatch(/could not be read/);
   });
 
   it("reads undo only as the whole message", () => {

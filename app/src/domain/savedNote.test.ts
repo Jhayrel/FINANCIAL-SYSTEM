@@ -25,8 +25,9 @@ describe("the trail line for a saved file", () => {
   });
 
   it("the trail's own PDF, and any other file by its format and name", () => {
-    expect(trailSavedNote(42, "Everyone, all changes")).toBe("Saved the record of what happened as a PDF: 42 changes, showing Everyone, all changes.");
-    expect(trailSavedNote(1, "", "chat")).toBe("Saved the record of what happened as a PDF: 1 change. Asked in the chat.");
+    expect(trailSavedNote(42, "Everyone, all changes")).toBe("Saved the activity trail as a PDF: 42 changes (everyone, all changes).");
+    expect(trailSavedNote(1, "", "chat")).toBe("Saved the activity trail as a PDF: 1 change. Asked in the chat.");
+    expect(trailSavedNote(7, "Assistant, added", "screen", "csv")).toBe("Saved the activity trail as a spreadsheet: 7 changes (assistant, added).");
     expect(savedFileNote("x.pdf", "application/pdf")).toBe("Saved a PDF, x.pdf, on this device.");
     expect(savedFileNote("x.csv", "text/csv;charset=utf-8")).toBe("Saved a CSV spreadsheet, x.csv, on this device.");
   });

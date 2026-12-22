@@ -13,24 +13,49 @@
  * the system". The PDF is `pdf/statementPdf.ts`, loaded only when asked for,
  * so the fonts it carries cost nothing until then. What this screen shows is
  * `buildSheet`, the same figures the PDF prints, row for row.
+ *
+ * ── Asked for on 22 December 2026 ─────────────────────────────────────────
+ *
+ * "the ui breaks in statemet. also make it cleaner". In a window beside
+ * another one the pickers, the names and the exports took five rows and left
+ * two of the statement's own. What the statement covers is one row of
+ * dropdowns now, as on the Database and Activity; what belongs to the file
+ * (who it is issued to and by, what it holds, which kind of file) is in
+ * Export; and the rows have the rest of the window.
  */
 
 import { saveFile } from "../data/download";
-import { useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
-import { Button, Card, EmptyState, Money, SegmentedControl, StatusPill } from "../components/primitives";
+import { Alert, Button, Card, CountChip, EmptyState, Money, SegmentedControl } from "../components/primitives";
+import { FilterChip } from "../components/FilterChip";
 import { Select } from "../components/Select";
-import { TextInput } from "../components/forms";
+import { Sheet } from "../components/Sheet";
+import { Field, TextInput } from "../components/forms";
 import { DataTable, type Column } from "../components/DataTable";
+import { EntryPeekContext } from "../components/EntryRefs";
 import { formatShort, MONTH_NAMES, today } from "../domain/dates";
 import { formatMoney } from "../domain/money";
 import { accountGroups, type Account } from "../domain/accounts";
 import type { Debt } from "../domain/debt";
-import { buildSheet, periodLabel, type SheetLine } from "../domain/statementSheet";
+import { buildSheet, periodLabel, sheetMode, type SheetLine, type SheetMode } from "../domain/statementSheet";
 import { buildPlanSheet, planSheetCsv, planSheetFilename } from "../domain/planSheet";
 import { sheetSavedNote } from "../domain/savedNote";
 import { NO_DATE, type Plan } from "../domain/planner";
 import { canFilter, filterChoices } from "../domain/statementFilter";
+import {
+  CHOOSE_MONTHS,
+  lastMonths,
+  monthsIn,
+  periodChoices,
+  spanId,
+  spanWords,
+  withFirstMonth,
+  withFirstYear,
+  withLastYear,
+  yearSpan,
+  type MonthSpan,
+} from "../domain/statementPeriod";
 import { cashWallet } from "../domain/withdrawal";
 import type { StatementPart } from "../pdf/statementPdf";
 import {
@@ -46,9 +71,25 @@ import {
   type StatementType,
 } from "../domain/statements";
 import type { Budgets, IsoDate, ReferenceLists, Transaction } from "../domain/types";
-import { yearsCovered } from "../domain/year";
+import { useReportScreen } from "./screenReport";
+import { useMediaQuery } from "./useMediaQuery";
 
 /** Remembered on this device, so the name is typed once. */
+/*
+ * Colour says which way the money went (rule D3), and nothing else does: a move
+ * between your own wallets is grey, what is borrowed amber, and a plan has not
+ * moved anything yet.
+ */
+const FLOW: Record<SheetMode, { inTone: string; outTone: string }> = {
+  held: { inTone: "var(--flow-revenue-text)", outTone: "var(--flow-spending-text)" },
+  income: { inTone: "var(--flow-revenue-text)", outTone: "var(--ink)" },
+  cost: { inTone: "var(--ink)", outTone: "var(--flow-spending-text)" },
+  bills: { inTone: "var(--ink)", outTone: "var(--flow-spending-text)" },
+  transfers: { inTone: "var(--flow-transfer-text)", outTone: "var(--flow-spending-text)" },
+  owed: { inTone: "var(--flow-debt-text)", outTone: "var(--ink)" },
+  plans: { inTone: "var(--ink)", outTone: "var(--ink)" },
+};
+
 const ISSUED_KEY = "fms.statement.issued";
 
 export function readIssued(): { to: string; by: string } {
@@ -73,6 +114,7 @@ export function Statements({
   plans = [],
   ownerName = "",
   budgets,
+  onOpenPlan,
 }: {
   transactions: readonly Transaction[];
   reference: ReferenceLists;
@@ -89,7 +131,11 @@ export function Statements({
   ownerName?: string;
   /** The budgets, for the budget part of the account, expense and bills statements (`statementBudget.ts`). */
   budgets?: Budgets | undefined;
+  /** A plan on the Planner, for a row of the Plans statement. */
+  onOpenPlan?: ((planId: string) => void) | undefined;
 }) {
+  const phone = useMediaQuery("(max-width: 639px)");
+  const peek = useContext(EntryPeekContext);
   const [type, setTypeState] = useState<StatementType>("account");
   /*
    * Only the months the ledger has. Every month of every year was offered,
@@ -121,48 +167,21 @@ export function Statements({
     if (asOf) add(asOf);
     return out;
   }, [plans, asOf]);
-  const monthsByYear = type === "plans" ? planMonths : ledgerMonths;
+  const kept = type === "plans" ? planMonths : ledgerMonths;
+  const now = asOf ?? today();
+  /** It opens on the months this year has so far, or the newest year with any. */
+  const opening = (months: typeof ledgerMonths): MonthSpan => {
+    const newest = [...months.keys()].sort((a, b) => b - a)[0] ?? initialYear;
+    return yearSpan(months, months.has(initialYear) ? initialYear : newest) ?? { year: initialYear, from: 1, toYear: initialYear, to: 12 };
+  };
+  const [span, setSpan] = useState<MonthSpan>(() => opening(ledgerMonths));
+  /** Month by month, once "Choose the months" is picked. */
+  const [choosing, setChoosing] = useState(false);
+  const choicesOfMonths = useMemo(() => periodChoices(kept, now), [kept, now]);
+  const { year, from, toYear, to } = span;
+
   /** Newest first. An imported year appears here as soon as its rows do. */
-  const years = useMemo(() => {
-    const list = type === "plans" ? [...planMonths.keys()].sort((a, b) => b - a) : [...new Set([...yearsCovered(transactions), ...ledgerMonths.keys()])].sort((a, b) => b - a);
-    return list.length > 0 ? list : [initialYear];
-  }, [type, transactions, ledgerMonths, planMonths, initialYear]);
-  const monthsOf = (y: number): number[] => {
-    const set = monthsByYear.get(y);
-    return set && set.size > 0 ? [...set].sort((a, b) => a - b) : [];
-  };
-  const openYear = years.includes(initialYear) ? initialYear : (years[0] ?? initialYear);
-  const [year, setYearState] = useState(openYear);
-  const [toYear, setToYearState] = useState(openYear);
-  const [from, setFrom] = useState(() => monthsOf(openYear)[0] ?? 1);
-  const [to, setTo] = useState(() => monthsOf(openYear).at(-1) ?? 12);
-
-  // The months each picker offers: those with rows, and never an end before the start.
-  const fromMonths = monthsOf(year);
-  const toMonths = monthsOf(toYear).filter((m) => toYear > year || m >= from);
-  const toYears = years.filter((y) => y >= year);
-  const nearest = (list: readonly number[], want: number, fallback: number): number =>
-    list.includes(want) ? want : (list.find((m) => m >= want) ?? list.at(-1) ?? fallback);
-
-  const setYear = (y: number): void => {
-    setYearState(y);
-    const nextFrom = nearest(monthsOf(y), from, 1);
-    setFrom(nextFrom);
-    // The end follows when it would fall before the new start.
-    if (toYear < y || (toYear === y && to < nextFrom)) {
-      setToYearState(y);
-      setTo(monthsOf(y).at(-1) ?? 12);
-    }
-  };
-  const setFromMonth = (m: number): void => {
-    setFrom(m);
-    if (toYear === year && to < m) setTo(nearest(monthsOf(toYear), m, m));
-  };
-  const setToYear = (y: number): void => {
-    setToYearState(y);
-    const allowed = monthsOf(y).filter((m) => y > year || m >= from);
-    setTo(allowed.includes(to) ? to : (allowed.at(-1) ?? 12));
-  };
+  const years = [...kept.keys()].sort((a, b) => b - a);
 
   /*
    * Into or out of the Plans statement, the months change: plans are mostly
@@ -173,30 +192,16 @@ export function Statements({
   const setType = (next: StatementType): void => {
     setTypeState(next);
     if ((next === "plans") === (type === "plans")) return;
-    const key = (y: number, m: number): number => y * 12 + m;
-    const flat = (map: Map<number, Set<number>>): { y: number; m: number }[] =>
-      [...map.entries()].flatMap(([y, ms]) => [...ms].map((m) => ({ y, m }))).sort((a, b) => key(a.y, a.m) - key(b.y, b.m));
-    if (next === "plans") {
-      const all = flat(planMonths);
-      const openDue = plans.filter((p) => p.status === "open" && p.due !== NO_DATE).map((p) => ({ y: Number(p.due.slice(0, 4)), m: Number(p.due.slice(5, 7)) }));
-      const now = asOf ? { y: Number(asOf.slice(0, 4)), m: Number(asOf.slice(5, 7)) } : all[0];
-      const first = [...openDue, ...(now ? [now] : [])].sort((a, b) => key(a.y, a.m) - key(b.y, b.m))[0] ?? all[0];
-      const last = all.at(-1);
-      if (first && last) {
-        setYearState(first.y);
-        setFrom(first.m);
-        setToYearState(last.y);
-        setTo(last.m);
-      }
+    setChoosing(false);
+    if (next !== "plans") {
+      setSpan(opening(ledgerMonths));
       return;
     }
-    const back = [...new Set([...yearsCovered(transactions), ...ledgerMonths.keys()])].sort((a, b) => b - a);
-    const y = back.includes(initialYear) ? initialYear : (back[0] ?? initialYear);
-    const months = [...(ledgerMonths.get(y) ?? [])].sort((a, b) => a - b);
-    setYearState(y);
-    setToYearState(y);
-    setFrom(months[0] ?? 1);
-    setTo(months.at(-1) ?? 12);
+    const all = [...planMonths.entries()].flatMap(([y, ms]) => [...ms].map((m) => y * 12 + m - 1)).sort((a, b) => a - b);
+    const open = plans.filter((p) => p.status === "open" && p.due !== NO_DATE).map((p) => Number(p.due.slice(0, 4)) * 12 + Number(p.due.slice(5, 7)) - 1);
+    const first = Math.min(...open, Number(now.slice(0, 4)) * 12 + Number(now.slice(5, 7)) - 1);
+    const last = all.at(-1) ?? first;
+    setSpan({ year: Math.floor(first / 12), from: (first % 12) + 1, toYear: Math.floor(last / 12), to: (last % 12) + 1 });
   };
 
   // Every wallet the settings list or the year's rows name, the everyday ones first.
@@ -250,6 +255,7 @@ export function Statements({
    */
   const [part, setPart] = useState<StatementPart>("both");
   const [failed, setFailed] = useState("");
+  const [exporting, setExporting] = useState(false);
 
   const whole = useMemo(
     () =>
@@ -296,8 +302,10 @@ export function Statements({
   const hasBudgetView = Boolean(sheet.budget && sheet.budget.months.length > 0);
   const showBudget = view === "budget" && hasBudgetView;
   // A period with no budget has only the entries to give.
-  const exporting: StatementPart = hasBudgetView ? part : "statement";
-  const named = (file: string): string => (exporting === "budget" ? `budget-${file}` : file);
+  const holds: StatementPart = hasBudgetView ? part : "statement";
+  const named = (file: string): string => (holds === "budget" ? `budget-${file}` : file);
+  /** Something to put in a file: rows, or a budget on its own. */
+  const canExport = sheet.lines.length > 0 || hasBudgetView;
   const statementNow = () =>
     buildStatementBetween(transactions, type, sheet.from, sheet.to, reference, debtId || undefined, { wallet, debts, only: shown || undefined });
 
@@ -309,11 +317,13 @@ export function Statements({
   const downloadCsv = (): void => {
     if (type === "plans") {
       saveFile(planSheetFilename(sheet, "csv"), planSheetCsv(sheet), "text/csv;charset=utf-8", sheetSavedNote(sheet, "csv", { plans: true }));
+      setExporting(false);
       return;
     }
     const statement = statementNow();
-    const csv = exporting === "budget" && sheet.budget ? budgetToCsv(sheet.budget) : statementToCsv(statement, exporting === "both" ? sheet.budget : null);
-    saveFile(named(statementFilename(statement, "csv", sheet.subject)), csv, "text/csv;charset=utf-8", sheetSavedNote(sheet, "csv", { part: exporting }));
+    const csv = holds === "budget" && sheet.budget ? budgetToCsv(sheet.budget) : statementToCsv(statement, holds === "both" ? sheet.budget : null);
+    saveFile(named(statementFilename(statement, "csv", sheet.subject)), csv, "text/csv;charset=utf-8", sheetSavedNote(sheet, "csv", { part: holds }));
+    setExporting(false);
   };
 
   const downloadPdf = async (): Promise<void> => {
@@ -321,30 +331,34 @@ export function Statements({
     setFailed("");
     try {
       const { statementPdf } = await import("../pdf/statementPdf");
-      const bytes = await statementPdf({ sheet, issuedTo: issued.to, issuedBy: issued.by, issuedAt: new Date(), part: exporting });
+      const bytes = await statementPdf({ sheet, issuedTo: issued.to, issuedBy: issued.by, issuedAt: new Date(), part: holds });
       saveFile(
         type === "plans" ? planSheetFilename(sheet, "pdf") : named(statementFilename(statementNow(), "pdf", sheet.subject)),
         bytes as BlobPart,
         "application/pdf",
-        type === "plans" ? sheetSavedNote(sheet, "pdf", { plans: true }) : sheetSavedNote(sheet, "pdf", { part: exporting }),
+        type === "plans" ? sheetSavedNote(sheet, "pdf", { plans: true }) : sheetSavedNote(sheet, "pdf", { part: holds }),
       );
+      setExporting(false);
     } catch (e) {
       setFailed(
-        `The PDF could not be made (${(e as Error).message || "no reason given"}). The CSV has the same rows; try the PDF again after reloading the page.`,
+        `The PDF could not be made (${(e as Error).message || "no reason given"}). The spreadsheet has the same rows; try the PDF again after reloading the page.`,
       );
     } finally {
       setMaking(false);
     }
   };
 
-  /*
-   * Plans are not money moving: nothing in a plan's row is income or spending
-   * (rule D3), so its figures stay in ink.
-   */
-  const inTone = type === "plans" ? "var(--ink)" : "var(--flow-revenue-text)";
-  const outTone = type === "plans" ? "var(--ink)" : "var(--flow-spending-text)";
+  const mode = sheetMode(type);
+  const { inTone, outTone } = FLOW[mode];
   const signedCell = (value: number, tone: string) =>
     value === 0 ? <span className="t-num-s" style={{ color: "var(--ink-3)" }}>-</span> : <Money value={value} size="s" tone={tone} />;
+
+  const pathOf = (l: SheetLine): string => (l.fromWallet && l.toWallet ? `${l.fromWallet} → ${l.toWallet}` : l.toWallet ? `→ ${l.toWallet}` : l.fromWallet);
+  /** The entry itself, or the plan, as pressing it does everywhere else. */
+  const openLine = (l: SheetLine): void => {
+    if (type === "plans") onOpenPlan?.(l.id);
+    else peek?.open(l.id);
+  };
 
   const columns: Column<SheetLine>[] = [
     {
@@ -366,8 +380,13 @@ export function Statements({
       header: "Description",
       render: (l) => (
         <span className="fms-stmtdesc">
-          <span className="t-body fms-wraptext" title={l.description}>
+          <button type="button" className="t-body fms-stmtopen" onClick={(e) => { e.stopPropagation(); openLine(l); }}>
             {l.description}
+          </button>
+          {/* What the Type and Wallet columns say, when the table has no room for them. */}
+          <span className="t-micro fms-dt-only-narrow fms-stmtunder">
+            <span className="fms-dt-only-md">{l.kind}</span>
+            {pathOf(l) && <span>{pathOf(l)}</span>}
           </span>
           {/* What a transfer moved and what it cost, which its columns cannot say. */}
           {l.detail && (
@@ -390,10 +409,7 @@ export function Statements({
       header: "Wallet",
       width: "180px",
       hideBelow: "lg",
-      render: (l) => {
-        const path = l.fromWallet && l.toWallet ? `${l.fromWallet} → ${l.toWallet}` : l.toWallet ? `→ ${l.toWallet}` : l.fromWallet;
-        return <span className="t-caption fms-truncate" style={{ color: "var(--ink-2)" }} title={path}>{path}</span>;
-      },
+      render: (l) => <span className="t-caption fms-wraptext" style={{ color: "var(--ink-2)" }}>{pathOf(l)}</span>,
     },
     ...(sheet.headings.moneyIn
       ? [{
@@ -423,217 +439,210 @@ export function Statements({
   ];
 
   const typeLabel = STATEMENT_LABEL[type];
+  // The two tracks, as the PDF totals them: a limit and an allocation are parts of one.
+  const tracks = (sheet.budget?.totals ?? []).filter((p) => p.kind === "spending" || p.kind === "bills");
+  const budgeted = tracks.reduce((a, p) => a + p.budget, 0);
+  const spent = tracks.reduce((a, p) => a + p.spent, 0);
+  const budgetFigures: { label: string; value: number; tone?: string }[] = [
+    { label: "Budgeted", value: budgeted },
+    { label: "Spent", value: spent },
+    ...(budgeted > 0 ? [{ label: spent > budgeted ? "Over" : "Left", value: Math.abs(budgeted - spent), ...(spent > budgeted ? { tone: "var(--over)" } : {}) }] : []),
+  ];
+  const figures: { label: string; value: number; tone?: string }[] = [
+    ...(sheet.broughtForward !== null ? [{ label: "Brought forward", value: sheet.broughtForward }] : []),
+    ...(sheet.headings.moneyIn ? [{ label: sheet.headings.moneyIn, value: sheet.totalIn, tone: inTone }] : []),
+    ...(sheet.headings.moneyOut ? [{ label: sheet.headings.moneyOut, value: sheet.totalOut, tone: outTone }] : []),
+    // "Total so far" ends on the total beside it: only what is held, owed or left to pay says more.
+    ...(mode === "held" || mode === "owed" || mode === "plans" ? [{ label: sheet.headings.balance, value: sheet.closing }] : []),
+  ];
+  const rowsWords = `${sheet.lines.length.toLocaleString("en-US")} ${sheet.lines.length === 1 ? "row" : "rows"}`;
+
+  useReportScreen(
+    () => ({
+      screen: "Statements",
+      range: { from: sheet.from, to: sheet.to },
+      lines: [
+        `${typeLabel}${sheet.subject ? ` for ${sheet.subject}` : ""}, ${sheet.period}: ${rowsWords}. ${STATEMENT_HINT[type]}.`,
+        figures.map((f) => `${f.label} ${formatMoney(f.value)}`).join(", ") + ".",
+        ...sheet.notes,
+        ...(sheet.budget?.totals ?? []).map((p) => `${p.label}: ${formatMoney(p.spent)} spent${p.budget > 0 ? ` of a ${formatMoney(p.budget)} budget` : ", no budget set"}.`),
+      ],
+    }),
+    [sheet, type],
+  );
+
+  const exportButton = (wide: boolean): ReactNode => (
+    <Button size="sm" fullWidth={wide} onClick={() => setExporting(true)} title="A PDF or a spreadsheet of this statement">
+      Export
+    </Button>
+  );
 
   return (
     <div className="fms-db">
-      <Card page title="Statements" subtitle="Any period, in the same layout as your Excel statements" padded={false}>
-        <div className="fms-stmttools">
-          <label className="fms-stmtfield fms-stmtfield--wide">
-            <span className="t-label" style={{ color: "var(--ink-2)" }}>Statement</span>
-            <Select
-              value={typeLabel}
-              onChange={(label) => {
-                const found = STATEMENT_TYPES.find((t) => STATEMENT_LABEL[t] === label);
-                if (found) {
-                  setType(found);
-                  setOnly("");
-                }
-              }}
-              options={STATEMENT_TYPES.map((t) => STATEMENT_LABEL[t])}
-            />
-          </label>
-
-          {choices && choices.options.length > 2 && (
-            <label className="fms-stmtfield">
-              <span className="t-label" style={{ color: "var(--ink-2)" }}>Show</span>
-              <Select
-                value={choices.labelOf.get(shown) ?? choices.options[0] ?? ""}
-                onChange={(label) => setOnly(choices.keyOf.get(label) ?? "")}
-                options={choices.options}
-                groups={choices.groups}
-                ariaLabel="Show"
-              />
-            </label>
-          )}
-
-          {type === "wallet" && wallets.options.length > 0 && (
-            <label className="fms-stmtfield">
-              <span className="t-label" style={{ color: "var(--ink-2)" }}>Wallet</span>
-              <Select value={wallet} onChange={setWallet} options={wallets.options} groups={wallets.groups} ariaLabel="Which wallet" />
-            </label>
-          )}
-
-          {type === "debt" && debts.length > 0 && (
-            <label className="fms-stmtfield">
-              <span className="t-label" style={{ color: "var(--ink-2)" }}>Debt</span>
-              <Select
-                value={debts.find((d) => d.id === debtId)?.name ?? ""}
-                onChange={(name) => setDebtId(debts.find((d) => d.name === name)?.id ?? "")}
-                options={debts.map((d) => d.name)}
-              />
-            </label>
-          )}
-
-          <div className="fms-stmtfield fms-stmtfield--range" role="group" aria-label="From">
-            <span className="t-label" style={{ color: "var(--ink-2)" }}>From</span>
-            <div className="fms-stmtpair">
-              <Select
-                value={MONTH_NAMES[from - 1] ?? ""}
-                onChange={(m) => setFromMonth(MONTH_NAMES.indexOf(m as (typeof MONTH_NAMES)[number]) + 1)}
-                options={fromMonths.map((m) => MONTH_NAMES[m - 1]!)}
-                ariaLabel="From month"
-              />
-              <Select value={String(year)} onChange={(v) => setYear(Number(v))} options={years.map(String)} ariaLabel="From year" />
-            </div>
-          </div>
-
-          <div className="fms-stmtfield fms-stmtfield--range" role="group" aria-label="To">
-            <span className="t-label" style={{ color: "var(--ink-2)" }}>To</span>
-            <div className="fms-stmtpair">
-              <Select
-                value={MONTH_NAMES[to - 1] ?? ""}
-                onChange={(m) => setTo(MONTH_NAMES.indexOf(m as (typeof MONTH_NAMES)[number]) + 1)}
-                options={toMonths.map((m) => MONTH_NAMES[m - 1]!)}
-                ariaLabel="To month"
-              />
-              <Select value={String(toYear)} onChange={(v) => setToYear(Number(v))} options={toYears.map(String)} ariaLabel="To year" />
-            </div>
-          </div>
-        </div>
-
-        <div className="fms-stmttools fms-stmttools--issue">
-          <label className="fms-stmtfield fms-stmtfield--wide">
-            <span className="t-label" style={{ color: "var(--ink-2)" }}>Issued to</span>
-            <TextInput
-              value={issued.to}
-              onChange={(v) => setIssued((p) => ({ ...p, to: v }))}
-              placeholder="Your name"
-              maxLength={80}
-            />
-          </label>
-          <label className="fms-stmtfield fms-stmtfield--wide">
-            <span className="t-label" style={{ color: "var(--ink-2)" }}>
-              Issued by <span style={{ color: "var(--ink-3)" }}>(optional)</span>
+      <Card
+        page
+        title="Statements"
+        subtitle="Any period, in the same layout as your Excel statements"
+        padded={false}
+        action={
+          canExport ? (
+            <span className="fms-actactions">
+              <CountChip>{rowsWords}</CountChip>
+              {exportButton(false)}
             </span>
-            <TextInput
-              value={issued.by}
-              onChange={(v) => setIssued((p) => ({ ...p, by: v }))}
-              placeholder="Who is issuing it"
-              maxLength={80}
+          ) : undefined
+        }
+      >
+        <div className="fms-stmttools">
+          <div className="fms-dbfilterrow" role="group" aria-label="What the statement covers">
+            <FilterChip
+              label="Statement"
+              value={type}
+              on={type !== "account"}
+              options={STATEMENT_TYPES.map((t) => ({ id: t, label: STATEMENT_LABEL[t] }))}
+              onChange={(id) => {
+                setType(id as StatementType);
+                setOnly("");
+              }}
             />
-          </label>
-          {hasBudgetView && (
-            <div className="fms-stmtfield fms-stmtfield--part">
-              <span className="t-label" style={{ color: "var(--ink-2)" }}>What to export</span>
-              <SegmentedControl
-                label="What to export"
-                options={[
-                  { id: "both", label: "Both" },
-                  { id: "statement", label: "Statement only" },
-                  { id: "budget", label: "Budget only" },
-                ]}
-                value={part}
-                onChange={setPart}
+            {type === "wallet" && wallets.options.length > 0 && (
+              <FilterChip label="Which wallet" value={wallet} on options={wallets.options.map((w) => ({ id: w, label: w, group: wallets.groups?.[w] }))} onChange={setWallet} />
+            )}
+            {type === "debt" && debts.length > 0 && (
+              <FilterChip label="Which debt" value={debtId} on options={debts.map((d) => ({ id: d.id, label: d.name }))} onChange={setDebtId} />
+            )}
+            <FilterChip
+              label="Months"
+              value={spanId(span)}
+              on={spanId(span) !== spanId(opening(kept))}
+              options={[
+                ...(choicesOfMonths.some((c) => c.id === spanId(span)) ? [] : [{ id: spanId(span), label: spanWords(span, choicesOfMonths) }]),
+                ...choicesOfMonths.map((c) => ({ id: c.id, label: c.label })),
+                ...(years.length > 0 ? [{ id: CHOOSE_MONTHS, label: "Choose the months" }] : []),
+              ]}
+              onChange={(id) => {
+                const found = choicesOfMonths.find((c) => c.id === id);
+                setChoosing(id === CHOOSE_MONTHS);
+                if (found) setSpan(found.span);
+              }}
+            />
+            {choices && choices.options.length > 2 && (
+              <FilterChip
+                label="Show"
+                value={shown}
+                on={shown !== ""}
+                options={choices.options.map((o) => ({ id: choices.keyOf.get(o) ?? "", label: o, group: choices.groups[o] }))}
+                onChange={setOnly}
               />
+            )}
+          </div>
+          {canExport && (
+            <div className="fms-stmtview">
+              {hasBudgetView && (
+                <SegmentedControl
+                  label="Show the entries or the budget"
+                  options={[
+                    { id: "entries", label: "Entries" },
+                    { id: "budget", label: "Budget" },
+                  ]}
+                  value={view}
+                  onChange={setView}
+                />
+              )}
+              {/* A phone has no card heading to hold it. */}
+              <span className="fms-actpdf-phone">{exportButton(true)}</span>
             </div>
           )}
-          <div className="fms-stmtexport">
-            <Button variant="secondary" onClick={downloadCsv} disabled={exporting !== "budget" && sheet.lines.length === 0}>
-              CSV
-            </Button>
-            <Button variant="primary" onClick={() => void downloadPdf()} loading={making}>
-              Download PDF
-            </Button>
-          </div>
+          {choosing && (
+            <div className="fms-stmtmonths">
+              <div role="group" aria-label="From">
+                <span className="t-label">From</span>
+                <Select
+                  value={MONTH_NAMES[from - 1] ?? ""}
+                  onChange={(m) => setSpan(withFirstMonth(span, MONTH_NAMES.indexOf(m as (typeof MONTH_NAMES)[number]) + 1, kept))}
+                  options={monthsIn(kept, year).map((m) => MONTH_NAMES[m - 1]!)}
+                  ariaLabel="From month"
+                />
+                <Select value={String(year)} onChange={(v) => setSpan(withFirstYear(span, Number(v), kept))} options={years.map(String)} ariaLabel="From year" />
+              </div>
+              <div role="group" aria-label="To">
+                <span className="t-label">To</span>
+                <Select
+                  value={MONTH_NAMES[to - 1] ?? ""}
+                  onChange={(m) => setSpan({ ...span, to: MONTH_NAMES.indexOf(m as (typeof MONTH_NAMES)[number]) + 1 })}
+                  options={lastMonths(span, kept).map((m) => MONTH_NAMES[m - 1]!)}
+                  ariaLabel="To month"
+                />
+                <Select value={String(toYear)} onChange={(v) => setSpan(withLastYear(span, Number(v), kept))} options={years.filter((y) => y >= year).map(String)} ariaLabel="To year" />
+              </div>
+            </div>
+          )}
         </div>
-
-        {failed && (
-          <p className="t-caption" role="alert" style={{ margin: 0, padding: "var(--space-3) var(--space-5)", color: "var(--over)" }}>
-            {failed}
-          </p>
-        )}
 
         <div className="fms-stmtsummary">
-          <span className="t-caption" style={{ color: "var(--ink-3)" }}>
-            {sheet.period}
-            {sheet.subject ? ` · ${sheet.subject}` : ""} · {STATEMENT_HINT[type]}
-          </span>
-          <span style={{ display: "flex", gap: "var(--space-2) var(--space-4)", flexWrap: "wrap", alignItems: "center" }}>
-            {sheet.broughtForward !== null && (
-              <span className="t-caption" style={{ color: "var(--ink-2)" }}>
-                Brought forward <Money value={sheet.broughtForward} size="s" />
-              </span>
-            )}
-            {sheet.headings.moneyIn && (
-              <span className="t-caption" style={{ color: "var(--ink-2)" }}>
-                {sheet.headings.moneyIn} <Money value={sheet.totalIn} size="s" tone={inTone} />
-              </span>
-            )}
-            {sheet.headings.moneyOut && (
-              <span className="t-caption" style={{ color: "var(--ink-2)" }}>
-                {sheet.headings.moneyOut} <Money value={sheet.totalOut} size="s" tone={outTone} />
-              </span>
-            )}
-            <span className="t-caption" style={{ color: "var(--ink-2)" }}>
-              {sheet.headings.balance} <Money value={sheet.closing} size="s" />
+          <div className="fms-stmtabout">
+            <span className="t-label">
+              {sheet.period}
+              {sheet.subject ? ` · ${sheet.subject}` : ""}
             </span>
-            <StatusPill status="info">{sheet.lines.length} rows</StatusPill>
-          </span>
-          {hasBudgetView && (
-            <SegmentedControl
-              label="Show the entries or the budget"
-              options={[
-                { id: "entries", label: "Entries" },
-                { id: "budget", label: "Budget" },
-              ]}
-              value={view}
-              onChange={setView}
-            />
-          )}
+            <span className="t-caption fms-stmthint">{showBudget ? "What was budgeted, and what was spent against it" : STATEMENT_HINT[type]}</span>
+            {/* What the PDF says under its totals: what was withdrawn, and any fee folded into a figure. */}
+            {!showBudget &&
+              sheet.notes.map((n) => (
+                <span key={n} className="t-caption">
+                  {n}
+                </span>
+              ))}
+          </div>
+          <dl className="fms-stmtfigs">
+            {(showBudget ? budgetFigures : figures).map((f) => (
+              <div key={f.label}>
+                <dt className="t-caption">{f.label}</dt>
+                <dd>
+                  <Money value={f.value} size="s" tone={f.tone} />
+                </dd>
+              </div>
+            ))}
+          </dl>
         </div>
 
         {showBudget && sheet.budget ? (
           <div className="fms-stmtbudget-view" role="region" aria-label="Budget for the period">
-            {[...sheet.budget.months.map((m) => ({ key: m.month, label: `${m.label}${m.partial ? ", to date" : ""}`, parts: m.parts })), ...(sheet.budget.months.length > 1 ? [{ key: "all", label: "Whole period", parts: sheet.budget.totals }] : [])].map((m) => (
-                  <div key={m.key} className="fms-stmtbudget-month">
-                    <p className="t-body-strong" style={{ margin: 0 }}>
-                      {m.label}
-                    </p>
-                    <dl className="fms-stmtbudget-rows">
-                      {m.parts.map((part) => (
-                        <div key={part.label} className="fms-stmtbudget-row">
-                          <dt className="t-caption" style={{ color: "var(--ink-2)" }}>
-                            {part.label}
-                          </dt>
-                          <dd className="t-caption">
-                            <Money value={part.spent} size="s" />
-                            {part.budget > 0 ? (
-                              <>
-                                {" of "}
-                                <Money value={part.budget} size="s" />
-                                <span className={part.left !== null && part.left < 0 ? "fms-note-over" : undefined} style={part.left !== null && part.left < 0 ? undefined : { color: "var(--ink-3)" }}>
-                                  {part.left !== null && part.left < 0 ? `, ${formatMoney(-part.left)} over` : `, ${formatMoney(part.left ?? 0)} left`}
-                                </span>
-                              </>
-                            ) : (
-                              <span style={{ color: "var(--ink-3)" }}> spent, no budget set</span>
-                            )}
-                          </dd>
-                        </div>
-                      ))}
-                    </dl>
-                  </div>
-                ))}
+            {[...(sheet.budget.months.length > 1 ? [{ key: "all", label: "Whole period", parts: sheet.budget.totals }] : []), ...sheet.budget.months.map((m) => ({ key: m.month, label: `${m.label}${m.partial ? ", to date" : ""}`, parts: m.parts }))].map((m) => (
+              <section key={m.key} className="fms-stmtbudget-month" aria-label={m.label}>
+                <h3 className="t-label">{m.label}</h3>
+                <dl>
+                  {m.parts.map((part) => (
+                    <div key={part.label}>
+                      <dt className="t-body">{part.label}</dt>
+                      <dd>
+                        <span>
+                          <Money value={part.spent} size="s" />
+                          {part.budget > 0 && (
+                            <>
+                              {" of "}
+                              <Money value={part.budget} size="s" />
+                            </>
+                          )}
+                        </span>
+                        <span className="t-caption" style={part.left !== null && part.left < 0 ? { color: "var(--over)" } : undefined}>
+                          {part.budget <= 0 ? "No budget set" : part.left !== null && part.left < 0 ? `${formatMoney(-part.left)} over` : `${formatMoney(part.left ?? 0)} left`}
+                        </span>
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
+            ))}
+            {sheet.budget.notes.length > 0 && (
+              <div className="fms-stmtbudget-notes">
                 {sheet.budget.notes.map((n) => (
-                  <p key={n} className="t-caption" style={{ margin: 0, color: "var(--ink-3)" }}>
+                  <p key={n} className="t-caption">
                     {n}
                   </p>
                 ))}
-            {sheet.budget.notes.map((n) => (
-              <p key={n} className="t-caption" style={{ margin: 0, color: "var(--ink-3)" }}>
-                {n}
-              </p>
-            ))}
+              </div>
+            )}
           </div>
         ) : sheet.lines.length === 0 ? (
           <EmptyState
@@ -646,12 +655,12 @@ export function Statements({
         ) : (
           <>
             <div className="fms-tablewrap">
-              <DataTable columns={columns} rows={sheet.lines} getKey={(l) => l.id} />
+              <DataTable columns={columns} rows={sheet.lines} getKey={(l) => l.id} onRowClick={openLine} />
             </div>
             <ul className="fms-dblist">
               {sheet.lines.map((l) => (
                 <li key={l.id} className="fms-dbrow">
-                  <div className="fms-dbrow-main">
+                  <button type="button" className="fms-dbrow-main fms-stmtrow" onClick={() => openLine(l)}>
                     <div className="fms-dbrow-text">
                       <span className="t-body-strong fms-wraptext">{l.description}</span>
                       <div className="t-micro" style={{ color: "var(--ink-3)" }}>
@@ -665,7 +674,7 @@ export function Statements({
                       )}
                     </div>
                     <div className="fms-dbrow-figure fms-stmtfigure">
-                      {type === "plans" ? (
+                      {mode === "plans" ? (
                         // A plan: what was planned, and what is left of it; no sign, nothing moved.
                         <>
                           <Money value={l.moneyIn} size="s" />
@@ -677,34 +686,83 @@ export function Statements({
                         </>
                       ) : (
                         <>
-                          {l.moneyIn > 0 && <Money value={l.moneyIn} size="s" signed tone="var(--flow-revenue-text)" />}
-                          {l.moneyOut > 0 && <Money value={-l.moneyOut} size="s" tone="var(--flow-spending-text)" />}
+                          {/* A move between wallets has no sign: it is neither gained nor lost. */}
+                          {l.moneyIn > 0 && <Money value={l.moneyIn} size="s" signed={mode !== "transfers"} tone={inTone} />}
+                          {l.moneyOut > 0 && <Money value={-l.moneyOut} size="s" tone={outTone} />}
                         </>
                       )}
-                      {l.balance !== null && type !== "plans" && (
+                      {/* What is held or owed after the row. A running total is in the band above. */}
+                      {l.balance !== null && (mode === "held" || mode === "owed") && (
                         <span className="t-micro" style={{ color: "var(--ink-3)" }}>
                           <Money value={l.balance} size="s" tone="var(--ink-3)" />
                         </span>
                       )}
                     </div>
-                  </div>
+                  </button>
                 </li>
               ))}
             </ul>
-            {/* What the PDF says under its totals, said here too: what was withdrawn, and any fee folded into a figure. */}
-            {sheet.notes.length > 0 && (
-              <div className="fms-stmtnotes">
-                {sheet.notes.map((n) => (
-                  <p key={n} className="t-caption" style={{ margin: 0, color: "var(--ink-2)" }}>
-                    {n}
-                  </p>
-                ))}
-              </div>
-            )}
-
           </>
         )}
       </Card>
+
+      {exporting && (
+        <Sheet
+          title="Export the statement"
+          subtitle={`${typeLabel}${sheet.subject ? `, ${sheet.subject}` : ""}`}
+          onClose={() => {
+            setExporting(false);
+            setFailed("");
+          }}
+          dialog={!phone}
+          note={
+            <div className="fms-trailsum" role="status">
+              <p className="t-body fms-trailsum-n">{holds === "budget" ? "The budget and what was spent against it" : `${rowsWords}${holds === "both" ? ", and the budget" : ""}`}</p>
+              <p className="t-caption">{sheet.period}, as on the screen.</p>
+            </div>
+          }
+          actions={
+            <>
+              <Button onClick={downloadCsv} disabled={making || (holds !== "budget" && sheet.lines.length === 0)}>
+                Spreadsheet
+              </Button>
+              <Button variant="primary" onClick={() => void downloadPdf()} loading={making}>
+                Save as PDF
+              </Button>
+            </>
+          }
+        >
+          <div className="fms-sheetform">
+            <Field label="Issued to" optional>
+              <TextInput value={issued.to} onChange={(v) => setIssued((p) => ({ ...p, to: v }))} placeholder="Your name" maxLength={80} />
+            </Field>
+            <Field label="Issued by" optional>
+              <TextInput value={issued.by} onChange={(v) => setIssued((p) => ({ ...p, by: v }))} placeholder="Who is issuing it" maxLength={80} />
+            </Field>
+            {hasBudgetView && (
+              <Field label="What goes in the file" whole>
+                <SegmentedControl
+                  label="What goes in the file"
+                  options={[
+                    { id: "both", label: "Both" },
+                    { id: "statement", label: "Entries only" },
+                    { id: "budget", label: "Budget only" },
+                  ]}
+                  value={part}
+                  onChange={setPart}
+                />
+              </Field>
+            )}
+            {failed && (
+              <div className="is-whole">
+                <Alert status="over" title="No file was made">
+                  {failed}
+                </Alert>
+              </div>
+            )}
+          </div>
+        </Sheet>
+      )}
     </div>
   );
 }

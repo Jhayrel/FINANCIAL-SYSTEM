@@ -114,6 +114,8 @@ export interface UseAi {
       depth?: AnswerDepth;
       /** A what-if (`domain/chatMeant.ts`): not held to today's real figures. */
       whatIf?: boolean;
+      /** What the answer says of an entry or a kind that the ledger does not, in words, or "" (`domain/claimCheck.ts`). */
+      claims?: ((text: string) => string) | undefined;
     },
   ) => Promise<AiAnswer>;
   readonly clear: () => void;
@@ -262,6 +264,7 @@ export function useAi({
         depth?: AnswerDepth;
         /** A what-if (`domain/chatMeant.ts`): not held to today's real figures. */
         whatIf?: boolean;
+        claims?: ((text: string) => string) | undefined;
       } = {},
     ): Promise<AiAnswer> => {
       // Switched off means nothing is sent, not that nothing comes back.
@@ -399,6 +402,7 @@ export function useAi({
         [
           task === "chat" && day && real ? fitNote(text, day, formatMoney) : "",
           task === "chat" ? sumNote(text) : "",
+          task === "chat" && real ? (options.claims?.(text) ?? "") : "",
           task === "chat" && context.safe && real ? safeNote(text, safeGiven, toCentavos(context.safe.safe), lastsWords({ lastsUntil: context.safe.lastsUntil ?? null }), formatMoney) : "",
         ].filter(Boolean).join("\n\n");
       /*
@@ -419,13 +423,16 @@ export function useAi({
        * mistakes (10 November 2026). Their sums are still worked out here.
        */
       const wrongSum = !options.madeUp && task === "chat" ? sumNote(settled.text) : "";
-      const revising = !options.madeUp && task === "chat" && (settled.loose.length > 0 || wrongSum !== "") && Boolean(options.question) && Boolean(options.onRevised) && !options.signal?.aborted;
+      // And a claim the ledger does not bear out is told to the model in full, so the second answer can put it right.
+      const wrongClaim = !options.madeUp && real && task === "chat" ? (options.claims?.(settled.text) ?? "") : "";
+      const revising = !options.madeUp && task === "chat" && (settled.loose.length > 0 || wrongSum !== "" || wrongClaim !== "") && Boolean(options.question) && Boolean(options.onRevised) && !options.signal?.aborted;
       if (revising && options.onRevised) {
         const first = settled.loose.length;
         const list = settled.loose.map((c) => formatMoney(c)).join(", ");
         const told = [
           first > 0 ? `a first answer to this used ${list}, which the app did not work out. Use only figures from the data` : "",
           wrongSum ? `${first > 0 ? "and " : "a first answer to this said a sum that does not add up: "}${wrongSum.replace(/^A sum in this answer does not add up: /, "")} Say what every figure in a total is made of` : "",
+          wrongClaim ? `${first > 0 || wrongSum ? "and " : "a first answer to this "}said something your records do not. What the ledger has: ${wrongClaim}` : "",
         ].filter(Boolean).join(", ");
         const onRevised = options.onRevised;
         void (async () => {
@@ -448,7 +455,9 @@ export function useAi({
             const second = settle(options.tidy ? options.tidy(again.text) : again.text);
             // Better only: fewer figures the app cannot trace, and no sum left wrong when one was.
             const fixedSum = wrongSum !== "" && sumNote(second.text) === "";
-            if (!second.text.trim() || second.loose.length > first || (second.loose.length === first && !fixedSum) || (wrongSum !== "" && !fixedSum)) return onRevised(null);
+            const fixedClaim = wrongClaim !== "" && (options.claims?.(second.text) ?? "") === "";
+            const better = second.loose.length < first || fixedSum || fixedClaim;
+            if (!second.text.trim() || second.loose.length > first || !better || (wrongSum !== "" && !fixedSum) || (wrongClaim !== "" && !fixedClaim && second.loose.length === first)) return onRevised(null);
             if (options.checkApart) return onRevised({ ...again, text: second.text, checked: { figures: statedFigures(second.text), loose: second.loose, slip: daySlip(second.text) } });
             const left = untracedNote(second.text, given, formatMoney, second.worked);
             onRevised({ ...again, text: left ? `${second.text}\n\n${left}` : second.text });

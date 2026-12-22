@@ -31,7 +31,7 @@ import { walletBalance } from "./balances";
 import { withoutPlanClause } from "./planClause";
 import { withDayWordsFixed } from "./typos";
 import { formatMedium } from "./dates";
-import { namesMoney, withoutTotals } from "./entryTotals";
+import { namesMoney, withoutCounts, withoutTotals } from "./entryTotals";
 import { cashAndFee, cashWallet } from "./withdrawal";
 import { daysBackIn, itemHintIn } from "./filipino";
 import { emptyDraft, itemsFor, withDebtEffect, type Draft, type Flow } from "./entry";
@@ -347,7 +347,7 @@ function withoutShopNumbers(text: string, whole: string = text): string {
 
 function amountIn(text: string): number | null {
   // "iphone 18 case 500" is PHP 500.00: a model number is a name, never the price (`modelNumbers.ts`, 27 October 2026).
-  let withoutDates = withoutDays(withoutDayWords(withoutModelNumbers(withoutShopNumbers(withoutIdentifiers(text))))).replace(/\b\d{1,4}[/-]\d{1,2}([/-]\d{2,4})?\b/g, " ");
+  let withoutDates = withoutCounts(withoutDays(withoutDayWords(withoutModelNumbers(withoutShopNumbers(withoutIdentifiers(text)))))).replace(/\b\d{1,4}[/-]\d{1,2}([/-]\d{2,4})?\b/g, " ");
 
   /**
    * A year beside a month is a date, not two thousand pesos.

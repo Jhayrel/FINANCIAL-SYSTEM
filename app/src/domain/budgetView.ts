@@ -242,6 +242,23 @@ export function categoryLines(
     .sort((a, b) => b.spent - a.spent || (b.limit ?? 0) - (a.limit ?? 0) || a.name.localeCompare(b.name));
 }
 
+/**
+ * One kind's line for the month, spent on yet or not: what the form for a new
+ * allocation says beside the kind picked. The same figures as the lines above.
+ */
+export function kindLine(
+  transactions: readonly Transaction[],
+  year: number,
+  month: number,
+  kind: string,
+  limits: ReadonlyMap<string, Centavos> = new Map(),
+  debts: readonly Debt[] = [],
+): CategoryLine | null {
+  // A limit lists a kind before anything is spent on it; one that has none is given none back.
+  const line = categoryLines(transactions, year, month, 3, new Map([...limits, [kind, limits.get(kind) ?? 0]]), debts).find((l) => l.name === kind);
+  return line ? { ...line, limit: limits.get(kind) ?? null } : null;
+}
+
 // ── The month's bills ──────────────────────────────────────────────────────
 
 /**

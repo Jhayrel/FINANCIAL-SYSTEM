@@ -28,7 +28,9 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
+import { useBackToClose } from "../data/backButton";
 import { Button } from "./primitives";
+import { isOnTop, useScrollEdges } from "./Sheet";
 
 export interface ConfirmRequest {
   readonly title: string;
@@ -84,6 +86,10 @@ function ConfirmDialog({
   onSettle: (ok: boolean) => void;
 }) {
   const panel = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useScrollEdges(panel, box);
+  // A phone's Back is a no to the question, not a way out of the sheet behind it.
+  useBackToClose(true, () => onSettle(false));
   const confirmButton = useRef<HTMLDivElement>(null);
   const typed = useRef<HTMLInputElement>(null);
   const typedId = useId();
@@ -98,6 +104,7 @@ function ConfirmDialog({
 
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === "Escape") {
+        if (!isOnTop(panel.current)) return;
         e.preventDefault();
         onSettle(false);
         return;
@@ -144,37 +151,43 @@ function ConfirmDialog({
         aria-modal="true"
         aria-labelledby="fms-confirm-title"
       >
-        <h2 id="fms-confirm-title" className="t-display-m" style={{ margin: 0 }}>
+        <h2 id="fms-confirm-title" className="t-display-m fms-dialog-title">
           {request.title}
         </h2>
 
-        {request.body && (
-          <div className="t-body" style={{ color: "var(--ink-2)" }}>
-            {request.body}
-          </div>
-        )}
+        {(request.body || must) && (
+          <div ref={box} className="fms-dialog-body">
+            <div className="fms-dialog-content">
+              {request.body && (
+                <div className="t-body" style={{ color: "var(--ink-2)" }}>
+                  {request.body}
+                </div>
+              )}
 
-        {must && (
-          <div className="fms-dialog-type">
-            <label htmlFor={typedId} className="t-label">
-              Type <strong>{must}</strong> to go ahead
-            </label>
-            <input
-              id={typedId}
-              ref={typed}
-              className="fms-input t-body"
-              value={word}
-              autoComplete="off"
-              autoCapitalize="off"
-              spellCheck={false}
-              onChange={(e) => setWord(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && ready) {
-                  e.preventDefault();
-                  onSettle(true);
-                }
-              }}
-            />
+              {must && (
+                <div className="fms-dialog-type">
+                  <label htmlFor={typedId} className="t-label">
+                    Type <strong>{must}</strong> to go ahead
+                  </label>
+                  <input
+                    id={typedId}
+                    ref={typed}
+                    className="fms-input t-body"
+                    value={word}
+                    autoComplete="off"
+                    autoCapitalize="off"
+                    spellCheck={false}
+                    onChange={(e) => setWord(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && ready) {
+                        e.preventDefault();
+                        onSettle(true);
+                      }
+                    }}
+                  />
+                </div>
+              )}
+            </div>
           </div>
         )}
 

@@ -34,6 +34,12 @@ export function checkWords(checked: AnswerCheck): string {
   const n = checked.figures;
   if (n === 0) return "";
   const loose = checked.loose.length;
+  /*
+   * Real figures with something wrong said about them. "All 3 figures match
+   * your records" over "#0048 is ₱610.00, not ₱120.00" were two lines saying
+   * the opposite of each other (22 December 2026).
+   */
+  if (loose === 0 && checked.slip) return n === 1 ? "The figure is in your records, but it does not fit what is said of it:" : "The figures are in your records, but not everything said of them fits:";
   if (loose === 0) return n === 1 ? "Checked: the one figure in this answer matches your records." : `Checked: all ${n} figures in this answer match your records.`;
   const list = checked.loose.map((c) => formatMoney(c)).join(", ");
   const one = loose === 1;
@@ -43,9 +49,17 @@ export function checkWords(checked: AnswerCheck): string {
   return `Checked: ${matched} of ${n} figures match your records. Not in them: ${list}. ${after}`;
 }
 
+/** What does not fit, one line each, as shown under the answer. */
+export function slipLines(checked: AnswerCheck | undefined): string[] {
+  return (checked?.slip ?? "")
+    .split(/\n+/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+}
+
 /** The answer as kept in the record: its words, then what the check found when something did not match. */
 export function withCheckWords(text: string, checked: AnswerCheck | undefined): string {
   if (!checked || !text) return text;
-  const words = [checked.loose.length > 0 || checked.madeUp ? checkWords(checked) : "", checked.slip].filter(Boolean);
+  const words = [checked.loose.length > 0 || checked.madeUp || checked.slip ? checkWords(checked) : "", checked.slip].filter(Boolean);
   return words.length > 0 ? `${text}\n\n${words.join("\n\n")}` : text;
 }

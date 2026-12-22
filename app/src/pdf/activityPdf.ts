@@ -16,10 +16,11 @@
  */
 
 import type { ActivityEvent } from "../domain/activity";
-import { changesOf, dayInFull, eventDay, kindOf, timeOfDay, trailSummary, VIA_WORDS, type TrailSummary } from "../domain/activityExport";
+import { changesOf, dayInFull, entryAmount, eventDay, kindOf, timeOfDay, trailSummary, VIA_WORDS, type TrailSummary, withPesos } from "../domain/activityExport";
 import { readRow } from "../domain/activityRead";
 import { MONTH_NAMES, MONTH_NAMES_SHORT } from "../domain/dates";
-import { formatAmount, parseAmount } from "../domain/money";
+import { formatAmount } from "../domain/money";
+import { doerOf, kindIdOf, type TrailDetail, type TrailKind } from "../domain/trailFilter";
 import { INTER_BOLD, INTER_REGULAR } from "./fonts";
 import {
   CONTENT_W,
@@ -57,6 +58,10 @@ export interface ActivityPdfOptions {
   readonly events: readonly ActivityEvent[];
   /** What the filters hold, in words: "Everyone, all changes". */
   readonly showing: string;
+  /** The days asked for, when they are not simply the first and last change in it. */
+  readonly span?: Pick<TrailSummary, "from" | "to"> | undefined;
+  /** Every detail under each change, or one line each (22 December 2026). */
+  readonly detail?: TrailDetail | undefined;
   readonly issuedTo: string;
   readonly issuedAt: Date;
   /** Tests read the page contents; a download is always compressed. */
@@ -80,13 +85,6 @@ function shortDay(iso: string): string {
   return y && m && d ? `${MONTH_NAMES_SHORT[m - 1] ?? ""} ${d}, ${y}` : iso;
 }
 
-/** The figure a change was about: the entry's amount, or the event's own. */
-function amountOf(e: ActivityEvent): number | null {
-  const facts = readRow(e.after ?? e.before);
-  const said = facts?.amount ? parseAmount(facts.amount.replace(/^PHP\s*/, "")) : null;
-  return said ?? e.amount ?? null;
-}
-
 /** The grey lines under what happened. Words, not arrows: Inter as shipped has no arrow glyph. */
 function metaLines(e: ActivityEvent): string[] {
   const facts = readRow(e.after ?? e.before);
@@ -97,20 +95,21 @@ function metaLines(e: ActivityEvent): string[] {
         facts.item,
         facts.from && facts.to ? `${facts.from} to ${facts.to}` : facts.from ? `from ${facts.from}` : facts.to ? `into ${facts.to}` : "",
         facts.date ? `for ${facts.date.split(" to ").map((d) => shortDay(d.trim())).join(" to ")}` : "",
-        facts.fee ? `fee ${facts.fee.replace(/^PHP\s*/, "₱")}` : "",
+        facts.fee ? `fee ${withPesos(facts.fee)}` : "",
         facts.status,
       ]
         .filter(Boolean)
         .join("  ·  ")
     : "";
   const how = [kindOf(e.action), VIA_WORDS[e.via] ?? e.via, e.model ?? ""].filter(Boolean).join("  ·  ");
-  const edits = changesOf(e).map((c) => `${c.label}: ${(c.before || "blank").replace(/^PHP\s*/, "₱")} to ${(c.after || "blank").replace(/^PHP\s*/, "₱")}`);
+  const edits = changesOf(e).map((c) => `${c.label}: ${withPesos(c.before || "blank")} to ${withPesos(c.after || "blank")}`);
   return [how, entry, ...edits].filter(Boolean);
 }
 
 export async function activityPdf(o: ActivityPdfOptions): Promise<Uint8Array> {
   const summary = trailSummary(o.events);
-  const period = spanWords(summary);
+  const period = spanWords({ ...summary, ...(o.span ?? {}) });
+  const short = o.detail === "short";
   const doc = new PdfDocument(
     {
       regular: parseTtf(fromBase64(INTER_REGULAR), "Inter-Regular"),
@@ -130,7 +129,7 @@ export async function activityPdf(o: ActivityPdfOptions): Promise<Uint8Array> {
 
   let page = doc.addPage(PAGE_W, PAGE_H);
   let y = header(page, doc, o, summary, period);
-  y = boxes(page, summary, y);
+  y = boxes(page, o.events, y);
   y = tableHead(page, x, y);
 
   const newPage = (): void => {
@@ -164,16 +163,16 @@ export async function activityPdf(o: ActivityPdfOptions): Promise<Uint8Array> {
       page.line(MARGIN, y, MARGIN + CONTENT_W, y, RULE, 0.5);
     }
 
-    const what = wrap(doc, e.summary, "regular", BODY, whatW - 12, 12);
-    const meta = metaLines(e).flatMap((m) => wrap(doc, m, "regular", META, whatW - 12, 4));
+    const what = wrap(doc, withPesos(e.summary), "regular", BODY, whatW - 12, 12);
+    const meta = (short ? [] : metaLines(e)).flatMap((m) => wrap(doc, m, "regular", META, whatW - 12, 4));
     const h = PAD_Y * 2 + what.length * LINE + meta.length * META_LINE;
     if (y + h > bottom) newPage();
     const first = y + PAD_Y + LINE - 2.4;
     page.text(x.time, first, timeOfDay(e.at), { size: BODY, color: INK_2 });
     what.forEach((l, i) => page.text(x.what, first + i * LINE, l, { size: BODY, color: INK }));
     meta.forEach((m, i) => page.text(x.what, first + what.length * LINE - 0.5 + i * META_LINE, m, { size: META, color: INK_3 }));
-    page.text(x.who, first, e.actor === "ai" ? "Assistant" : "You", { size: BODY, color: INK_2 });
-    const amount = amountOf(e);
+    page.text(x.who, first, doerOf(e), { size: BODY, color: INK_2 });
+    const amount = entryAmount(e);
     if (amount !== null) page.text(x.amount, first, formatAmount(amount), { size: BODY, color: INK, align: "right" });
     y += h;
     page.line(MARGIN, y, MARGIN + CONTENT_W, y, RULE, 0.5);
@@ -181,7 +180,9 @@ export async function activityPdf(o: ActivityPdfOptions): Promise<Uint8Array> {
 
   const notes = [
     "Amounts are in pesos (₱). Times are on the clock of the device that made this file.",
-    "The trail is append only: nothing in it can be edited or deleted. Under each change: what kind it was, how it came in, the entry it was about, and for an edit each field from what it was to what it became.",
+    short
+      ? "The trail is append only: nothing in it can be edited or deleted. One line for each change; the full details are on the Activity screen."
+      : "The trail is append only: nothing in it can be edited or deleted. Under each change: what kind it was, how it came in, the entry it was about, and for an edit each field from what it was to what it became.",
     `Showing: ${o.showing}.`,
   ].flatMap((n) => wrap(doc, n, "regular", 7, CONTENT_W, 6));
   if (y + 16 + notes.length * 9.5 + 34 > bottom) {
@@ -216,7 +217,7 @@ function header(page: PdfPage, doc: PdfDocument, o: ActivityPdfOptions, s: Trail
     ["Period", period],
     ["Date issued", issuedLabel(o.issuedAt)],
     ...(o.issuedTo.trim() ? ([["Issued to", o.issuedTo.trim()]] as [string, string][]) : []),
-    ["Changes", s.total.toLocaleString("en-US")],
+    ["Changes", `${s.total.toLocaleString("en-US")}${s.byAssistant > 0 && s.byAssistant < s.total ? `, ${s.byAssistant.toLocaleString("en-US")} by the assistant` : ""}`],
   ];
   const pad = 16;
   const blockW = 212;
@@ -225,14 +226,16 @@ function header(page: PdfPage, doc: PdfDocument, o: ActivityPdfOptions, s: Trail
   const title = "ACTIVITY TRAIL";
   const room = bx - (MARGIN + pad) - 18;
   const size = Math.min(22, (22 * room) / Math.max(1, doc.width(title, "bold", 22)));
-  const titleBlock = size * 0.75 + 18;
+  // Two lines at most: several kinds picked are longer than the room beside the details.
+  const showing = wrap(doc, o.showing, "bold", 10.5, room, 2).slice(0, 2);
+  const titleBlock = size * 0.75 + 18 + Math.max(0, showing.length - 1) * 13;
   const detailsBlock = (details.length - 1) * row + 8;
   const inner = Math.max(titleBlock, detailsBlock);
   const height = inner + pad * 2;
   page.rect(MARGIN, MARGIN, CONTENT_W, height, GREEN);
   const titleTop = MARGIN + pad + (inner - titleBlock) / 2;
   page.text(MARGIN + pad, titleTop + size * 0.75, title, { font: "bold", size, color: WHITE });
-  page.text(MARGIN + pad, titleTop + size * 0.75 + 16, wrap(doc, o.showing, "bold", 10.5, room, 1)[0] ?? "", { font: "bold", size: 10.5, color: GREEN_SOFT });
+  showing.forEach((line, i) => page.text(MARGIN + pad, titleTop + size * 0.75 + 16 + i * 13, line, { font: "bold", size: 10.5, color: GREEN_SOFT }));
   const detailsTop = MARGIN + pad + (inner - detailsBlock) / 2;
   details.forEach(([label, value], i) => {
     const base = detailsTop + 7 + i * row;
@@ -242,15 +245,16 @@ function header(page: PdfPage, doc: PdfDocument, o: ActivityPdfOptions, s: Trail
   return MARGIN + height + 12;
 }
 
-/** The counts under the band, the whole trail shown in the last, green one. */
-function boxes(page: PdfPage, s: TrailSummary, top: number): number {
+/** The counts under the band. The first five add up to the last, green one. */
+function boxes(page: PdfPage, events: readonly ActivityEvent[], top: number): number {
+  const of = (...kinds: readonly TrailKind[]): number => events.filter((e) => kinds.includes(kindIdOf(e.action) as TrailKind)).length;
   const items: [string, number][] = [
-    ["Added", s.added],
-    ["Edited", s.edited],
-    ["Binned or restored", s.binnedOrRestored],
-    ["Budget and settings", s.budgetOrSettings],
-    ["By the assistant", s.byAssistant],
-    ["All changes", s.total],
+    ["Added", of("added")],
+    ["Edited", of("changed")],
+    ["Deleted or restored", of("binned", "restored")],
+    ["Budget and plans", of("budget", "planner")],
+    ["Settings and files", of("settings", "data", "cards")],
+    ["All changes", events.length],
   ];
   const gap = 8;
   const w = (CONTENT_W - gap * (items.length - 1)) / items.length;

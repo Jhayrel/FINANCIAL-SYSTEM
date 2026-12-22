@@ -25,6 +25,7 @@ export function Field({
   error,
   required,
   optional,
+  whole,
   children,
   htmlFor,
 }: {
@@ -33,11 +34,13 @@ export function Field({
   error?: string | undefined;
   required?: boolean | undefined;
   optional?: boolean | undefined;
+  /** The whole line of a pop-up's form, where fields go in pairs (`.fms-sheetform`). */
+  whole?: boolean | undefined;
   children: ReactNode;
   htmlFor?: string | undefined;
 }) {
   return (
-    <div className="fms-field">
+    <div className={["fms-field", whole && "is-whole", error && "is-wrong"].filter(Boolean).join(" ")}>
       <label htmlFor={htmlFor} className="t-label fms-field-label">
         {label}
         {required && <span style={{ color: "var(--over)" }}> *</span>}
@@ -54,6 +57,21 @@ export function Field({
       )}
     </div>
   );
+}
+
+/**
+ * A save that was refused, shown: the first field with something wrong comes
+ * into view and takes the cursor. With the form scrolled, the words under a
+ * field above it were out of sight, and pressing the button seemed to do
+ * nothing (22 December 2026).
+ */
+export function showFirstProblem(form: HTMLElement | null): void {
+  requestAnimationFrame(() => {
+    const wrong = form?.querySelector<HTMLElement>(".fms-field.is-wrong");
+    if (!wrong) return;
+    wrong.scrollIntoView({ block: "center" });
+    wrong.querySelector<HTMLElement>("input, textarea, select, button")?.focus({ preventScroll: true });
+  });
 }
 
 // ── Text input ─────────────────────────────────────────────────────────────
@@ -154,7 +172,9 @@ export function DraftTextInput({
         if (e.key === "Enter") {
           e.preventDefault();
           commit();
-        } else if (e.key === "Escape") {
+        } else if (e.key === "Escape" && text !== value) {
+          // Puts it back, and goes no further: the pop-up it is in stays open.
+          e.stopPropagation();
           setText(value);
         }
       }}
@@ -388,7 +408,12 @@ export function SearchInput({
       <input
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        onKeyDown={(e) => e.key === "Escape" && onChange("")}
+        onKeyDown={(e) => {
+          if (e.key !== "Escape" || value === "") return;
+          // Clears the words first; pressed again, it closes what the box is in.
+          e.stopPropagation();
+          onChange("");
+        }}
         placeholder={placeholder}
         aria-label={placeholder}
         enterKeyHint="search"

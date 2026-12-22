@@ -17,6 +17,14 @@ export type GoScreen = "dashboard" | "add" | "database" | "debt" | "insights" | 
 
 export type SettingsTab = "accounts" | "goals" | "credit" | "categories" | "alerts" | "ai" | "appearance" | "data";
 
+export interface SettingsEdit {
+  readonly act: "rename" | "remove" | "show";
+  readonly what: "kind" | "account";
+  readonly name: string;
+  /** The new name, already in the box. */
+  readonly to: string;
+}
+
 export interface GoPlace {
   readonly screen: GoScreen;
   /** Settings only: the tab to open on. */
@@ -25,6 +33,8 @@ export interface GoPlace {
   readonly review?: boolean;
   /** Insights only: the month to open on, "2026-09". */
   readonly month?: string;
+  /** Settings only: the name to open there, with its Rename box open or its Remove dialog up. Nothing changes until it is confirmed there. */
+  readonly edit?: SettingsEdit;
   /** What it is called, for "Opened Budget." and "Open Budget". */
   readonly label: string;
 }

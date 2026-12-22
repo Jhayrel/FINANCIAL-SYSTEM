@@ -94,6 +94,37 @@ function useWidth<T extends Element>(): [RefObject<T | null>, number] {
   return [ref, width];
 }
 
+/** The legend and the gap over it, under a line chart's drawing. */
+const UNDER_PLOT = 40;
+
+/**
+ * As tall a chart as there is room for: the drawing gets what the box it is
+ * in has left. A height written down was right at one window and left an empty
+ * band under the legend at every taller one (22 December 2026).
+ */
+export function FillHeight({ className, grow, children }: { className?: string | undefined; /** In a column of cards: how much taller it may be made (evenColumns.ts). */ grow?: number | undefined; children: (height: number) => ReactNode }) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [height, setHeight] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const read = (): void => {
+      const next = Math.floor(el.getBoundingClientRect().height);
+      setHeight((prev) => (prev === next ? prev : next));
+    };
+    read();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(read);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div ref={ref} className={className} {...(grow ? { "data-grow": grow } : {})}>
+      {height > 0 && children(Math.max(180, height - UNDER_PLOT))}
+    </div>
+  );
+}
+
 function HiddenTable({
   caption,
   rows,
@@ -856,6 +887,7 @@ export function RankBars({
   onPick,
   active,
   total,
+  fit,
 }: {
   rows: readonly RankRow[];
   max?: Centavos;
@@ -867,11 +899,21 @@ export function RankBars({
   active?: string | null | undefined;
   /** The whole the rows are part of, for each row's share. */
   total?: Centavos | undefined;
+  /**
+   * In a column of cards (`evenColumns.ts`): at least this many rows, more
+   * while there is room. `shown` is how many there are now, so the shades run
+   * over the rows seen and not over the ones left out.
+   */
+  fit?: { readonly least: number; readonly name: string; readonly shown: number | undefined } | undefined;
 }) {
   const max = explicitMax ?? Math.max(1, ...rows.map(rowValue));
+  const shades = fit ? Math.max(1, Math.min(rows.length, fit.shown ?? fit.least)) : rows.length;
 
   return (
-    <div className={onPick ? "fms-rankbars is-pickable" : "fms-rankbars"}>
+    <div
+      className={onPick ? "fms-rankbars is-pickable" : "fms-rankbars"}
+      {...(fit ? { "data-fit": fit.least, "data-fit-name": fit.name, "data-air": "" } : {})}
+    >
       {rows.map((r, i) => {
         const value = rowValue(r);
         const share = total && total > 0 ? Math.round((value * 100) / total) : null;
@@ -891,7 +933,7 @@ export function RankBars({
                   width: `${Math.max(value > 0 ? 1.5 : 0, (value / max) * 100)}%`,
                   height: "100%",
                   borderRadius: "var(--radius-full)",
-                  background: rankShade(flow, i, rows.length),
+                  background: rankShade(flow, Math.min(i, shades - 1), shades),
                 }}
               />
             </div>

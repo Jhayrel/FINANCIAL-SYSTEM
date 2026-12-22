@@ -468,7 +468,7 @@ export function Investigate({
               matched at all. So it is handed the finished result.
             */}
             {onAsk && result.gap !== 0 && (
-              <div className="fms-find-ask">
+              <div className="fms-notebox fms-find-ask">
                 {aiAnswer ? (
                   // Through `Rich`, so the bold and the bullets the model
                   // writes arrive as bold and bullets rather than asterisks.

@@ -216,9 +216,53 @@ input[type="date"] {
 .safe-b { padding-bottom: env(safe-area-inset-bottom, 0); }
 .safe-t { padding-top: env(safe-area-inset-top, 0); }
 
-.scroll-slim::-webkit-scrollbar { height: 8px; width: 8px; }
-.scroll-slim::-webkit-scrollbar-thumb { background: var(--hairline-strong); border-radius: var(--radius-full); }
-.scroll-slim::-webkit-scrollbar-track { background: transparent; }
+/*
+ * ── The scroll bar ───────────────────────────────────────────────────────
+ *
+ * One for everything that scrolls: a 4px line of --hairline-strong, no track
+ * and no arrows, there only while there is more to see. The browser's own is
+ * a grey slab with an arrow at each end, and ran down the whole side of a
+ * pop-up (owner, 22 December 2026: "whats with the scroll bar in the planner
+ * in pc").
+ *
+ * `scrollbar-width` and `scrollbar-color` are only for a browser with no
+ * ::-webkit-scrollbar. Set beside it, Chrome and Edge follow those two and
+ * the arrows come back, which is how the slab got past the rules that were
+ * here before. A finger scrolls with the phone's own bar.
+ */
+@media (pointer: fine) {
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-button {
+    display: none;
+  }
+
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background-color: var(--hairline-strong);
+    background-clip: content-box;
+    border: 3px solid transparent;
+    border-radius: var(--radius-full);
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--ink-3);
+  }
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--hairline-strong) transparent;
+  }
+}
 
 .sr-only {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;

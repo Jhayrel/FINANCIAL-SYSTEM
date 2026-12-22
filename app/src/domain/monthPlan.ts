@@ -244,6 +244,8 @@ export interface MonthBrief {
   readonly savings: Centavos;
   /** The largest kinds of spending, with the month before beside each. */
   readonly kinds: readonly KindLine[];
+  /** Every kind this month, largest first, then those the month before had and this one has not yet, at zero. */
+  readonly allKinds: readonly KindLine[];
   readonly bills: MonthBills;
   /** This month only: debt payments late, or due before it ends. */
   readonly debts: readonly DueDebt[];
@@ -819,9 +821,13 @@ export function monthBrief(input: {
     (t) => t.date >= firstOfMonth(prevYear, prevMonth) && t.date <= lastOfMonth(prevYear, prevMonth),
   );
   const before = new Map(costByKind(inPrevious, debts).map((k) => [k.name, k.amount]));
-  const kinds = costByKind(inThis, debts)
-    .slice(0, TOP_KINDS)
-    .map(({ name, amount }) => ({ name, amount, lastMonth: before.get(name) ?? 0 }));
+  const everyKind = costByKind(inThis, debts).map(({ name, amount }) => ({ name, amount, lastMonth: before.get(name) ?? 0 }));
+  const kinds = everyKind.slice(0, TOP_KINDS);
+  const has = new Set(everyKind.map((k) => k.name));
+  const allKinds: KindLine[] = [
+    ...everyKind,
+    ...[...before].filter(([kind, amount]) => amount > 0 && !has.has(kind)).map(([kind, amount]) => ({ name: kind, amount: 0 as Centavos, lastMonth: amount })),
+  ];
 
   const bills = monthBills(transactions, reference, year, month, asOf);
 
@@ -985,6 +991,7 @@ export function monthBrief(input: {
     wallets,
     savings,
     kinds,
+    allKinds,
     bills,
     debts: due,
     safe,

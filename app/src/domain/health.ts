@@ -210,10 +210,15 @@ export function healthWords(health: MoneyHealth, months = WINDOW_MONTHS): string
   }
 
   if (health.runwayMonths !== null) {
+    const days = Math.round(health.runwayMonths * 30);
     out.push(
       health.runwayMonths >= 24
         ? "At the recent rate of spending, the wallets would last over two years."
-        : `At the recent rate of spending, the wallets would last about ${health.runwayMonths.toFixed(1)} months.`,
+        : days === 0
+          ? "The wallets hold nothing to last on until money comes in."
+          : health.runwayMonths < 1
+            ? `At the recent rate of spending, the wallets would last about ${days} ${days === 1 ? "day" : "days"}.`
+            : `At the recent rate of spending, the wallets would last about ${health.runwayMonths.toFixed(1)} months.`,
     );
   }
 

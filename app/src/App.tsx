@@ -29,7 +29,7 @@ import { AlertsSummary } from "./features/AlertsSummary";
 import { Database } from "./features/Database";
 import { DebtScreen } from "./features/DebtScreen";
 import { Insights, type InsightsAt } from "./features/Insights";
-import type { GoPlace } from "./domain/goAsk";
+import type { GoPlace, SettingsEdit } from "./domain/goAsk";
 import { Settings } from "./features/Settings";
 import { readIssued, Statements } from "./features/Statements";
 import { Button, Card, EmptyState, Money, Notice } from "./components/primitives";
@@ -75,15 +75,15 @@ import { Planner } from "./features/Planner";
 import { asSaving, coveredByEdit, isSave, linkPayments, misfiledSaving, paidSoFar, paysDebt, paysPlan, renamePlans, reopenPlan, type Plan } from "./domain/planner";
 import { goalInStep, type GoalForPlan } from "./domain/planGoal";
 import { planSheetCsv, planSheetFilename, planSheetForAsk } from "./domain/planSheet";
-import { sheetSavedNote, trailSavedNote } from "./domain/savedNote";
+import { sheetSavedNote } from "./domain/savedNote";
 import { NO_OWNER, ownerChanges, ownerName as nameOfOwner } from "./domain/owner";
 import { spreadCovered } from "./domain/covers";
-import { eventDay, trailFilename, trailSummary } from "./domain/activityExport";
 import { formatMedium, getMonth, getYear, today } from "./domain/dates";
 import { monthBrief, nextMonthStart } from "./domain/monthPlan";
 import { settleLine, type Settlement } from "./domain/settleLine";
 import { systemToCsv } from "./domain/csv";
-import { sheetRequestOf, type ExportAsk } from "./domain/exportAsk";
+import { sheetRequestOf, trailOf, type ExportAsk } from "./domain/exportAsk";
+import { saveTrail, trailFor } from "./features/trailFile";
 import { buildStatementBetween, statementFilename, statementToCsv } from "./domain/statements";
 import { buildSheet } from "./domain/statementSheet";
 import { browserSettingsStore, type SettingsStore } from "./data/settingsStore";
@@ -1073,7 +1073,9 @@ export default function App() {
    */
   const usage = useUsage();
   const usageAt = usageLevel(usage);
-  const [settingsOpenTab, setSettingsOpenTab] = useState<{ tab: string; at: number } | undefined>(undefined);
+  const [settingsOpenTab, setSettingsOpenTab] = useState<{ tab: string; at: number; edit?: SettingsEdit | undefined } | undefined>(undefined);
+  /** Where the assistant's own screen puts its Clear, on a phone and a tablet. */
+  const [barSlot, setBarSlot] = useState<HTMLElement | null>(null);
   const usageAlert: Finding | null = useMemo(
     () =>
     usageAt === "ok"
@@ -2193,27 +2195,17 @@ export default function App() {
       handleExport();
       return;
     }
-    // The record of what happened, every change kept (or the days asked), as the Activity screen's PDF.
+    // The record of what happened, with the filters asked for, by the same function the Activity screen's own export uses.
     if (ask.kind === "activity") {
-      const store = activityStore(cloud.uid ?? null);
-      void store
-        .everything()
-        .catch(() => store.recent())
-        .then(async (all) => {
-          const events = all
-            .filter((e) => !ask.fromDate || !ask.toDate || (eventDay(e.at) >= ask.fromDate && eventDay(e.at) <= ask.toDate))
-            .sort((a, b) => b.at.localeCompare(a.at));
-          if (events.length === 0) {
-            flash("Nothing is in the record of what happened for that period, so there is no PDF to make.");
-            return;
-          }
-          const { activityPdf } = await import("./pdf/activityPdf");
-          const showing = ask.fromDate && ask.toDate ? `everything from ${formatMedium(ask.fromDate)} to ${formatMedium(ask.toDate)}` : "everything kept";
-          const bytes = await activityPdf({ events, showing, issuedTo: theOwner, issuedAt: new Date() });
-          if (download(trailFilename(trailSummary(events)), bytes as BlobPart, "application/pdf", trailSavedNote(events.length, showing, "chat")) === "waiting") return;
-          flash(`Saved the record of what happened as a PDF: ${events.length.toLocaleString()} ${events.length === 1 ? "change" : "changes"}.`);
+      const format = ask.format === "csv" ? "csv" : "pdf";
+      const filter = trailOf(ask);
+      void trailFor(cloud.uid ?? null, filter, null, new Date())
+        .then((events) => saveTrail({ events, filter, format, detail: ask.detail ?? "full", ownerName: theOwner, now: new Date(), from: "chat" }))
+        .then((made) => {
+          if (made.outcome === "empty") flash("Nothing in the activity trail fits that, so there is no file to make.");
+          else if (made.outcome === "saved") flash(`Saved the activity trail as ${format === "csv" ? "a spreadsheet" : "a PDF"}: ${made.count.toLocaleString("en-US")} ${made.count === 1 ? "change" : "changes"}.`);
         })
-        .catch((e: unknown) => flash(`The PDF could not be made (${(e as Error).message}). Activity on the menu can save the same record.`));
+        .catch((e: unknown) => flash(`The file could not be made (${(e as Error).message}). Activity on the menu can save the same record.`));
       return;
     }
 
@@ -2400,7 +2392,7 @@ export default function App() {
       lines.push(`${transactions.length} entries in the ledger.`);
     }
     if (screen === "bin") lines.push(`${deleted.length} entries in the bin, each restorable.`);
-    if (screen === "statements") lines.push("Statements for a period: an account, a category or a debt, exportable as CSV.");
+    if (screen === "statements") lines.push("Statements for a period: an account, a category or a debt, as a PDF or a spreadsheet.");
     if (screen === "activity") lines.push("The trail of every entry added, changed, binned or restored, and every budget change.");
     if (screen === "settings") {
       lines.push(`Active accounts: ${settings.accounts.filter((a) => !a.archived).map((a) => a.name).join(", ") || "none"}.`);
@@ -2880,6 +2872,7 @@ export default function App() {
     // A form another screen asked to open is opened once: coming back later is not a second press.
     setPlanFocus(null);
     setAllocationFocus(null);
+    setSettingsOpenTab(undefined);
     // Leaving the form ends a correction: coming back to Add is a new entry, not the old row.
     if (id !== "add") setEditing(null);
   };
@@ -2891,7 +2884,7 @@ export default function App() {
   goRef.current = (id, place) => {
     go(id);
     if (!place) return;
-    if (place.tab) setSettingsOpenTab({ tab: place.tab, at: Date.now() });
+    if (place.tab) setSettingsOpenTab({ tab: place.tab, at: Date.now(), edit: place.edit });
     if (place.screen === "database") setDbFilter(place.review ? "flagged" : "all");
     if (place.month) setInsightsAt({ to: { period: { kind: "month", year: Number(place.month.slice(0, 4)), month: Number(place.month.slice(5, 7)) } }, at: Date.now() });
   };
@@ -3155,11 +3148,25 @@ export default function App() {
         <header className="fms-topbar safe-t" ref={topbarRef}>
           <div className="fms-topbar-titles">
             <h1 className="t-display-m" style={{ margin: 0 }}>{title}</h1>
-            <p className="t-caption" style={{ margin: 0, color: "var(--ink-3)" }}>
+            {/*
+              One line, and only what the screen does not say already: beside
+              the menu, net worth is at its foot, so the bar has the count.
+              Then whether everything is saved (`syncWords`), which the owner
+              could only tell from a notice being absent (22 December 2026).
+            */}
+            <p className="t-caption fms-topbar-line">
               {ready ? (
                 <>
-                  <span className="fms-topbar-count">{transactions.length.toLocaleString()} records · </span>net worth{" "}
-                  <Money value={view.worth.total} size="s" />
+                  <span className="fms-topbar-fact fms-topbar-fact--worth">
+                    Net worth <Money value={view.worth.total} size="s" />
+                  </span>
+                  <span className="fms-topbar-fact fms-topbar-fact--count">
+                    {transactions.length.toLocaleString()} {transactions.length === 1 ? "entry" : "entries"}
+                  </span>
+                  <span className="fms-topbar-fact fms-topbar-sync" data-level={sync?.level ?? "ok"} title={sync?.detail}>
+                    <span className="fms-topbar-dot" aria-hidden />
+                    <span className="fms-topbar-synctext">{sync ? sync.title : cloud.uid ? "Saved" : "On this device"}</span>
+                  </span>
                 </>
               ) : (
                 "Loading your figures"
@@ -3167,6 +3174,7 @@ export default function App() {
             </p>
           </div>
           <div className="fms-topbar-actions">
+            <span className="fms-topbar-slot" ref={setBarSlot} hidden={screen !== "ai"} />
             {/* What needs attention, on every screen (components/Notifications.tsx). */}
             {/*
               Findings only once everything has arrived. Worked out from half a
@@ -3221,7 +3229,9 @@ export default function App() {
               ? " fms-main--fixed"
               : screen === "database" || screen === "statements" || screen === "bin" || screen === "activity" || screen === "planner"
                 ? " fms-main--fixed-lg"
-                : ""
+                : screen === "add"
+                  ? " fms-main--add"
+                  : ""
           }`}
         >
           {/*
@@ -3509,6 +3519,10 @@ export default function App() {
               plans={settings.plans ?? []}
               ownerName={theOwner}
               budgets={budgets}
+              onOpenPlan={(id) => {
+                go("planner");
+                setPlanFocus({ id, pay: false, at: Date.now() });
+              }}
             />
           )}
           {screen === "bin" && (
@@ -3526,7 +3540,7 @@ export default function App() {
             />
           )}
           {screen === "activity" && (
-            <Activity uid={cloud.uid ?? null} reloadKey={activityKey} onAdd={() => go("add")} ownerName={theOwner} />
+            <Activity uid={cloud.uid ?? null} reloadKey={activityKey} onAdd={() => go("add")} ownerName={theOwner} onSaid={flash} />
           )}
           {screen === "settings" && (
             <Settings
@@ -3607,6 +3621,7 @@ export default function App() {
             <ScreenBoundary key="kept-ai" where="AI assistant" onHome={() => go("dashboard")}>
               <div className="fms-aiscreen" hidden={screen !== "ai"}>
                 <AskPanel
+                  barSlot={barSlot}
                   sink={sink}
                   deleted={deleted}
                   debts={settings.credits}
@@ -3826,30 +3841,32 @@ export default function App() {
             </span>
           </Notice>
         )}
-        {toasts.map((t) => (
-          <Notice
-            key={t.id}
-            // A note is information, never an alarm: the calm colour, and long enough to read.
-            status={t.note ? "info" : "ok"}
-            title={t.text}
-            timeout={t.note ? 14_000 : 6000}
-            onDismiss={() => closeToast(t.id)}
-            {...(t.detail ? { children: <span className="t-caption">{t.detail}</span> } : {})}
-            action={
-              t.action ? (
-                <Button
-                  size="sm"
-                  onClick={() => {
-                    t.action?.run();
-                    closeToast(t.id);
-                  }}
-                >
-                  {t.action.label}
-                </Button>
-              ) : undefined
-            }
-          />
-        ))}
+        <div className="fms-toasts">
+          {toasts.map((t) => (
+            <Notice
+              key={t.id}
+              // A note is information, never an alarm: the calm colour, and long enough to read.
+              status={t.note ? "info" : "ok"}
+              title={t.text}
+              timeout={t.note ? 14_000 : 6000}
+              onDismiss={() => closeToast(t.id)}
+              {...(t.detail ? { children: <span className="t-caption">{t.detail}</span> } : {})}
+              action={
+                t.action ? (
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      t.action?.run();
+                      closeToast(t.id);
+                    }}
+                  >
+                    {t.action.label}
+                  </Button>
+                ) : undefined
+              }
+            />
+          ))}
+        </div>
       </div>
     </div>
     </EntryPeekProvider>
