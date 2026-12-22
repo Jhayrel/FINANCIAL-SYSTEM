@@ -5274,6 +5274,12 @@ memory, and "try more types of ai entries that I haven't think off".
   the released reader and by this one, and compared. Do that again after any
   change to `readEntry.ts`, and keep the output out of the repository.
 
+- **A new category from the chat, with approval** (`kindAdd.ts`). The owner,
+  asked whether the chat may add one, chose "Allow with approval". "Add a
+  category called Pets" makes a card; only its button adds it, never a typed
+  "yes". App runs Settings' own `checkAdd` again at the press. Renaming,
+  moving and removing a category, and the rest of Settings, stay the owner's.
+
 Still open: "same as yesterday", buying in instalments, and a price with a
 percent service charge but no kind named go to the model, so they need it
 reachable.

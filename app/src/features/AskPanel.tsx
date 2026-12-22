@@ -191,6 +191,8 @@ import { billsAnswer, readBillsAsk } from "../domain/billsAsk";
 import { goalAnswer, readGoalAsk } from "../domain/goalAsk";
 import { readWeekAsk, weekAnswer } from "../domain/weekAsk";
 import { asksLastTime, itemNamed, lastTimeAnswer, readLastTimeAsk } from "../domain/lastTimeAsk";
+import { addKindCard, kindAddedWords, readAddKindAsk, type AddKindCard } from "../domain/kindAdd";
+import type { KindList } from "../domain/kindRename";
 import { asksToRenameName, asksToSignOut, asksToStopBill, readGoAsk, settingsPlaceFor, type GoPlace } from "../domain/goAsk";
 import { creditRoomAnswer, debtDetailChange, readDebtDetailAsk } from "../domain/debtDetailAsk";
 import { numbersInWords, readReviewRowAsk, reviewRowAnswer } from "../domain/reviewAsk";
@@ -462,6 +464,9 @@ export interface ProposalSink {
   /** The owner's details (Settings, Data, You; domain/owner.ts). */
   readonly canSaveOwner?: boolean | undefined;
   readonly saveOwner?: ((owner: OwnerDetails) => void) | undefined;
+  /** A new category, once its card is pressed (domain/kindAdd.ts): why it was refused, or null when it was added. */
+  readonly canAddKind?: boolean | undefined;
+  readonly addKind?: ((list: KindList, name: string) => string | null) | undefined;
   readonly canAllocate?: boolean | undefined;
   /** Why it was refused, or null when it was saved. */
   readonly allocate?: ((change: AllocationChange) => string | null) | undefined;
@@ -489,6 +494,8 @@ interface Settling {
    */
   /** A part of the owner's details changed from the chat; `next` lives in this session only. */
   readonly owner?: { readonly next?: OwnerDetails };
+  /** A new category (domain/kindAdd.ts). `add` lives in this session only: a card back from the record is shown, not applied. */
+  readonly category?: { readonly rows: readonly { readonly label: string; readonly value: string }[]; readonly add?: AddKindCard["add"]; readonly then?: string };
   /**
    * An allocation added, changed, extended, stopped, removed, put back or
    * marked done from the chat (domain/allocationChange.ts). `change` lives in
@@ -1181,7 +1188,9 @@ function turnFromCard(card: StoredCard): Turn {
     const planner = keptPlanner && Array.isArray(keptPlanner.rows) ? { rows: (keptPlanner.rows as { label?: unknown; value?: unknown }[]).filter((r) => typeof r.label === "string" && typeof r.value === "string") as { label: string; value: string }[] } : undefined;
     const keptAlloc = data["allocation"] as { rows?: unknown } | undefined;
     const allocation = keptAlloc && Array.isArray(keptAlloc.rows) ? { rows: (keptAlloc.rows as { label?: unknown; value?: unknown }[]).filter((r) => typeof r.label === "string" && typeof r.value === "string") as { label: string; value: string }[] } : undefined;
-    return { kind: "settle", debtId, words, action, state: card.state === "applied" ? "applied" : "discarded", cardId: card.id, ...(detail ? { detail } : {}), ...(planner ? { planner } : {}), ...(allocation ? { allocation } : {}) };
+    const keptKind = data["category"] as { rows?: unknown } | undefined;
+    const category = keptKind && Array.isArray(keptKind.rows) ? { rows: (keptKind.rows as { label?: unknown; value?: unknown }[]).filter((r) => typeof r.label === "string" && typeof r.value === "string") as { label: string; value: string }[] } : undefined;
+    return { kind: "settle", debtId, words, action, state: card.state === "applied" ? "applied" : "discarded", cardId: card.id, ...(detail ? { detail } : {}), ...(planner ? { planner } : {}), ...(allocation ? { allocation } : {}), ...(category ? { category } : {}) };
   }
 
   if (card.kind === "export") {
@@ -1356,6 +1365,7 @@ function storedFrom(turn: Turn): StoredCard | null {
         ...(turn.detail ? { detail: { label: turn.detail.label, now: turn.detail.now, then: turn.detail.then } } : {}),
         ...(turn.planner ? { planner: { rows: turn.planner.rows } } : {}),
         ...(turn.allocation ? { allocation: { rows: turn.allocation.rows } } : {}),
+        ...(turn.category ? { category: { rows: turn.category.rows } } : {}),
       },
     };
   }
@@ -1391,6 +1401,7 @@ function cardWords(turn: Turn, state: StoredCard["state"]): string {
   if (isExporting(turn)) return `${state === "applied" ? "File saved" : state === "discarded" ? "File not saved" : "File offered"}: ${turn.ask.said}`;
   if (isSettling(turn) && turn.planner) return `${state === "applied" ? "Planner, done" : state === "discarded" ? "Planner left as it was. Not applied" : "Planner"}: ${turn.words}`;
   if (isSettling(turn) && turn.allocation) return `${state === "applied" ? "Allocation, done" : state === "discarded" ? "Allocation left as it was. Not applied" : "Allocation"}: ${turn.words}`;
+  if (isSettling(turn) && turn.category) return `${state === "applied" ? "Category added" : state === "discarded" ? "Category not added" : "A new category, not added yet"}: ${turn.category.rows.map((r) => r.value).join(", ")}.`;
   if (isSettling(turn) && turn.detail) return `${state === "applied" ? "Changed" : state === "discarded" ? "Left as it was. Not applied" : "To change"}: ${turn.words}`;
   if (isSettling(turn)) return `${state === "applied" ? "Cleared" : state === "discarded" ? "Left as it was. Not applied" : "To clear"}: ${turn.words}`;
   return "";
@@ -7317,6 +7328,29 @@ export function AskPanel({
     }
 
     /*
+     * "Add a category called Pets", "add Disney to my subscriptions": a card
+     * to approve (domain/kindAdd.ts). The owner, 22 December 2026, asked
+     * whether the chat may add one: "Allow with approval".
+     */
+    const newKind = files.length === 0 && !as && sink.canAddKind ? readAddKindAsk(lead) : null;
+    if (newKind) {
+      setDraft("");
+      say({ kind: "you", text: note });
+      log(aiEvent("asked", "settings", { text: note }));
+      const place: GoPlace = { screen: "settings", tab: "categories", label: "Settings, Categories" };
+      const card = newKind.name
+        ? addKindCard(newKind, { ...reference, stopped: settings.stopped }, { accounts: settings.accounts.map((a) => a.name), credits: settings.credits.map((c) => c.name) }, [...transactions, ...deleted])
+        : { refused: `What should it be called? Say it like "add ${newKind.list === "revenueCategories" ? "an income category called Freelance" : "a category called Pets"}", and I make the card for you to approve.` };
+      if ("refused" in card) {
+        say({ kind: "assistant", text: card.refused, from: "this device", go: place });
+        log(aiEvent("answered", "settings", { text: card.refused, model: "this device" }));
+        return;
+      }
+      say({ kind: "settle", debtId: "", words: card.words, action: card.action, state: "open", category: { rows: card.rows, add: card.add, ...(newKind.then ? { then: newKind.then } : {}) } });
+      return;
+    }
+
+    /*
      * A Planner card still waiting, and something said back to it (owner, 27
      * October 2026): "Before adding that what do you think?" is an opinion on
      * that plan, and "Its not safe spend" changes it. Both went elsewhere, to
@@ -8579,11 +8613,13 @@ export function AskPanel({
           answer(
             isBudgeting(done)
               ? `The last thing done here was a budget change: ${done.plan.words} To undo it, say the figure it was before ("set October to 15000"), or change it on the Budget screen. Activity has the figures before and after.`
+              : isSettling(done) && done.category
+                ? `The last thing done here was adding the category ${done.category.rows[0]?.value ?? ""}. Taking one off is done on Settings, under Categories: press Remove beside it, and it says first whether anything uses it.`
               : isSettling(done)
                 ? "The last thing done here was clearing a line, which added an entry. Open Activity to see it, then move that entry to the bin in the Database to undo it."
                 : "The last thing done here was a debt movement. Open Activity to see the entry it added, then move it to the bin in the Database to undo it.",
             isBudgeting(done) ? "budget" : "debt",
-            isBudgeting(done) ? { screen: "budget", label: "Budget" } : activity,
+            isBudgeting(done) ? { screen: "budget", label: "Budget" } : isSettling(done) && done.category ? { screen: "settings", tab: "categories", label: "Settings, Categories" } : activity,
           );
           return;
         }
@@ -15068,7 +15104,9 @@ export function AskPanel({
                   : undefined
               }
               canSettle={
-                turn.allocation
+                turn.category
+                  ? Boolean(sink.canAddKind && turn.category.add)
+                  : turn.allocation
                   ? Boolean(sink.canAllocate && turn.allocation.change)
                   : turn.owner
                   ? Boolean(sink.canSaveOwner && turn.owner.next)
@@ -15079,6 +15117,20 @@ export function AskPanel({
                     : Boolean(sink.canSettle && sink.settle)
               }
               onSettle={() => {
+                if (turn.category) {
+                  // Checked again by App at the press: it may have been added on Settings since.
+                  const add = turn.category.add;
+                  if (!add || !sink.addKind) return;
+                  const why = sink.addKind(add.list, add.name);
+                  if (why) {
+                    say({ kind: "assistant", text: `Not added: ${why}`, from: "this device", go: { screen: "settings", tab: "categories", label: "Settings, Categories" } });
+                    return;
+                  }
+                  log(aiEvent("accepted", "settings", { entry: `Category: ${add.name}` }));
+                  decide(i, "applied");
+                  say({ kind: "assistant", text: kindAddedWords(add.name, add.list, turn.category.then), from: "this device" });
+                  return;
+                }
                 if (turn.allocation) {
                   // Checked again by App's one path at the press: the month may have moved on since the card was made.
                   const change = turn.allocation.change;
@@ -17025,8 +17077,8 @@ function SettleCard({
   /** A Planner card filled in by hand in the plan form. */
   onEdit?: (() => void) | undefined;
 }) {
-  const { detail, planner, owner, allocation } = turn;
-  const rows = planner?.rows ?? allocation?.rows ?? [];
+  const { detail, planner, owner, allocation, category } = turn;
+  const rows = planner?.rows ?? allocation?.rows ?? category?.rows ?? [];
   /*
    * An allocation card with its Now and After rows says the change once:
    * the sentence that said it again, and "Nothing is saved until you press",
@@ -17038,10 +17090,10 @@ function SettleCard({
     <div className="fms-proposal">
       <div className="fms-proposalhead">
         <span className="t-label" style={{ color: "var(--ink-2)" }}>
-          {owner ? "Your details" : planner ? "Planner" : allocation ? "Allocation" : detail ? "Change a line" : "Clear a line"}
+          {category ? "New category" : owner ? "Your details" : planner ? "Planner" : allocation ? "Allocation" : detail ? "Change a line" : "Clear a line"}
         </span>
         <span className="t-micro" style={{ color: "var(--ink-3)" }}>
-          {turn.state === "applied" ? (owner ? "saved" : planner || allocation ? "done" : detail ? "changed" : "cleared") : turn.state === "discarded" ? "left as it was" : "nothing is saved yet"}
+          {turn.state === "applied" ? (category ? "added" : owner ? "saved" : planner || allocation ? "done" : detail ? "changed" : "cleared") : turn.state === "discarded" ? "left as it was" : "nothing is saved yet"}
         </span>
       </div>
       {rows.length > 0 && (

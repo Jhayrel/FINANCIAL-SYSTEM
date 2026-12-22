@@ -6,7 +6,9 @@
  * make sure ai can do it all". Every screen was a tap away and none was a
  * sentence away: "open the budget" was answered with the month's figures.
  * Opening a screen changes nothing, so it is done at once rather than put on
- * a card. Settings stays the owner's to change (owner, 17 September 2026), so
+ * a card. Settings stays the owner's to change (owner, 17 September 2026; a new
+ * category may be added from the chat with approval since 22 December 2026,
+ * `kindAdd.ts`), so
  * a request to change a setting gets the right tab of Settings, opened by a
  * button, rather than the change.
  */

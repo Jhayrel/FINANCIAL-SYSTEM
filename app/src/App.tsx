@@ -63,7 +63,7 @@ import { financeAlerts, type Alert as Finding } from "./domain/alerts";
 import { bellNeedles } from "./domain/bellTarget";
 import { billStatuses } from "./domain/bills";
 import { dropLimitKind, renameLimitKind, type MonthBill } from "./domain/budgetView";
-import { entriesCategory, limitsAfterEntries, moveEntriesRows, moveRowsBetween, type EntriesMove, type MoveCategory } from "./domain/kindRename";
+import { checkAdd, entriesCategory, limitsAfterEntries, moveEntriesRows, moveRowsBetween, type EntriesMove, type MoveCategory } from "./domain/kindRename";
 import { canUndo, undoBudgets, undoRows, undoSettings, type KindUndo, type UndoResult } from "./domain/kindUndo";
 import { formatMoney, type Centavos } from "./domain/money";
 import { costOf } from "./domain/totals";
@@ -2662,7 +2662,7 @@ export default function App() {
    */
   /** The owner's name: the one in Settings, Data, You, else the Google account's (`domain/owner.ts`). */
   const theOwner = nameOfOwner(settings.owner, cloud.auth.status === "ready" ? cloud.auth.name : "");
-  const assist: Pick<SinkInput, "onExport" | "onRestoreMany" | "onUpdateDebt" | "onGo" | "onSavePlan" | "onPayPlan" | "onMakeGoal" | "onSaveOwner" | "onAllocation"> = {
+  const assist: Pick<SinkInput, "onExport" | "onRestoreMany" | "onUpdateDebt" | "onGo" | "onSavePlan" | "onPayPlan" | "onMakeGoal" | "onSaveOwner" | "onAllocation" | "onAddKind"> = {
     // Allocations from the chat: the same one path as Budget, recorded as the assistant's (docs/17 A9).
     onAllocation: (change) => handleAllocation(change, { actor: "ai", via: "ai_chat" }),
     onExport: handleAskedExport,
@@ -2673,6 +2673,26 @@ export default function App() {
     onSavePlan: (plan, action, summary) => changePlan(plan, action, summary, { actor: "ai", via: "ai_chat" }),
     onPayPlan: (plan, draft, settles) => payPlan(plan, draft, settles, { actor: "ai", via: "ai_chat" }),
     onMakeGoal: (goal) => makeGoalFor(goal),
+    /*
+     * A new category, once its card is pressed (domain/kindAdd.ts; owner, 22
+     * December 2026: "Allow with approval"). The check Settings runs, again,
+     * against the lists as they are now. The lists come from `reference`: one
+     * that is empty in Settings is being read from the entries, and adding to
+     * the empty one would have left that single name in place of all of them.
+     */
+    onAddKind: (list, name) => {
+      const check = checkAdd({ ...reference, stopped: settings.stopped }, list, name, { accounts: settings.accounts.map((a) => a.name), credits: settings.credits.map((c) => c.name) }, [...transactions, ...deleted]);
+      if (!check.ok) return check.reason;
+      changeSettingsFrom(
+        "from the chat",
+        (s) =>
+          list === "spendingTypes"
+            ? { ...s, spendingTypes: [...reference.spendingTypes.map((t) => ({ ...t })), { name: check.name, remark: "" }] }
+            : { ...s, [list]: [...reference[list], check.name] },
+        { actor: "ai", via: "ai_chat" },
+      );
+      return null;
+    },
     // The owner's details from the chat: which parts changed goes on the trail, never what they now say.
     onSaveOwner: (owner) => {
       const touched = ownerChanges(settings.owner ?? NO_OWNER, owner);
