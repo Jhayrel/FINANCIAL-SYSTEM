@@ -91,7 +91,7 @@ export interface Chart {
    * budget, in `previous`; a balance or what is owed is a level, read at the
    * end of each period, so `total` is the latest level rather than a sum.
    */
-  readonly measure?: "budget" | "balance" | "owed" | "forecast" | "allocation" | "safe" | "upcoming" | undefined;
+  readonly measure?: "budget" | "balance" | "owed" | "forecast" | "allocation" | "safe" | "upcoming" | "flow" | undefined;
   /** What a chart narrowed to the owner's wants or needs counts, said under it (`wantsAsk.ts`). */
   readonly scope?: string | undefined;
   /** Spending still to come, by what it is (`upcoming.ts`): the parts its reading names. */
@@ -2144,6 +2144,23 @@ export function chartInWords(chart: Chart): string {
    * counted: "show me trend this year" listed January to May and stopped,
    * with nothing to say four more months were drawn (28 September 2026).
    */
+  // Money in and out, period by period, with what each left: the model explains it from these lines.
+  if (chart.measure === "flow") {
+    const peso = (c: number): string => chartLabel(Math.abs(c));
+    const shown = chart.rows.slice(-12);
+    const lines = shown.map((r) => {
+      const net = r.value - (r.previous ?? 0);
+      return `${r.label}: in ${peso(r.value)}, out ${peso(r.previous ?? 0)}, ${net >= 0 ? `kept ${peso(net)}` : `${peso(net)} more out than in`}`;
+    });
+    const out = chart.against?.total ?? 0;
+    const net = chart.total - out;
+    const earlier = chart.rows.length - shown.length;
+    return [
+      `${chart.title}: in ${peso(chart.total)}, out ${peso(out)}, ${net >= 0 ? `kept ${peso(net)}` : `${peso(net)} more out than in`}.`,
+      ...lines.map((l) => `- ${l}`),
+      earlier > 0 ? `${earlier} earlier ${earlier === 1 ? "period is" : "periods are"} drawn too.` : "",
+    ].filter(Boolean).join("\n");
+  }
   // Spending beside the budget: each month's pair, or how far into the month the spending is.
   if (chart.measure === "budget") {
     const budget = chart.against?.total ?? 0;
@@ -2296,6 +2313,48 @@ export function asksChartColour(question: string): boolean {
   const hue = /\b(blue|purple|violet|pink|orange|yellow|teal|cyan|black|white|rainbow)\b/.test(q);
   const change = /\b(change|make|turn|use|switch|different|another|other|new|adapt|set|paint)\b/.test(q);
   return (colourWord && change) || (hue && /\b(make|turn|paint|in|to)\b/.test(q) && /\b(it|chart|graph|bars?|line|pie|donut)\b/.test(q));
+}
+
+/**
+ * Money in and money out in one chart, period by period: "show me in graph
+ * all my spending and revenue and explain it" drew two charts of 56 months
+ * each, one above the other, and nothing set them side by side (owner, 21
+ * December 2026). Each period has two bars, each in its own direction's
+ * colour (rule D3): income in `value`, spending in `previous`, on one scale.
+ * Null when the two are not the same series over time, or there is nothing.
+ */
+export function flowChart(income: Chart, spending: Chart): Chart | null {
+  if (!overTime(income.by) || income.by !== spending.by) return null;
+  const labels = [...income.rows.map((r) => r.label), ...spending.rows.map((r) => r.label).filter((l) => !income.rows.some((r) => r.label === l))];
+  // Calendar order is kept from whichever chart had the label first; a label only spending has goes where spending put it.
+  const order = new Map<string, number>();
+  spending.rows.forEach((r, i) => order.set(r.label, i));
+  income.rows.forEach((r, i) => { if (!order.has(r.label)) order.set(r.label, i); });
+  labels.sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
+  const inOf = (l: string): number => income.rows.find((r) => r.label === l)?.value ?? 0;
+  const outOf = (l: string): number => spending.rows.find((r) => r.label === l)?.value ?? 0;
+  const largest = Math.max(1, ...labels.map((l) => Math.max(inOf(l), outOf(l))));
+  const rows: ChartRow[] = labels.map((label) => ({
+    label,
+    value: inOf(label),
+    share: inOf(label) / largest,
+    count: (income.rows.find((r) => r.label === label)?.count ?? 0) + (spending.rows.find((r) => r.label === label)?.count ?? 0),
+    previous: outOf(label),
+    previousShare: outOf(label) / largest,
+  }));
+  if (rows.length === 0 || rows.every((r) => r.value === 0 && (r.previous ?? 0) === 0)) return null;
+  const window = income.title.replace(/^[^,]*,?\s*/, "");
+  return {
+    title: `Money in and out${window && window !== income.title ? `, ${window}` : ""}`,
+    by: income.by,
+    kind: "bars",
+    rows,
+    total: income.total,
+    othersCount: 0,
+    direction: "revenue",
+    measure: "flow",
+    against: { name: "Money out", total: spending.total, now: "Money in" },
+  };
 }
 
 /**

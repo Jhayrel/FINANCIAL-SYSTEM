@@ -18,6 +18,7 @@
 import { sumNote } from "../domain/sumCheck";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import type { AnswerDepth } from "../domain/answerDepth";
 import { askAi, type AiAnswer, type AiTask } from "../data/aiClient";
 import { buildContext, contextToText } from "../domain/aiContext";
 import { buildChatContext } from "../domain/aiChatContext";
@@ -109,6 +110,10 @@ export interface UseAi {
       madeUp?: boolean;
       /** The figure check returned apart (`checked`), not written under the answer. */
       checkApart?: boolean;
+      /** How much room the answer deserves (`domain/answerDepth.ts`). */
+      depth?: AnswerDepth;
+      /** A what-if (`domain/chatMeant.ts`): not held to today's real figures. */
+      whatIf?: boolean;
     },
   ) => Promise<AiAnswer>;
   readonly clear: () => void;
@@ -253,6 +258,10 @@ export function useAi({
         onRevised?: (revised: AiAnswer | null) => void;
         madeUp?: boolean;
         checkApart?: boolean;
+        /** How much room the answer deserves (`domain/answerDepth.ts`). */
+        depth?: AnswerDepth;
+        /** A what-if (`domain/chatMeant.ts`): not held to today's real figures. */
+        whatIf?: boolean;
       } = {},
     ): Promise<AiAnswer> => {
       // Switched off means nothing is sent, not that nothing comes back.
@@ -317,6 +326,7 @@ export function useAi({
         ...(options.earlier ? { earlier: options.earlier } : {}),
         ...(options.signal ? { signal: options.signal } : {}),
         ...(options.pinned ? { pinned: options.pinned } : {}),
+        ...(options.depth ? { depth: options.depth } : {}),
       });
 
       /**
@@ -378,11 +388,18 @@ export function useAi({
        */
       // A figure called safe to spend that is not one the app gave as safe (8 December 2026, `safeSlip.ts`).
       const safeGiven = context.safe ? safeFiguresGiven(`${given}\n${workedHere}`) : [];
+      /*
+       * A what-if is about money imagined, so it is not held to today's real
+       * figures: "if I had 2 million each ... PHP 180,000.00 a day" was told
+       * it does not fit a real PHP 150.00 (21 December 2026). Its sums are
+       * still checked.
+       */
+      const real = !options.whatIf;
       const daySlip = (text: string): string =>
         [
-          task === "chat" && day ? fitNote(text, day, formatMoney) : "",
+          task === "chat" && day && real ? fitNote(text, day, formatMoney) : "",
           task === "chat" ? sumNote(text) : "",
-          task === "chat" && context.safe ? safeNote(text, safeGiven, toCentavos(context.safe.safe), lastsWords({ lastsUntil: context.safe.lastsUntil ?? null }), formatMoney) : "",
+          task === "chat" && context.safe && real ? safeNote(text, safeGiven, toCentavos(context.safe.safe), lastsWords({ lastsUntil: context.safe.lastsUntil ?? null }), formatMoney) : "",
         ].filter(Boolean).join("\n\n");
       /*
        * One second look, when figures the app did not work out remain
@@ -425,6 +442,7 @@ export function useAi({
               ...(options.earlier ? { earlier: options.earlier } : {}),
               ...(options.signal ? { signal: options.signal } : {}),
               ...(options.pinned ? { pinned: options.pinned } : {}),
+              ...(options.depth ? { depth: options.depth } : {}),
             });
             if (again.source !== "model" || options.signal?.aborted) return onRevised(null);
             const second = settle(options.tidy ? options.tidy(again.text) : again.text);

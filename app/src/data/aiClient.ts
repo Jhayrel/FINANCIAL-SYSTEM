@@ -30,6 +30,7 @@
  * the reason underneath.
  */
 
+import type { AnswerDepth } from "../domain/answerDepth";
 import { throughAway } from "./onScreen";
 import { contextToText, type AiContext } from "../domain/aiContext";
 import { cleanDescription, describePlan } from "../domain/describe";
@@ -122,6 +123,8 @@ export interface AskOptions {
   readonly signal?: AbortSignal;
   /** What the model must not forget, sent whole above the conversation (`domain/memory.ts`, `keepInMind`). */
   readonly pinned?: string;
+  /** How much room the answer deserves (`domain/answerDepth.ts`). Chat only. */
+  readonly depth?: AnswerDepth;
   /**
    * A context built somewhere other than `contextToText`.
    *
@@ -296,6 +299,7 @@ export async function askAi(options: AskOptions): Promise<AiAnswer> {
           ...(conversation ? { conversation } : {}),
           task,
           tone,
+          ...(options.depth ? { depth: options.depth } : {}),
           ...(options.provider && options.model ? { provider: options.provider, model: options.model } : {}),
         }),
       });

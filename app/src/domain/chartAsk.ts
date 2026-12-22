@@ -1196,6 +1196,16 @@ export function chartReading(chart: Chart): string {
     return `${now}${was}${ahead}`;
   }
 
+  // Money in beside money out: what was kept, and the period that kept least.
+  if (chart.measure === "flow") {
+    const out = chart.against?.total ?? 0;
+    const kept = chart.total - out;
+    const net = (r: ChartRow): number => r.value - (r.previous ?? 0);
+    const worst = rows.length > 1 ? rows.reduce((a, b) => (net(b) < net(a) ? b : a), rows[0] as ChartRow) : null;
+    const head = kept >= 0 ? `${m(kept)} kept: ${m(chart.total)} came in and ${m(out)} went out.` : `${m(-kept)} more went out than came in: ${m(chart.total)} in, ${m(out)} out.`;
+    return worst ? `${head} ${net(worst) < 0 ? `${worst.label} went ${m(-net(worst))} past what came in.` : `${worst.label} kept the least, ${m(net(worst))}.`}` : head;
+  }
+
   if (chart.against) {
     const moved = chart.total - chart.against.total;
     const mover = [...rows].sort((a, b) => Math.abs(b.value - (b.previous ?? 0)) - Math.abs(a.value - (a.previous ?? 0)))[0];

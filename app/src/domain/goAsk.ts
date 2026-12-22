@@ -87,6 +87,10 @@ export function readGoAsk(text: string, asOf: string): GoPlace | null {
   if (new RegExp(`^${POLITE}(?:go\\s+(?:back\\s+)?home|back\\s+(?:to\\s+)?(?:the\\s+)?home(?:\\s+screen)?|home(?:\\s+screen)?)(?:\\s+(?:please|pls|po|now))*$`, "i").test(t)) {
     return { screen: "dashboard", label: "Dashboard" };
   }
+  // "Show the data in database": the Database itself. The model said it was opening it, and nothing opened (21 December 2026).
+  if (new RegExp(`^${POLITE}(?:show|open|see|view)\\s+(?:me\\s+)?(?:the\\s+|my\\s+|all\\s+)*(?:data|entries|records|transactions|everything|list)\\s+(?:in|on|from)\\s+(?:the\\s+)?(?:database|ledger)(?:\\s+(?:please|pls|po|now))*$`, "i").test(t)) {
+    return { screen: "database", label: "Database" };
+  }
   const m = new RegExp(`^${POLITE}${VERB}\\s+(?:the\\s+|my\\s+|ang\\s+)?(.+?)${TAIL}$`, "i").exec(t);
   if (!m?.[1]) return null;
   let target = m[1].trim();

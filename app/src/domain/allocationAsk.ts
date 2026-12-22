@@ -28,7 +28,13 @@ export function monthAsked(text: string, asOf: IsoDate): string {
   for (let i = 0; i < MONTHS.length; i++) {
     const name = MONTHS[i]!;
     if (new RegExp(`\\b(?:${name}|${name.slice(0, 3)})\\b`).test(t)) {
-      const y = Number(now.slice(0, 4));
+      /*
+       * The year said, or next or last year: "January next year, can I add
+       * an allocation?" was answered for January 2026 in December 2026
+       * (21 December 2026).
+       */
+      const written = new RegExp(`\\b(?:${name}|${name.slice(0, 3)})\\.?\\s*,?\\s*(20\\d{2})\\b`).exec(t)?.[1];
+      const y = written ? Number(written) : Number(now.slice(0, 4)) + (/\bnext\s+year\b|\bsusunod\s+na\s+taon\b/.test(t) ? 1 : /\blast\s+year\b/.test(t) ? -1 : 0);
       return `${y}-${String(i + 1).padStart(2, "0")}`;
     }
   }
@@ -368,6 +374,8 @@ export function allocationWords(text: string, month: MonthAllocations, safe: Saf
   if (month.lines.length === 0) {
     // A month that has ended cannot take one, so it is not offered.
     if (month.phase === "past") return `You had no allocations for ${monthWords(month.month)}.`;
+    // A month to come: yes, and the two ways to do it, said for that month (21 December 2026: "January next year, can I add allocation or not?").
+    if (month.phase === "ahead") return `Yes. ${monthWords(month.month)} has no allocations yet, and a month still to come can take them. Say "allocate 1,200 for gas in ${monthWords(month.month)}, 300 a week", or "copy this month's allocations to ${monthWords(month.month)}", or add one on Budget, under Allocations.`;
     return `You have no allocations for ${monthWords(month.month)}. Add one on Budget, under Allocations: for example Gas, ${formatMoney(120000)}, ${formatMoney(30000)} a week. ${SAFE_RULE}`;
   }
   const named = linesNamed(text, month.lines.map((s) => s.line));
@@ -498,6 +506,8 @@ export function followsAllocation(text: string): boolean {
   if (!t || t.startsWith("//") || t.split(/\s+/).length > 24) return false;
   // A month's budget set by name is the budget's: "set my november budget to 950".
   if (/^\s*(?:please\s+)?(?:set|change|update|copy|make)\b/i.test(t) && /\bbudget\b/i.test(t) && MONTH_SAID.test(t)) return false;
+  // A file, a log, a search or a record: "Generate me a pdf of logs this week only" got the allocations (21 December 2026).
+  if (/\b(?:pdf|csv|xlsx|excel|spreadsheet|file|export\w*|download\w*|backups?|logs?|activity|statements?|search|find|look\s*up|open|#\d+)\b/i.test(t)) return false;
   // Another subject altogether: "how much did I spend on food this month" is not about the gym.
   if (/\b(?:spend|spent|spending|income|earn\w*|balance|bills?|subscriptions?|debts?|owe|planner|chart|graph|pie|trend|entries|transactions?|records?|last\s+(?:week|month|year)|yesterday|today)\b/i.test(t) && !/\b(?:allocat\w*|sessions?|visits?)\b/i.test(t)) return false;
   return /\b(?:add|up|raise|higher|lower|increase|decrease|more|less|cover|enough|afford|safe|propos\w*|recommend\w*|suggest\w*|per\s+(?:session|week|time|visit)|a\s+(?:session|week)|sessions?|visits?|budget|how\s+much|weeks?|weekly|month'?s?\s+end|end\s+of\s+the\s+month|until|last|calculations?|computation|worked?\s+(?:it\s+)?out|accurate(?:ly)?|off|short|solution|instead|why|covered)\b/i.test(t);

@@ -13,7 +13,7 @@
  */
 
 /** A command the chat carries out as a card: a verb that changes something, and the thing it changes. */
-const VERB = /^(?:allocate|change|make|set|plan|move|skip|remove|extend|stop|copy|put back|lower|raise|increase|decrease|mark)\b/i;
+const VERB = /^(?:allocate|change|make|set|limit|cap|plan|move|skip|remove|extend|stop|copy|put back|lower|raise|increase|decrease|mark)\b/i;
 const THING = /\b(?:allocation|budget|plan|limit)\b|^allocate\b/i;
 
 function command(raw: string): string | null {
@@ -124,3 +124,15 @@ export function budgetLineIn(text: string): { readonly line: string; readonly re
   if (!found?.[1]) return null;
   return { line: found[1].replace(/[.*"”]+$/g, "").trim(), rest: text.replace(found[0], "").replace(/\n{3,}/g, "\n\n").trim() };
 }
+
+/**
+ * "Ok add it", "yes do that", "apply it" straight after an answer that
+ * suggested a change. The owner, 21 December 2026: an answer ended with
+ * "allocate 300 for gas", "Ok add it" went to the model, and the model
+ * replied "Added allocation of PHP 300.00": nothing had been added. A reply
+ * that accepts a suggestion is the suggestion's button, pressed.
+ */
+export function acceptsSuggestion(typed: string): boolean {
+  return /^\s*(?:(?:ok(?:ay)?|yes|yeah|yep|sure|sige|go|please|pls|then)[\s,!.]+)*(?:add|do|apply|make|set|create|go\s+with|use|save)\s+(?:it|that|this|them|those|the\s+(?:allocation|limit|budget|plan|suggestion|one))(?:\s+(?:please|pls|now|for me))?\s*[.!]*\s*$/i.test(typed);
+}
+

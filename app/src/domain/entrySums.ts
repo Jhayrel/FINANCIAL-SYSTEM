@@ -1,0 +1,313 @@
+/**
+ * A figure the sentence works out, worked out before the entry is read.
+ *
+ * ── Why ───────────────────────────────────────────────────────────────────
+ *
+ * The reader takes the first figure as the amount, which is right for "food
+ * 150" and wrong for every sentence that does a sum in words (22 December
+ * 2026 sweep): "3 x 45 rice meals" was booked as 45, "2 coffees at 85 each
+ * plus 10 tip" was not read at all, "paid 500 for food and got 120 change"
+ * was 500 of food and 120 of income, and "split a 900 dinner, my share is
+ * 300" was two spends, 1,200 between them.
+ *
+ * The sentence is rewritten with the one figure it comes to, and the working
+ * is kept for the card, so the owner sees the sum and not just its answer.
+ * Integer centavos throughout. A sentence that does not fit exactly is left
+ * alone: a wrong sum looks as ordinary as a right one.
+ */
+import { formatMoney } from "./money";
+import { readMoney } from "./proposal";
+
+export interface SaidSum {
+  readonly text: string;
+  /** The working, for the card. */
+  readonly notes: readonly string[];
+}
+
+const FIG = String.raw`(?:₱|php\s*)?(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(?![\d%,.]*\d)(?:\s*pesos?)?`;
+const COUNT = String.raw`(\d{1,3}|two|three|four|five|six|seven|eight|nine|ten|dalawang|tatlong|apat na|limang)`;
+const COUNTS: Readonly<Record<string, number>> = {
+  two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, dalawang: 2, tatlong: 3, "apat na": 4, limang: 5,
+};
+const PART = String.raw`(tip|shipping|delivery|service charge)`;
+
+const EACH = new RegExp(String.raw`\b${COUNT}\s+((?:[a-z][a-z'-]*\s+){0,4})(?:at|for|@|worth)?\s*${FIG}\s*(?:each|apiece|per\s+(?:piece|pc|order|cup|kilo|pack|box|bottle|head|person|one)|(?:ang\s+|ka)?isa)\b`, "i");
+const TIMES = new RegExp(String.raw`(?<![\d.,/])${FIG}\s*[x×*]\s*${FIG}`, "i");
+const PLUS = new RegExp(String.raw`\s*(?:,\s*)?(?:plus|\+|and|with|&)\s+(?:an?\s+)?${FIG}\s+(?:for\s+(?:the\s+)?)?${PART}\b(?!\s*fee)`, "i");
+const PERCENT = /[\s,]*(?:\(?(?:with|less|minus|at|after|and)\s+)?(?:an?\s+)?(\d{1,2})\s*%\s*(?:off|discount(?:ed)?|less)\)?/i;
+const LESS = new RegExp(String.raw`[\s,]*(?:(?:less|minus)\s+(?:an?\s+)?${FIG}(?:\s*(?:off|discount|voucher|coupon))?|(?:with|using)\s+(?:an?\s+)?${FIG}\s*(?:off|discount|voucher|coupon))\b`, "i");
+const CHANGE = new RegExp(String.raw`[\s,]*(?:(?:and|with|then|but|tapos)\s+)?(?:i\s+)?(?:(?:got|received|had|gave\s+me|they\s+gave\s+me)\s+)?(?:back\s+)?(?:${FIG}\s*(?:back\s+)?(?:(?:in|as|of|na)\s+)?(?:change|sukli)|(?:the\s+)?(?:change|sukli)\s*(?:of|was|is|ay|ko)?\s*${FIG})(?:\s+back)?\b`, "i");
+const SHARE = new RegExp(String.raw`[\s,;]*(?:(?:and|but|so)\s+)?(?:my|akin(?:g)?)\s+(?:own\s+)?(?:share|part|half|portion|hati)\s*(?:of\s+it\s+)?(?:is|was|came\s+to|ay|=|:)?\s*(?:only\s+)?${FIG}`, "i");
+const SPENT = /\b(?:paid|pay|bought|buy|spent|spend|ordered|purchased|split|bumili|binili|nagbayad|binayaran|gumastos)\b/i;
+
+const c = (raw: string | undefined): number => readMoney(raw ?? "") ?? 0;
+/** Written so the reader takes it back exactly: no commas, centavos only when there are any. */
+const written = (v: number): string => (v % 100 === 0 ? String(v / 100) : `${Math.floor(v / 100)}.${String(v % 100).padStart(2, "0")}`);
+
+/** The figures written in a text, dates and percentages apart. */
+function figures(text: string): { at: number; len: number; value: number }[] {
+  const plain = text
+    .replace(/\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?\b/gi, (m) => " ".repeat(m.length))
+    .replace(/\b\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\b/gi, (m) => " ".repeat(m.length))
+    .replace(/\b\d{1,4}[/-]\d{1,2}(?:[/-]\d{2,4})?\b/g, (m) => " ".repeat(m.length));
+  return [...plain.matchAll(/(?:₱|php\s*)?(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(?![\d%])/gi)].map((m) => ({ at: m.index, len: m[0].length, value: c(m[1]) }));
+}
+
+/** "12o", "1oo", "15O": the letter o typed for a zero. "12o" was booked as 12 without a word. */
+const LETTER_O = /(?<![\w.,])(\d[\d,]*)[oO]+(?![\w])/g;
+const HALF_OF = new RegExp(String.raw`\b(?:half|kalahati)\s+(?:of|ng)\s+(?:the\s+|my\s+|his\s+|her\s+|their\s+|that\s+|ang\s+)?${FIG}`, "i");
+const TWICE = new RegExp(String.raw`(?<![\d.,/])${FIG}\s*(?:,\s*)?(?:(twice)|(?:(\d{1,2})|two|three|four|five)\s+times)\b(?!\s+(?:a|an|per|every|each)\b)`, "i");
+
+/** "13 + 13 + 25": added up, never when the last one is a fee charged on top. */
+const ADDED = new RegExp(String.raw`(?<![\d.,/])${FIG}(?:\s*\+\s*${FIG.replace("(\\d{1,3}", "(?:\\d{1,3}")})+(?!\s*(?:pesos?\s*)?(?:[a-z]+\s+)?(?:fees?|charges?|tip|shipping|delivery|interest|tax|service)\b)`, "i");
+/** "100 cash x3", "85 x3 days": the count after the price and a word or two. */
+const TIMES_AFTER = new RegExp(String.raw`(?<![\d.,/])${FIG}((?:\s+[a-z]+){1,2})\s+x\s?(\d{1,2})\b(?!\s*(?:a|an|per|every|each|\d)\b)`, "i");
+const PLUS_PERCENT = /[\s,]*(?:plus|\+|with|and)\s+(?:an?\s+)?(\d{1,2})\s*%\s*(tip|service charge|vat|tax)\b/i;
+/** "the bill was 950 but I paid 1000": what was paid is the entry. */
+const BUT_PAID = new RegExp(String.raw`\bbut\s+(?:i|we)\s+(?:only\s+|actually\s+|just\s+)?(?:paid|gave)\s+${FIG}`, "i");
+
+export function workedEntry(message: string): SaidSum {
+  const typed = message.match(LETTER_O);
+  if (!typed) return sumIn(message);
+  const fixed = message.replace(LETTER_O, (w) => w.replace(/[oO]/g, "0"));
+  const sum = sumIn(fixed);
+  return { text: sum.text, notes: [`Read ${typed.map((w) => `"${w}"`).join(" and ")} with a zero for the letter o. Check the amount.`, ...sum.notes] };
+}
+
+function sumIn(message: string): SaidSum {
+  const notes: string[] = [];
+  let text = message;
+  // A thousand said as k is written out first, so a sum over one is not read a thousand times too small.
+  if (/\d\s*%|\beach\b|\bapiece\b|\bper\s+\w+|\bisa\b|\d\s*[x×*]\s*\d|\bplus\b|\+|\bless\b|\bminus\b|\boff\b|discount|voucher|coupon|\bchange\b|\bsukli\b|\bshare\b|\bpart\b|\bhati\b|\bhalf\s+of\b|\bbut\s+(?:i|we)\b|\bx\s?\d|\bkalahati\b|\btwice\b|\btimes\b/i.test(text)) {
+    text = text.replace(/(\d+(?:\.\d+)?)k\b/gi, (_, n: string) => written(Math.round(Number(n) * 100_000)));
+  } else return { text: message, notes };
+
+  // "split a 900 dinner with two friends, my share is 300": what they spent is their share.
+  const share = SHARE.exec(text);
+  if (share && SPENT.test(text)) {
+    const head = text.slice(0, share.index);
+    const whole = figures(head);
+    const mine = c(share[1]);
+    if (whole.length === 1 && whole[0] && mine > 0 && mine < whole[0].value) {
+      const w = whole[0];
+      text = `${head.slice(0, w.at)}${written(mine)}${head.slice(w.at + w.len)}${text.slice(share.index + share[0].length)}`.replace(/\bsplit\s+(?:an?\s+|the\s+)?/i, "paid ");
+      notes.push(`Your share of ${formatMoney(w.value)}. If you paid all of it, the other ${formatMoney(w.value - mine)} is money they owe you: say "I paid ${written(w.value - mine)} for" and who.`);
+      return { text, notes };
+    }
+  }
+
+  // "paid 500 for food and got 120 change": the change never left.
+  const change = CHANGE.exec(text);
+  if (change && SPENT.test(text)) {
+    const back = c(change[1] ?? change[2]);
+    const others = figures(`${text.slice(0, change.index)}${" ".repeat(change[0].length)}${text.slice(change.index + change[0].length)}`);
+    const cut = (t: string): string => `${t.slice(0, change.index)}${t.slice(change.index + change[0].length)}`;
+    const paid = others[0];
+    if (others.length === 1 && paid && back > 0 && back < paid.value && paid.at < change.index) {
+      const rest = cut(text);
+      text = `${rest.slice(0, paid.at)}${written(paid.value - back)}${rest.slice(paid.at + paid.len)}`;
+      notes.push(`${formatMoney(paid.value - back)}: ${formatMoney(paid.value)} handed over, less ${formatMoney(back)} of change.`);
+      return { text, notes };
+    }
+  }
+
+  // "Ana paid me back half of the 200" is 100. An odd centavo is left for the card to ask about.
+  const half = HALF_OF.exec(text);
+  if (half) {
+    const whole = c(half[1]);
+    if (whole > 0 && whole % 2 === 0) {
+      notes.push(`${formatMoney(whole / 2)}: half of ${formatMoney(whole)}.`);
+      return { text: `${text.slice(0, half.index)}${written(whole / 2)}${text.slice(half.index + half[0].length)}`, notes };
+    }
+  }
+
+  const paidInstead = BUT_PAID.exec(text);
+  if (paidInstead) {
+    const others = figures(text.slice(0, paidInstead.index));
+    const first = others[0];
+    const paid = c(paidInstead[1]);
+    if (others.length === 1 && first && paid > 0 && paid !== first.value) {
+      notes.push(`${formatMoney(paid)} is what you paid; ${formatMoney(first.value)} was the bill.`);
+      const head = `${text.slice(0, first.at)}${text.slice(first.at + first.len, paidInstead.index)}`.trim().replace(/[\s,]+$/, "").replace(/\s+(?:was|is|came\s+to)$/i, "");
+      return { text: `paid ${written(paid)} ${head}${text.slice(paidInstead.index + paidInstead[0].length)}`.replace(/[ \t]+/g, " "), notes };
+    }
+  }
+
+  const working: string[] = [];
+  let total: number | null = null;
+  const put = (at: number, len: number, value: number, keep = ""): void => {
+    total = value;
+    text = `${text.slice(0, at)}${keep}${written(value)}${text.slice(at + len)}`;
+  };
+
+  const each = EACH.exec(text);
+  const times = each ? null : TIMES.exec(text);
+  if (each) {
+    const n = COUNTS[(each[1] ?? "").toLowerCase()] ?? Number(each[1]);
+    const price = c(each[3]);
+    if (n > 1 && price > 0) {
+      working.push(`${n} at ${formatMoney(price)}`);
+      put(each.index, each[0].length, n * price, (each[2] ?? "").replace(/\b(?:at|for|worth)\s+$/i, ""));
+    }
+  } else if (times) {
+    // The count is the smaller whole number: "3 x 45" and "45 x 3" are the same purchase.
+    const a = c(times[1]);
+    const b = c(times[2]);
+    const [n, price] = a <= b ? [a, b] : [b, a];
+    if (n % 100 === 0 && n > 0 && n <= 10_000 && price > 0) {
+      working.push(`${n / 100} at ${formatMoney(price)}`);
+      put(times.index, times[0].length, (n / 100) * price);
+    }
+  }
+
+  // "13 pesos twice", "20 three times".
+  const again = each || times ? null : TWICE.exec(text);
+  if (again) {
+    const price = c(again[1]);
+    const word = /\b(two|three|four|five)\s+times$/i.exec(again[0])?.[1]?.toLowerCase();
+    const n = again[2] ? 2 : again[3] ? Number(again[3]) : word ? (COUNTS[word] ?? 0) : 0;
+    if (n > 1 && price > 0) {
+      working.push(`${n} at ${formatMoney(price)}`);
+      put(again.index, again[0].length, n * price);
+    }
+  }
+
+  const after = each || times || again ? null : TIMES_AFTER.exec(text);
+  if (after) {
+    const price = c(after[1]);
+    const n = Number(after[3]);
+    if (n > 1 && price > 0) {
+      working.push(`${n} at ${formatMoney(price)}`);
+      put(after.index, after[0].length, n * price);
+      text = `${text}`.replace(written(n * price), `${written(n * price)}${after[2] ?? ""}`);
+    }
+  }
+  const added = each || times || again || after ? null : ADDED.exec(text);
+  if (added) {
+    const parts = figures(added[0]).map((f) => f.value);
+    if (parts.length > 1) {
+      working.push(parts.map((v) => formatMoney(v)).join(" + "));
+      put(added.index, added[0].length, parts.reduce((s, v) => s + v, 0));
+    }
+  }
+
+  // The price the rest is taken off or put on: the sum above, or the only other figure.
+  const priceBefore = (index: number, length: number): { at: number; len: number; value: number } | null => {
+    const others = figures(`${text.slice(0, index)}${" ".repeat(length)}${text.slice(index + length)}`);
+    return others.length === 1 && others[0] && others[0].at < index ? others[0] : null;
+  };
+  const percent = PERCENT.exec(text);
+  const less = percent ? null : LESS.exec(text);
+  const off = percent ?? less;
+  if (off) {
+    const price = priceBefore(off.index, off[0].length);
+    if (price) {
+      const rate = percent ? Number(percent[1]) : 0;
+      const taken = percent ? Math.round((price.value * rate) / 100) : c(less?.[1] ?? less?.[2]);
+      if (taken > 0 && taken < price.value) {
+        if (working.length === 0) working.push(formatMoney(price.value));
+        working.push(percent ? `less ${rate}% (${formatMoney(taken)})` : `less ${formatMoney(taken)}`);
+        text = `${text.slice(0, off.index)}${text.slice(off.index + off[0].length)}`;
+        put(price.at, price.len, price.value - taken);
+      }
+    }
+  }
+  const plusRate = off ? null : PLUS_PERCENT.exec(text);
+  if (plusRate) {
+    const price = priceBefore(plusRate.index, plusRate[0].length);
+    if (price) {
+      const more = Math.round((price.value * Number(plusRate[1])) / 100);
+      if (working.length === 0) working.push(formatMoney(price.value));
+      working.push(`plus ${plusRate[1]}% ${(plusRate[2] ?? "").toLowerCase()} (${formatMoney(more)})`);
+      text = `${text.slice(0, plusRate.index)}${text.slice(plusRate.index + plusRate[0].length)}`;
+      put(price.at, price.len, price.value + more);
+    }
+  }
+  const plus = PLUS.exec(text);
+  if (plus && SPENT.test(text) || (plus && total !== null)) {
+    const price = priceBefore(plus!.index, plus![0].length);
+    const more = c(plus![1]);
+    if (price && more > 0) {
+      if (working.length === 0) working.push(formatMoney(price.value));
+      working.push(`plus ${formatMoney(more)} ${(plus![2] ?? "").toLowerCase()}`);
+      text = `${text.slice(0, plus!.index)}${text.slice(plus!.index + plus![0].length)}`;
+      put(price.at, price.len, price.value + more);
+    }
+  }
+
+  if (total === null) return { text: message, notes: [] };
+  notes.push(`${formatMoney(total)}: ${working.join(", ")}.${off ? " Change it if the figure you gave was already the lower price." : ""}`);
+  return { text: text.replace(/[ \t]+/g, " ").trim(), notes };
+}
+
+/**
+ * "spent 1000 today: 300 food, 200 transport, rest gas": the figure at the
+ * front is the total of the list after it, never an entry of its own. It was
+ * booked as 1,000 of Food (22 December 2026 sweep). The rest is worked out;
+ * with no rest said, the list has to come to the total. Null otherwise, so
+ * nothing that does not add up is rearranged.
+ */
+export function brokenDown(text: string): string[] | null {
+  const m = new RegExp(String.raw`^\s*((?:i\s+|we\s+)?(?:spent|paid|used|gumastos|nagastos)(?:\s+ko)?(?:\s+(?:a\s+)?total(?:\s+of)?)?)\s+${FIG}([^:\n]{0,50}):\s*(.+)$`, "i").exec(text);
+  if (!m) return null;
+  const total = c(m[2]);
+  const context = (m[3] ?? "").trim();
+  const items = (m[4] ?? "").split(/\s*(?:,|;)\s*(?:and\s+)?(?!\d{3}\b)|\s+and\s+(?=\d|(?:the\s+)?rest\b)/i).map((x) => x.trim().replace(/[.!]+$/, "")).filter(Boolean);
+  if (total <= 0 || items.length < 2 || items.length > 20) return null;
+  let sum = 0;
+  let restAt = -1;
+  const named = items.map((item, i) => {
+    const said = figures(item);
+    if (said.length === 1 && said[0]) {
+      sum += said[0].value;
+      return item;
+    }
+    if (said.length === 0 && /^(?:the\s+)?(?:rest|remaining|natira|iba)\b/i.test(item) && restAt < 0) {
+      restAt = i;
+      return item.replace(/^(?:the\s+)?(?:rest|remaining|natira|iba)\s*(?:is\s+|was\s+|went\s+to\s+|for\s+|on\s+|to\s+|sa\s+)*/i, "");
+    }
+    return null;
+  });
+  if (named.some((n) => n === null || n.trim() === "")) return null;
+  if (restAt >= 0 ? sum >= total : sum !== total) return null;
+  // The day and the account said once, at the front, belong to every one.
+  return named.map((n, i) => `spent ${i === restAt ? `${written(total - sum)} ` : ""}${n}${context ? ` ${context}` : ""}`);
+}
+
+/** A price in another currency: "$20 game", "20 usd". Null when none is named. */
+const FOREIGN = /(?:(?:us)?\$|€|£|¥|₩)\s*\d[\d,]*(?:\.\d+)?|\b\d[\d,]*(?:\.\d+)?\s*(?:usd|dollars?|euros?|eur|yen|jpy|won|krw|sgd|hkd|aud|gbp)\b/i;
+
+/** The sentence without its foreign figure, and that figure as written. The ledger is in pesos: no rate is ever assumed. */
+export function withoutForeign(text: string): { readonly text: string; readonly said: string } {
+  const m = FOREIGN.exec(text);
+  return m ? { text: `${text.slice(0, m.index)} ${text.slice(m.index + m[0].length)}`.replace(/[ \t]+/g, " ").trim(), said: m[0].trim() } : { text, said: "" };
+}
+
+/**
+ * "I paid 1200 for dinner, Ana will pay me back half": two entries, the half
+ * that is theirs and the half that comes back. It was one card with the
+ * whole figure owed. Null unless it halves, or the part coming back is said.
+ */
+export function partComesBack(text: string): { readonly mine: string; readonly theirs: string; readonly back: number; readonly kept: number } | null {
+  const m = new RegExp(String.raw`[\s,;.]*(?:(?:and|but|so)\s+)?((?:my\s+)?[a-z][a-z'-]*)\s+(?:will|would|is\s+going\s+to|promised\s+to|owes)\s+(?:pay\s+)?(?:me\s+)?(?:back\s+)?(?:for\s+)?(?:(half)(?:\s+of\s+it)?|${FIG})(?:\s+(?:of\s+it\s+)?back)?(?:\s+(?:later|soon|next\s+\w+))?\s*[.!]?\s*$`, "i").exec(text);
+  if (!m || !SPENT.test(text.slice(0, m.index)) || !/\bme\b/i.test(m[0])) return null;
+  const head = text.slice(0, m.index);
+  const found = figures(head);
+  const whole = found[0];
+  if (found.length !== 1 || !whole) return null;
+  const back = m[2] ? (whole.value % 2 === 0 ? whole.value / 2 : 0) : c(m[3]);
+  if (back <= 0 || back >= whole.value) return null;
+  const withFigure = (v: number): string => `${head.slice(0, whole.at)}${written(v)}${head.slice(whole.at + whole.len)}`;
+  return { mine: withFigure(whole.value - back), theirs: `${withFigure(back)}, ${m[1]} will pay me back`, back, kept: whole.value - back };
+}
+
+/** Said not to have happened: "I did not buy food 100", "I almost bought a bag for 800". Forgetting to write it down is not this. */
+const NOT_DONE =
+  /^\s*(?:actually\s+|sorry\s+|but\s+)?(?:i|we)\s+(?:did\s*n[o']?t|didn'?t|never|almost|nearly|was\s+(?:about|going)\s+to|decided\s+not\s+to)\s+(?:actually\s+|really\s+|end\s+up\s+)?(?:buy|bought|buying|pay|paid|spend|spent|order|ordered|get|purchase|purchased)\b|^\s*(?:hindi|di)\s+(?:ako|ko|na\s+ako)\s+(?:bumili|binili|nagbayad|binayaran|gumastos)\b|^\s*muntik\s+(?:na\s+)?(?:ako(?:ng)?|ko(?:ng)?)\b/i;
+
+export function didNotHappen(text: string): boolean {
+  const m = NOT_DONE.exec(text);
+  if (!m) return false;
+  // "I didn't buy food, I bought drinks 50" has something that did happen after it.
+  return !/\b(?:i|we|but|instead|then|so)\s+(?:just\s+|only\s+)?(?:bought|paid|spent|ordered|got|used|sent|bumili|nagbayad)\b|\binstead\b/i.test(text.slice(m[0].length));
+}

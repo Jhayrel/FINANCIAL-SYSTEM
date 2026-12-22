@@ -20,6 +20,7 @@
  * in the reply, and the card shows it before anything is saved.
  */
 
+import { PAID_FOR_ME } from "./debtSentence";
 import { namesPerson } from "./behalfFor";
 import { debtDue, makeDebtId, positionOf, type Debt, type DebtEffect } from "./debt";
 import { withDebtEffect, type Draft } from "./entry";
@@ -119,8 +120,28 @@ export function fillDebt(
     next = byName ? { ...next, debtId: byName.id } : { ...next, debtId: undefined };
   }
 
+  /*
+   * A person is on one side at a time. Lending Ben 700 while owing him was
+   * turned into borrowing from him, money out read as money in, because the
+   * one Ben on the list was someone owed (22 December 2026 sweep). A
+   * movement that belongs on the other side is matched to their line there,
+   * or starts one; it is never turned round to fit. A credit line still
+   * reads the effect its own way below.
+   */
+  const effectSide = next.debtEffect === "lend" || next.debtEffect === "collect" ? "receivable" : next.debtEffect === "draw" || next.debtEffect === "repay" ? "payable" : null;
+  const wrongSide = (d: Debt): boolean => effectSide !== null && !next.behalf && d.form !== "pass-through" && d.counterpartyType === "person" && d.kind !== effectSide;
+  const apart = debts.find((d) => d.id === next.debtId && wrongSide(d));
+  if (apart) next = { ...next, debtId: undefined };
+  const keptApart = (d: Debt): void => {
+    notes.push(
+      d.kind === "payable"
+        ? `You already owe **${d.name}**. This is money ${d.name} owes you, so it is kept on its own line and neither changes the other.`
+        : `**${d.name}** already owes you. This is money you owe ${d.name}, so it is kept on its own line and neither changes the other.`,
+    );
+  };
+
   if (!next.debtId) {
-    const person = personIn(text, [...accounts, ...live.filter((d) => d.counterpartyType !== "person").map((d) => d.name)]);
+    const person = apart?.name ?? personIn(text, [...accounts, ...live.filter((d) => d.counterpartyType !== "person").map((d) => d.name)]);
     const named = (d: Debt): boolean => {
       const name = d.name.trim().toLowerCase();
       const who = (d.counterparty ?? "").trim().toLowerCase();
@@ -139,7 +160,10 @@ export function fillDebt(
      * its history (App's `reopened`). "I paid 1000 to PNB loan" asked which
      * debt, and "lent 300 to Tita" offered a second Tita (20 October 2026).
      */
-    const byName = person ? (live.find(named) ?? debts.find((d) => d.archived && named(d))) : undefined;
+    const fitting = (d: Debt): boolean => named(d) && !wrongSide(d);
+    const byName = person ? (live.find(fitting) ?? debts.find((d) => d.archived && fitting(d))) : undefined;
+    const other = byName ? undefined : (apart ?? (person ? live.find((d) => named(d) && wrongSide(d)) : undefined));
+    if (other) keptApart(other);
 
     if (byName && (!next.behalf || byName.form === "pass-through")) {
       // Someone on the list for money on their behalf makes the card On behalf, on their side.
@@ -150,7 +174,7 @@ export function fillDebt(
       };
     } else if (
       person &&
-      (next.behalf || next.debtEffect === undefined || RECEIVABLE_EFFECTS.includes(next.debtEffect) || /\b(borrow|borrowed|utang|owe)\b/i.test(text))
+      (other || next.behalf || next.debtEffect === undefined || RECEIVABLE_EFFECTS.includes(next.debtEffect) || /\b(borrow|borrowed|utang|owe)\b/i.test(text) || PAID_FOR_ME.test(text))
     ) {
       newPerson = person;
     } else if (!next.behalf) {

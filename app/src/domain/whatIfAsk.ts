@@ -41,6 +41,13 @@ export function amountIn(text: string): Centavos | null {
 /** "what if I get 5000 allowance", "if my salary of 8k comes in": money coming, not spent. */
 export function readIncomeIf(text: string): Centavos | null {
   if (!IF.test(text) || !INCOME.test(text) || SPENDS.test(text)) return null;
+  /*
+   * A pay that comes every month is a different life, not money in today:
+   * "If I increased my income to 40k per month, what will change?" was
+   * answered as PHP 40,000.00 arriving today (21 December 2026). Left to the
+   * model, with the usual month to compare it with.
+   */
+  if (/\b(?:per|a|each|every)\s+month\b|\bmonthly\b|\bbuwan-?buwan\b|\b(?:better|new|higher|another)\s+(?:job|pay|salary|work)\b|\bincreas\w*\s+(?:my\s+)?(?:income|salary|pay)\b/i.test(text)) return null;
   return amountIn(text);
 }
 

@@ -90,6 +90,7 @@ const TELLING = new Set([
   "forgot", "forget", "forgotten", "tell", "told", "telling", "you", "your", "remind", "reminder", "log",
   "add", "put", "please", "pls", "plz", "spnt", "spen", "spnd", "spendt", "spended", "apid", "piad",
   "bougth", "boght", "nakalimutan", "sabihin", "ilagay",
+  "about", "around", "roughly", "approximately", "mga", "not", "days", "day", "week", "weeks", "ago", "another",
 ]);
 
 /**

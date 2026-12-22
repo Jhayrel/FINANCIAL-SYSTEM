@@ -200,6 +200,12 @@ describe("done, hold again, remove, stop, put back, copy", () => {
     const r = readAllocationChange("copy last month's allocations", { ...ctx, lines: [...lines, oct] });
     expect(r).toMatchObject({ kind: "change", change: { kind: "copy", from: "2026-10", to: "2026-11" } });
     expect(change("copy the allocations to next month").change).toEqual({ kind: "copy", from: "2026-11", to: "2026-12" });
+    // Both months said, the target a year ahead: never read as an until (21 December 2026).
+    expect(change("Copy the November allocation to January 2027").change).toEqual({ kind: "copy", from: "2026-11", to: "2027-01" });
+    expect(asks("copy October allocations to December")).toMatch(/^Nothing in October 2026 is new to December 2026/);
+    expect(asks("copy my allocations from october to this month")).toMatch(/^Nothing in October 2026 is new to November 2026/);
+    // A month named after this one is copied from last year's, never next year's.
+    expect(asks("copy the december allocations to january")).toMatch(/December 2025 has no allocations/);
   });
 
   it("a line named without saying allocation: only with the, a verb that changes it, and its own name", () => {

@@ -404,7 +404,7 @@ export function readExportAsk(said: string, asOf: IsoDate): ExportAsk | null {
   if (figure && /\b(paid|spent|bought|bayad|gastos|received|natanggap)\b/i.test(text)) return null;
 
   // "The activity log as pdf": the record of what happened, as the Activity screen saves it.
-  if (/\b(?:activity|activities|audit\s*trail|trail|history of (?:changes|edits)|what happened|log)\b/i.test(text) && !/\b(?:statement|expenses?|spending|income|revenue|bills?)\b/i.test(text)) {
+  if (/\b(?:activity|activities|audit\s*trail|trail|history of (?:changes|edits)|what happened|logs?|changelog)\b/i.test(text) && !/\b(?:statement|expenses?|spending|income|revenue|bills?)\b/i.test(text)) {
     const days = relativeIn(text, asOf) ?? (monthIn(text) !== null ? monthDays(monthIn(text)!, yearIn(text) ?? getYear(asOf)) : null);
     return { kind: "activity", year: yearIn(text) ?? getYear(asOf), ...(days ? { fromDate: days.from, toDate: days.to } : {}), format: "pdf", said: text };
   }

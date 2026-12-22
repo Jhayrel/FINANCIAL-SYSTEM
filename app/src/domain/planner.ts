@@ -87,14 +87,14 @@ export function countsSentence(plan: Pick<Plan, "due" | "dueKind" | "setAside" |
     if (asOf && plan.due !== NO_DATE && plan.due < asOf) return `${whenOf(plan)} has already passed: kept as a plan, it shows as overdue until the repayment is recorded. Paid already? Link the repayment on the Planner, so it is not entered twice.`;
     if (plan.due === NO_DATE) return "With no date it is counted nowhere until it has one.";
     return plan.setAside
-      ? `Safe to spend holds the money back in ${dueKindOf(plan) === "day" ? "its month" : `${MONTH_NAMES[Number(plan.due.slice(5, 7)) - 1] ?? ""}`}. A repayment is not spending: no budget counts it.`
+      ? `Safe to spend holds the money back in ${dueKindOf(plan) === "day" ? "its month" : dueMonthWords(plan, asOf)}. A repayment is not spending: no budget counts it.`
       : "Not counted in safe to spend: a loan with a due day has its payment held back there already. A repayment is not spending: no budget counts it.";
   }
   if (isSave(plan)) {
     if (asOf && plan.due !== NO_DATE && plan.due < asOf) return `${whenOf(plan)} has already passed: kept as a plan, it shows as overdue until the money is moved. Moved already? Link the transfer on the Planner, so it is not entered twice.`;
     if (plan.due === NO_DATE) return `With no date it is held back nowhere until it has one: say "move the ${plan.title.toLowerCase()} plan to December", or a day, when you know.`;
     return plan.setAside
-      ? `Safe to spend holds the money back in ${dueKindOf(plan) === "day" ? "its month" : `${MONTH_NAMES[Number(plan.due.slice(5, 7)) - 1] ?? ""}`}, so it is there to move. It is saving, not spending: no budget counts it.`
+      ? `Safe to spend holds the money back in ${dueKindOf(plan) === "day" ? "its month" : dueMonthWords(plan, asOf)}, so it is there to move. It is saving, not spending: no budget counts it.`
       : "Nothing is held back from safe to spend for it, and no budget counts it: it is saving, not spending.";
   }
   if (asOf && plan.due !== NO_DATE && plan.due < asOf)
@@ -103,7 +103,17 @@ export function countsSentence(plan: Pick<Plan, "due" | "dueKind" | "setAside" |
   if (!plan.setAside || plan.goalId) return "It is not counted in safe to spend.";
   return dueKindOf(plan) === "day"
     ? "It is counted in safe to spend in its month, like a bill still to pay."
-    : `It is counted in ${MONTH_NAMES[Number(plan.due.slice(5, 7)) - 1] ?? ""}'s safe to spend; set the day when you know.`;
+    : `It is counted in the safe to spend of ${dueMonthWords(plan, asOf)}; set the day when you know.`;
+}
+
+/**
+ * The month a plan is counted in, with its year when that is not this year:
+ * a December 2027 target was said to count in "December's safe to spend",
+ * which read as this December (owner, 21 December 2026).
+ */
+function dueMonthWords(plan: { readonly due: string }, asOf?: string): string {
+  const name = MONTH_NAMES[Number(plan.due.slice(5, 7)) - 1] ?? "";
+  return asOf && plan.due.slice(0, 4) !== asOf.slice(0, 4) ? `${name} ${plan.due.slice(0, 4)}` : name;
 }
 
 export interface PlanMove {

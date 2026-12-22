@@ -15,6 +15,7 @@
 
 import type { ChatMessage } from "./chat";
 import { goesByBalance } from "./affordAsk";
+import { isWhatIf } from "./chatMeant";
 import { expectedIncomeIn, savingsGoalIn } from "./budgetAdvice";
 import { formatMoney } from "./money";
 import { localDay } from "./dates";
@@ -213,6 +214,24 @@ export function keepInMind(saved: readonly ChatMessage[], onScreen: readonly Spo
   const plans = said.filter((m) => PLAN.test(m.text) && !asking(m.text) && recent(m.day)).slice(0, 3);
   for (const m of plans) facts.push(`A plan they mentioned (${m.day}): "${short(m.text, 160)}"`);
   pick((t) => CORRECTED.test(t), 3, "They corrected you");
+
+  /*
+   * The scenario being run. "Lets say my wallets had 2 million each", then
+   * "how about I want a car" was answered from the real balances, and "Based
+   * on the scenario were running" was read without it (owner, 20 and 21
+   * December 2026: "the ai lost in historical", "Stick to the topic"). The
+   * newest what-if among their last few messages on screen stays pinned, with
+   * any what-ifs said after it, until five of their messages have passed.
+   */
+  const theirTurns = onScreen.filter((t) => t.role === "you" && !t.text.trim().startsWith("//")).map((t) => t.text);
+  const lastFew = theirTurns.slice(-6);
+  const opened = lastFew.findIndex((t) => isWhatIf(t));
+  if (opened >= 0) {
+    const premise = lastFew.slice(opened).filter((t, i) => i === 0 || isWhatIf(t) || /\b(?:scenario|same|that balance|those figures|in that case|then)\b/i.test(t));
+    facts.unshift(
+      `The scenario they are running, still in play: ${premise.map((t) => `"${short(t, 220)}"`).join(", then ")}. Keep answering inside it, with its figures, until they leave it; never answer a follow-up about it from the real balances alone, and when the real figures matter, give them as a comparison and say which is which. Nothing in a scenario is an entry or a plan.`,
+    );
+  }
 
   const outline: string[] = [];
   let n = 0;

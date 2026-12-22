@@ -64,6 +64,6 @@ export function readyStanding(madeAt: number, mark: string, now: number, markNow
 /** What the owner is told about a backup that stopped being worth saving. */
 export function staleWords(standing: Exclude<ReadyStanding, { kind: "fresh" }>, madeAt: string): string {
   return standing.kind === "changed"
-    ? `The one made at ${madeAt} was let go: something changed since, so it no longer holds the system as it stands. Make it again to save one that does.`
-    : `The one made at ${madeAt} was let go after ${READY_FOR_MS / 60_000} minutes unsaved, so an old copy is not saved by mistake later. Make it again to save one as things stand now.`;
+    ? `The one made at ${madeAt} was let go: something changed since, so it no longer holds the system as it stands. Press Download backup to make one that does.`
+    : `The one made at ${madeAt} was let go after ${READY_FOR_MS / 60_000} minutes unsaved, so an old copy is not saved by mistake later. Press Download backup to make one as things stand now.`;
 }

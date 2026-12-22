@@ -27,7 +27,7 @@ describe("readyStanding", () => {
     expect(readyStanding(1_000, "m", 1_001, "n")).toEqual({ kind: "changed" });
   });
   it("says why it went and what to do", () => {
-    expect(staleWords({ kind: "changed" }, "8:31 AM")).toMatch(/changed since.*Make it again/);
-    expect(staleWords({ kind: "old" }, "8:31 AM")).toMatch(/15 minutes unsaved.*Make it again/);
+    expect(staleWords({ kind: "changed" }, "8:31 AM")).toMatch(/changed since.*Press Download backup/);
+    expect(staleWords({ kind: "old" }, "8:31 AM")).toMatch(/15 minutes unsaved.*Press Download backup/);
   });
 });

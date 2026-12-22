@@ -14,6 +14,8 @@
  *, it is how the app runs on a fresh clone and in tests, so it has to work.
  */
 
+import { backupJob, saveReadyBackup, startBackup } from "./data/backupJob";
+import { ledgerMark } from "./domain/backupReady";
 import { raisesFromSave, raiseWords } from "./domain/budgetRaise";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -2167,8 +2169,20 @@ export default function App() {
   };
 
   const handleAskedExport = (ask: ExportAsk): void => {
+    /*
+     * The same backup as Settings, Data, and its outcome said. The chat threw
+     * the outcome away: reading every record took longer than the tap, the
+     * browser held the file for one more press, and nothing said so. The
+     * card read "File saved" and nothing was (owner, 21 December 2026:
+     * "nothing happened"). Kept in the backup job, so Settings shows it too.
+     */
     if (ask.kind === "backup") {
-      void handleBackup();
+      // Saved: `saveBackupFile` says so itself. Ready or failed: said here, with the one more tap the browser needs.
+      void startBackup(handleBackup, ledgerMark({ transactions, deleted, budgets, settings })).then(() => {
+        const done = backupJob();
+        if (done.phase === "ready") flash("The backup is ready. Your browser needs one more tap to save it.", { label: "Save the backup", run: () => saveReadyBackup(saveBackupFile) });
+        else if (done.phase === "failed") flash(done.message);
+      });
       return;
     }
     if (ask.kind === "csv") {

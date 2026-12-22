@@ -111,6 +111,22 @@ const PAY_VERB =
 const PAID_WITH =
   /\b(?:with|using|via|thru|through|gamit|by)\s+(?:my\s+|the\s+|ang\s+)?(?:[a-z]+\s+){0,2}(?:credit|loan|spaylater|paylater)\b/i;
 
+/** The one acting is someone else: a name or a pronoun at the front, never "I", a day, or a word about when. */
+const OTHER = String.raw`^\s*(?:then\s+|and\s+|also\s+)?(?:my\s+)?(?!(?:i|we|ako|kami|tayo|just|also|then|today|yesterday|earlier|already|last|this|kanina|kahapon|borrowed|money|cash|cashier|store|shop|seller|vendor|driver|merchant|restaurant|bank|shopee|lazada|grab|gcash|maya|system|app|record|add|log|not|never|and|on|had|have|re)\b)[a-z][a-z'-]*\s+(?:just\s+|already\s+|also\s+|has\s+)?`;
+/** "Ana borrowed 300", never "Ana borrowed 300 from Ben" nor "borrowed 300 from Ana". */
+const THEY_BORROWED = new RegExp(String.raw`${OTHER}(?:borrowed|borrows|nangutang|umutang|hiniram|nanghiram)\b(?![^.]*\bfrom\s+(?!me\b|my\b))`, "i");
+const THEY_GAVE_BACK = new RegExp(String.raw`${OTHER}(?:(?:gave|paid|returned|sent)\s+(?:me\s+)?back|(?:gave|paid|returned|sent)\s+(?:me\s+)?(?:it|(?:₱|php\s*)?[\d,.]+k?(?:\s*pesos?)?)\s+back|returned\s+(?:₱|php\s*)?\d)\b`, "i");
+/**
+ * Someone paid for something of the owner's, and is owed for it: "Dan paid
+ * for my lunch 120, I will pay him later", "I owe Dan 300 for lunch". No
+ * wallet moved: it is borrowed from them and spent at once, the same two
+ * cards as buying with a credit line. It asked which wallet it came out of.
+ */
+export const PAID_FOR_ME = /^\s*(?:my\s+)?(?!i\b|we\b)[a-z][a-z'-]*\s+(?:just\s+|already\s+)?(?:paid|covered|shouldered)\s+(?:for\s+)?(?:my|me|our)\b[^.]*\b(?:i(?:'ll|\s+will|\s+need\s+to|\s+have\s+to|\s+must|\s+should)?\s+(?:pay|repay|owe)|i'?ll\s+(?:pay|repay))\b/i;
+const OWE_FOR = /^\s*i\s+(?:now\s+|still\s+)?owe\s+(?:my\s+)?[a-z][a-z'-]*\s+(?:₱|php\s*)?[\d,.]+k?\s*(?:pesos?\s+)?for\s+(?!(?:him|her|them)\b)[a-z]/i;
+/** Read as debt by who acts, where no debt word says so. */
+export const actsAsDebt = (text: string): boolean => PAID_FOR_ME.test(text) || THEY_GAVE_BACK.test(text);
+
 /** Money lent to someone: "I lent 500 to Juan", "pinautang". */
 const LEND_VERB = /\b(lent|lend|lending|loaned (?:it |the money )?to|pinautang|nagpautang|pautang|inutangan|gave \S+ (?:a )?loan)\b/i;
 
@@ -215,10 +231,14 @@ export function readDebtSentence(
    * was borrowing, "she lent it to me" was lending. Read before the verbs
    * alone.
    */
-  const plain = (effect: "repay" | "lend" | "draw" | "writeoff"): DebtSentence => ({ effect, amount: amountOf(text), charges: null, interest: null, interestUnstated: false });
+  const plain = (effect: "repay" | "lend" | "draw" | "writeoff" | "collect"): DebtSentence => ({ effect, amount: amountOf(text), charges: null, interest: null, interestUnstated: false });
   // Let go, by either side: read first, since "will never pay" holds a payment verb.
   if (WAIVE.test(text) || RETAIN.test(text)) return plain("writeoff");
   if (!/\b(?:me\s+back|back\s+to\s+me|sa\s+akin)\b/i.test(text) && /\b(?:i|ako)\s+(?:already\s+|just\s+)?(?:gave|returned|paid|sent|ibinalik|binalik)\b[^.]*\b(?:back|i\s+borrowed|i\s+owe|utang\s+ko|hiniram\s+ko)\b/i.test(text)) return plain("repay");
+  // Someone else did the borrowing or the giving back: "Ana borrowed 300" is lending, and "she gave back 100" is money coming in (22 December 2026 sweep).
+  if (THEY_BORROWED.test(text)) return plain("lend");
+  if (THEY_GAVE_BACK.test(text)) return plain("collect");
+  if (PAID_FOR_ME.test(text) || OWE_FOR.test(text)) return { ...plain("draw"), bought: true };
   if (/\bborrow(?:ed|s)?\b[^.]{0,30}\bfrom\s+me\b|\b(?:nangutang|umutang)\s+sa\s+akin\b|\butang\s+(?:niya|nya|nila)\s+sa\s+akin\b/i.test(text)) return plain("lend");
   if (/\b(?:lent|loaned|lend)\s+(?:it\s+|the\s+money\s+|(?:₱|php\s*)?[\d,.]+k?\s+)?(?:to\s+)?me\b|\bpinahiram\s+(?:niya\s+|nya\s+)?(?:ako|sa\s+akin)\b/i.test(text)) return plain("draw");
   if (COLLECT_VERB.test(text)) {

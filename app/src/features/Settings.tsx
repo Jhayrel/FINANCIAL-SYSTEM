@@ -4890,10 +4890,22 @@ function DataSection({
           Every transaction, the recycle bin, budgets, accounts, goals, credit lines and every
           category. It restores this app exactly as it stands.
         </p>
+        {/*
+          * One row, one primary button, following the backup's state. There
+          * were two green buttons once a backup was ready: "Make a new
+          * backup" above, and the one that saved the file in a box below it
+          * (owner, 21 December 2026: the buttons looked broken).
+          */}
         <div style={{ display: "flex", gap: "var(--space-2)", flexWrap: "wrap" }}>
-          <Button variant="primary" disabled={backingUp} loading={backingUp} onClick={makeBackup}>
-            {backingUp ? "Preparing the backup..." : job.phase === "ready" || job.phase === "saved" ? "Make a new backup" : "Download backup"}
-          </Button>
+          {job.phase === "ready" && standing?.kind === "fresh" ? (
+            <Button variant="primary" onClick={() => saveReadyBackup(onSaveBackup)}>
+              Save the backup file
+            </Button>
+          ) : (
+            <Button variant="primary" disabled={backingUp} loading={backingUp} onClick={makeBackup}>
+              {backingUp ? "Preparing the backup..." : job.phase === "failed" ? "Try again" : job.phase === "saved" ? "Make a new backup" : "Download backup"}
+            </Button>
+          )}
           <Button onClick={onExport}>Export CSV</Button>
         </div>
         {backingUp && (
@@ -4902,31 +4914,16 @@ function DataSection({
           </p>
         )}
         {job.phase === "ready" && standing?.kind === "fresh" && (
-          <div style={{ marginTop: "var(--space-3)" }}>
-            <Alert
-              status="info"
-              title="The backup is ready"
-              action={
-                <Button size="sm" variant="primary" onClick={() => saveReadyBackup(onSaveBackup)}>
-                  Save the backup file
-                </Button>
-              }
-            >
-              Made at {timeOf(job.madeAt)}. It took a moment to read everything, so the browser needs one more tap to save it. It stays ready until {timeOf(standing.until)}, or until something changes, and then it is let go.
-            </Alert>
-          </div>
+          <p className="t-caption fms-backup-saved" style={{ margin: "var(--space-3) 0 0", color: "var(--ink-2)" }} role="status">
+            <Icon name="statusInfo" size={16} />
+            <span>
+              Ready since {timeOf(job.madeAt)}. Reading everything took a moment, so the browser needs this one more tap to save it. Kept until {timeOf(standing.until)}, or until something changes.
+            </span>
+          </p>
         )}
         {job.phase === "expired" && (
           <div style={{ marginTop: "var(--space-3)" }}>
-            <Alert
-              status="warn"
-              title="That backup is no longer available"
-              action={
-                <Button size="sm" variant="primary" onClick={makeBackup}>
-                  Make it again
-                </Button>
-              }
-            >
+            <Alert status="warn" title="That backup is no longer available">
               {staleWords({ kind: job.why }, timeOf(job.madeAt))}
             </Alert>
           </div>
@@ -4941,15 +4938,7 @@ function DataSection({
         )}
         {job.phase === "failed" && (
           <div style={{ marginTop: "var(--space-3)" }}>
-            <Alert
-              status="over"
-              title="No backup was saved"
-              action={
-                <Button size="sm" onClick={makeBackup}>
-                  Try again
-                </Button>
-              }
-            >
+            <Alert status="over" title="No backup was saved">
               {job.message}
             </Alert>
           </div>

@@ -12,13 +12,57 @@ import { costOf, incomeOf } from "./totals";
 import type { Transaction } from "./types";
 
 const ASK = /^\s*(?:(?:can|could) you\s+|please\s+|pls\s+)?(?:search|look up|lookup|find)\s+(?:for\s+|me\s+)?(?:all\s+|my\s+|the\s+)*(?:entries\s+(?:for|with|about)\s+)?(.{3,60}?)\s*[?.!]*\s*$/i;
+/*
+ * "Show all entry that is related to burgr palace", "list my transactions about
+ * noodles": a search said with show (owner, 21 December 2026). The model
+ * answered it from memory instead.
+ */
+const SHOW_ASK = /^\s*(?:(?:can|could) you\s+|please\s+|pls\s+)?(?:show|list|give|pull up|display)\s+(?:me\s+)?(?:all\s+|every\s+|my\s+|the\s+)*(?:entry|entries|transactions?|records?)\s+(?:that\s+(?:is|are)\s+|which\s+(?:is|are)\s+)?(?:related\s+to|about|for|with|mentioning|from|at|of)\s+(.{2,60}?)\s*[?.!]*\s*$/i;
 const NOT_THIS = /\b(?:difference|where|why|out|missing|gap|duplicate|twins?|cheaper|best|online|internet|google|deleted|bin|restore|remove|undo|delete)\b/i;
 const SMALL = new Set(["the", "and", "for", "with", "all", "my", "entries", "entry", "in", "on", "of", "a"]);
 
 export function readLedgerSearch(said: string): string | null {
-  const m = ASK.exec(said);
+  const m = ASK.exec(said) ?? SHOW_ASK.exec(said);
   if (!m?.[1] || NOT_THIS.test(said)) return null;
-  return m[1].trim();
+  /*
+   * What to look for, without the words around it: "Find a Burger Palace's
+   * entry" searched for "a Burger Palace's entry" (21 December 2026).
+   */
+  const phrase = m[1]
+    .trim()
+    .replace(/^(?:an?|the|my|all|any|some)\s+/i, "")
+    .replace(/\s+(?:entry|entries|transactions?|records?|purchases?|spending|ones?)\s*$/i, "")
+    .replace(/['\u2019]s\b/gi, "")
+    .trim();
+  return phrase.length >= 2 ? phrase : null;
+}
+
+/**
+ * "Open 0238", "show #0238 and #0231", "Open 0238, 0231 the data": the
+ * entries themselves, by record number. The model said it was "opening the
+ * Database screen" and nothing opened (owner, 21 December 2026: "when
+ * delete works, but when I ask it to show not working").
+ */
+export function readRecordsShown(said: string): number[] | null {
+  const t = said.trim();
+  const m = /^\s*(?:(?:can|could) you\s+|please\s+|pls\s+)?(?:open|show|view|see|display|pull up|look at|check)\s+(?:me\s+)?(?:the\s+)?(?:entry|entries|record|records|transaction|transactions|no\.?|number)?\s*((?:#?\d{1,5}(?:\s*(?:,|and|&|\+)\s*|\s+))*#?\d{1,5})\b(?:\s+(?:the\s+)?(?:data|details?|entry|entries|record|records|please|pls|in\s+(?:the\s+)?database))*\s*[?.!]*\s*$/i.exec(t);
+  if (!m?.[1]) return null;
+  const numbers = [...m[1].matchAll(/\d{1,5}/g)].map((x) => Number(x[0]));
+  // A bare small number is not a record ("show 3"); a record number is said with #, or with three digits or more ("0012").
+  if (!/#/.test(m[1]) && [...m[1].matchAll(/\d{1,5}/g)].some((x) => x[0].length < 3)) return null;
+  return numbers.length > 0 && numbers.length <= 20 ? [...new Set(numbers)] : null;
+}
+
+/** The distance between two words, letters added, dropped or changed. */
+function apart(a: string, b: string): number {
+  if (Math.abs(a.length - b.length) > 2) return 3;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i += 1) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j += 1) cur.push(Math.min((prev[j] ?? 0) + 1, (cur[j - 1] ?? 0) + 1, (prev[j - 1] ?? 0) + (a[i - 1] === b[j - 1] ? 0 : 1)));
+    prev = cur;
+  }
+  return prev[b.length] ?? 3;
 }
 
 export function searchLedger(phrase: string, transactions: readonly Transaction[]): string {
@@ -42,21 +86,64 @@ export function searchLedger(phrase: string, transactions: readonly Transaction[
     hits = find(fewer);
     asked = fewer.join(" ");
   }
+  /*
+   * A word spelled another way: "burgr" for Burger Palace found nothing
+   * (21 December 2026). The nearest word the entries use, one or two letters
+   * apart, is searched instead, and the answer says so.
+   */
+  let spelled = "";
+  if (hits.length === 0) {
+    const vocabulary = new Map<string, number>();
+    for (const t of live) for (const w of [t.item, t.description, t.notes].join(" ").toLowerCase().split(/[^a-z0-9ñ]+/)) if (w.length >= 4) vocabulary.set(w, (vocabulary.get(w) ?? 0) + 1);
+    const fixed = words.map((w) => {
+      if (w.length < 4 || vocabulary.has(w)) return w;
+      let best = "";
+      let score = 3;
+      for (const [v, n] of vocabulary) {
+        const d = apart(w, v);
+        if (d < score || (d === score && n > (vocabulary.get(best) ?? 0))) {
+          best = v;
+          score = d;
+        }
+      }
+      return best && score <= (w.length >= 6 ? 2 : 1) ? best : w;
+    });
+    if (fixed.join(" ") !== words.join(" ")) {
+      hits = find(fixed);
+      if (hits.length > 0) {
+        spelled = fixed.join(" ");
+        asked = spelled;
+      }
+    }
+  }
   if (hits.length === 0) return `No entry mentions "${phrase}". Try one word of it, or the item's name as the entries spell it.`;
-  phrase = asked;
+  if (!spelled) phrase = asked;
   const money = (c: Centavos): string => `PHP ${formatMoney(c).replace(/^[−-]?₱/, "")}`;
   const came: Centavos = hits.reduce((s, t) => s + incomeOf(t), 0);
   const went: Centavos = hits.reduce((s, t) => s + costOf(t), 0);
   const sorted = [...hits].sort((a, b) => b.date.localeCompare(a.date) || b.recordNumber - a.recordNumber);
   const first = sorted[sorted.length - 1]!;
-  const newest = sorted.slice(0, 5).map((t) => `#${String(t.recordNumber).padStart(4, "0")} ${formatMedium(t.date)}, ${t.type}${t.item ? ` ${t.item}` : ""}, ${money(t.total)}`);
+  const shown = sorted.slice(0, 8);
+  /*
+   * One entry a line, the description beside it: the newest five ran
+   * together in one sentence ("#0210 March 10, 2026, Spending Snacks, PHP
+   * 150.00; #0198 ..."), and the owner asked for it clean (21 December 2026).
+   */
+  const line = (t: Transaction): string => {
+    const what = [t.item, t.description && t.description !== t.item ? t.description : ""].filter(Boolean).join(", ");
+    return `- #${String(t.recordNumber).padStart(4, "0")} · ${formatMedium(t.date)} · ${t.type}${what ? ` · ${what}` : ""} · ${money(t.total)}`;
+  };
+  const head = `**${hits.length} ${hits.length === 1 ? "entry mentions" : "entries mention"} "${phrase}"**${spelled ? ` (searched as "${spelled}", the way the entries spell it)` : ""}, ${hits.length === 1 ? `on ${formatMedium(first.date)}` : `from ${formatMedium(first.date)} to ${formatMedium(sorted[0]!.date)}`}.`;
+  const sums = [came > 0 ? `came in **${money(came)}**` : "", went > 0 ? `went out as spending **${money(went)}**` : ""].filter(Boolean).join(", ");
   return [
-    `${hits.length} ${hits.length === 1 ? "entry mentions" : "entries mention"} "${phrase}", from ${formatMedium(first.date)} to ${formatMedium(sorted[0]!.date)}.`,
-    came > 0 ? `Came in: **${money(came)}**.` : "",
-    went > 0 ? `Went out as spending: **${money(went)}**.` : "",
-    `The newest: ${newest.join("; ")}.`,
-    hits.length > 5 ? `The Database screen lists all ${hits.length} when you search the same words.` : "",
+    head,
+    sums ? `In all, ${sums}.` : "",
+    "",
+    hits.length > shown.length ? `The newest ${shown.length}:` : "",
+    ...shown.map(line),
+    hits.length > shown.length ? `\nThe Database screen lists all ${hits.length} when you search "${phrase}" there.` : "",
   ]
-    .filter(Boolean)
-    .join(" ");
+    .filter((l, i, all) => l !== "" || (i > 0 && all[i - 1] !== ""))
+    .join("\n")
+    .trim();
 }

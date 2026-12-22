@@ -33,9 +33,10 @@ import { namesMoney, withoutTotals } from "./entryTotals";
 import { cashAndFee, cashWallet } from "./withdrawal";
 import { daysBackIn, itemHintIn } from "./filipino";
 import { emptyDraft, itemsFor, withDebtEffect, type Draft, type Flow } from "./entry";
-import { WAIVE, payBackClauseAt, readBehalf, readDebtSentence, readPassThrough } from "./debtSentence";
+import { WAIVE, actsAsDebt, payBackClauseAt, readBehalf, readDebtSentence, readPassThrough } from "./debtSentence";
 import type { Blank } from "./capture";
 import { behalfFor } from "./behalfFor";
+import { brokenDown, withoutForeign, workedEntry } from "./entrySums";
 import { makeDebtId } from "./debt";
 import { inferFromHistory, itemFromHistory } from "./infer";
 import { centavosInWords } from "./numberWords";
@@ -118,7 +119,7 @@ export interface ReadEntry {
  * accepts the dictionary spelling is a reader that fails on real typing.
  */
 const SPENT =
-  /\b(spent|spend|spending|paid|pay|paying|bought|buy|buying|purchased|purchase|ordered|renewed|topped up|top up|(?<=\b(?:i|we)\s)load|loaded|reloaded|treated|payed|apid|piad|spnt|add|bayad|nagbayad|binayaran|magbayad|bumili|bumuli|binili|bibili|umorder|gumastos|gastos|nagastos|nag-load|nagload|ate|eat|kumain|drank|uminom)\b/i;
+  /\b(spent|spend|spending|paid|pay|paying|bought|buy|buying|purchased|purchase|ordered|renewed|topped up|top up|(?<=\b(?:i|we)\s)load|loaded|reloaded|treated|payed|apid|piad|spnt|add|bayad|nagbayad|binayaran|magbayad|bumili|bumuli|binili|bibili|umorder|gumastos|gastos|nagastos|nag-load|nagload|ate|eat|kumain|drank|uminom|donated|donate|nag-?donate|tithed|nawalan|nawala|lost(?=\s+(?:my\s+|the\s+|about\s+)?(?:₱|php\s*)?\d))\b/i;
 
 /**
  * Money in, in either language.
@@ -131,6 +132,13 @@ const SPENT =
  */
 const GOT =
   /\b(revenue|income|sukli|cash ?back|cashback|refund|refunded|received|receive|recieved|recieve|recived|recive|got|earned|earn|earnd|easrn|earnt|collected|allowance|salary|paid me|pays me|sent me|send me|sends me|gave me|give me|gives me|credited to|natanggap|nakatanggap|tinanggap|nakuha|kumita|sahod|binigyan ako|pinadalhan ako)\b/i;
+
+/**
+ * Money in that no word above says: something sold, or money found. "sold my
+ * old phone for 3500" and "found 100 pesos in my jacket" read as nothing at
+ * all (22 December 2026 sweep).
+ */
+const SOLD_OR_FOUND = /\b(?:sold|nabenta|ibinenta|binenta|nakapulot|napulot|bonus|commission|sweldo)\b|\bfound\s+(?:(?:₱|php\s*)?\d|money\b|cash\b)/i;
 
 /**
  * Money moved, or sent away.
@@ -216,7 +224,7 @@ const THEIR_POSSESSIVE = /\b(?!my\b|our\b)[\w-]+['’]s\b/i;
  * friend told me about the promo" stays a bill.
  */
 const PAID_A_PERSON =
-  /\b(?:paid|pay|paying|repaid|reimbursed|sent|send|gave|give|giving|transferred|transfered|tranfer|transfer)\s+(?:back\s+)?(?:\S+\s+)?(?:to\s+)?(?:my|his|her|their|our|the|a)?\s*(?:friend|friends|freind|freinds|frend|fren|frnd|bestfriend|bff|tropa|jowa|kaibigan|barkada|mother|mom|mama|nanay|father|dad|papa|tatay|sister|brother|kuya|cousin|pinsan|tita|tito|aunt|auntie|uncle|lola|lolo|grandma|grandpa|classmate|schoolmate|girlfriend|boyfriend|wife|husband|someone|somebody|him|her|them)\b|\b(?:nagpadala|pinadala|padala|nagbigay|binigay|ibinigay)\b[^.]*?\bsa\s+(?:aking\s+|ang\s+|kay\s+)?(?:nanay|tatay|mama|papa|kuya|ate|pinsan|tita|tito|lola|lolo|kaibigan|barkada)\b/i;
+  /\b(?:paid|pay|paying|repaid|reimbursed|sent|send|gave|give|giving|transferred|transfered|tranfer|transfer)\s+(?:back\s+)?(?:\S+\s+)?(?:to\s+)?(?:my|his|her|their|our|the|a)?\s*(?:friend|friends|freind|freinds|frend|fren|frnd|bestfriend|bff|tropa|jowa|kaibigan|barkada|mother|mom|mama|nanay|father|dad|papa|tatay|sister|brother|kuya|cousin|pinsan|tita|tito|aunt|auntie|uncle|lola|lolo|grandma|grandpa|classmate|schoolmate|girlfriend|boyfriend|wife|husband|someone|somebody|him|her|them)\b|\b(?:nagpadala|pinadala|padala|nagbigay|binigay|ibinigay|bigay)\b[^.]*?\bkay\s+[a-z]+|\b(?:nagpadala|pinadala|padala|nagbigay|binigay|ibinigay)\b[^.]*?\bsa\s+(?:aking\s+|ang\s+|kay\s+)?(?:nanay|tatay|mama|papa|kuya|ate|pinsan|tita|tito|lola|lolo|kaibigan|barkada|pulubi|simbahan)\b/i;
 
 /** Explicitly one of yours: "my gcash", "my own savings". */
 const MINE = /\b(my|mine|our|ours|own)\b/i;
@@ -240,6 +248,8 @@ const PURPOSE =
  */
 function flowOf(text: string): Flow | null {
   if (GOT.test(text)) return "Revenue";
+  // Sold or found, with nothing bought in the same breath: "bought from a shop that sold it for 500" is still a purchase.
+  if (SOLD_OR_FOUND.test(text) && !SPENT.test(text)) return "Revenue";
   /**
    * Paying a person is money leaving, not a category of purchase.
    *
@@ -860,6 +870,59 @@ const DEPOSITING = /\b(deposited|deposit|credited|credit to)\b/i;
 const NOT_A_ROW =
   /\?|^\s*(?:how|what|why|when|which|is|are|do|does|can|could|would|should|will)\b|\b(?:how much|how many|should i|can i|could i|would it|budget|limit|plan|planning|save|saving|goal|afford|balance|forecast|recommend|suggest)\b/i;
 
+/** "paid 100 to 150 for food", "cost between 80 and 90": two figures and no way to tell which. It booked the first. */
+const RANGE = /(?<=\b(?:paid|spent|cost|costs|costed|was|about|around)\s)(?:between\s+)?((?:₱|php\s*)?\d[\d,]*(?:\.\d{1,2})?)\s*(?:to|or|and)\s*((?:₱|php\s*)?\d[\d,]*(?:\.\d{1,2})?)(?=\s*(?:pesos?\b|for\b|on\b|sa\b|cash\b|$))/i;
+function rangeIn(text: string): string {
+  const m = RANGE.exec(text);
+  if (!m) return "";
+  const low = readMoney((m[1] ?? "").replace(/₱|php\s*/i, "")) ?? 0;
+  const high = readMoney((m[2] ?? "").replace(/₱|php\s*/i, "")) ?? 0;
+  if (/\band\b/i.test(m[0]) && !/^between\b/i.test(m[0])) return "";
+  return low > 0 && high > low ? `${formatMoney(low)} to ${formatMoney(high)}` : "";
+}
+const withoutRange = (text: string): string => (rangeIn(text) ? text.replace(RANGE, "").replace(/ {2,}/g, " ") : text);
+
+/**
+ * One of their accounts swapped for another: "exchange 500 cash for 500
+ * Wallet B with Dan" is a transfer, whoever stood on the other side. A
+ * smaller figure coming back is the fee. Null when both ends are not theirs.
+ */
+function swapSaid(text: string, accounts: readonly string[]): string | null {
+  const m = /\b(?:exchanged?|swapped?|traded?|pinapalit|nagpapalit)\s+(?:my\s+)?(?:₱|php\s*)?(\d[\d,]*(?:\.\d{1,2})?)\s*(?:pesos?\s+)?(?:of\s+|in\s+)?(.{2,30}?)\s+(?:for|to|into|with|sa)\s+(?:(?:₱|php\s*)?(\d[\d,]*(?:\.\d{1,2})?)\s*(?:pesos?\s+)?(?:of\s+|in\s+)?)?(.+)$/i.exec(text);
+  if (!m) return null;
+  const from = walletIn(m[2] ?? "", accounts);
+  const to = walletIn(m[4] ?? "", accounts);
+  if (!from || !to || from === to) return null;
+  const out = readMoney(m[1] ?? "") ?? 0;
+  const back = m[3] ? (readMoney(m[3]) ?? 0) : out;
+  if (out <= 0 || back <= 0 || back > out) return null;
+  const fee = out - back;
+  const pesos = (v: number): string => `${Math.floor(v / 100)}.${String(v % 100).padStart(2, "0")}`;
+  return `transferred ${pesos(back)} from ${from} to ${to}${fee > 0 ? ` with ${pesos(fee)} fee` : ""}`;
+}
+
+/** Words that say how an account stands, or money coming in, rather than a thing paid for. */
+const STANDS =
+  /\b(?:has|have|had|holds?|is|are|was|now|left|only|remaining|total|balance|actual|real|extra|transfer|charge|fee|interest|income|salary|allowance|bonus|sahod|refund|cashback|edit|change|fix|delete|remove|set|make|move|open|show|find|search|undo|wrong|not)\b/i;
+
+/**
+ * A thing, a price and one of their accounts, with no verb: "parking 30 last
+ * monday cash", "tuition 5k wallet b". The account is what makes it a
+ * payment: a word and a figure alone ("phone 25000") may be a price being
+ * talked about, and stays unread.
+ *
+ * Only for when the model cannot be reached, where it ended "The AI model is
+ * not working" (22 December 2026 sweep): `readEntry` itself still makes
+ * nothing of a word that names nothing of theirs, and the model reads it.
+ */
+export function pricedFromWallet(text: string, accounts: readonly string[]): boolean {
+  if (NOT_A_ROW.test(text) || STANDS.test(text) || !namesMoney(text) || walletIn(text, accounts) === "") return false;
+  const all = text.toLowerCase().split(/[^a-z']+/).filter(Boolean);
+  const theirs = new Set(accounts.flatMap((a) => a.toLowerCase().split(/[^a-z]+/)));
+  const said = all.filter((w) => w.length > 2 && !theirs.has(w) && !/^(?:the|and|for|from|using|via|with|php|pesos?|today|yesterday|last|this|ago|day|week|month|morning|afternoon|evening|night|kanina|kahapon|kagabi|(?:mon|tues?|wednes|thurs?|fri|satur|sun)day|jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december)$/.test(w));
+  return all.length <= 9 && said.length > 0 && said.length <= 4;
+}
+
 /** One of the owner's kinds of spending that an everyday word in the sentence names, or "". */
 function kindByWord(text: string, reference: ReferenceLists): string {
   const hint = itemHintIn(text);
@@ -879,7 +942,16 @@ export function readEntry(
   asOf: IsoDate,
 ): ReadEntry {
   // "I bought shoes 2500 and I plan to buy a bag next month 1500": the entry is the part that happened (planClause.ts).
-  const text = withoutPlanClause(message);
+  /*
+   * A sum said in words is worked out first ("3 x 45", "1500 with 20%
+   * discount", "paid 500, got 120 change"), and a price in another currency
+   * is set aside: this ledger is in pesos and no rate is assumed
+   * (`entrySums.ts`, 22 December 2026 sweep).
+   */
+  const worked = workedEntry(withoutPlanClause(message));
+  const { text: pesosOnly, said: foreign } = withoutForeign(withoutRange(worked.text));
+  const range = rangeIn(worked.text);
+  const text = swapSaid(pesosOnly, [...reference.wallets, ...reference.savings]) ?? pesosOnly;
   /**
    * A named credit line makes the sentence about debt, whatever verb it uses.
    *
@@ -972,6 +1044,7 @@ export function readEntry(
     DEBT.test(withoutIncome) ||
     creditNamed !== undefined ||
     CREDITED_MYSELF.test(text) ||
+    actsAsDebt(text) ||
     passing !== null ||
     behalf !== null ||
     // A lender letting a charge go: "maya waived the 50 late fee". Only a lender's charge is ever waived.
@@ -1084,9 +1157,9 @@ export function readEntry(
           const kinds = reference.spendingTypes.map((k) => (typeof k === "string" ? k : k.name));
           const said = ` ${text.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
           const named = [...kinds, ...reference.bills, ...reference.subscriptions].sort((x, y) => y.length - x.length).find((k) => said.includes(` ${k.toLowerCase()} `));
-          const item = named ?? itemFromHistory(text, transactions.filter((t) => t.type === "Spending"))?.item ?? "";
+          const item = named ?? itemFromHistory(text, transactions.filter((t) => t.type === "Spending"))?.item ?? kindByWord(text, reference);
           const category = reference.bills.includes(item) ? "Bills" : reference.subscriptions.includes(item) ? "Subscriptions" : "Spending";
-          const what = /\bfor\s+(?:my\s+|the\s+|a\s+)?([a-z][a-z ]{1,40}?)\s+(?:using|with|via|thru|through|by)\b/i.exec(text)?.[1]?.trim() ?? "";
+          const what = (/\bfor\s+(?:my\s+|the\s+|a\s+)?([a-z][a-z ]{1,40}?)\s+(?:using|with|via|thru|through|by)\b/i.exec(text) ?? /\bfor\s+(?:my\s+|our\s+|the\s+|a\s+)?([a-z][a-z ]{1,40}?)\s*(?=[,.\d₱]|$|\b(?:today|yesterday|and|but|so)\b)/i.exec(text))?.[1]?.trim() ?? "";
           return { ...emptyDraft(partial.date), flow: "Spending", category, item, description: what || item.toLowerCase(), amount: partial.amount, fromWallet: partial.toWallet, status: "Paid" } as Draft;
         })()
       : undefined;
@@ -1247,20 +1320,31 @@ export function readEntry(
     because.push(`Read as ${formatMoney(amount)}: an amount is never below zero. Money back is a refund: say "refund ${formatMoney(amount, { symbol: false })} to cash".`);
   }
   if (amount !== null && /\d\.\d{3,}/.test(text)) because.push(`Read as ${formatMoney(amount)}: money is counted to the centavo, two places.`);
-  const trouble = amount ? "" : amountTrouble(withoutNames);
+  because.push(...worked.notes);
+  const trouble = amount
+    ? ""
+    : foreign
+      ? `${foreign} is not in pesos, and no rate is assumed. Say what it came to in pesos, as the account was charged.`
+      : range
+        ? `${range} is a range, and an entry needs one figure. Say how much it was.`
+        : amountTrouble(withoutNames);
   if (trouble) because.push(trouble);
   if (!said) {
     // Only a day that cannot be: a month and a day past its last, or a month past twelve.
     const named = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})\b/i.exec(text);
+    // "31 november" as well as "november 31": it was dated today without a word (22 December 2026 sweep).
+    const dayFirst = named ? null : /\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/i.exec(text);
     const slashed = /\b(\d{1,2})\/(\d{1,2})\/((?:19|20)?\d{2})\b/.exec(text);
     const year = Number(asOf.slice(0, 4));
     const daysIn = (m: number): number => new Date(Date.UTC(year, m, 0)).getUTCDate();
     const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-    const namedMonth = named ? MONTHS.indexOf((named[1] ?? "").toLowerCase()) + 1 : 0;
+    const spelled = named ?? dayFirst;
+    const namedMonth = spelled ? MONTHS.indexOf(((named ? named[1] : dayFirst?.[2]) ?? "").toLowerCase()) + 1 : 0;
+    const namedDay = Number(named ? named[2] : dayFirst?.[1]);
     const impossible =
-      (named && namedMonth > 0 && Number(named[2]) > daysIn(namedMonth)) ||
+      (spelled && namedMonth > 0 && namedDay > daysIn(namedMonth)) ||
       (slashed && (Number(slashed[1]) > 12 || Number(slashed[1]) < 1 || Number(slashed[2]) > daysIn(Math.min(12, Math.max(1, Number(slashed[1]))))));
-    if (impossible) because.push(`"${(named ?? slashed)?.[0] ?? ""}" is not a day on the calendar, so it is dated today. Check the date.`);
+    if (impossible) because.push(`"${(spelled ?? slashed)?.[0] ?? ""}" is not a day on the calendar, so it is dated today. Check the date.`);
   }
 
   /**
@@ -1499,7 +1583,9 @@ export function readEntry(
    * i spent this like always in a bad way" became Self Care at its usual
    * amount (10 November 2026), the figure taken from habit.
    */
-  const worthOffering = !isAdvice(text) && !talksRate(text) && !spentBySomeoneElse(text) && (amount !== null || (Boolean(draft.item.trim()) && (itemSaid || saysItHappened(text) || trouble !== "")) || namedTransfer);
+  // "pay 6000 laptop in 3 months installments" is a plan over months, never 6,000.00 leaving today.
+  const overMonths = /\b(?:pay|buy|get)\b/i.test(text) && !/\b(?:paid|bought|got)\b/i.test(text) && /\b(?:in|over|for)\s+(?:\d{1,2}|two|three|four|five|six|twelve)\s+(?:months?|installments?|instalments?)\b/i.test(text);
+  const worthOffering = !overMonths && !isAdvice(text) && !talksRate(text) && !spentBySomeoneElse(text) && (amount !== null || (Boolean(draft.item.trim()) && (itemSaid || saysItHappened(text) || trouble !== "")) || namedTransfer);
   const spread = span && draft.flow === "Spending" && span.to > span.from;
 
   return {
@@ -1697,7 +1783,9 @@ function splitOnAnd(part: string): string[] {
     const atAPlace = /^\s+at\s+$/i.test(joint) && /^\s*(?:a|an|the|my|our|sm|bdo|bpi|mall|store|shop|atm|home|school|work|office|\d{1,2}(?::\d{2})?\s*(?:am|pm))\b/i.test(piece);
     // A piece whose only figure is a fee belongs to what it was charged on.
     const onlyAFee = /\b(?:with|plus|and)\s+(?:an?\s+|the\s+)?(?:₱|php\s*)?\d[\d,.]*\s*(?:pesos?\s+)?(?:fee|charge)s?\b/i.test(piece) && (piece.match(/\d[\d,.]*/g) ?? []).length === 1;
-    if (money(before) && money(piece) && opensAsEntry && !FEE_ONLY.test(piece) && !atAPlace && !onlyAFee) {
+    // "mom gave me 1000 to buy her medicine, it cost 850": what it cost her is not a second entry of theirs.
+    const costOfTheirs = /^\s*(?:it|that|this|which)\s+(?:only\s+)?(?:cost|came\s+to|was)\b/i.test(piece) && readBehalf(before)?.side === "held";
+    if (money(before) && money(piece) && opensAsEntry && !FEE_ONLY.test(piece) && !atAPlace && !onlyAFee && !costOfTheirs) {
       out.push(piece);
     } else {
       out[out.length - 1] = `${before}${joint}${piece}`;
@@ -1753,6 +1841,24 @@ const REMARK_ON_IT = /^(?:it'?s|its|it\s+(?:is|was)|that'?s|thats|that\s+(?:is|w
 
 export function splitEntries(text: string): string[] {
   /*
+   * A sum in words is one entry: "paid 500 for food and got 120 change" was
+   * cut into 500 of food and 120 of income, and "my share is 300" into a
+   * second purchase (`entrySums.ts`). Split on what each line comes to, and
+   * the line kept as written when it is still one, so the card has the working.
+   */
+  const itemised = text.includes("\n") ? null : brokenDown(text);
+  if (itemised) return itemised;
+  const lines = text.split("\n").map((line) => ({ line, worked: workedEntry(line) }));
+  if (!lines.some((l) => l.worked.notes.length > 0)) return splitWorked(text);
+  return lines.flatMap(({ line, worked }) => {
+    if (worked.notes.length === 0) return splitWorked(line);
+    const pieces = splitWorked(worked.text);
+    return pieces.length === 1 ? [line.trim()] : pieces;
+  });
+}
+
+function splitWorked(text: string): string[] {
+  /*
    * A pasted confirmation is one payment, however many sentences it has
    * (`identifiers.ts`). Its reference and account numbers are taken out, and
    * when one figure is left, or the same figure said twice ("Amount 500.00",
@@ -1787,7 +1893,8 @@ export function splitEntries(text: string): string[] {
       .flatMap((sentence) => sentence.split(JOINS))
       .map((part) => part.trim().replace(/^(?:and|also|plus)\s+/i, ""))
       .flatMap(splitOnAnd)
-      .filter((part) => part.length > 2)
+      // "food 100, 50 and 25": the 50 is two letters long and money all the same. It was dropped without a word.
+      .filter((part, _, all) => part.length > 2 || (all.length > 1 && /\d/.test(part)))
       // A fee cut off on its own, by ", and" or a full stop, goes back on the entry it was charged on.
       .reduce<string[]>((kept, part) => {
         if (kept.length > 0 && (FEE_ONLY.test(part) || REMARK_ON_IT.test(part))) kept[kept.length - 1] = `${kept[kept.length - 1]!.replace(/[,.\s]+$/, "")}, ${part}`;
@@ -1856,6 +1963,30 @@ export function splitEntries(text: string): string[] {
    * into parts that name no source of their own, so a sentence that does say
    * it twice, and says two different things, keeps both.
    */
+  /*
+   * "Ana borrowed 300, she gave back 100 today": the second is Ana's too,
+   * and with only "she" to go by the card asked who (22 December 2026).
+   */
+  /*
+   * "salary 12k came in Wallet B, 2k to Savings Bank": the 2k is part of the
+   * 12k being put away, and it was read as a second salary, counting 2,000
+   * twice (22 December 2026 sweep). Only where the money came IN one account
+   * and goes TO another: "12k to one, 2k to the other" may be two payments.
+   */
+  const cameIn = flowOf(parts[0] ?? "") === "Revenue" ? /\s(?:in|into|sa)\s+(?!full\b|cash\s+(?:for|from)\b)([^,\d]{2,30})$/i.exec((parts[0] ?? "").trim())?.[1]?.trim() : "";
+  if (cameIn) {
+    for (let i = 1; i < withVerb.length; i += 1) {
+      const piece = parts[i] ?? "";
+      if (/^\s*(?:₱|php\s*)?\d[\d,.]*k?\s*(?:pesos?\s+)?(?:of\s+(?:it|that)\s+)?to\s+(?!me\b)/i.test(piece)) withVerb[i] = `transferred ${piece} from ${cameIn}`;
+    }
+    if (withVerb.some((part) => part.endsWith(` from ${cameIn}`))) return withVerb;
+  }
+
+  const who = /^\s*([A-Z][a-z'-]+)\s+(?:just\s+|already\s+)?(?:borrowed|paid|gave|returned|sent|owes)\b/.exec(parts[0] ?? "")?.[1];
+  if (who && !/^(?:I|We|My|The|Then|Yesterday|Today)$/.test(who)) {
+    for (let i = 1; i < withVerb.length; i += 1) withVerb[i] = (withVerb[i] ?? "").replace(/^(?:she|he|they|siya|sya)\b/i, who);
+  }
+
   const tail = FROM_TAIL.exec(withVerb[withVerb.length - 1] ?? "");
   const source = tail?.[0]?.trim().replace(/^,\s*/, "");
   if (!source || withVerb.length < 2) return withVerb;

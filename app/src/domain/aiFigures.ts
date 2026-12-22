@@ -60,10 +60,18 @@ const FIGURE =
  * however they wrote it, so an answer that repeats it is not flagged.
  */
 export function saidAsFigures(said: string): string {
-  return [...said.matchAll(/(?<![\d.,])(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)\s*(k)?(?![\d.,])/gi)]
+  /*
+   * "2 million each" and "4million pesos worth of land" are figures the owner
+   * set, as "8k" is (21 December 2026): an answer repeating PHP 2,000,000.00
+   * was told it was not in the records.
+   */
+  return [...said.matchAll(/(?<![\d.,])(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)\s*(k|m(?:il(?:lion)?)?|million)?(?![\d.,a-z])/gi)]
     .map((m) => {
       const n = Number((m[1] ?? "").replace(/,/g, ""));
-      return Number.isFinite(n) && n > 0 ? `PHP ${(m[2] ? n * 1_000 : n).toFixed(2)}` : "";
+      if (!Number.isFinite(n) || n <= 0) return "";
+      const times = !m[2] ? 1 : /^k$/i.test(m[2]) ? 1_000 : 1_000_000;
+      const c = Math.round(n * 100) * times;
+      return `PHP ${Math.floor(c / 100)}.${String(c % 100).padStart(2, "0")}`;
     })
     .filter(Boolean)
     .join(" ");
@@ -168,8 +176,34 @@ export function untracedFigures(
     if (seen.has(f)) continue;
     seen.add(f);
 
-    if (known.has(f) || oneStepAway(f)) continue;
+    if (known.has(f)) continue;
+    if (oneStepAway(f)) {
+      // Reached in a step the answer shows, so the next step may build on it.
+      known.add(f);
+      continue;
+    }
     out.push(raw);
+  }
+
+  /*
+   * A chain of steps, each one written. "PHP 3,000.00 allowance and PHP
+   * 9,000.00 salary" makes PHP 12,000.00, and PHP 12,000.00 less the usual
+   * PHP 11,500.00 leaves PHP 500.00: two steps, both in the answer, and the
+   * second was named as "not in your records" (21 December 2026) because
+   * only one step from a given figure was allowed. A figure left over is
+   * tried again once the others it may build on are reached, so every step
+   * still has to be visible; nothing is reached from a figure nobody wrote.
+   */
+  for (let pass = 0; pass < 3 && out.length > 0; pass += 1) {
+    const before = out.length;
+    for (let i = out.length - 1; i >= 0; i -= 1) {
+      const f = Math.abs(out[i] ?? 0);
+      if (oneStepAway(f)) {
+        known.add(f);
+        out.splice(i, 1);
+      }
+    }
+    if (out.length === before) break;
   }
 
   return out;

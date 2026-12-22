@@ -46,7 +46,7 @@ export function listWorked(lines: readonly string[]): string {
  * entry", "Your budget has been set to ...", "Done!": a change claimed.
  */
 const CLAIM =
-  /(?:^|(?<=[.!?]\s))[^.!?\n]*\b(?:I(?:'ve| have)\s+(?:now\s+|also\s+|already\s+|just\s+)?(?:updated|added|set|saved|created|changed|moved|skipped|removed|deleted|applied|recorded|logged|allocated|planned|raised|lowered)|(?:has|have)\s+(?:now\s+)?been\s+(?:updated|created|changed|moved|skipped|removed|applied|allocated|raised|lowered)|(?:is|are)\s+now\s+(?:set|updated|allocated|planned))\b[^.!?\n]*[.!?]?/gi;
+  /(?:^|(?<=[.!?]\s))[^.!?\n]*\b(?:(?:Added|Updated|Created|Applied|Removed|Skipped|Moved)\s+(?:the\s+|an?\s+|your\s+|this\s+)?(?:allocation|plan|budget|limit|entry|card)\b|I(?:'ve| have)\s+(?:now\s+|also\s+|already\s+|just\s+)?(?:updated|added|set|saved|created|changed|moved|skipped|removed|deleted|applied|recorded|logged|allocated|planned|raised|lowered)|(?:has|have)\s+(?:now\s+)?been\s+(?:updated|created|changed|moved|skipped|removed|applied|allocated|raised|lowered)|(?:is|are)\s+now\s+(?:set|updated|allocated|planned))\b[^.!?\n]*[.!?]?/gi;
 
 /** The answer without a sentence claiming a change was made, and one saying how it is made, when one was taken out. */
 export function withoutDoneClaims(text: string): string {

@@ -63,7 +63,7 @@ const THINGS: readonly (readonly [RegExp, string])[] = [
    * above knew "almusal" and not "breakfast". Resolved against the owner's
    * list like the rest, so a word here never becomes an item they lack.
    */
-  [/\b(breakfast|lunch|dinner|brunch|meals?|snacks?|merienda|coffee|milk ?tea|burgers?|pizza|fries|chicken|rice|bread|drinks?|softdrinks?)\b/i, "food"],
+  [/\b(breakfast|lunch|dinner|brunch|meals?|snacks?|merienda|coffees?|kape|milk ?tea|burgers?|pizza|fries|chicken|rice|bread|drinks?|softdrinks?)\b/i, "food"],
   [/\b(fare|commute|commuting|ride|jeep fare|bus fare|taxi fare)\b/i, "travel"],
   [/\b(fuel|petrol|gas station|refuel)\b/i, "gas"],
   [/\b(school supplies|supplies|books?|tuition fee|printing|photocopy|xerox)\b/i, "school"],
@@ -71,6 +71,8 @@ const THINGS: readonly (readonly [RegExp, string])[] = [
   [/\b(haircut|salon|toothpaste|soap|toiletries|skincare|lotion|deodorant)\b/i, "self care"],
   [/\b(groceries|detergent|air freshener|diffuser|cleaning|dishwashing|tissue|home items?|household)\b/i, "home needs"],
   [/\b(movie|cinema|games?|arcade|karaoke|outing|night ?out|entrance fee|entrance)\b/i, "fun"],
+  // Money lost is not a purchase: their own Unknown, when they keep one.
+  [/\b(lost|nawala|nawalan)\b/i, "unknown"],
   [/\b(gift|birthday|blowout|treated|treating|treats?)\b/i, "treat"],
   /*
    * The names a model gives a kind the owner calls something else: Vacation

@@ -5246,6 +5246,38 @@ card or answer. Pinned in `domain/chatOptions.test.ts`.
 - Left as it is: "don't forget to pay ben 200 tomorrow" reads as a payment
   dated tomorrow, checked on the card, not as a plan.
 
+### 2026-12-22: deeper answers, scenario memory, more kinds of entry
+
+The owner: answers were sometimes one small sentence, the chat struggled with
+memory, and "try more types of ai entries that I haven't think off".
+
+- **How long an answer is** follows the question (`answerDepth.ts`, and
+  `depthFor` in `functions/api/ai.ts`, which is bundled apart and keeps its
+  own copy): one figure stays short, an analysis gets steps and reasons.
+- **Memory**: a what-if being talked about is pinned (`memory.ts`), so "and
+  if it is 5k more?" is read against it.
+- **Lookup, limits, charts, export and allocations** read more wordings; money
+  in and out has a chart of its own (`flowChart`).
+- **Sums in words** (`entrySums.ts`): each, times, twice, half of, discount,
+  tip, service charge, change handed back, "my share", a list after its total.
+  The working is always shown on the card. Dollars and ranges are asked about,
+  never assumed.
+- **Who acts decides the direction** (`debtSentence.ts`, `debtFill.ts`): "Ana
+  borrowed" is lending. A person is never flipped to the other side to fit the
+  line they already have. "Dan paid for my lunch, I will pay him later" is a
+  borrowing and a spending, through one account that ends where it started.
+- **An income partly put away** ("salary came in one account, 2k to savings")
+  is an income and a transfer. It was two incomes.
+- `hatdog 50 cash` staying unread by `readEntry` is deliberate: a price with
+  no verb is read only when no model can be reached (`pricedFromWallet`).
+- How it was checked: every distinct message the owner had typed was read by
+  the released reader and by this one, and compared. Do that again after any
+  change to `readEntry.ts`, and keep the output out of the repository.
+
+Still open: "same as yesterday", buying in instalments, and a price with a
+percent service charge but no kind named go to the model, so they need it
+reachable.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

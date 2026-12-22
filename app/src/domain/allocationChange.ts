@@ -469,9 +469,28 @@ export function readAllocationChange(text: string, ctx: ChangeContext): Allocati
 
   // ── Copy ─────────────────────────────────────────────────────────────
   if (COPY.test(t)) {
+    /*
+     * Both months said: "copy the November allocation to January 2027".
+     * The month copied from is the one after copy, the latest such month
+     * not after this one; the month copied to is the one after to, the
+     * first such month not before this one. "to January 2027" was taken
+     * out as an until, November was read as next November, and the copy
+     * looked in October 2027 (owner, 21 December 2026).
+     */
+    const sourceM = new RegExp(`\\bcopy\\s+(?:the\\s+|my\\s+|all\\s+(?:the\\s+|my\\s+)?)?(?:allocations?\\s+(?:of|from|in)\\s+)?(last\\s+month|previous\\s+month|this\\s+month|${MONTH_WORD})\\b(?:\\s+(20\\d{2}))?`, "i").exec(t) ??
+      new RegExp(`\\bfrom\\s+(last\\s+month|previous\\s+month|this\\s+month|${MONTH_WORD})\\b(?:\\s+(20\\d{2}))?`, "i").exec(t);
+    const targetM = new RegExp(`\\b(?:to|into|for|onto)\\s+(next\\s+month|this\\s+month|${MONTH_WORD})\\b(?:\\s+(20\\d{2}))?`, "i").exec(t);
+    const pastNamed = (word: string, year: string | undefined): string | null => {
+      const named = namedMonth(word, year, now);
+      if (!named || year) return named;
+      return named > now ? `${Number(named.slice(0, 4)) - 1}${named.slice(4)}` : named;
+    };
+    const saidFrom = sourceM?.[1] ? (/^(?:last|previous)/i.test(sourceM[1]) ? monthBefore(now) : /^this/i.test(sourceM[1]) ? now : pastNamed(sourceM[1], sourceM[2])) : null;
+    const saidTo = targetM?.[1] ? (/^next/i.test(targetM[1]) ? monthAfter(now) : /^this/i.test(targetM[1]) ? now : namedMonth(targetM[1], targetM[2], now)) : null;
     const toNext = /\b(?:to|into|for)\s+next\s+month\b/i.test(t);
-    const from = toNext ? now : /\blast\s+month|previous\s+month\b/i.test(t) ? monthBefore(now) : monthBefore(ym === now ? now : ym);
-    const to = toNext ? monthAfter(now) : ym === from ? monthAfter(from) : ym;
+    const from = saidFrom ?? (toNext ? now : /\blast\s+month|previous\s+month\b/i.test(t) ? monthBefore(now) : monthBefore(ym === now ? now : ym));
+    const to = saidTo ?? (saidFrom ? (saidFrom >= now ? monthAfter(saidFrom) : now) : toNext ? monthAfter(now) : ym === from ? monthAfter(from) : ym);
+    if (from === to) return { kind: "ask", text: `That copies ${monthWords(from)} onto itself. Say the month to copy to, like "copy ${monthWords(from)} allocations to ${monthWords(monthAfter(from))}".` };
     const change: AllocationChange = { kind: "copy", from, to };
     const done = apply(change);
     if (!done.ok) return { kind: "ask", text: done.why };

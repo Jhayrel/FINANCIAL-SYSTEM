@@ -670,6 +670,24 @@ export function limitTalk(said: string, kinds: readonly string[]): { readonly ki
   return { kind: "unknown", name: target };
 }
 
+/**
+ * "Can you set limit to food", with no figure: the kind a limit is asked for,
+ * so the app can recommend one from that kind's usual month. It made a card
+ * for the whole month's budget instead (owner, 21 December 2026). Null for a
+ * figure, a removal, a question about a limit already set, or no kind named.
+ */
+export function limitWithoutFigure(said: string, reference: ReferenceLists, known: readonly string[] = []): string | null {
+  const text = said.trim();
+  if (!/\b(?:limit|cap)\b/i.test(text) || /\d/.test(text.replace(/\b20\d{2}\b/g, ""))) return null;
+  if (/\b(?:remove|clear|no limit|delete|take off|drop|over|left|went|spent)\b/i.test(text)) return null;
+  const polite = /\b(?:can|could|would|will) you\b|\bplease\b|\bpls\b/i.test(text);
+  if (!polite && !/^\s*(?:set|put|add|make|give|create|start|recommend|suggest)\b/i.test(text) && !/\b(?:recommend|suggest)\b/i.test(text)) return null;
+  const flat = ` ${text.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
+  const wordsOf = (k: string): string => k.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const kinds = limitKinds(reference, known).sort((a, b) => b.length - a.length);
+  return kinds.find((k) => [` ${wordsOf(k)} `, ` ${wordsOf(k)}s `, ` ${wordsOf(k)}es `].some((w) => flat.includes(w))) ?? null;
+}
+
 /** Kinds a limit can be set on: the list, the two transfer kinds, and any kind already limited. */
 export function limitKinds(reference: Pick<ReferenceLists, "spendingTypes">, known: readonly string[] = []): string[] {
   const all = [...reference.spendingTypes.map((t) => t.name), "Money Send", "Transaction Fee", ...known];
