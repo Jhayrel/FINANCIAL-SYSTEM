@@ -89,8 +89,9 @@ function BarMoney({ value, quiet = false }: { value: number; quiet?: boolean }) 
 function BarList({ bars }: { bars: AnswerBars }) {
   const tone = bars.tone === "spending" ? "var(--flow-spending)" : bars.tone === "revenue" ? "var(--flow-revenue)" : "var(--ink-3)";
   const pair = bars.pair;
-  const first = pair?.kind === "flow" ? "var(--flow-revenue)" : tone;
-  const second = pair?.kind === "flow" ? "var(--flow-spending)" : "var(--ink-4)";
+  // The earlier of two times is the grey a chart's own card uses for it, so a list with no direction of its own takes the darker one.
+  const first = pair?.kind === "flow" ? "var(--flow-revenue)" : pair?.kind === "vs" && bars.tone === "plain" ? "var(--ink-2)" : tone;
+  const second = pair?.kind === "flow" ? "var(--flow-spending)" : "var(--ink-3)";
   const width = (share: number): string => (share <= 0 ? "0%" : `${Math.max(share * 100, 1.5)}%`);
   return (
     <div className="fms-richbarbox">

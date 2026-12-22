@@ -66,3 +66,19 @@ describe("one scroll bar for the whole app", () => {
     });
   }
 });
+
+describe("every style reads a value that exists", () => {
+  /*
+   * A `var(--name)` nothing sets is not an error anywhere: the browser drops
+   * the line and the part is drawn with no colour at all. The earlier of two
+   * bars in a chat answer was invisible for that reason (22 December 2026).
+   */
+  it("no var() without its value", () => {
+    const paths = [...files(SRC, ".css"), ...files(SRC, ".tsx"), ...files(SRC, ".ts")].filter((path) => !path.includes("_legacy"));
+    const text = new Map(paths.map((path) => [path, stripComments(readFileSync(path, "utf-8"))]));
+    const set = new Set<string>();
+    for (const css of text.values()) for (const m of css.matchAll(/["'`[{;\s(](--[a-z0-9-]+)["'`\]]*\s*[:,]/g)) set.add(m[1]!);
+    const missing = [...text].flatMap(([path, body]) => [...body.matchAll(/var\((--[a-z0-9-]+)\s*\)/g)].filter((m) => !set.has(m[1]!)).map((m) => `${relative(SRC, path)}: ${m[1]!}`));
+    expect(missing).toEqual([]);
+  });
+});
