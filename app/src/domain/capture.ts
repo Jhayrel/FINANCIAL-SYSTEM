@@ -574,7 +574,7 @@ export function amend(
   reference: ReferenceLists,
   asOf: IsoDate,
 ): Amendment | null {
-  const out = amendAsSaid(draft, text, reference, asOf);
+  const out = amendEach(draft, text, reference, asOf) ?? amendAsSaid(draft, text, reference, asOf);
   /*
    * "food" to a card already booked as Food answered "Food instead." as if
    * it had changed something (21 December 2026). Still read as about the
@@ -585,6 +585,29 @@ export function amend(
     return { draft, what: "The card already says that, so nothing changed." };
   }
   return out;
+}
+
+/**
+ * "Make it 150 and from Wallet B": two changes in one line. Only the wallet
+ * was taken, and the card kept its old amount without a word (22 December
+ * 2026 sweep). Every piece must be a change by itself, or the line is read
+ * whole as before.
+ */
+function amendEach(draft: Draft, text: string, reference: ReferenceLists, asOf: IsoDate): Amendment | null {
+  if (text.length > 90 || /\?\s*$|\b(?:description|desc|note|call\s+it|name|title|not)\b/i.test(text)) return null;
+  const pieces = text.split(/\s*(?:,(?!\d{3}\b)(?:\s*and\b)?|\band\b|&)\s*/i).map((p) => p.trim()).filter(Boolean);
+  if (pieces.length < 2 || pieces.length > 4) return null;
+  let now = draft;
+  const what: string[] = [];
+  for (const piece of pieces) {
+    // "No" or "please" alone in front of the change says nothing of its own.
+    if (/^(?:no|wait|ok(?:ay)?|sorry|oops|actually|please|pls)$/i.test(piece)) continue;
+    const step = amendAsSaid(now, piece, reference, asOf);
+    if (!step || JSON.stringify(step.draft) === JSON.stringify(now)) return null;
+    now = step.draft;
+    what.push(step.what);
+  }
+  return what.length > 1 ? { draft: now, what: what.join(" ") } : null;
 }
 
 function amendAsSaid(

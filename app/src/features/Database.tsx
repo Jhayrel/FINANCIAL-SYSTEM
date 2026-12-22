@@ -5,7 +5,6 @@
  * sideways on a phone.
  */
 
-import { coverWords, shortDays } from "../domain/covers";
 import { useMemo, useRef, useState } from "react";
 
 import {
@@ -36,7 +35,10 @@ import { explainFlag, firstSentence, flagSummary, keptAsIs } from "../domain/rev
 import type { ReferenceLists, Transaction, TransactionType } from "../domain/types";
 import { accountGroups, type Account } from "../domain/accounts";
 import type { Debt } from "../domain/debt";
-import { ON_BEHALF, effectInline } from "../domain/debtWords";
+import type { Plan } from "../domain/planner";
+import { ON_BEHALF } from "../domain/debtWords";
+import { binQuestion, flowSign, rowTitle, toneOf, walletPath } from "../domain/entryWords";
+import { EntrySheet } from "./EntrySheet";
 
 type FilterId = "all" | TransactionType | "behalf" | "flagged";
 
@@ -80,6 +82,9 @@ export function Database({
   onDeleteMany,
   onEdit,
   onKeep,
+  onRepeat,
+  onAsk,
+  plans = [],
   notice,
   asOf,
   debts = [],
@@ -102,6 +107,12 @@ export function Database({
   onEdit?: (row: Transaction) => void;
   /** Saves flagged rows as they are with a note, which moves no money (`reviewExplain.ts`). */
   onKeep?: ((rows: Transaction[]) => void) | undefined;
+  /** The same entry again, dated today, in the form: nothing is saved until Save. */
+  onRepeat?: ((row: Transaction) => void) | undefined;
+  /** The assistant, with this entry already named in its box. */
+  onAsk?: ((row: Transaction) => void) | undefined;
+  /** The Planner's plans, so an entry says which one it paid. */
+  plans?: readonly Plan[] | undefined;
   /**
    * The notice that opened this search, said in one line above the rows so
    * they read as what it is about, with Both are real when it asks whether
@@ -224,18 +235,9 @@ export function Database({
   const askDelete = async (t: Transaction): Promise<void> => {
     if (!onDelete) return;
 
-    // A debt payment goes to the bin with its interest, and a borrowing with its fees, and it says so.
-    const part = partOf(t, transactions);
+    // A debt payment goes to the bin with its interest, and a borrowing with its fees, and it says so (`binQuestion`).
     const ok = await confirm({
-      title: `Delete record #${String(t.recordNumber).padStart(4, "0")}?`,
-      // Named as the list names it: "Maya Credit, paid", "To Maya Bank (Personal savings)", never "This entry, no description" (3 November 2026 sweep).
-      body: `${[rowTitle(t, debts), t.description.trim() && t.description.trim() !== rowTitle(t, debts) ? t.description.trim() : ""].filter(Boolean).join(", ")}, ₱${formatAmount(t.total)} on ${shortDays(t)}.${
-        part
-          ? ` Its ₱${formatAmount(part.total)} of ${t.debtEffect === "draw" ? "fees" : "interest"}, #${String(part.recordNumber).padStart(4, "0")}, was part of the same ${
-              t.debtEffect === "draw" ? "borrowing" : "payment"
-            } and goes with it.`
-          : ""
-      } It moves to the bin, where you can restore it. Balances and totals update straight away.`,
+      ...binQuestion(t, transactions, debts),
       confirmLabel: "Move to bin",
       tone: "danger",
     });
@@ -299,33 +301,6 @@ export function Database({
     setOpened(null);
     onKeep?.([...rows]);
   };
-  const reviewBody = (t: Transaction) =>
-    explained && (
-      <div className="fms-review">
-        {explained.problems.map((p) => (
-          <section key={p.what} className="fms-review-part">
-            <h3 className="t-label">What was noticed</h3>
-            <p className="t-body">{p.what}</p>
-            <p className="t-caption fms-review-why">Why it matters: {p.why}</p>
-          </section>
-        ))}
-        <section className="fms-review-part">
-          <h3 className="t-label">If you fix it</h3>
-          <p className="t-caption">
-            {explained.fix}
-            {onEdit ? " Edit opens it in the form, which shows what saving moves before you save." : ""}
-          </p>
-        </section>
-        <section className="fms-review-part fms-review-keep">
-          <h3 className="t-label">If you keep it as it is</h3>
-          <p className="t-caption">{explained.keep}</p>
-        </section>
-        <p className="t-micro fms-review-row">
-          #{String(t.recordNumber).padStart(4, "0")} · {formatShort(t.date)} · {walletPath(t)} · ₱{formatAmount(t.total)}
-        </p>
-      </div>
-    );
-
   /**
    * Search, read the way the workbook's Smart Search read it.
    *
@@ -442,10 +417,11 @@ export function Database({
       width: "104px",
       sortable: true,
       hideBelow: "md",
+      // The number opens the entry, as it does everywhere it is written (22 December 2026).
       render: (t) => (
-        <span className="t-num-s" style={{ color: "var(--ink-3)" }}>
+        <button type="button" className="t-num-s fms-dbnumber" aria-label={`Open record ${t.recordNumber}`} title="Open this entry" onClick={() => setOpened(t)}>
           {String(t.recordNumber).padStart(4, "0")}
-        </span>
+        </button>
       ),
     },
     {
@@ -969,142 +945,26 @@ export function Database({
       )}
 
       {opened && (
-        <Sheet
-          title={rowTitle(opened, debts)}
-          subtitle={`#${String(opened.recordNumber).padStart(4, "0")} · ${shortDays(opened)}`}
+        <EntrySheet
+          row={opened}
+          transactions={transactions}
+          debts={debts}
+          plans={plans}
+          dialog={!phone}
+          flagged={issuesById.has(opened.id) ? explained : null}
           onClose={() => setOpened(null)}
-          actions={
-            issuesById.has(opened.id) && onKeep && explained && explained.kept.length > 0 ? (
-              // A flagged row: fix it, or keep it as it is, under the thumb (26 October 2026).
-              <>
-                {onEdit && (
-                  <Button
-                    onClick={() => {
-                      const t = opened;
-                      setOpened(null);
-                      onEdit(t);
-                    }}
-                  >
-                    Edit to fix it
-                  </Button>
-                )}
-                <Button variant="primary" onClick={() => keep(explained.kept)}>
-                  {explained.kept.length > 1 ? `Keep these ${explained.kept.length}` : "Keep as it is"}
-                </Button>
-              </>
-            ) : (
-            <>
-              {onDelete && (
-                <Button
-                  variant="danger"
-                  onClick={() => {
-                    const t = opened;
-                    setOpened(null);
-                    void askDelete(t);
-                  }}
-                >
-                  Move to bin
-                </Button>
-              )}
-              {onEdit && (
-                <Button
-                  variant="primary"
-                  onClick={() => {
-                    const t = opened;
-                    setOpened(null);
-                    onEdit(t);
-                  }}
-                >
-                  Edit
-                </Button>
-              )}
-            </>
-            )
-          }
-        >
-          {issuesById.has(opened.id) && reviewBody(opened)}
-          <dl className="fms-rowfacts">
-            <div>
-              <dt>Amount</dt>
-              <dd>
-                <Money value={flowSign(opened) === 0 ? opened.total : flowSign(opened) * opened.total} signed={flowSign(opened) !== 0} tone={toneOf(opened)} />
-              </dd>
-            </div>
-            {opened.fee > 0 && (
-              <div>
-                <dt>Fee</dt>
-                <dd className="fms-proposalmoney">{fmtShort(opened.fee)}</dd>
-              </div>
-            )}
-            {opened.coversTo && opened.coversTo > opened.date && (
-              <div>
-                <dt>Days</dt>
-                <dd>{coverWords(opened)}</dd>
-              </div>
-            )}
-            <div>
-              <dt>Type</dt>
-              <dd>{badge(opened)}</dd>
-            </div>
-            {walletPath(opened) && (
-              <div>
-                <dt>{opened.fromWallet && opened.toWallet ? "From, to" : opened.toWallet ? "Into" : "From"}</dt>
-                <dd>{walletPath(opened)}</dd>
-              </div>
-            )}
-            {opened.category.trim() && (
-              <div>
-                <dt>Category</dt>
-                <dd>{opened.category}</dd>
-              </div>
-            )}
-            {opened.description.trim() && (
-              <div>
-                <dt>Description</dt>
-                <dd>{opened.description}</dd>
-              </div>
-            )}
-            {opened.status.trim() && (
-              <div>
-                <dt>Status</dt>
-                <dd>{opened.status}</dd>
-              </div>
-            )}
-            {opened.notes.trim() && (
-              <div>
-                <dt>Notes</dt>
-                <dd>{opened.notes}</dd>
-              </div>
-            )}
-          </dl>
-          {/* With Keep and Edit at the bottom of a flagged row, the bin is still here. */}
-          {issuesById.has(opened.id) && onKeep && explained && explained.kept.length > 0 && onDelete && (
-            <Button
-              fullWidth
-              variant="ghost"
-              tone="danger"
-              onClick={() => {
-                const t = opened;
-                setOpened(null);
-                void askDelete(t);
-              }}
-            >
-              Move to bin
-            </Button>
-          )}
-          {onDeleteMany && (
-            <Button
-              fullWidth
-              variant="ghost"
-              onClick={() => {
-                toggleRow(opened.id);
-                setOpened(null);
-              }}
-            >
-              Pick this and others
-            </Button>
-          )}
-        </Sheet>
+          onOpen={setOpened}
+          onEdit={onEdit}
+          onDelete={onDelete ? (t) => void askDelete(t) : undefined}
+          onKeep={onKeep ? keep : undefined}
+          onRepeat={onRepeat}
+          onAsk={onAsk}
+          onLike={(words) => {
+            setQuery(words);
+            clearFilters();
+          }}
+          onPick={onDeleteMany ? (t) => toggleRow(t.id) : undefined}
+        />
       )}
     </div>
   );
@@ -1117,58 +977,5 @@ export function Database({
  * #3975, a payment on Maya Credit, read "Debt, no item" (owner, 3 November
  * 2026).
  */
-function rowTitle(t: Transaction, debts: readonly Debt[] = []): string {
-  const line = t.type === "Debt" ? debts.find((d) => d.id === t.debtId) : undefined;
-  return (
-    t.item.trim() ||
-    t.description.trim() ||
-    (line ? [line.name, t.debtEffect ? effectInline(t.debtEffect, line) : ""].filter(Boolean).join(", ") : "") ||
-    (t.type === "Transfer" ? (t.toWallet ? `To ${t.toWallet}` : "Sent to someone") : `${t.type}, no item`)
-  );
-}
-
-/** The figure's colour is its flow's: a transfer is grey, debt amber (rule D3). */
-/**
- * Which way a row moved your money: into a wallet (+), out of one (−), or
- * between two of your own, or none at all, with no sign.
- *
- * Every row but income was signed minus, so money borrowed into a wallet
- * read "Shop credit, Borrowed, −₱500.00" and a loan released read
- * −₱10,000.00, the opposite of what happened to the wallet.
- */
-function flowSign(t: Transaction): 1 | -1 | 0 {
-  if (t.type === "Revenue") return 1;
-  const from = t.fromWallet.trim() !== "";
-  const to = t.toWallet.trim() !== "";
-  if (to && !from) return 1;
-  if (from && !to) return -1;
-  return 0;
-}
-
-function toneOf(t: Transaction): string {
-  return t.type === "Revenue"
-    ? "var(--flow-revenue-text)"
-    : t.type === "Transfer"
-      ? "var(--ink-2)"
-      : t.type === "Debt"
-        ? "var(--flow-debt-text)"
-        : "var(--flow-spending-text)";
-}
-
-/** "Gcash → Maya", "Maya", "→ Maya". Empty when the row names no wallet. */
-/**
- * The wallets a row touches.
- *
- * An arrow only appears when there are two of them, because that is the only
- * case where it says anything. A lone "→ Maya" was repeating what the Type
- * badge in the previous column already says, and it cost fourteen pixels of
- * the one column that runs out: "Maya Bank (Personal savings)" is a real
- * account name and it has to fit.
- */
-function walletPath(t: Transaction): string {
-  if (t.fromWallet && t.toWallet) return `${t.fromWallet} → ${t.toWallet}`;
-  return t.toWallet || t.fromWallet;
-}
-
 const fmtShort = (c: number): string =>
   `₱${(c / 100).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

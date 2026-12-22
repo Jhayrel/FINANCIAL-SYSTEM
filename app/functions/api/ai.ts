@@ -1745,7 +1745,8 @@ const RICH_FORMATTING = [
   "Put **double asterisks** around the few words or figures that matter most, and they will be shown in bold. Bold the single figure the answer turns on, and any figure that is surprising, over budget, or the reason for what you are saying. Two or three in an answer is right. Everything bold is the same as nothing bold.",
   "When you list several things, start each one on its own line with a hyphen and a space, and it will be shown as a proper list. Use a list whenever you are naming more than two entries, months, or items, because a list of figures is far easier to read than the same figures inside a sentence.",
   "When the order matters, a ranking or steps to take, number them instead: each on its own line starting with 1. then 2. and so on, and the numbers are shown.",
-  "Those are the whole of what is available. Never use backticks, hash marks, headings, tables, links or code blocks: they are not rendered and would reach the screen as punctuation.",
+  "When you name one particular entry and its record number is in what you were given, write the number once after it, with a hash mark and four digits, like #0123: the app turns it into a button that opens that entry. Only a number you were given, never one you worked out or guessed, and leave it out when you have none.",
+  "Those are the whole of what is available. Never use backticks, hash marks for anything but a record number, headings, tables, links or code blocks: they are not rendered and would reach the screen as punctuation.",
 ].join(" ");
 
 /**

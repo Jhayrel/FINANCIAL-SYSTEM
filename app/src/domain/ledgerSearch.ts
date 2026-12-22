@@ -51,6 +51,8 @@ export function readRecordsShown(said: string): number[] | null {
    * number is a record when "entry" or "#" says so (22 December 2026 sweep).
    */
   const asked = /^\s*(?:(?:can|could) you\s+|please\s+|pls\s+)?(?:open|show|view|see|display|pull up|look at|check|find|how\s+much\s+(?:did\s+i\s+(?:spend|pay)|was|is)(?:\s+(?:on|for|in))?|what(?:'s| is| was| are| were)|details?\s+(?:of|for|on))\s+(?:me\s+)?(?:in\s+)?(?:the\s+|my\s+)?(?:details?\s+(?:of|for|on)\s+)?/i.exec(t);
+  // "Entry 40", "#0046": only the entry, so it is asked to be seen.
+  if (!asked && /^(?:(?:entry|record|transaction)\s*(?:nos?\.?|number)?\s*#?\d{1,5}|#\s*\d{1,5})\s*[?.!]*$/i.test(t)) return recordNumbersIn(t);
   const direct = asked ? recordNumbersIn(t.slice(asked[0].length)) : [];
   if (direct.length > 0 && /^(?:the\s+)?(?:(?:entry|entries|records?|transactions?|rows?)\s*(?:nos?\.?|numbers?)?\s*)?[#\d\s,&+and]*(?:entry\s*)?[#\d\s]*(?:about|for|please|pls|again)?\s*[?.!]*$/i.test(t.slice(asked?.[0].length ?? 0))) return direct;
   const m = /^\s*(?:(?:can|could) you\s+|please\s+|pls\s+)?(?:open|show|view|see|display|pull up|look at|check)\s+(?:me\s+)?(?:the\s+)?(?:entry|entries|record|records|transaction|transactions|no\.?|number)?\s*((?:#?\d{1,5}(?:\s*(?:,|and|&|\+)\s*|\s+))*#?\d{1,5})\b(?:\s+(?:the\s+)?(?:data|details?|entry|entries|record|records|please|pls|in\s+(?:the\s+)?database))*\s*[?.!]*\s*$/i.exec(t);

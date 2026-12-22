@@ -14,6 +14,18 @@ const WEEKDAY =
 
 export const asksWeekday = (text: string): boolean => WEEKDAY.test(text);
 
+/** "Which day did I spend the most and what was it": one date and what was bought on it, not a day of the week. */
+export const asksOneDay = (text: string): boolean =>
+  WEEKDAY.test(text) && /\b(?:what\s+(?:was\s+(?:it|that)|did\s+i\s+(?:buy|spend\s+it\s+on|get))|on\s+what|for\s+what|which\s+date|what\s+date|what\s+for)\b/i.test(text) && !/\bday\s+of\s+the\s+week|weekday\b/i.test(text);
+
+export function dearestDay(rows: readonly Transaction[], from: IsoDate, to: IsoDate): { readonly date: IsoDate; readonly rows: readonly Transaction[]; readonly total: Centavos } | null {
+  const days = new Map<IsoDate, Transaction[]>();
+  for (const t of rows) if (t.date >= from && t.date <= to && t.type === "Spending" && costOf(t) > 0) days.set(t.date, [...(days.get(t.date) ?? []), t]);
+  const sum = (list: readonly Transaction[]): number => list.reduce((s, t) => s + costOf(t), 0);
+  const top = [...days].sort((a, b) => sum(b[1]) - sum(a[1]) || b[0].localeCompare(a[0]))[0];
+  return top ? { date: top[0], rows: [...top[1]].sort((a, b) => costOf(b) - costOf(a)), total: sum(top[1]) } : null;
+}
+
 /** A window said in so many words: "this month", "last year", "october", "2026". "Day" alone is not one. */
 export const saysWindow = (text: string): boolean =>
   /\b(?:this|last|past|previous)\s+(?:month|year|week|\d+\s+(?:weeks|months|days))\b|\b(?:january|february|march|april|june|july|august|september|october|november|december|20\d{2})\b/i.test(text);

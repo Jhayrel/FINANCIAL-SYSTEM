@@ -7,6 +7,7 @@
  * button here that could change the record even if one were wanted.
  */
 
+import { RefText } from "../components/EntryRefs";
 import { useEffect, useMemo, useState } from "react";
 
 import { Icon, type IconName } from "../components/Icon";
@@ -615,7 +616,7 @@ function EventRow({ event: e }: { event: ActivityEvent }) {
             {eventDetails(e).map((d) => (
               <div key={d.label} className="fms-actfact">
                 <dt>{d.label}</dt>
-                <dd>{d.value}</dd>
+                <dd><RefText text={d.value} /></dd>
               </div>
             ))}
           </dl>

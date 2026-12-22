@@ -20,8 +20,9 @@
  * plainly where the question was wrong.
  */
 import { addDays, daysBetween, daysInMonth, formatMedium } from "./dates";
+import { billStatuses } from "./bills";
 import { formatMoney, type Centavos } from "./money";
-import type { IsoDate, Transaction } from "./types";
+import type { IsoDate, ReferenceLists, Transaction } from "./types";
 
 /** Stopping, cancelling, or having stopped. */
 const STOP = /\b(?:stop|stopped|stopping|cancel\w*|unsubscrib\w*|quit|drop(?:ped)?|end(?:ed)?\s+my|tinigil|itigil|hinto)\b/i;
@@ -145,4 +146,71 @@ export function subscriptionStopWords(stops: readonly SubscriptionStop[], asOf: 
     stops.some((s) => s.toCome > 0) ? `Saved by the end of ${year} if what is still running is stopped today: ${formatMoney(wouldSave)}.` : "",
   ].filter(Boolean);
   return [`What the ledger shows for each, as of ${formatMedium(asOf)}:`, ...lines, ...sums].join("\n");
+}
+
+/**
+ * "Which subscription should I cancel?", "review my subscriptions": which one
+ * among all of them, so none is named (22 December 2026). It went to the
+ * model, or was answered with what can be set aside.
+ */
+export function asksWhichToStop(text: string): boolean {
+  const t = text.trim();
+  if (t.split(/\s+/).length > 30) return false;
+  if (!/\b(?:subscriptions?|subs)\b/i.test(t)) return false;
+  if (/\b(?:entry|entries|chart|graph|pdf|excel|#\s*\d+|did\s+i|have\s+i|i\s+(?:stopped|cancelled|canceled))\b/i.test(t)) return false;
+  const SUBS = "(?:subscriptions?|subs)";
+  const END = "(?:cancel\\w*|stop|drop|cut|remove|quit|unsubscribe|let\\s+go|get\\s+rid|keep|worth|itigil|tanggalin)";
+  if (new RegExp(`\\b(?:which|what|alin|ano(?:ng)?)\\s+(?:of\\s+(?:my|the|these)\\s+)?${SUBS}\\b[^.?!]*\\b${END}\\b`, "i").test(t)) return true;
+  if (new RegExp(`\\b(?:should\\s+i|can\\s+i|could\\s+i|help\\s+me|suggest|recommend)\\s+(?:\\w+\\s+){0,3}?${END}\\b[^.?!]*\\b${SUBS}\\b`, "i").test(t)) return true;
+  if (new RegExp(`\\b${SUBS}\\b[^?!]*\\b(?:which|what|alin)\\b[^?!]*\\b${END}\\b`, "i").test(t)) return true;
+  return /^\s*(?:please\s+|pls\s+|can\s+you\s+|could\s+you\s+|help\s+me\s+)?(?:review|check|audit|assess|evaluate|look\s+(?:at|over|through)|go\s+(?:over|through))\s+(?:all\s+)?(?:of\s+)?(?:my\s+|the\s+)?(?:subscriptions?|subs)\b/i.test(t);
+}
+
+/**
+ * Every subscription still running, dearest first by what a year of it costs,
+ * with what the ledger can say about each. What it cannot say is whether it is
+ * used, so it names what to look at first and leaves the choice.
+ */
+export function whichToStopWords(transactions: readonly Transaction[], reference: ReferenceLists, asOf: IsoDate): string {
+  const subs = billStatuses(transactions, reference, asOf).filter((b) => b.category === "Subscriptions" && b.stopped === undefined);
+  const year = asOf.slice(0, 4);
+  const paid = subs.filter((b) => b.lastPaid !== undefined);
+  const never = subs.filter((b) => b.lastPaid === undefined);
+  // Not paid for two months and more: it is on the list and may have ended by itself.
+  const quiet = paid.filter((b) => daysBetween(b.lastPaid!, asOf) > 62);
+  const running = paid.filter((b) => !quiet.includes(b));
+  const bills = billStatuses(transactions, reference, asOf).filter((b) => b.category === "Bills" && b.stopped === undefined && b.lastPaid !== undefined);
+  if (running.length === 0) {
+    const biggest = [...bills].sort((a, b) => b.lastAmount - a.lastAmount)[0];
+    return [
+      `**You have no subscription being paid now**, so there is none to cancel.${quiet.length > 0 ? ` ${quiet.map((b) => `${b.item} was last paid on ${formatMedium(b.lastPaid!)}`).join(", ")}.` : ""}`,
+      ...(biggest ? [`Your dearest bill is **${biggest.item}**, ${formatMoney(biggest.lastAmount)} on ${formatMedium(biggest.lastPaid!)}. A cheaper plan there is the nearest thing to it.`] : []),
+    ].join("\n\n");
+  }
+  const stops = new Map(subscriptionStops(running.map((b) => b.item), transactions, reference.stopped ?? [], asOf).map((s) => [s.name, s]));
+  const from = addDays(asOf, -365);
+  const facts = running
+    .map((b) => {
+      const rows = transactions.filter((t) => t.type === "Spending" && t.item === b.item && t.date <= asOf).sort((x, y) => x.date.localeCompare(y.date));
+      const last12 = rows.filter((t) => t.date > from);
+      return { b, stop: stops.get(b.item)!, spent: last12.reduce((s, t) => s + t.total, 0), times: last12.length, before: rows[rows.length - 2]?.total ?? null };
+    })
+    .sort((x, y) => y.b.lastAmount - x.b.lastAmount || y.spent - x.spent);
+  const lines = facts.map(({ b, stop, spent, times, before }) => {
+    const rose = before !== null && before > 0 && b.lastAmount > before ? `, up from ${formatMoney(before)} the time before` : "";
+    const save = stop.toCome > 0 ? ` Stopping it now saves ${formatMoney(stop.wouldSave)} by the end of ${year}.` : "";
+    return `- **${b.item}**: ${formatMoney(b.lastAmount)} on ${formatMedium(b.lastPaid!)}${rose}. ${times} ${times === 1 ? "payment" : "payments"} in the last 12 months, ${formatMoney(spent)} in all.${save}`;
+  });
+  const top = facts[0]!;
+  const rises = facts.filter((f) => f !== top && f.before !== null && f.before > 0 && f.b.lastAmount > f.before);
+  return [
+    facts.length === 1
+      ? `**${top.b.item} is the only subscription you are paying.** Whether it stays depends on how much you use it, which the ledger does not show.`
+      : `**Look at ${top.b.item} first**: it is the dearest of your ${facts.length} subscriptions. Whether to cancel depends on which you still use, which the ledger does not show.`,
+    lines.join("\n"),
+    ...(rises.length > 0 ? [`${rises.map((f) => f.b.item).join(" and ")} went up in price too, so ${rises.length === 1 ? "it is" : "they are"} worth a second look.`] : []),
+    ...(quiet.length > 0 ? [`${quiet.map((b) => `${b.item} was last paid on ${formatMedium(b.lastPaid!)}`).join(", ")}: if ${quiet.length === 1 ? "it has" : "they have"} ended, press Stop beside it in Settings, Categories so ${quiet.length === 1 ? "it is" : "they are"} no longer expected.`] : []),
+    ...(never.length > 0 ? [`${never.map((b) => b.item).join(", ")} ${never.length === 1 ? "is" : "are"} on your list and never paid.`] : []),
+    "Once you cancel one with the company, mark it stopped in Settings, Categories.",
+  ].join("\n\n");
 }

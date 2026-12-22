@@ -19,6 +19,7 @@
  * and the difference shrinks by what it accounted for.
  */
 
+import { RefText } from "../components/EntryRefs";
 import { useEffect, useMemo, useState } from "react";
 
 import { Button, Card, Money } from "../components/primitives";
@@ -402,7 +403,7 @@ export function Investigate({
               <ul className="fms-findlist">
                 {result.found.map((clue, i) => (
                   <li key={`f${i}`} className={clue.kind === "missing" && clue.line.amount > 0 ? "fms-findrow fms-findrow--stack" : "fms-findrow"}>
-                    <span className="t-body">{clueWords(clue)}</span>
+                    <span className="t-body"><RefText text={clueWords(clue)} /></span>
                     <span className="fms-findrow-end">
                       <Money value={Math.abs(clue.explains)} size="s" tone="var(--ink)" />
                       {actionFor(clue)}
@@ -421,7 +422,7 @@ export function Investigate({
                 <ul className="fms-findlist">
                   {result.aside.map((clue, i) => (
                     <li key={`a${i}`} className="fms-findrow fms-findrow--maybe">
-                      <span className="t-body">{"row" in clue ? `#${String(clue.row.recordNumber).padStart(4, "0")} ${clue.row.item || clue.row.description || clue.row.type} on ${formatMedium(clue.row.date)}` : clueWords(clue)}</span>
+                      <span className="t-body"><RefText text={"row" in clue ? `#${String(clue.row.recordNumber).padStart(4, "0")} ${clue.row.item || clue.row.description || clue.row.type} on ${formatMedium(clue.row.date)}` : clueWords(clue)} /></span>
                       <span className="fms-findrow-end">
                         <Money value={Math.abs(clue.explains)} size="s" tone="var(--ink)" />
                         {actionFor(clue)}
@@ -448,7 +449,7 @@ export function Investigate({
                           : "fms-findrow fms-findrow--maybe"
                       }
                     >
-                        <span className="t-body">{clueWords(clue)}</span>
+                        <span className="t-body"><RefText text={clueWords(clue)} /></span>
                         <span className="fms-findrow-end">{actionFor(clue)}</span>
                       </li>
                     ))}

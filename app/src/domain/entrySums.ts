@@ -38,6 +38,8 @@ const PERCENT = /[\s,]*(?:\(?(?:with|less|minus|at|after|and)\s+)?(?:an?\s+)?(\d
 const LESS = new RegExp(String.raw`[\s,]*(?:(?:less|minus)\s+(?:an?\s+)?${FIG}(?:\s*(?:off|discount|voucher|coupon))?|(?:with|using)\s+(?:an?\s+)?${FIG}\s*(?:off|discount|voucher|coupon))\b`, "i");
 const CHANGE = new RegExp(String.raw`[\s,]*(?:(?:and|with|then|but|tapos)\s+)?(?:i\s+)?(?:(?:got|received|had|gave\s+me|they\s+gave\s+me)\s+)?(?:back\s+)?(?:${FIG}\s*(?:back\s+)?(?:(?:in|as|of|na)\s+)?(?:change|sukli)|(?:the\s+)?(?:change|sukli)\s*(?:of|was|is|ay|ko)?\s*${FIG})(?:\s+back)?\b`, "i");
 const SHARE = new RegExp(String.raw`[\s,;]*(?:(?:and|but|so)\s+)?(?:my|akin(?:g)?)\s+(?:own\s+)?(?:share|part|half|portion|hati)\s*(?:of\s+it\s+)?(?:is|was|came\s+to|ay|=|:)?\s*(?:only\s+)?${FIG}`, "i");
+/** "I paid 100 for food but Ana paid half of it": theirs is not the owner's spending. */
+const HALF_THEIRS = /[\s,;]*(?:(?:but|and|then|tapos)\s+)?\b(?!i\b|we\b|you\b|they\b|it\b|have\b|only\b|just\b)([a-z][a-z'-]+)\s+(?:paid|covered|shouldered|split)\s+(?:for\s+)?(?:the\s+other\s+)?half(?:\s+of\s+(?:it|that|the\s+bill))?\b(?!\s+(?:of\s+)?(?:the\s+)?\d)/i;
 const SPENT = /\b(?:paid|pay|bought|buy|spent|spend|ordered|purchased|split|bumili|binili|nagbayad|binayaran|gumastos)\b/i;
 
 const c = (raw: string | undefined): number => readMoney(raw ?? "") ?? 0;
@@ -78,7 +80,7 @@ function sumIn(message: string): SaidSum {
   const notes: string[] = [];
   let text = message;
   // A thousand said as k is written out first, so a sum over one is not read a thousand times too small.
-  if (/\d\s*%|\beach\b|\bapiece\b|\bper\s+\w+|\bisa\b|\d\s*[x×*]\s*\d|\bplus\b|\+|\bless\b|\bminus\b|\boff\b|discount|voucher|coupon|\bchange\b|\bsukli\b|\bshare\b|\bpart\b|\bhati\b|\bhalf\s+of\b|\bbut\s+(?:i|we)\b|\bx\s?\d|\bkalahati\b|\btwice\b|\btimes\b/i.test(text)) {
+  if (/\d\s*%|\beach\b|\bapiece\b|\bper\s+\w+|\bisa\b|\d\s*[x×*]\s*\d|\bplus\b|\+|\bless\b|\bminus\b|\boff\b|discount|voucher|coupon|\bchange\b|\bsukli\b|\bshare\b|\bpart\b|\bhati\b|\bhalf\b|\bbut\s+(?:i|we)\b|\bx\s?\d|\bkalahati\b|\btwice\b|\btimes\b/i.test(text)) {
     text = text.replace(/(\d+(?:\.\d+)?)k\b/gi, (_, n: string) => written(Math.round(Number(n) * 100_000)));
   } else return { text: message, notes };
 
@@ -93,6 +95,18 @@ function sumIn(message: string): SaidSum {
       text = `${head.slice(0, w.at)}${written(mine)}${head.slice(w.at + w.len)}${text.slice(share.index + share[0].length)}`.replace(/\bsplit\s+(?:an?\s+|the\s+)?/i, "paid ");
       notes.push(`Your share of ${formatMoney(w.value)}. If you paid all of it, the other ${formatMoney(w.value - mine)} is money they owe you: say "I paid ${written(w.value - mine)} for" and who.`);
       return { text, notes };
+    }
+  }
+
+  const theirs = HALF_THEIRS.exec(text);
+  if (theirs?.[1] && SPENT.test(text)) {
+    const w = figures(text);
+    if (w.length === 1 && w[0] && w[0].at < theirs.index && w[0].value % 2 === 0 && w[0].value > 0) {
+      const mine = w[0].value / 2;
+      const head = text.slice(0, theirs.index);
+      const who = `${theirs[1].charAt(0).toUpperCase()}${theirs[1].slice(1)}`;
+      notes.push(`${formatMoney(mine)} is your half of ${formatMoney(w[0].value)}: ${who} paid the other half. If ${who} still owes you it, say "I paid ${written(mine)} for ${who}" as well.`);
+      return { text: `${head.slice(0, w[0].at)}${written(mine)}${head.slice(w[0].at + w[0].len)}${text.slice(theirs.index + theirs[0].length)}`, notes };
     }
   }
 

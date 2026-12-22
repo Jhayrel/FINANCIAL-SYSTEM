@@ -17,7 +17,10 @@
  * returns data and this turns it into React elements.
  */
 
-import { readRich } from "../domain/richText";
+import { useContext } from "react";
+
+import { readRich, type Segment } from "../domain/richText";
+import { EntryPeekContext, EntryRow, RefText, useEntryLine } from "./EntryRefs";
 
 /**
  * "PHP 1,250.40" as the app writes money everywhere else, "₱1,250.40". The
@@ -29,6 +32,41 @@ export function withPeso(text: string): string {
   return text.replace(/\bPHP\s?(?=[\u2212-]?\d)/g, "₱");
 }
 
+/** A run of words, bold where it was written bold, with each entry it names a button. */
+function Spans({ spans }: { spans: readonly Segment[] }) {
+  return (
+    <>
+      {spans.map((span, k) =>
+        span.bold ? (
+          <strong key={k}>
+            <RefText text={span.text} />
+          </strong>
+        ) : (
+          <RefText key={k} text={span.text} />
+        ),
+      )}
+    </>
+  );
+}
+
+/** One line of a list: the entry's own row when the line is an entry and nothing else, its words otherwise. */
+function Item({ spans, size }: { spans: readonly Segment[]; size: string }) {
+  const peek = useContext(EntryPeekContext);
+  const entry = useEntryLine(spans.map((s) => s.text).join(""));
+  if (peek && entry) {
+    return (
+      <li className="fms-richentry">
+        <EntryRow row={entry.found.row} debts={peek.debts} note={entry.note || undefined} onOpen={() => peek.open(entry.found.row.id)} />
+      </li>
+    );
+  }
+  return (
+    <li className={size}>
+      <Spans spans={spans} />
+    </li>
+  );
+}
+
 export function Rich({ text: given, size = "t-caption" }: { text: string; size?: "t-caption" | "t-body" }) {
   const text = withPeso(given);
   const blocks = readRich(text);
@@ -37,7 +75,7 @@ export function Rich({ text: given, size = "t-caption" }: { text: string; size?:
   if (blocks.length === 0) {
     return (
       <p className={size} style={{ margin: 0, whiteSpace: "pre-wrap" }}>
-        {text}
+        <RefText text={text} />
       </p>
     );
   }
@@ -55,29 +93,19 @@ export function Rich({ text: given, size = "t-caption" }: { text: string; size?:
               {...(block.start ? { start: block.start, style: { counterReset: `fms-rich ${block.start - 1}` } } : {})}
             >
               {block.items.map((item, j) => (
-                <li key={j} className={size}>
-                  {item.map((span, k) =>
-                    span.bold ? <strong key={k}>{span.text}</strong> : <span key={k}>{span.text}</span>,
-                  )}
-                </li>
+                <Item key={j} spans={item} size={size} />
               ))}
             </ol>
           ) : (
             <ul key={i} className="fms-richlist">
               {block.items.map((item, j) => (
-                <li key={j} className={size}>
-                  {item.map((span, k) =>
-                    span.bold ? <strong key={k}>{span.text}</strong> : <span key={k}>{span.text}</span>,
-                  )}
-                </li>
+                <Item key={j} spans={item} size={size} />
               ))}
             </ul>
           )
         ) : (
           <p key={i} className={size} style={{ margin: 0 }}>
-            {block.spans.map((span, k) =>
-              span.bold ? <strong key={k}>{span.text}</strong> : <span key={k}>{span.text}</span>,
-            )}
+            <Spans spans={block.spans} />
           </p>
         ),
       )}

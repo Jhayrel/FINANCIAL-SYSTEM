@@ -66,7 +66,7 @@
  */
 
 import { raiseQuestion, raisesFromSave, raiseWords } from "../domain/budgetRaise";
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useContext, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Button, Money } from "../components/primitives";
@@ -147,7 +147,7 @@ import { asksUpcoming, buildUpcomingChart, upcomingOf, upcomingWords } from "../
 import { billNamed } from "../domain/billsAsk";
 import { asKinds, asksBoth, buildNecessityChart, kindsNote, necessityAsked, necessitySplit, necessityWords } from "../domain/wantsAsk";
 import { asksRunway, recentPace, runwayWords } from "../domain/runwayAsk";
-import { asksWeekday, buildWeekdayChart, saysWindow, weekdaySplit, weekdayWords } from "../domain/weekdayAsk";
+import { asksOneDay, asksWeekday, buildWeekdayChart, dearestDay, saysWindow, weekdaySplit, weekdayWords } from "../domain/weekdayAsk";
 import { asksBiggestDay, asksDearest, dearestWords, eitherAsked, eitherWords } from "../domain/pickAsk";
 import { rampFor } from "../components/charts";
 import { Icon } from "../components/Icon";
@@ -156,7 +156,7 @@ import { readSmallTalk, smallTalkAnswer } from "../domain/smallTalk";
 import { fileAsBefore } from "../domain/fileAsBefore";
 import { asksAboutDeleted, binListed, deletedRows, deletedWindowIn, deletedWords, onlyAWindow } from "../domain/deletedAsk";
 import { asksBinReview, binReview, binReviewWords, holdsBack } from "../domain/binReview";
-import { asksSubscriptionStops, subscriptionStops, subscriptionStopWords, subscriptionsNamed } from "../domain/subscriptionStops";
+import { asksSubscriptionStops, asksWhichToStop, whichToStopWords, subscriptionStops, subscriptionStopWords, subscriptionsNamed } from "../domain/subscriptionStops";
 import { creditWhatIf, creditWhatIfWords, readCreditWhatIf } from "../domain/creditWhatIf";
 import { plansNamedAll, readScheduleAsk, schedulePlans, scheduleWords } from "../domain/plansSchedule";
 import { certainEntry } from "../domain/entryCertain";
@@ -194,7 +194,7 @@ import { asksForGoals, goalsWords } from "../domain/accounts";
 import { goalAnswer, readGoalAsk } from "../domain/goalAsk";
 import { readWeekAsk, weekAnswer } from "../domain/weekAsk";
 import { asksLastTime, itemNamed, lastTimeAnswer, readLastTimeAsk } from "../domain/lastTimeAsk";
-import { addKindCard, kindAddedWords, readAddKindAsk, type AddKindCard } from "../domain/kindAdd";
+import { addKindCard, amendKindAdd, underNewKind, kindAddedWords, readAddKindAsk, type AddKindCard } from "../domain/kindAdd";
 import type { KindList } from "../domain/kindRename";
 import { asksToRenameName, asksToSignOut, asksToStopBill, readGoAsk, settingsPlaceFor, type GoPlace } from "../domain/goAsk";
 import { creditRoomAnswer, debtDetailChange, readDebtDetailAsk } from "../domain/debtDetailAsk";
@@ -281,6 +281,13 @@ import { interestIfWords, readInterestIf } from "../domain/interestIf";
 import { applyCreditConfirms, creditConfirmsIn } from "../domain/creditConfirm";
 import { pairCreditPurchases } from "../domain/creditPurchase";
 import { cashedOut, joinedCard } from "../domain/payback";
+import { paymentTitle, readInstalments } from "../domain/instalmentAsk";
+import { ABOUT_LISTED, listedChart, readFollowUp, type FollowUp, type JustShown } from "../domain/followUps";
+import { entryOnLine } from "../domain/entryRefs";
+import { readRowFix } from "../domain/rowFix";
+import { readRowsAsk, rowsPlan } from "../domain/swapAsk";
+import { asksIfMuch, CHARTS_THEM, messageParts, type MessagePart } from "../domain/messageParts";
+import { comparedWords } from "../domain/entryStory";
 import { asksSetAside, imaginedWords, setAsideFor, setAsideWords } from "../domain/setAside";
 import { isWhatIf } from "../domain/chatMeant";
 import { answerDepth } from "../domain/answerDepth";
@@ -333,7 +340,7 @@ import { AmountInput, Field as FormField } from "../components/forms";
 import type { Provenance } from "../domain/activity";
 import { imageLimits, type AppSettings } from "../domain/settings";
 import type { BudgetYear, Budgets, DeletedTransaction, IsoDate, ReferenceLists, Transaction } from "../domain/types";
-import { changeRow, changeWords, planEdit, readEditAsk, type EditPlan } from "../domain/chatChanges";
+import { changeRow, changeWords, onRowNow, planEdit, readEditAsk, type EditPlan } from "../domain/chatChanges";
 import {
   asksRatherThanTells,
   confirmsProposal,
@@ -362,9 +369,11 @@ import { readSpendAsk, spendAnswer } from "../domain/spendAsk";
 import { paceAnswer, readPaceAsk } from "../domain/paceAsk";
 import { earnAnswer, readEarnAsk } from "../domain/earnAsk";
 import { readLedgerSearch, readRecordsShown, searchLedger } from "../domain/ledgerSearch";
-import { entryLine, listAnswer, newestFirst, pickedRows, readListAsk, readPick, readWholeSet, recordNumbersIn, rowsIn, saysNewest, setWords, entryDay, sumsOf } from "../domain/ledgerList";
+import { dayFromWords } from "../domain/dayWords";
+import { entryLine, listAnswer, newestFirst, pickedRows, readListAsk, readPick, readWholeSet, recordNumbersIn, rowsIn, saysNewest, setWords, sumsOf } from "../domain/ledgerList";
 import { auditAnswer, forgotAnswer, readCheckAsk, twiceAnswer } from "../domain/ledgerChecks";
 import { copiesFor, readCopyAsk } from "../domain/copyEntry";
+import { EntryPeekContext, EntryRow, RefText } from "../components/EntryRefs";
 import { asksToSendFile, CANNOT_SEND, readMergeAsk, readPointer } from "../domain/chatPointers";
 import { adviceMonthIn, adviceWords, asksBudgetAdvice, asksShortBudget, asksForTheSplit, budgetAdvice, expectedIncomeIn, judgeWords, judgesSetBudget, keepWords, needWords, newestBudgetChange, savingsGoalIn, type BudgetAdvice } from "../domain/budgetAdvice";
 import { aheadMonthIn, asksWhatItNeeds, plannedSpendIn } from "../domain/plannedSpend";
@@ -513,7 +522,8 @@ interface Settling {
   readonly allocation?: { readonly rows: readonly { readonly label: string; readonly value: string }[]; readonly change?: AllocationChange };
   readonly planner?: {
     readonly rows: readonly { readonly label: string; readonly value: string }[];
-    readonly save?: { readonly plan: Plan; readonly action: PlanAction; readonly summary: string; readonly before?: Plan | undefined } | undefined;
+    /** `more`: the rest of a purchase paid over months, one plan for each payment, added with the first (domain/instalmentAsk.ts). */
+    readonly save?: { readonly plan: Plan; readonly action: PlanAction; readonly summary: string; readonly before?: Plan | undefined; readonly more?: readonly Plan[] | undefined } | undefined;
     readonly pay?: { readonly plan: Plan; readonly draft: Draft; readonly settles: boolean } | undefined;
     /** A goal to make for the plan when the card is pressed, never before (owner, 27 October 2026). */
     readonly goal?: GoalForPlan | undefined;
@@ -673,6 +683,8 @@ interface Found {
   readonly alsoBin?: boolean;
   /** The app's checks' list, Needs review: each row says what to do. */
   readonly review?: boolean;
+  /** Asked to be shown, not changed: the entries to press, with no button beside each. */
+  readonly view?: boolean;
   /** A whole named set, so the card offers one button for all of them. */
   readonly sweep?: boolean;
   /** Ids already acted on, so a button does not offer the same row twice. */
@@ -1137,6 +1149,7 @@ function turnFromCard(card: StoredCard): Turn {
       ...(data["alsoBin"] === true ? { alsoBin: true } : {}),
       ...(data["review"] === true ? { review: true } : {}),
       ...(data["sweep"] === true ? { sweep: true } : {}),
+      ...(data["view"] === true ? { view: true } : {}),
       cardId: card.id,
       restored,
     };
@@ -1313,6 +1326,7 @@ function storedFrom(turn: Turn): StoredCard | null {
         ...(turn.alsoBin ? { alsoBin: true } : {}),
         ...(turn.review ? { review: true } : {}),
         ...(turn.sweep ? { sweep: true } : {}),
+        ...(turn.view ? { view: true } : {}),
       },
     };
   }
@@ -1444,6 +1458,9 @@ const STARTERS = ["How is this month going?", "What needs attention?"] as const;
 /** How long a card's question waits for its answer before the next message is read on its own. */
 const ASKING_GOES_STALE_MS = 2 * 60 * 60_000;
 
+/** The last words put in the box from another screen, so no chat on the page takes them twice. */
+let seedTaken = 0;
+
 export function AskPanel({
   settings,
   transactions,
@@ -1456,6 +1473,7 @@ export function AskPanel({
   deleted,
   debts,
   formDraft,
+  seed = null,
   ownerName = "",
 }: {
   settings: AppSettings;
@@ -1488,6 +1506,8 @@ export function AskPanel({
    * was about to be saved.
    */
   formDraft?: Draft | undefined;
+  /** Words another screen put in the box for the owner to finish: "About #0045 (Water ...): ". Never sent by itself. */
+  seed?: { readonly text: string; readonly at: number } | null;
   /** The name the owner signed in with, which is how their bank prints them on a statement. */
   ownerName?: string;
 }) {
@@ -1659,6 +1679,26 @@ export function AskPanel({
     if (text === "" && sending.current > 0) return;
     setDraftState(text);
   };
+  /*
+   * An entry asked about from its sheet: named in the box, before anything
+   * already typed there, and the caret after it. Taken once, by the chat on
+   * screen: the one beside the form must not say it again later.
+   */
+  const asker = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!seed || seed.at <= seedTaken || !asker.current || asker.current.offsetParent === null) return;
+    seedTaken = seed.at;
+    setDraftState((typed) => `${seed.text}${typed.replace(/^About #\d+ \([^)]*\): /, "")}`);
+    const box = asker.current.querySelector<HTMLElement>(".fms-askinput");
+    requestAnimationFrame(() => {
+      box?.focus();
+      const sel = window.getSelection();
+      if (box && sel) {
+        sel.selectAllChildren(box);
+        sel.collapseToEnd();
+      }
+    });
+  }, [seed]);
   const [files, setFiles] = useState<Attachment[]>([]);
   const [busy, setBusy] = useState(false);
   /*
@@ -1788,6 +1828,9 @@ export function AskPanel({
     said: string;
     first: Draft;
   } | null>(null);
+  /** What is waiting to be answered, readable after an await (a message of several parts asks it again at the end). */
+  const pendingNow = useRef(pending);
+  pendingNow.current = pending;
   /**
    * The cards a picture made that need an answer, and the one just asked
    * about. One card at a time, like a person going down the list with you
@@ -2415,7 +2458,10 @@ export function AskPanel({
     setLearnedEvents((prev) => [...prev, ...lessons]);
   };
 
+  /** While the parts of one message are answered: what they said is on screen once, whole. */
+  const quietYou = useRef(false);
   const say = (given: Turn): void => {
+    if (given.kind === "you" && quietYou.current) return;
     // Every card gets an id it keeps across a refresh, so its later states replay onto it.
     const turn: Turn =
       (isFound(given) || isChanging(given) || isBudgeting(given) || isExporting(given) || isSettling(given)) && !given.cardId
@@ -6016,7 +6062,7 @@ export function AskPanel({
     for (let i = turns.length - 1; i >= 0 && i >= turns.length - 12; i--) {
       const t = turns[i];
       if (!t || t.kind === "you" || t.kind === "assistant") continue;
-      if (isSettling(t) && t.state === "open" && t.planner?.save && t.planner.save.action === "plan.create") return { index: i, turn: t, plan: t.planner.save.plan };
+      if (isSettling(t) && t.state === "open" && t.planner?.save && !t.planner.save.more && t.planner.save.action === "plan.create") return { index: i, turn: t, plan: t.planner.save.plan };
       return null;
     }
     return null;
@@ -6353,8 +6399,18 @@ export function AskPanel({
     // Counted for the page too: this chat may be thrown away by a screen change while it answers.
     countAnswering(me, 1);
     queuedPlans.current = [];
+    /*
+     * One message that asks for more than one thing: each part goes the way
+     * it would alone, questions last (domain/messageParts.ts). Half of one
+     * was dropped without a word (22 December 2026 sweep).
+     */
+    const parts = files.length === 0 && !as && pending === null ? messageParts(typed ?? draft, { accounts: [...reference.wallets, ...reference.savings], open: turns.some((t) => isOffer(t) && t.state === "open") }) : null;
+    // "Delete the first one", "how much in all?": about what was just shown (domain/followUps.ts).
+    const follows = files.length === 0 && !as && pending === null && !parts ? readFollowUp(typed ?? draft, justShown()) : null;
     try {
-      await sendNow(typed, as);
+      if (parts) await sendParts((typed ?? draft).trim(), parts);
+      else if (follows) await sendFollowUp((typed ?? draft).trim(), follows);
+      else await sendNow(typed, as);
       // A Planner card waiting on an answer that took a route of its own still comes.
       flushPlans();
     } catch (error) {
@@ -6370,11 +6426,160 @@ export function AskPanel({
       });
       log(aiEvent("answered", "add", { text: `Fault: ${what}`.slice(0, 400), model: "this device" }));
     } finally {
+      quietYou.current = false;
       if (words) reading.current.delete(words);
       sending.current = Math.max(0, sending.current - 1);
       setAnswering((n) => Math.max(0, n - 1));
       countAnswering(me, -1);
       setInFlight(null);
+    }
+  };
+
+  /**
+   * What was asked for with a new category ("... and log 250 pet food cash"),
+   * sent once the category is on the lists every reader uses. Its own card
+   * still waits to be pressed.
+   */
+  const [afterKind, setAfterKind] = useState<{ readonly name: string; readonly text: string } | null>(null);
+  useEffect(() => {
+    if (!afterKind || busy) return;
+    const now = [...reference.spendingTypes.map((k) => k.name), ...reference.bills, ...reference.subscriptions, ...reference.revenueCategories];
+    if (!now.includes(afterKind.name)) return;
+    setAfterKind(null);
+    quietYou.current = true;
+    void send(afterKind.text);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [afterKind, reference, busy]);
+
+  /** The entries, card or chart last shown, for a short message about them. */
+  const justShown = (): JustShown => {
+    const names = [...reference.spendingTypes.map((k) => k.name), ...reference.bills, ...reference.subscriptions, ...reference.revenueCategories];
+    const said = turns.filter((t): t is Said => t.kind === "you");
+    let rows: Transaction[] = [];
+    let whole: Transaction[] = [];
+    let card: JustShown["card"] = null;
+    let chart: string | null = null;
+    let back = 0;
+    let fresh = false;
+    let onList = false;
+    let listAsked = "";
+    let newest = true;
+    for (let i = turns.length - 1; i >= 0 && back < 3; i -= 1) {
+      const t = turns[i];
+      if (!t) continue;
+      if (t.kind === "you") {
+        // "Chart them", then "as a pie": the answer between was about the same list, so it is still the one meant.
+        if (!onList) back += 1;
+        onList = false;
+        continue;
+      }
+      if (isSaid(t) && ABOUT_LISTED.test(t.text)) onList = true;
+      if (isChart(t)) {
+        if (back === 0 && !chart) chart = t.chart.title;
+        continue;
+      }
+      if (isSaid(t)) {
+        const listed = t.text.split("\n").flatMap((l) => {
+          const on = entryOnLine(l.replace(/^\s*-\s*/, ""));
+          return on ? transactions.filter((x) => x.recordNumber === on.record) : [];
+        });
+        if (listed.length === 0) continue;
+        rows = listed;
+        fresh = back === 0;
+        const before = turns.slice(0, i).reverse().find((x): x is Said => x.kind === "you");
+        const ask = before ? readListAsk(before.text, reference, asOf) : null;
+        listAsked = before?.text ?? "";
+        whole = ask && ask.count === null ? rowsIn(ask.set, transactions) : [];
+        break;
+      }
+      const c = current(t);
+      if (isChanging(c)) {
+        if (newest && c.state === "open") card = { kind: "change", records: c.plan.rows.map((r) => r.before.recordNumber) };
+        break;
+      }
+      if (isFound(c)) {
+        const left = c.candidates.filter((x) => !c.done.includes(x.row.id)).map((x) => x.row);
+        if (newest && (c.action === "bin" || c.action === "edit")) card = { kind: c.action, records: left.map((r) => r.recordNumber) };
+        // One entry on a card is already "it" to the reader below.
+        if (left.length > 1) rows = left.filter((r) => transactions.some((x) => x.id === r.id));
+        fresh = back === 0;
+        break;
+      }
+      newest = false;
+      break;
+    }
+    return { rows, whole, fresh, drawn: chart !== null && / listed$/.test(chart), card, chart, listAsked, asked: said[said.length - 1]?.text ?? "", names };
+  };
+
+  const sendFollowUp = async (note: string, follow: FollowUp): Promise<void> => {
+    // `setDraft` is ignored while a message is on its way, so the box is emptied directly, unless something else is typed by now.
+    setDraftState((now) => (now.trim() === note ? "" : now));
+    say({ kind: "you", text: note });
+    if ("say" in follow) {
+      log(aiEvent("asked", "database", { text: note }));
+      if (follow.chart) drawChart(follow.chart);
+      say({ kind: "assistant", text: follow.say, from: "this device" });
+      log(aiEvent("answered", "database", { text: follow.say, model: "this device" }));
+      return;
+    }
+    // The card it puts right is dropped, so two of them do not wait side by side.
+    if (follow.replaces) {
+      const at = turns.reduce((last, t, i) => (isChanging(t) && t.state === "open" ? i : last), -1);
+      if (at >= 0) decide(at, "discarded");
+    }
+    quietYou.current = true;
+    await sendNow(follow.text);
+  };
+
+  /** Each part of a mixed message, answered in turn under the message as it was typed. */
+  const sendParts = async (note: string, parts: readonly MessagePart[]): Promise<void> => {
+    setDraftState((now) => (now.trim() === note ? "" : now));
+    say({ kind: "you", text: note });
+    quietYou.current = true;
+    const began = generation.current;
+    for (const part of parts) {
+      if (generation.current !== began) return;
+      let text = part.text;
+      // "Delete #0045 and add 160 water instead": the one standing in for it was paid on the same day, unless another is said.
+      const replaced = part.inPlaceOf !== undefined ? transactions.find((t) => t.recordNumber === part.inPlaceOf) : undefined;
+      if (replaced && replaced.date !== asOf && !dayFromWords(text, asOf)) {
+        text = `${text.replace(/[.!]+$/, "")} on ${replaced.date}`;
+        say({ kind: "assistant", text: `The new one takes the day of #${String(replaced.recordNumber).padStart(4, "0")}, ${formatMedium(replaced.date)}. Change it on the card if it was another day.`, from: "this device", ephemeral: true });
+      }
+      // "Ana paid me back 200, how much does she still owe": the person the first part names.
+      if (part.kind === "question") {
+        const who = debts.find((d) => parts.some((p) => p.kind !== "question" && new RegExp(`\\b${d.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(p.text)));
+        if (who) text = text.replace(/\b(?:she|he|they|her|him|them)\b/i, who.name);
+      }
+      // "List the entries over 400 and chart them": that list drawn, not the month.
+      const listedJust = CHARTS_THEM.test(text.trim()) ? parts[parts.indexOf(part) - 1] : undefined;
+      const listAsk = listedJust ? readListAsk(listedJust.text, reference, asOf) : null;
+      const drawn = listAsk ? listedChart(rowsIn(listAsk.set, transactions), /\b(?:pie|donut)\b/i.test(text)) : null;
+      if (drawn) {
+        drawChart(drawn);
+        continue;
+      }
+      // "Is that too much?" is about the entry just read, so it is weighed against their own (`comparedWords`).
+      const spent = offeredInSend.current;
+      if (part.about && spent?.amount && asksIfMuch(part.text)) {
+        await aiFirst(note, comparedWords({ item: spent.item, amount: spent.amount, date: asOf }, reportRows), {
+          where: "add",
+          rules: `They added an entry and asked about it in one message. The app compared it with their own entries of the same kind. Today is ${formatMedium(asOf)}. Answer their question first, plainly, from these figures only, and take the reason they gave into account if they gave one. Do no arithmetic of your own. The entry is on a card already, so never write an Entry line or a Plan line.`,
+        });
+        continue;
+      }
+      await sendNow(text);
+    }
+    // A figure asked for beside a card still waiting is the ledger's, and the card is not in it yet.
+    if (parts.some((p) => p.kind !== "question") && parts.some((p) => p.kind === "question" && !p.about && /\b(?:how\s+much|left|total|balance|spen[dt]\w*|spending|net\s+worth|magkano|natira|chart|graph|show|draw)\b/i.test(p.text))) {
+      say({ kind: "assistant", text: "These figures are your ledger as it is now. Nothing you asked for above is in them until its card is pressed.", from: "this device", ephemeral: true });
+    }
+    // A question the first part still needs answered is under the answers now, so it is asked again where it can be seen.
+    await new Promise((done) => setTimeout(done, 0));
+    const waiting = pendingNow.current;
+    if (waiting && parts[parts.length - 1]?.kind === "question") {
+      const again = nextQuestion(waiting.draft, reference, waiting.settled);
+      if (again) say({ kind: "assistant", text: `Still to finish the entry: ${again.question}`, from: "this device", ephemeral: true });
     }
   };
 
@@ -7340,7 +7545,12 @@ export function AskPanel({
      * to approve (domain/kindAdd.ts). The owner, 22 December 2026, asked
      * whether the chat may add one: "Allow with approval".
      */
-    const newKind = files.length === 0 && !as && sink.canAddKind ? readAddKindAsk(lead) : null;
+    const waitingKind = turns[turns.length - 1];
+    const openKind = waitingKind?.kind === "settle" && waitingKind.state === "open" ? waitingKind.category : undefined;
+    // "Rename it to Animals" of a category card still waiting: the card again, put right.
+    const kindPut = files.length === 0 && !as && sink.canAddKind && openKind?.add ? amendKindAdd(lead, openKind.add) : null;
+    if (kindPut) decide(turns.length - 1, "discarded");
+    const newKind = kindPut ? { ...kindPut, then: (openKind?.then ?? "").replace(` to ${openKind?.add?.name ?? ""}`, ` to ${kindPut.name}`) } : files.length === 0 && !as && sink.canAddKind ? readAddKindAsk(lead) : null;
     if (newKind) {
       setDraft("");
       say({ kind: "you", text: note });
@@ -7376,6 +7586,162 @@ export function AskPanel({
       const place = readPointer(lead, { kinds: kindsNow, recurring: [...reference.bills, ...reference.subscriptions], binned: deleted.length });
       if (place) {
         deviceSays(place.words, "add", place.go);
+        return;
+      }
+
+      // Two entries swapped, a transfer turned around, a percentage put on a saved amount (domain/swapAsk.ts).
+      const lastAnswer = [...turns].reverse().find((t): t is Said => t.kind === "assistant")?.text ?? null;
+      const rowsAsk = sink.canUpdate ? readRowsAsk(lead, lastAnswer, [...reference.wallets, ...reference.savings]) : null;
+      // "Move #0045 to bills": a list of names, not a kind an entry can be. It was read as a transfer.
+      const toList = /^\s*(?:please\s+|pls\s+|can\s+you\s+)?(?:move|change|put|file|set|mark|make)\s+(?:entry\s+)?#\s*(\d{1,6})\s+(?:to|into|under|in|as)\s+(?:my\s+|the\s+|an?\s+)?(bills?|subscriptions?|subs)\s*[.!]*\s*$/i.exec(lead);
+      const listRow = toList ? transactions.find((t) => t.recordNumber === Number(toList[1])) : undefined;
+      if (toList && listRow) {
+        const bills = /^b/i.test(toList[2] ?? "");
+        const has = (bills ? reference.bills : reference.subscriptions).includes(listRow.item);
+        const list = bills ? "bills" : "subscriptions";
+        const names = (bills ? reference.bills : reference.subscriptions).slice(0, 4);
+        deviceSays(
+          has
+            ? `#${String(listRow.recordNumber).padStart(4, "0")} is ${listRow.item}, which is already one of your ${list}, so there is nothing to move.`
+            : `#${String(listRow.recordNumber).padStart(4, "0")} is ${listRow.item || listRow.type}. To count it as one of your ${list}, say which one${names.length > 0 ? `, like "change #${String(listRow.recordNumber).padStart(4, "0")} to ${names[0]}"` : ""}. For one not on your list yet, say "add ${bills ? "Internet as a bill" : "Netflix as a subscription"}" first.`,
+          "add",
+        );
+        return;
+      }
+      // "Is #0045 a duplicate?": the same check the Add screen makes, on the saved entry.
+      const twice = /\b(?:duplicate[ds]?|entered\s+twice|recorded\s+twice|double(?:d|\s+entry)?|repeat(?:ed)?|doble)\b/i.test(lead) && /^\s*(?:is|was|did|does|check|why|duplicate\s*ba)\b/i.test(lead) ? recordNumbersIn(lead) : [];
+      const twiceRow = twice.length === 1 ? transactions.find((t) => t.recordNumber === twice[0]) : undefined;
+      if (twiceRow) {
+        const like = transactions.filter((t) => t.id !== twiceRow.id && t.type === twiceRow.type && t.amount === twiceRow.amount && t.item === twiceRow.item && t.fromWallet === twiceRow.fromWallet && t.toWallet === twiceRow.toWallet && Math.abs(Date.parse(t.date) - Date.parse(twiceRow.date)) <= 3 * 86_400_000);
+        deviceSays(
+          like.length === 0
+            ? `**It does not look like one.** No other ${twiceRow.item || twiceRow.type} entry of ${formatMoney(twiceRow.amount)} from the same wallet is within 3 days of it.\n${entryLine(twiceRow)}`
+            : `**It may be.** ${like.length === 1 ? "This entry has" : "These have"} the same kind, amount and wallet, within 3 days of it. If only one happened, bin the other.\n${[twiceRow, ...like].map(entryLine).join("\n")}`,
+          "database",
+        );
+        return;
+      }
+
+      // Several fields of one entry at once, or an entry found by what it says now (domain/rowFix.ts).
+      const fix = !rowsAsk && sink.canUpdate ? readRowFix(lead, transactions, reference, asOf) : null;
+      const wholeSet = !rowsAsk && !fix && sink.canUpdate && /\b(?:all|every)\b/i.test(lead) && /\b(?:entry|entries|transactions?|records?)\b/i.test(lead) ? readEditAsk(lead, reference, asOf) : null;
+      const setPlan = wholeSet?.all ? planEdit(wholeSet, transactions, reference, debts, asOf) : null;
+      if (fix && fix.missing) {
+        deviceSays(`${fix.missing} ${fix.rows.length === 0 ? "Nothing was changed. If it is a new entry, say it with its wallet, like \"lunch 120 cash\"." : "Nothing was changed. Press the one you mean to edit it."}`, "add");
+        if (fix.rows.length > 0) say({ kind: "found", action: "edit", candidates: fix.rows.slice(0, 12).map((row) => ({ row, score: 100, why: [] })), done: [], view: true });
+        return;
+      }
+      if (fix && fix.rows.length > 1 && recordNumbersIn(lead).length === 0) {
+        deviceSays(`${fix.rows.length} entries match that. Which one? Press it to edit it.`, "add");
+        say({ kind: "found", action: "edit", candidates: fix.rows.map((row) => ({ row, score: 100, why: [] })), done: [] });
+        return;
+      }
+      if (fix || (setPlan && setPlan.rows.length > 0)) {
+        const results = fix ? fix.rows.map((row) => ({ row, result: changeRow(row, fix.change, transactions, reference, debts) })) : [];
+        const plan: EditPlan = fix
+          ? {
+              rows: results.flatMap((c) => ("reason" in c.result ? [] : [{ before: c.row, after: c.result }])),
+              refused: results.flatMap((c) => ("reason" in c.result ? [{ row: c.row, reason: c.result.reason }] : [])),
+            }
+          : setPlan!;
+        if (plan.rows.length === 0) {
+          deviceSays(plan.refused.map((x) => `#${String(x.row.recordNumber).padStart(4, "0")} was not changed. ${x.reason}`).join(" "), "add");
+          return;
+        }
+        setDraft("");
+        say({ kind: "you", text: note });
+        log(aiEvent("asked", "add", { text: note }));
+        say({ kind: "change", plan, state: "open" });
+        log(aiEvent("proposed", "add", { entry: plan.rows.map(changeWords).join("; "), text: note }));
+        return;
+      }
+      if (rowsAsk) {
+        const made = rowsPlan(rowsAsk, transactions, reference, debts);
+        if ("say" in made) {
+          deviceSays(made.say, "add");
+          return;
+        }
+        setDraft("");
+        say({ kind: "you", text: note });
+        log(aiEvent("asked", "add", { text: note }));
+        say({ kind: "change", plan: made.plan, state: "open", title: made.title, note: made.note });
+        log(aiEvent("proposed", "add", { entry: made.plan.rows.map(changeWords).join("; "), text: note }));
+        return;
+      }
+
+      // "Is #0040 too much?", "how is #0040 compared to my usual?": one saved entry against the others like it.
+      const weighed = recordNumbersIn(lead);
+      const weighedRow = weighed.length === 1 && (asksIfMuch(lead) || /\bcompared?\b/i.test(lead)) ? transactions.find((t) => t.recordNumber === weighed[0]) : undefined;
+      if (weighedRow && weighedRow.type === "Spending") {
+        setDraft("");
+        say({ kind: "you", text: note });
+        log(aiEvent("asked", "database", { text: note }));
+        await aiFirst(note, `${entryLine(weighedRow)}\n\n${comparedWords({ item: weighedRow.item, amount: costOf(weighedRow), date: weighedRow.date, row: weighedRow }, reportRows)}`, { where: "database" });
+        return;
+      }
+
+      // Something paid for over months: a plan for each payment, on one card (domain/instalmentAsk.ts).
+      const instalments = sink.canPlan ? readInstalments(lead, asOf, [...reference.wallets, ...reference.savings]) : null;
+      if (instalments?.kind === "ask") {
+        deviceSays(instalments.text, "budget");
+        return;
+      }
+      if (instalments) {
+        const { title, payments, total, down } = instalments;
+        const wallet = [...reference.wallets, ...reference.savings].find((w) => new RegExp(`\\b(?:from|via|using|with|through)\\s+(?:my\\s+)?${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(lead)) ?? "";
+        const already = (settings.plans ?? []).filter((p) => p.status === "open" && p.title.toLowerCase().startsWith(`${title.toLowerCase()}, `));
+        const made = payments.map((p, i) =>
+          makePlan({ title: paymentTitle(title, i, payments.length), amount: p.amount, due: p.due, dueKind: "day", item: kindFromHistory(title, transactions, planKinds(reference).options) ?? "", wallet, need: true, setAside: true, notes: "" }, asOf, "ai"),
+        );
+        const first = made[0]!;
+        const last = made[made.length - 1]!;
+        const uneven = last.amount !== first.amount;
+        const words = `${made.length} plans, one for each payment, ${formatMoney(total)} in all.${down > 0 ? ` The ${formatMoney(down)} down payment is not in them: add it as an entry when it is paid.` : ""}${instalments.firstSaid ? "" : ` The first is on ${formatMedium(first.due)}: say the day if it is another one, like "starting January 5".`} Safe to spend holds each one back in its own month, and no money moves until you pay it.${already.length > 0 ? ` ${already.length === 1 ? "A payment" : `${already.length} payments`} for ${title} ${already.length === 1 ? "is" : "are"} on the Planner already, so this would be on top.` : ""}`;
+        setDraft("");
+        say({ kind: "you", text: note });
+        log(aiEvent("asked", "budget", { text: note }));
+        say({
+          kind: "settle",
+          debtId: "",
+          words,
+          action: `Add all ${made.length} to the planner`,
+          state: "open",
+          planner: {
+            rows: [
+              { label: "What", value: title },
+              { label: "Each payment", value: uneven ? `${formatMoney(first.amount)}, the last ${formatMoney(last.amount)}` : formatMoney(first.amount) },
+              { label: "How many", value: String(made.length) },
+              { label: "First", value: formatMedium(first.due) },
+              { label: "Last", value: formatMedium(last.due) },
+              ...(first.item ? [{ label: "Kind", value: first.item }] : []),
+              ...(wallet ? [{ label: "From", value: wallet }] : []),
+              { label: "In all", value: formatMoney(total) },
+            ],
+            save: { plan: first, more: made.slice(1), action: "plan.create", summary: `Planned "${first.title}", ${formatMoney(first.amount)} ${byWhen(first)}, from the chat.` },
+          },
+        });
+        log(aiEvent("proposed", "budget", { entry: `${made.length} plans for ${title}, ${formatMoney(total)}`, text: note }));
+        return;
+      }
+
+      // "Which subscription should I cancel?": every one still paid, dearest first (domain/subscriptionStops.ts).
+      const recurringNames = [...reference.bills, ...reference.subscriptions];
+      // "500 plus 10% service charge": worked out, and nothing said of what it was for.
+      const summed = pending === null ? workedEntry(lead) : null;
+      const figureOnly = summed && summed.notes.length > 0 ? readSmallTalk(summed.text) : null;
+      if (summed && figureOnly?.kind === "figure") {
+        deviceSays(`${summed.notes.join(" ")} ${smallTalkAnswer(figureOnly)}`, "add");
+        return;
+      }
+      if (pending === null && asksWhichToStop(lead) && subscriptionsNamed(lead, recurringNames).length === 0) {
+        setDraft("");
+        say({ kind: "you", text: note });
+        log(aiEvent("asked", "budget", { text: note }));
+        await aiFirst(note, whichToStopWords(reportRows, reference, asOf), {
+          where: "budget",
+          go: { screen: "settings", tab: "categories", label: "Settings, Categories" },
+          rules: `The app listed every subscription still being paid, from the ledger, for this message. Today is ${formatMedium(asOf)}. Give a clear recommendation first: which one to look at first and why, from these figures only. Add nothing up yourself. You do not know which ones they use, so ask that about the one or two that matter instead of assuming. Never say you cancelled anything: they do that with the company. Never write a Plan line or an Entry line.`,
+        });
         return;
       }
 
@@ -7467,7 +7833,7 @@ export function AskPanel({
       const oneAsked = /^\s*how\s+much\b/i.test(lead) ? readRecordsShown(lead) : null;
       const oneRow = oneAsked?.length === 1 ? transactions.find((t) => t.recordNumber === oneAsked[0]) : undefined;
       if (oneRow) {
-        deviceSays(entryLine(oneRow).replace(/^- /, ""), "database");
+        deviceSays(entryLine(oneRow), "database");
         return;
       }
 
@@ -7477,6 +7843,15 @@ export function AskPanel({
       if (toEdit && editRows.length > 0 && sink.canUpdate) {
         deviceSays(`${editRows.length === 1 ? "Here it is" : `Here are all ${editRows.length}`}, the ${toEdit.order} of the ${setWords(toEdit.set, true)}. Edit this puts it in the form.`, "add");
         say({ kind: "found", action: "edit", candidates: editRows.map((row) => ({ row, score: 100, why: [] })), done: [] });
+        return;
+      }
+
+      // "Edit the last entry": that one, with what to say next. Nothing said what to change, so nothing is guessed.
+      const editLast = sink.canUpdate && /^\s*(?:(?:can|could)\s+(?:you|i)\s+|please\s+|pls\s+|i\s+want\s+to\s+)?(?:edit|change|fix|update)\s+(?:the\s+|my\s+)?(?:last|latest|newest|most\s+recent)\s+(?:one|entry|record|transaction)\s*[.!?]*\s*$/i.test(lead);
+      const lastRow = editLast ? [...transactions].filter((t) => t.date <= asOf).sort(newestFirst)[0] : undefined;
+      if (lastRow) {
+        deviceSays("This is the latest one. Press Edit this, or say what changes, like \"200\" for the amount or \"yesterday, from Cash\".", "add");
+        say({ kind: "found", action: "edit", candidates: [{ row: lastRow, score: 100, why: [] }], done: [] });
         return;
       }
 
@@ -8048,6 +8423,18 @@ export function AskPanel({
      */
     if (files.length === 0 && !as && pending === null && !isEssay(note) && !plainlyDone(note) && asksWeekday(ruled)) {
       const said = saysWindow(ruled) ? windowOf(ruled, asOf) : null;
+      const day = asksOneDay(ruled) ? dearestDay(reportRows, said?.from ?? addDays(asOf, -364), said?.to ?? asOf) : null;
+      if (day) {
+        setDraft("");
+        say({ kind: "you", text: note });
+        log(aiEvent("asked", "insights", { text: note }));
+        await aiFirst(
+          note,
+          `**${formatMedium(day.date)} is the day you spent the most${said ? ` in ${said.name}` : " in the last 12 months"}: ${formatMoney(day.total)}**, over ${day.rows.length} ${day.rows.length === 1 ? "entry" : "entries"}.\n\n${day.rows.slice(0, 8).map(entryLine).join("\n")}`,
+          { where: "insights", rules: "The app found the one date with the most spending below, for this message. Answer with that date, what it went on and the total, and copy each entry line as it is. Never write a Plan line or an Entry line." },
+        );
+        return;
+      }
       const from = said?.from ?? addDays(asOf, -83);
       const to = said?.to ?? asOf;
       const name = said?.name ?? "the last 12 weeks";
@@ -8659,6 +9046,11 @@ export function AskPanel({
         const reviewFix = done && isChanging(done) && (done.group !== undefined || (done.title !== undefined && done.title !== "Put it back as it was"));
         if (!reviewFix) {
           const activity: GoPlace = { screen: "activity", label: "Activity" };
+          const waitingCard = turns.map(current).some((t) => (isChanging(t) && t.state === "open") || (isOffer(t) && t.state === "open") || (isBudgeting(t) && t.state === "open"));
+          if (!done && waitingCard) {
+            answer("Nothing has been changed yet: the card above is still waiting. Press Discard on it to drop it.", "add");
+            return;
+          }
           if (!done) {
             answer("Nothing has been changed from this chat yet, so there is nothing here to undo. A change made on a screen is undone with Undo on the notice that appears, or with Edit in the Database. Activity lists every change, newest first.", "add", activity);
             return;
@@ -8704,6 +9096,20 @@ export function AskPanel({
             setDraft("");
             say({ kind: "you", text: note });
             log(aiEvent("asked", "budget", { text: note }));
+            // A purchase over months added several: every one still open comes off, or none was said to.
+            const several = was.more ? [was.plan, ...was.more].map((p) => (settings.plans ?? []).find((x) => x.id === p.id)).filter((p): p is Plan => p !== undefined && p.status === "open") : [];
+            if (several.length > 1) {
+              const off = several.map((p) => removePlan(p, asOf));
+              say({
+                kind: "settle",
+                debtId: "",
+                words: `Take all ${off.length} payments off the Planner again: they were just added. They are kept under Removed.`,
+                action: "Take them off",
+                state: "open",
+                planner: { rows: [], save: { plan: off[0]!, more: off.slice(1), action: "plan.remove", summary: `Removed "${off[0]!.title}", just added, from the chat.` } },
+              });
+              return;
+            }
             const current = (settings.plans ?? []).find((x) => x.id === was.plan.id);
             const back = was.before ?? (current ? removePlan(current, asOf) : null);
             if (!back) {
@@ -11744,7 +12150,9 @@ export function AskPanel({
        * was routed as an edit of saved rows with a card on screen, found none,
        * and the card never changed. A saved row is meant when one is named.
        */
-      if (!(onScreen && !/#\s*\d|\b(all|every|entry|entries|record|records|saved|yesterday|last)\b/i.test(note))) {
+      // "Make it 90, from wallet b, yesterday": the card just above is "it", and yesterday is its new day.
+      const saysIt = onScreen && latestCard !== undefined && isOffer(latestCard) && latestCard.state === "open" && !/#\s*\d/.test(note) && /^\s*(?:(?:no|ok(?:ay)?|wait|actually|sorry|oops|please|pls)\b[\s,]*)*(?:make|change|set|put|move)\s+(?:it|that|this)\b(?!\s+(?:entry|one|record))/i.test(note);
+      if (!saysIt && !(onScreen && !/#\s*\d|\b(all|every|entry|entries|record|records|saved|yesterday|last)\b/i.test(note))) {
         setDraft("");
         say({ kind: "you", text: note });
         log(aiEvent("asked", "add", { text: note }));
@@ -12018,9 +12426,9 @@ export function AskPanel({
       const words =
         rows.length === 0
           ? `No entry is numbered ${missing.join(" or ")}. Search by what it was for instead, like "find groceries", or open the Database.`
-          : `${rows.length === 1 ? "Here it is" : `Here are all ${rows.length}`}: press Edit to change one.${missing.length > 0 ? ` No entry is numbered ${missing.join(" or ")}.` : ""}`;
+          : `${rows.length === 1 ? "Here it is. Press it to see all of it, edit it, add it again or move it to the bin." : `Here are all ${rows.length}. Press one to see all of it, edit it, add it again or move it to the bin.`}${missing.length > 0 ? ` No entry is numbered ${missing.join(" or ")}.` : ""}`;
       say({ kind: "assistant", text: words, from: "this device", ...(rows.length === 0 ? { go: { screen: "database", label: "the Database" } } : {}) });
-      if (rows.length > 0) say({ kind: "found", action: "edit", candidates: rows.map((row) => ({ row, score: 1, why: [] })), done: [] });
+      if (rows.length > 0) say({ kind: "found", action: "edit", candidates: rows.map((row) => ({ row, score: 1, why: [] })), done: [], view: true });
       log(aiEvent("answered", "insights", { text: words, model: "this device" }));
       return;
     }
@@ -15016,6 +15424,7 @@ export function AskPanel({
      * messages are identical however the file arrived.
      */
     <aside
+      ref={asker}
       className={dragging ? "fms-panel fms-ask fms-ask--drop" : "fms-panel fms-ask"}
       data-thinking={busy ? "true" : undefined}
       onDragOver={(e) => {
@@ -15197,10 +15606,19 @@ export function AskPanel({
               key={i}
               turn={turn}
               onApply={() => {
-                sink.update(turn.plan.rows.map((r) => r.after), { actor: "ai", via: "ai_chat" });
-                const done = `Changed ${turn.plan.rows
+                // On each entry as it is now, so a card pressed after another on the same entry keeps what the first one did.
+                const live = new Map(transactions.map((t) => [t.id, t] as const));
+                const rows = turn.plan.rows.flatMap((r) => onRowNow(r, live.get(r.before.id)) ?? []);
+                const gone = turn.plan.rows.filter((r) => !live.has(r.before.id)).map((r) => `#${String(r.before.recordNumber).padStart(4, "0")}`);
+                if (rows.length === 0) {
+                  decide(i, "discarded");
+                  say({ kind: "assistant", text: `${gone.join(", ")} ${gone.length === 1 ? "is" : "are"} not in the ledger now, so nothing was changed. Look in the Bin to bring ${gone.length === 1 ? "it" : "them"} back first.`, from: "this device" });
+                  return;
+                }
+                sink.update(rows.map((r) => r.after), { actor: "ai", via: "ai_chat" });
+                const done = `Changed ${rows
                   .map((r) => `#${String(r.before.recordNumber).padStart(4, "0")} ${changeWords(r)}`)
-                  .join("; ")}.`;
+                  .join("; ")}.${gone.length > 0 ? ` ${gone.join(", ")} ${gone.length === 1 ? "is" : "are"} not in the ledger now, so left alone.` : ""}`;
                 log(aiEvent("accepted", "add", { entry: done }));
                 decide(i, "applied");
                 // The other fix for the same row no longer applies (`reviewFixes`).
@@ -15285,7 +15703,7 @@ export function AskPanel({
               key={i}
               turn={turn}
               onEdit={
-                turn.cardId && sink.canPlan && turn.planner?.save && (turn.planner.save.action === "plan.create" || turn.planner.save.action === "plan.update")
+                turn.cardId && sink.canPlan && turn.planner?.save && !turn.planner.save.more && (turn.planner.save.action === "plan.create" || turn.planner.save.action === "plan.update")
                   ? () => {
                       const save = turn.planner?.save;
                       if (save && turn.cardId) setPlanEditing({ cardId: turn.cardId, plan: save.plan, action: save.action, before: save.before });
@@ -15318,6 +15736,7 @@ export function AskPanel({
                   log(aiEvent("accepted", "settings", { entry: `Category: ${add.name}` }));
                   decide(i, "applied");
                   say({ kind: "assistant", text: kindAddedWords(add.name, add.list, turn.category.then), from: "this device" });
+                  if (turn.category.then) setAfterKind({ name: add.name, text: underNewKind(turn.category.then, add.name) });
                   return;
                 }
                 if (turn.allocation) {
@@ -15349,6 +15768,7 @@ export function AskPanel({
                     return;
                   }
                   if (op.save) sink.savePlan?.(made ? { ...op.save.plan, goalId: made.id, wallet: made.name, setAside: false } : op.save.plan, op.save.action, op.save.summary);
+                  for (const p of op.save?.more ?? []) sink.savePlan?.(p, op.save!.action, op.save!.action === "plan.remove" ? `Removed "${p.title}", just added, from the chat.` : `Planned "${p.title}", ${formatMoney(p.amount)} ${byWhen(p)}, from the chat.`);
                   // What "move it", "skip it" and "I paid it" mean next.
                   const pressed = op.save?.plan ?? op.pay?.plan;
                   if (pressed) planFocus.current = { id: pressed.id, at: Date.now() };
@@ -15428,6 +15848,8 @@ export function AskPanel({
             <FoundList
               key={i}
               found={turn}
+              transactions={transactions}
+              debts={debts}
               onAct={(id, how) => {
                 if (how === "bin") {
                   binnedHere.current = [id, ...binnedHere.current];
@@ -16661,7 +17083,7 @@ function ProposalCard({
         <div key={d.label} className={d.full ? "fms-pdetail fms-pdetail--full" : "fms-pdetail"}>
           <dt className="t-micro">{d.label}</dt>
           <dd className="t-caption" style={d.missing ? { color: "var(--over)" } : undefined}>
-            {d.money !== undefined ? <Money value={d.money} size="s" /> : d.value}
+            {d.money !== undefined ? <Money value={d.money} size="s" /> : state === "added" ? <RefText text={d.value} /> : d.value}
           </dd>
         </div>
       ))}
@@ -16788,10 +17210,8 @@ function ProposalCard({
         ) : (
           <p className="t-caption fms-copyline">
             {splitMatch && copyOf
-              ? `${duplicateHeadline(copyOf)} ${copyOf.evidence[0] ?? ""}`
-              : theirs && differing.length === 0
-                ? `${line} Everything on this card matches it.`
-                : line}
+              ? <RefText text={`${duplicateHeadline(copyOf)} ${copyOf.evidence[0] ?? ""}`} />
+              : <RefText text={theirs && differing.length === 0 ? `${line} Everything on this card matches it.` : line} />}
           </p>
         )}
         {wide && theirs && !splitMatch && differing.length > 0 && differing.length < compare.length && (
@@ -16838,7 +17258,7 @@ function ProposalCard({
         ) : (
           <>
             {draft.description.trim() && <p className="t-caption fms-proposalsum-desc">{draft.description}</p>}
-            <p className="t-caption fms-proposalsum-meta">{meta.join(" · ")}</p>
+            <p className="t-caption fms-proposalsum-meta">{state === "added" ? <RefText text={meta.join(" · ")} /> : meta.join(" · ")}</p>
             {draft.notes && <p className="t-caption fms-proposalsum-desc">{draft.notes}</p>}
           </>
         )}
@@ -16944,7 +17364,7 @@ function ProposalCard({
         <div className="fms-proposalnotes">
           {shownNotes.map((a) => (
             <p key={a} className="t-micro fms-proposalnote">
-              {a}
+              <RefText text={a} />
             </p>
           ))}
         </div>
@@ -17187,7 +17607,7 @@ function ChangeCard({
         {plan.rows.map((r) => (
           <li key={r.before.id} className="fms-changerow">
             <span className="t-body-strong">
-              {number(r.before)} {r.before.item || r.before.description || r.before.type}
+              <RefText text={number(r.before)} /> {r.before.item || r.before.description || r.before.type}
             </span>
             <span className="t-caption" style={{ color: "var(--ink-2)" }}>
               {changeWords(r)}
@@ -17202,7 +17622,7 @@ function ChangeCard({
         {plan.refused.map((r) => (
           <li key={`x${r.row.id}`} className="fms-changerow">
             <span className="t-body" style={{ color: "var(--ink-2)" }}>
-              {number(r.row)} {r.row.item || r.row.description || r.row.type}
+              <RefText text={number(r.row)} /> {r.row.item || r.row.description || r.row.type}
             </span>
             <span className="t-caption" style={{ color: "var(--warn)" }}>
               {r.reason}
@@ -17614,17 +18034,33 @@ function BudgetCard({
 
 function FoundList({
   found,
+  transactions,
+  debts,
   onAct,
   onActAll,
   onRestoreAll,
 }: {
   found: Found;
+  /** The ledger as it is now: a row binned, brought back or edited elsewhere reads that way here too. */
+  transactions: readonly Transaction[];
+  debts: readonly Debt[];
   onAct: (id: string, how?: "bin") => void;
   onActAll: (ids: readonly string[]) => void;
   /** Every row still in the bin, out at once. Absent where several cannot be restored together. */
   onRestoreAll?: ((ids: readonly string[]) => void) | undefined;
 }) {
-  const { action, candidates, done, sweep } = found;
+  const { action, done, sweep, view } = found;
+  const peek = useContext(EntryPeekContext);
+  /*
+   * The card follows the ledger, not only its own buttons. An entry moved to
+   * the bin from its sheet, or brought back by Undo on the notice, left the
+   * card offering what had already happened, or saying what had not.
+   */
+  const live = useMemo(() => new Map(transactions.map((t) => [t.id, t] as const)), [transactions]);
+  const candidates = found.candidates.map((c) => ({ ...c, row: live.get(c.row.id) ?? c.row }));
+  const gone = (id: string): boolean => !live.has(id);
+  const isSettled = (id: string): boolean => (action === "restore" ? !gone(id) : gone(id) || (action === "edit" && done.includes(id)));
+  const left = candidates.filter((c) => !isSettled(c.row.id));
   const verb = action === "edit" ? "Edit this" : action === "bin" ? "Move to bin" : "Restore";
 
   /**
@@ -17635,7 +18071,7 @@ function FoundList({
    * rows are shown to recognise what is about to go, and the total is in the
    * sentence above the card.
    */
-  const settledAll = candidates.length > 0 && candidates.every((c) => done.includes(c.row.id));
+  const settledAll = candidates.length > 0 && left.length === 0;
   const [every, setEvery] = useState(false);
   const shown = sweep && !every ? candidates.slice(0, 6) : candidates;
   const hidden = candidates.length - shown.length;
@@ -17644,7 +18080,11 @@ function FoundList({
     <div className="fms-proposal">
       <div className="fms-proposalhead">
         <span className="t-label" style={{ color: "var(--ink-2)" }}>
-          {found.review
+          {view
+            ? candidates.length === 1
+              ? "The entry"
+              : `${candidates.length} entries`
+            : found.review
             ? candidates.length === 1
               ? "One entry to review"
               : `${candidates.length} entries to review`
@@ -17656,7 +18096,11 @@ function FoundList({
           {/* Past tense once it has happened: "nothing is deleted yet" stayed
               on screen after the rows had gone, which is a card contradicting
               itself about money. */}
-          {settledAll
+          {view
+            ? candidates.length === 1
+              ? "press it to open"
+              : "press one to open"
+            : settledAll
             ? action === "edit"
               ? "loaded into the form"
               : action === "bin"
@@ -17675,10 +18119,10 @@ function FoundList({
         "Restore all deleted entries from last week" offered them one at a
         time (26 October 2026).
       */}
-      {action === "restore" && onRestoreAll && candidates.filter((c) => !done.includes(c.row.id)).length > 1 && (
+      {action === "restore" && onRestoreAll && left.length > 1 && (
         <div className="fms-proposalactions">
-          <Button size="sm" variant="primary" onClick={() => onRestoreAll(candidates.filter((c) => !done.includes(c.row.id)).map((c) => c.row.id))}>
-            Restore all {candidates.filter((c) => !done.includes(c.row.id)).length}
+          <Button size="sm" variant="primary" onClick={() => onRestoreAll(left.map((c) => c.row.id))}>
+            Restore all {left.length}
           </Button>
         </div>
       )}
@@ -17693,32 +18137,22 @@ function FoundList({
             <Button
               size="sm"
               variant="danger"
-              onClick={() => onActAll(candidates.map((c) => c.row.id))}
+              onClick={() => onActAll(left.map((c) => c.row.id))}
             >
-              Move all {candidates.length} to bin
+              Move all {left.length} to bin
             </Button>
           )}
         </div>
       )}
 
       {shown.map(({ row, why, todo, noBin }) => {
-        const settled = done.includes(row.id);
+        const settled = isSettled(row.id);
         return (
           <div key={row.id} className="fms-foundrow">
-            {/* What it is on the left, its amount on the right, as every list of entries: on one wrapping line the amount fell to a row of its own on a phone. */}
-            <div className="fms-foundline">
-              <span className="fms-foundwhat">
-                <span className="t-body-strong">
-                  #{String(row.recordNumber).padStart(4, "0")} {row.item || row.description || row.type}
-                </span>
-                <span className="t-micro" style={{ color: "var(--ink-2)" }}>
-                  {[entryDay(row.date), row.type, [row.fromWallet, row.toWallet].filter(Boolean).join(" to "), row.item && row.description !== row.item ? row.description : ""].filter(Boolean).join(" · ")}
-                </span>
-              </span>
-              <Money value={row.total} size="s" />
-            </div>
+            {/* The entry itself is pressed to open it, as a listed one is in an answer. */}
+            <EntryRow row={row} debts={debts} onOpen={() => peek?.open(row.id)} note={view && gone(row.id) ? "In the bin now" : undefined} />
             {/* A check's own sentence is shown as it is; a matched word gets "Matched on". Asked for by number, there is nothing to say. */}
-            {why.length > 0 && !sweep && (
+            {why.length > 0 && !sweep && !view && (
               <p className="t-micro fms-proposalnote">
                 {why.some((w) => w.includes(" ") && /[.]$/.test(w))
                   ? why.join(" ")
@@ -17730,10 +18164,10 @@ function FoundList({
                 <strong>What to do:</strong> {todo.join(" ")}
               </p>
             )}
-            {settled ? (
+            {view ? null : settled ? (
               <p className="t-micro fms-proposalfrom">
-                {found.alsoBin
-                  ? "Done. An edited entry keeps its number, and a binned one can be restored from the Bin screen."
+                {action === "edit" && gone(row.id)
+                  ? "Moved to the bin. It is restorable from the Bin screen."
                   : action === "edit"
                   ? "Loaded into the form beside this. Change it and press Save transaction."
                   : action === "bin"
@@ -17772,7 +18206,7 @@ function FoundList({
         </div>
       )}
 
-      <p className="t-micro fms-proposalfrom">
+      {!view && <p className="t-micro fms-proposalfrom">
         {action === "edit"
           ? found.review
             ? "Edit this opens the entry in the form. Editing keeps its record number, and the check runs again when you save."
@@ -17780,7 +18214,7 @@ function FoundList({
           : action === "bin"
             ? "A deleted entry moves to the Bin and can be brought back. Nothing is ever removed."
             : "Restoring puts it back where it was, with its own record number."}
-      </p>
+      </p>}
     </div>
   );
 }

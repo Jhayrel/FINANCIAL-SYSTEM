@@ -33,6 +33,7 @@
  * top of these figures, never instead of them.
  */
 
+import { RefText } from "../components/EntryRefs";
 import { MonthNeedsView } from "./MonthNeeds";
 import { SafeSummaryView } from "./SafeSummary";
 import { safeSummary } from "../domain/safeSummary";
@@ -1181,7 +1182,7 @@ export function Insights({
                             <span className="t-body fms-truncate">{row.item || row.description || row.type}</span>
                             <EntryWords row={row} />
                             <span className="t-micro fms-truncate" style={{ color: "var(--ink-3)" }}>
-                              #{String(row.recordNumber).padStart(4, "0")} · {row.type}
+                              <RefText text={`#${String(row.recordNumber).padStart(4, "0")}`} /> · {row.type}
                               {row.fromWallet ? ` · from ${row.fromWallet}` : ""}
                               {row.toWallet ? ` · to ${row.toWallet}` : ""}
                             </span>

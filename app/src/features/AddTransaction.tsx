@@ -143,6 +143,7 @@ export function AddTransaction({
   budgets,
   asOf,
   showChat,
+  askSeed = null,
   incoming,
   lastSaved,
   onSaved,
@@ -198,6 +199,8 @@ export function AddTransaction({
    * assistant on a tab of its own, so the form there is just the form.
    */
   showChat: boolean;
+  /** Words put in the assistant's box from an entry's sheet (`AskPanel`, `seed`). */
+  askSeed?: { readonly text: string; readonly at: number } | null;
   /** A card the assistant sent to the form from elsewhere ("Edit first"). */
   incoming: { draft: Draft; at: number; cardId?: string | undefined } | null;
   /** The last row this form saved, shared so a card anywhere can say so. */
@@ -3278,6 +3281,7 @@ export function AddTransaction({
             being a photograph of it and starts being a view of it.
           */
           formDraft={draft}
+          seed={askSeed}
           deleted={deleted}
           debts={debts}
           lastSaved={lastSaved}

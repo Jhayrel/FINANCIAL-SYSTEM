@@ -6682,25 +6682,167 @@ button.fms-recent-row:disabled {
   border-top: none;
 }
 
-.fms-foundline {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-3);
-  justify-self: stretch;
-  min-width: 0;
+/* The card's heading already ends in a hairline: its first row draws no second one. */
+.fms-proposalhead + .fms-foundrow {
+  padding-top: 0;
+  border-top: none;
 }
 
-.fms-foundwhat {
+/*
+ * An entry as something to press, the same in an answer, on a card and in
+ * another entry's sheet: what it was on the left, its amount on the right,
+ * a chevron because it opens. Full width, so the whole row is the target.
+ */
+.fms-entryrow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: var(--space-2) 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fms-entryrow > .fms-entryrow-what {
   display: grid;
+  flex: 1 1 auto;
   gap: 2px;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.fms-foundline > :last-child {
+.fms-entryrow > :not(.fms-entryrow-what) {
   flex: 0 0 auto;
-  text-align: right;
+}
+
+.fms-entryrow > svg {
+  color: var(--ink-3);
+}
+
+.fms-entryrow-more {
+  color: var(--ink-2);
+}
+
+.fms-entryrow-note {
+  color: var(--warn);
+}
+
+@media (hover: hover) {
+  .fms-entryrow:hover .t-body-strong {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+
+.fms-entryrow:focus-visible,
+.fms-ref:focus-visible,
+.fms-dbnumber:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* A list of entries in an answer: rows with a hairline between, and no dot. */
+.fms-richlist > .fms-richentry {
+  margin-left: calc(var(--space-3) * -1);
+  border-top: 1px solid var(--hairline);
+}
+
+.fms-richlist > .fms-richentry::before {
+  content: none;
+}
+
+.fms-richlist--ordered > .fms-richentry {
+  margin-left: 0;
+}
+
+/* An answer that lists entries takes the width it may, so every amount lines up. */
+.fms-turn:not(.fms-turn--you):has(.fms-richentry) {
+  justify-self: stretch;
+  max-width: 100%;
+}
+
+/* On a card, the row carries the card's own spacing. */
+.fms-foundrow > .fms-entryrow {
+  justify-self: stretch;
+  padding: 0;
+}
+
+/*
+ * An entry's number inside a sentence. Underlined, because colour alone does
+ * not say "press me", and reachable past its own small letters by a thumb.
+ */
+.fms-ref {
+  position: relative;
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--ink-3);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.fms-ref::after {
+  content: "";
+  position: absolute;
+  inset: -12px -6px;
+}
+
+.fms-dbnumber {
+  padding: var(--space-1) 0;
+  border: 0;
+  background: none;
+  color: var(--ink-3);
+  text-decoration: underline;
+  text-decoration-color: var(--hairline-strong);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.fms-dbnumber:hover {
+  color: var(--ink);
+}
+
+/* What else can be done with an open entry: quiet, wrapping, a thumb tall on a phone. */
+.fms-entrymore {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+@media (max-width: 1023px) {
+  .fms-entrymore > .fms-btn {
+    min-height: 44px;
+  }
+}
+
+.fms-entrystory {
+  margin: 0;
+  color: var(--ink-2);
+}
+
+.fms-entrybeside {
+  display: grid;
+  min-width: 0;
+}
+
+/* Opened from inside the floating chat: above it, under a question that must be answered. */
+.fms-scrim--over {
+  z-index: 46;
+}
+
+.fms-rowsheet--over {
+  z-index: 47;
 }
 
 /* A text button inside a change row, tall enough for a thumb (rule D10). */
@@ -11382,6 +11524,13 @@ button.fms-recent-row:disabled {
 .fms-rowsheet--dialog .fms-rowsheet-actions > .fms-btn {
   flex: 0 0 auto;
   min-height: 40px;
+}
+
+/* A tablet shows the dialog and is still pressed with a thumb. */
+@media (max-width: 1023px) {
+  .fms-rowsheet--dialog .fms-rowsheet-actions > .fms-btn {
+    min-height: 44px;
+  }
 }
 
 /* A choice in words: its name, then what it does. No box around it. */

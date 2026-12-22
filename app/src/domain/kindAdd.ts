@@ -78,6 +78,13 @@ export function readAddKindAsk(message: string): AddKindAsk | null {
     text = text.slice(0, cut.index).replace(/,$/, "");
   }
 
+  // "Move #0046 to a new category called Snacks": the category first, then the entry filed under it.
+  const into = new RegExp(String.raw`^${ASK}(?:move|change|put|file|set|switch)\s+((?:(?:entry|entries|and|,)\s*|#\s*\d{1,6}\s*)+?)\s*(?:to|into|under|in|as)\s+(?:a\s+|an\s+)?(?:new|another)\s+(category|kind|type|bill|subscription)(?:\s+(?:called|named|na)\s+|\s*:\s*|\s+)(.+)$`, "i").exec(text);
+  if (into && /#/.test(into[1] ?? "")) {
+    const name = tidyName(into[3] ?? "");
+    if (good(name)) return { name, list: listOf(into[2] ?? ""), listSaid: /bill|sub/i.test(into[2] ?? ""), then: `change ${(into[1] ?? "").trim()} to ${name}` };
+  }
+
   // Asked for with no name yet, or how it is done.
   if (new RegExp(String.raw`^${ASK}(?:how\s+(?:do|can|to)\s+(?:i\s+)?)?${MAKE}\s+(?:a\s+|an\s+|another\s+|new\s+|my\s+|own\s+)*${SORT}(?:\s+(?:here|from\s+here|please|pls|for\s+me))*\s*[.?!]*$`, "i").test(text)) {
     return { name: "", list: listOf(text), listSaid: /\b(?:income|revenue|spending|expense)/i.test(text), then };
@@ -114,6 +121,21 @@ export function readAddKindAsk(message: string): AddKindAsk | null {
   return null;
 }
 
+/** "Rename it to Animals", "no, call it Animals", "make it a bill" of a category card still waiting. */
+export function amendKindAdd(message: string, open: { readonly list: KindList; readonly name: string }): AddKindAsk | null {
+  const text = message.trim().replace(/\s+/g, " ");
+  const START = String.raw`^(?:(?:no|wait|actually|sorry|oops|ok(?:ay)?|please|pls|can\s+you)\b[\s,]*)*`;
+  const list = new RegExp(String.raw`${START}(?:make|put|add|move|set)\s+(?:it|that)\s+(?:(?:as|to|in|into|on|under)\s+)?(?:(?:my|the|a|an)\s+)?(bills?|subscriptions?|subs|(?:spending|expense|income|revenue)(?:\s+(?:category|type|kind))?)(?:\s+(?:instead|list))?\s*[.!]*$`, "i").exec(text);
+  if (list?.[1]) return { name: open.name, list: listOf(list[1]), listSaid: true, then: "" };
+  const named = new RegExp(String.raw`${START}(?:(?:rename|change)\s+(?:it|that|the\s+name|its\s+name)\s+to|call\s+(?:it|that)|name\s+(?:it|that)|(?:it|the\s+name)\s+should\s+be(?:\s+(?:called|named))?)\s+(.+)$`, "i").exec(text);
+  const name = named?.[1] ? tidyName(named[1].replace(/\s+instead\s*[.!]*$/i, "")) : "";
+  return name && good(name) ? { name, list: open.list, listSaid: true, then: "" } : null;
+}
+
+/** What was asked for with a new category, once it exists: the entry named under it, unless it says a category itself. */
+export const underNewKind = (then: string, name: string): string =>
+  !then || new RegExp(String.raw`\b${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\b`, "i").test(then) ? then : `${then.replace(/[\s.!]+$/, "")} under ${name}`;
+
 /** Near enough to be the same thing: "Foods" beside Food, "Self-care" beside Self Care. */
 const plain = (n: string): string => n.toLowerCase().replace(/[^a-z0-9]+/g, "").replace(/(?:ies)$/, "y").replace(/s$/, "");
 
@@ -147,4 +169,4 @@ export function addKindCard(ask: AddKindAsk, lists: Lists, others: Others, rows:
 
 /** Said once it is there. */
 export const kindAddedWords = (name: string, list: KindList, then = ""): string =>
-  `**${name}** is one of your ${KIND_LIST_WORD[list]} now, on every screen.${then ? ` Now send "${then}", and it can go under it.` : " Name it in an entry and it is filed there."}`;
+  `**${name}** is one of your ${KIND_LIST_WORD[list]} now, on every screen.${then ? ` Next, what you asked for with it: "${then}".` : " Name it in an entry and it is filed there."}`;

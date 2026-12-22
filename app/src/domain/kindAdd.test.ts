@@ -1,4 +1,5 @@
 /** A new category from the chat, on a card to approve (owner, 22 December 2026: "Allow with approval"). Invented lists. */
+import { amendKindAdd } from "./kindAdd";
 import { describe, expect, it } from "vitest";
 
 import { addKindCard, kindAddedWords, readAddKindAsk } from "./kindAdd";
@@ -38,7 +39,7 @@ describe("reading the request", () => {
   it("keeps an entry said in the same breath, to send after", () => {
     const r = readAddKindAsk("add a category called Pets and log 500 dog food cash");
     expect(r).toMatchObject({ name: "Pets", then: "log 500 dog food cash" });
-    expect(kindAddedWords("Pets", "spendingTypes", r?.then)).toContain('send "log 500 dog food cash"');
+    expect(kindAddedWords("Pets", "spendingTypes", r?.then)).toContain('asked for with it: "log 500 dog food cash"');
   });
 });
 
@@ -56,5 +57,21 @@ describe("the card", () => {
   it("warns of a name close to one already there", () => {
     const c = card("add a category called Foods");
     expect("words" in c && c.words).toContain("You already have Food");
+  });
+});
+
+describe("a category for an entry, and a card still waiting", () => {
+  it("adds the category first, then files the entry under it", () => {
+    expect(readAddKindAsk("move #0046 to a new category called Snacks")).toMatchObject({ name: "Snacks", list: "spendingTypes", then: "change #0046 to Snacks" });
+    expect(readAddKindAsk("put #0045 and #0046 under a new bill called Rent")).toMatchObject({ name: "Rent", list: "bills", then: "change #0045 and #0046 to Rent" });
+    expect(readAddKindAsk("move #0046 to Food")).toBeNull();
+  });
+
+  it("puts the waiting card right by its name or its list", () => {
+    const open = { list: "spendingTypes", name: "Pets" } as const;
+    expect(amendKindAdd("rename it to Animals", open)).toMatchObject({ name: "Animals", list: "spendingTypes" });
+    expect(amendKindAdd("no, call it Dog care", open)).toMatchObject({ name: "Dog care" });
+    expect(amendKindAdd("make it a subscription instead", open)).toMatchObject({ name: "Pets", list: "subscriptions" });
+    for (const said of ["make it 300", "rename it to 500", "how much is it", "add it"]) expect(amendKindAdd(said, open), said).toBeNull();
   });
 });

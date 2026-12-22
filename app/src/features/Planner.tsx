@@ -21,6 +21,7 @@
  * Class names are `fms-plans` and `fms-plan*`: `fms-planner` is the Budget
  * screen's panel, and sharing it squeezed that panel's figures.
  */
+import { RefText } from "../components/EntryRefs";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Icon, type IconName } from "../components/Icon";
@@ -1004,7 +1005,7 @@ function PlanSheet(props: {
         {v.state === "overdue" && !likelyLess && (
           <Alert status="warn" title={`${formatMedium(p.due)} has passed`}>
             {maybe.length > 0
-              ? `Already paid? ${no(maybe[0]!.recordNumber)} on ${formatMedium(maybe[0]!.date)} looks like it: link it below, so it is not entered twice. Not paid yet? Move the date or skip it.`
+              ? <RefText text={`Already paid? ${no(maybe[0]!.recordNumber)} on ${formatMedium(maybe[0]!.date)} looks like it: link it below, so it is not entered twice. Not paid yet? Move the date or skip it.`} />
               : "Already paid and in your entries? Link a payment I added, so it is not entered twice. Paid and not entered? Record payment, with the day you paid. Not paid yet? Move the date or skip it."}
           </Alert>
         )}
@@ -1065,7 +1066,7 @@ function PlanSheet(props: {
             .map((f) => (
               <div key={f.payment.id} className="fms-plansheet-part fms-planfeeowed" role="note">
                 <p className="t-caption" style={{ margin: 0 }}>
-                  {no(f.payment.recordNumber)} has {formatMoney(f.leftShown)} as the fee for sending it, so the plan counts {formatMoney(f.payment.amount)} of it. With the
+                  <RefText text={no(f.payment.recordNumber)} /> has {formatMoney(f.leftShown)} as the fee for sending it, so the plan counts {formatMoney(f.payment.amount)} of it. With the
                   amount it is exactly the {formatMoney(f.paid)} owed: the lender&apos;s interest and fees. Edit {no(f.payment.recordNumber)} opens it with the fee counted in the
                   payment. Check it and press Save: the plan is then paid.
                 </p>

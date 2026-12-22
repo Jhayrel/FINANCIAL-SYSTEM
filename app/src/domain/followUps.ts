@@ -1,0 +1,190 @@
+/**
+ * What a short message means after what was just shown.
+ *
+ * The owner lists July's transport entries and then says "delete the first
+ * one", "move all of them to Wallet B" or "how much in all?". Nothing kept
+ * which entries those were: the first found a salary from May, the second
+ * found nothing, the third went to the model (22 December 2026 sweep). A
+ * wrong entry offered for the bin is the worst of them, because the card
+ * looks as sure as a right one.
+ *
+ * The message is rewritten with the record numbers it means and then goes
+ * the way it would if they had been typed, so every reader, card and check
+ * stays the same one. Anything not understood is left as it was typed.
+ */
+import type { Chart, ChartRow } from "./charts";
+import { formatMedium } from "./dates";
+import { entryLine, sumsOf } from "./ledgerList";
+import { formatMoney } from "./money";
+import type { Transaction } from "./types";
+
+export interface JustShown {
+  /** The entries last listed, in the order they were on screen. */
+  readonly rows: readonly Transaction[];
+  /** Every entry the list was of, when it was too long to show. */
+  readonly whole: readonly Transaction[];
+  /** The list was in the latest answer, so "that" is the list. */
+  readonly fresh: boolean;
+  /** An open card that edits one entry, or bins some. */
+  readonly card: { readonly kind: "change" | "bin" | "edit"; readonly records: readonly number[] } | null;
+  /** The title of a chart, when a chart is what was last shown. */
+  readonly chart: string | null;
+  /** The list was drawn in the latest answer, so "as a pie" is that chart. */
+  readonly drawn: boolean;
+  /** What the list was asked with, as typed. */
+  readonly listAsked: string;
+  /** The message before this one, as typed. */
+  readonly asked: string;
+  /** Categories, bills and kinds of income, which name entries of their own. */
+  readonly names: readonly string[];
+}
+
+export type FollowUp = { readonly text: string; readonly replaces?: boolean } | { readonly say: string; readonly chart?: Chart | undefined };
+
+const no = (n: number): string => `#${String(n).padStart(4, "0")}`;
+const escaped = (n: string): string => n.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const joined = (list: readonly string[]): string => (list.length < 2 ? (list[0] ?? "") : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`);
+
+const LEAD = String.raw`(?:(?:ok(?:ay)?|so|and|now|then|please|pls|can\s+you|could\s+you|also)\b[\s,]*)*`;
+const BIN = "delete|remove|bin|trash|erase";
+const VERB = String.raw`(?:${BIN}|edit|change|make|move|switch|set|rename|update|fix|show(?:\s+me)?|open|view|see|duplicate|copy|repeat|restore|bring\s+back|put|mark|same\s+as|what\s+(?:is|was)|what'?s|why\s+(?:is|was))`;
+const ONE = String.raw`(?:\s+(?:one|entry|row|record|transaction)\b)?(?:\s+(?:on|in|of|from)\s+(?:the\s+|that\s+)?(?:list|them|those|these|that))?`;
+const ORDINALS: readonly (readonly [string, (r: readonly Transaction[]) => readonly Transaction[]])[] = [
+  ["first|1st|top(?:most)?", (r) => r.slice(0, 1)],
+  ["second|2nd", (r) => r.slice(1, 2)],
+  ["third|3rd", (r) => r.slice(2, 3)],
+  ["fourth|4th", (r) => r.slice(3, 4)],
+  ["fifth|5th", (r) => r.slice(4, 5)],
+  ["bottom", (r) => r.slice(-1)],
+  ["highest|biggest|largest|(?:most\\s+)?expensive|dearest|pinakamahal", (r) => [...r].sort((a, b) => b.total - a.total).slice(0, 1)],
+  ["lowest|smallest|cheapest|pinakamura", (r) => [...r].sort((a, b) => a.total - b.total).slice(0, 1)],
+  ["oldest|earliest", (r) => [...r].sort((a, b) => a.date.localeCompare(b.date) || a.recordNumber - b.recordNumber).slice(0, 1)],
+];
+const AT = String.raw`(?=\s*(?:$|[?.!,])|\s+(?:to|from|into|as|with|should|is|was|on|by|again|please|pls|for)\b)`;
+const ALL = /\b(?:all\s+(?:of\s+)?(?:them|those|these)(?:\s+(?:entries|ones))?|them\s+all|every\s+one\s+of\s+them|both(?:\s+of\s+(?:them|those|these))?|(?:those|these)(?:\s+(?:entries|ones))?|them)\b/i;
+const FIG = String.raw`(?:₱|php\s*)?(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(?:\s*(?:pesos?|php))?`;
+const PERIOD = /^(?:(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+)?20\d{2}$|^(?:this|last|the\s+last)\s/i;
+
+/** An answer given here about a list, as `readFollowUp` and the line under `listedChart` word it. */
+export const ABOUT_LISTED = /^The \d+ entries listed\b|^(?:Spending|Money in) in the (?:entry|\d+ entries) listed\b/;
+
+/** The entries listed, as a chart: by kind, or by day when they are all of one kind. */
+export function listedChart(rows: readonly Transaction[], pie: boolean): Chart | null {
+  const out = rows.filter((t) => t.type === "Spending");
+  const came = rows.filter((t) => t.type === "Revenue");
+  const use = out.length > 0 ? out : came;
+  if (use.length === 0) return null;
+  const kinds = new Set(use.map((t) => t.item || t.type));
+  const sums = new Map<string, { value: number; count: number }>();
+  const oneKind = kinds.size === 1;
+  for (const t of use) {
+    const label = oneKind ? formatMedium(t.date) : t.item || t.type;
+    const had = sums.get(label) ?? { value: 0, count: 0 };
+    sums.set(label, { value: had.value + t.total, count: had.count + 1 });
+  }
+  const top = Math.max(1, ...[...sums.values()].map((s) => s.value));
+  // Largest first, which is how the chart's own reading takes them.
+  const list: ChartRow[] = [...sums].map(([label, s]) => ({ label, value: s.value, share: s.value / top, count: s.count })).sort((a, b) => b.value - a.value);
+  const left = rows.length - use.length;
+  return {
+    title: `${out.length > 0 ? "Spending" : "Money in"} in the ${use.length === 1 ? "entry" : `${use.length} entries`} listed`,
+    by: "item",
+    kind: pie ? "pie" : "bars",
+    rows: list,
+    total: use.reduce((s, t) => s + t.total, 0),
+    othersCount: 0,
+    direction: out.length > 0 ? "spending" : "revenue",
+    scope: `Only the entries listed above${left > 0 ? `. ${left} of them ${left === 1 ? "is" : "are"} ${out.length > 0 ? "not spending" : "not money in"}, so left out` : ""}.`,
+  };
+}
+
+export function readFollowUp(said: string, shown: JustShown): FollowUp | null {
+  const t = said.trim();
+  if (!t || t.length > 90 || /\n/.test(t)) return null;
+  const { rows, card } = shown;
+  const whole = shown.whole.length > rows.length ? shown.whole : rows;
+
+  // "No wait, #0046 instead": the message before it, with this number.
+  const other = /^(?:(?:no|wait|oops|sorry|actually|not\s+that(?:\s+one)?|i\s+meant?)\b[\s,.!]*)*(?:i\s+meant?\s+)?(?:entry\s+)?#\s*(\d{1,6})(\s+instead|\s+pala)?\s*[.!]*$/i.exec(t);
+  if (other?.[1] && (/^(?:no|wait|oops|sorry|actually|not|i)\b/i.test(t) || other[2])) {
+    const were = [...shown.asked.matchAll(/#\s*\d{1,6}/g)];
+    if (were.length === 1 && were[0]) return { text: shown.asked.replace(were[0][0], no(Number(other[1]))), replaces: true };
+  }
+
+  // "Actually 140", "no, 140": the figure on the card just shown.
+  if ((card?.kind === "change" || card?.kind === "edit") && card.records.length === 1) {
+    const fig = new RegExp(String.raw`^(?:(?:no|wait|oops|sorry|actually|i\s+meant?|make\s+(?:it|that)|should\s+be|it'?s|it\s+is|it\s+was)\b[\s,.!]*)+${FIG}(?:\s+(?:pala|instead))?\s*[.!]*$`, "i").exec(t) ?? new RegExp(String.raw`^${FIG}\s+(?:pala|instead)\s*[.!]*$`, "i").exec(t);
+    // An entry put up to be edited, and only a figure said back: its new amount.
+    const alone = card.kind === "edit" ? new RegExp(`^(?:to\\s+|amount\\s+(?:to\\s+)?)?${FIG}\\s*[.!]*$`, "i").exec(t) : null;
+    if (alone?.[1]) return { text: `change ${no(card.records[0]!)} to ${alone[1]}` };
+    if (fig?.[1]) return { text: `change ${no(card.records[0]!)} to ${fig[1]}`, replaces: true };
+  }
+
+  // "Now transport" after a chart: the same window, that kind.
+  if (shown.chart) {
+    const next = new RegExp(String.raw`^(?:(?:ok(?:ay)?|and|now|then|next|how\s+about|what\s+about|same\s+(?:thing\s+)?(?:for|with)|do|try|for|just)\b[\s,]*)*(?:for\s+|with\s+)?(?:my\s+|the\s+)?(.+?)(\s+(?:instead|too|also|naman|next|now))?\s*[?.!]*$`, "i").exec(t);
+    const lead = next?.[1] ? t.slice(0, t.toLowerCase().indexOf(next[1].toLowerCase())).trim() : "";
+    const name = next?.[1] ? shown.names.find((n) => n.trim().toLowerCase() === next[1]!.trim().toLowerCase()) : undefined;
+    const title = /^(.*?)(?:\s+by\s+(day|week|month|year))?,\s*([^,]+)$/i.exec(shown.chart);
+    if (name && (lead || next?.[2]) && title?.[3] && PERIOD.test(title[3].trim())) {
+      const when = title[3].trim();
+      return { text: `chart my ${name}${title[2] ? ` by ${title[2]}` : ""} ${/^(?:this|last|the)\b/i.test(when) ? when : `in ${when}`}` };
+    }
+  }
+
+  if (rows.length === 0) return null;
+  // A kind, a number or an amount of its own says which entries it means.
+  const own = shown.names.some((n) => n.trim().length > 1 && new RegExp(String.raw`^${LEAD}${VERB}\s+(?:all\s+|the\s+|my\s+|\w+\s+)?${escaped(n)}\b`, "i").test(t));
+  if (own || /#\s*\d/.test(t)) return null;
+
+  if (rows.length > 1 && shown.fresh) {
+    if (new RegExp(String.raw`^${LEAD}(?:(?:how\s+much|what|magkano)(?:'s|\s+(?:is|are|was|were|do|did|does))?\s+)?(?:(?:that|those|these|they|it|all\s+of\s+(?:them|those)|the|lahat)\s+)*(?:(?:come|add\s*up|amount)s?\s+to|(?:in|the)\s+(?:all|total)|altogether|all\s+together|total(?:\s+of\s+(?:them|those|these))?|sum|lahat)(?:\s+in\s+(?:all|total))?\s*[?.!]*$`, "i").test(t) || /^(?:(?:total|sum)\s+(?:them|those|these)(?:\s+(?:all|up|together))*|add\s+(?:them|those|these)(?:\s+all)?\s+(?:up|together))\s*[?.!]*$/i.test(t)) {
+      const sums = sumsOf(whole);
+      const oneType = new Set(whole.map((x) => x.type)).size === 1;
+      return { say: `The ${whole.length} entries listed${sums ? `: ${sums}` : ""}.${oneType ? ` That is ${formatMoney(Math.round(whole.reduce((s, x) => s + x.total, 0) / whole.length))} each on average.` : ""}` };
+    }
+    if (/^(?:(?:please|pls|can\s+you|could\s+you|and|now|then|ok(?:ay)?)\b[\s,]*)*(?:(?:chart|graph|plot|draw|visuali[sz]e)\s+(?:them|those|these|it|that|this|all\s+of\s+(?:them|those|these)|the\s+list)|(?:show|make|give|draw|put)\s+.{0,20}\b(?:them|those|these|the\s+list)\b.{0,12}\b(?:charts?|graph|pie|bars?))(?:\s+(?:as|in|into|with)\s+(?:an?\s+)?(?:pie|bars?|charts?|graph|donut))?(?:\s+(?:please|pls|too))?\s*[?.!]*$/i.test(t) || (shown.drawn && /^(?:(?:now|and|ok(?:ay)?|make\s+(?:it|that|them)|show\s+(?:it|that|them)|instead)\b[\s,]*)*(?:(?:as|in|into)\s+)?(?:an?\s+)?(?:pie|donut|bars?)(?:\s+(?:chart|graph))?(?:\s+(?:please|pls|instead))?\s*[?.!]*$/i.test(t))) {
+      const chart = listedChart(whole, /\b(?:pie|donut)\b/i.test(t));
+      return chart ? { say: `${chart.title}: ${formatMoney(chart.total)}. ${chart.rows.length > 1 ? `The largest is ${[...chart.rows].sort((a, b) => b.value - a.value)[0]!.label}, ${formatMoney(Math.max(...chart.rows.map((r) => r.value)))}.` : ""}`.trim(), chart } : null;
+    }
+    // "Now food" after a list of transport: the same list, of that kind.
+    const swap = /^(?:(?:ok(?:ay)?|and|now|then|next|how\s+about|what\s+about|same\s+(?:thing\s+)?(?:for|with))\b[\s,]*)+(?:for\s+)?(?:my\s+|the\s+)?(.+?)(?:\s+(?:instead|too|entries))?\s*[?.!]*$/i.exec(t)?.[1];
+    const named = swap ? shown.names.find((n) => n.trim().toLowerCase() === swap.trim().toLowerCase()) : undefined;
+    const were = named ? shown.names.filter((n) => n.trim() && new RegExp(String.raw`\b${escaped(n)}\b`, "i").test(shown.listAsked)) : [];
+    if (named && were.length === 1 && were[0] && were[0] !== named) return { text: shown.listAsked.replace(new RegExp(String.raw`\b${escaped(were[0])}\b`, "i"), named) };
+    for (const [words, pick] of ORDINALS) {
+      if (new RegExp(String.raw`^${LEAD}(?:which|what|alin)\s+(?:one\s+|entry\s+)?(?:is|was|'s|ang)?\s*(?:the\s+)?(?:${words})${ONE}\s*[?.!]*$`, "i").test(t)) {
+        const row = pick(whole)[0];
+        return row ? { say: `**Of the ${whole.length} listed, that is this one:**\n${entryLine(row)}` } : null;
+      }
+    }
+  }
+
+  // "The second one was 100", "the first one should be from Cash": put right with no verb.
+  const states = rows.length > 1 && /^(?:(?:no|and|also|actually|oops|sorry|wait)\b[\s,]*)*the\s+\w+(?:\s+(?:one|entry|row))?\s+(?:was|is|should\s+(?:be|have\s+been))\s+(?!the\b|it\b|that\b|this\b|what\b|for\s+what\b)\S/i.test(t) && !/\?\s*$/.test(t);
+  const order = states || new RegExp(String.raw`^${LEAD}${VERB}\b`, "i").test(t);
+  if (!order || /\bmy\s+(?:first|last|biggest|highest|cheapest|oldest)\b/i.test(t)) return null;
+  if (rows.length > 1) {
+    for (const [words, pick] of ORDINALS) {
+      const re = new RegExp(String.raw`\b(?:the\s+)?(?:${words})${ONE}${AT}`, "i");
+      const row = re.test(t) ? pick(/first|second|third|fourth|fifth|bottom/.test(words) ? rows : whole)[0] : undefined;
+      if (row) return { text: t.replace(re, no(row.recordNumber)) };
+      if (re.test(t)) return { say: `The list above has only ${rows.length} entries, so there is no such one on it. Say its record number, or press the entry.` };
+    }
+    // The last on the list is the oldest, and the last one entered is on top: both are offered, and only the one pressed goes.
+    const last = new RegExp(String.raw`^${LEAD}(?:${BIN})\s+(?:the\s+)?last(?:\s+(?:one|entry|row))?(\s+(?:on|in|of)\s+(?:the\s+|that\s+)?(?:list|them|those))?\s*[?.!]*$`, "i").exec(t);
+    if (last) {
+      const top = rows[0]!;
+      const bottom = rows[rows.length - 1]!;
+      return { text: last[1] ? `delete ${no(bottom.recordNumber)}` : `delete ${no(bottom.recordNumber)} and ${no(top.recordNumber)}` };
+    }
+  }
+  if (ALL.test(t) && !/\b(?:to|into|from|as|with)\s+(?:them|those|these)\b/i.test(t)) {
+    if (/\bboth\b/i.test(t) && whole.length !== 2) return null;
+    if (whole.length > 20) return { say: `That is ${whole.length} entries, more than I change on one card. Narrow the list first, by a month, a kind or a wallet, then say it again.` };
+    return { text: t.replace(ALL, joined(whole.map((r) => no(r.recordNumber)))) };
+  }
+  // "Delete it" after one entry was shown in an answer.
+  if (rows.length === 1 && shown.fresh && /\b(?:it|that|this)(?:\s+(?:one|entry))?\b/i.test(t)) return { text: t.replace(/\b(?:it|that|this)(?:\s+(?:one|entry))?\b/i, no(rows[0]!.recordNumber)) };
+  return null;
+}

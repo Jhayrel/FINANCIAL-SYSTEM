@@ -26,6 +26,7 @@
  * borrowing as spending.
  */
 
+import { saidUnder } from "./saidUnder";
 import { walletBalance } from "./balances";
 import { withoutPlanClause } from "./planClause";
 import { withDayWordsFixed } from "./typos";
@@ -937,6 +938,26 @@ function kindByWord(text: string, reference: ReferenceLists): string {
 }
 
 export function readEntry(
+  message: string,
+  transactions: readonly Transaction[],
+  reference: ReferenceLists,
+  asOf: IsoDate,
+): ReadEntry {
+  const under = saidUnder(message, reference);
+  if (!under) return readWhole(message, transactions, reference, asOf);
+  const read = readWhole(under.text, transactions, reference, asOf);
+  const { name } = under;
+  const category = reference.bills.includes(name) ? "Bills" : reference.subscriptions.includes(name) ? "Subscriptions" : "Spending";
+  const income = category === "Spending" && !reference.spendingTypes.some((k) => k.name === name);
+  if (read.draft.flow !== (income ? "Revenue" : "Spending")) return readWhole(message, transactions, reference, asOf);
+  return {
+    ...read,
+    draft: { ...read.draft, item: name, ...(income ? {} : { category }) },
+    because: [...read.because.filter((b) => !/^Booked as /.test(b)), `Filed under ${name}, as you said.`],
+  };
+}
+
+function readWhole(
   message: string,
   transactions: readonly Transaction[],
   reference: ReferenceLists,

@@ -52,6 +52,21 @@ export function readPointer(said: string, lists: { readonly kinds: readonly stri
       go: { screen: "settings", tab: "alerts", label: "Settings, Alerts" },
     };
   }
+  // "Remove the category Fun": the name itself. It removed an allocation that counted the same word (22 December 2026 sweep).
+  const kindOff =
+    new RegExp(`${POLITE}(?:remove|delete|get\\s+rid\\s+of|take\\s+off|drop)\\s+(?:the\\s+|my\\s+)?(?:categor(?:y|ies)|kind|spending\\s+type|item)\\s+(?:called\\s+|named\\s+)?["“]?(.+?)["”]?\\s*[.!]*\\s*$`, "i").exec(t) ??
+    new RegExp(`${POLITE}(?:remove|delete|get\\s+rid\\s+of|take\\s+off|drop)\\s+(?:the\\s+|my\\s+)?["“]?(.+?)["”]?\\s+(?:categor(?:y|ies)|kind|spending\\s+type)\\s*[.!]*\\s*$`, "i").exec(t);
+  if (kindOff?.[1]) {
+    const named = kindOf(kindOff[1], lists.kinds);
+    const go: GoPlace = { screen: "settings", tab: "categories", label: "Settings, Categories" };
+    if (!named) return { words: `${kindOff[1].trim()} is not one of your categories, so there is nothing to remove. Your lists are in Settings, Categories.`, go };
+    return {
+      words: lists.recurring.includes(named)
+        ? `Press Stop beside ${named} in Settings, Categories: it is no longer expected, safe to spend stops holding money for it, and what was paid stays. I do not remove a name from here.`
+        : `Taking ${named} off your list is done in Settings, Categories: press Remove beside it. Its entries stay as they are, so no total changes. To file them under something else first, say "merge ${named} into" and the other category.`,
+      go,
+    };
+  }
   const move = new RegExp(`${POLITE}(?:move|put|transfer|change)\\s+(?:the\\s+|my\\s+)?(.+?)\\s+(?:in)?to\\s+(?:the\\s+|my\\s+)?(bills?|subscriptions?|spending(?:\\s+types?)?)(?:\\s+(?:list|instead))?\\s*[.!]*\\s*$`, "i").exec(t);
   const moved = !how && move?.[1] ? kindOf(move[1], lists.kinds) : null;
   if (moved && move?.[2]) {

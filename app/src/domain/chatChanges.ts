@@ -531,6 +531,27 @@ function changed(chosen: readonly Transaction[], ask: EditAsk, transactions: rea
   return { rows, refused };
 }
 
+/**
+ * A card's change put on the row as it is now, or null when the row is gone.
+ *
+ * A card carries the whole entry as it was when it was drawn. Two open cards
+ * on one entry ("rename #0046 ... and change it to 140") each held the old
+ * values of the other's field, so pressing the second put the first one back
+ * (22 December 2026 sweep). Only the fields the card changes are written.
+ */
+export function onRowNow({ before, after }: ChangedRow, now: Transaction | undefined): ChangedRow | null {
+  if (!now) return null;
+  const was = before as unknown as Record<string, unknown>;
+  const next = after as unknown as Record<string, unknown>;
+  const merged = { ...now } as Record<string, unknown>;
+  const fields = Object.keys({ ...was, ...next }).filter((k) => JSON.stringify(was[k]) !== JSON.stringify(next[k]));
+  for (const k of fields) merged[k] = next[k];
+  const row = merged as unknown as Transaction;
+  // The total follows the amount and the fee, whichever of them the row has now.
+  const sums = fields.includes("amount") || fields.includes("fee") ? { ...row, total: row.amount + row.fee } : row;
+  return { before: now, after: sums };
+}
+
 /** What a change does to one row, in words: "₱1,100.00 to ₱1,200.00". */
 export function changeWords({ before, after }: ChangedRow): string {
   const parts: string[] = [];

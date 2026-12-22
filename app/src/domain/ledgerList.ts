@@ -70,7 +70,7 @@ export function saysNewest(text: string): boolean {
 }
 
 const MONTH = `(?:${MONTH_NAMES.join("|")}|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)`;
-const PERIOD_WORDS = new RegExp(
+export const PERIOD_WORDS = new RegExp(
   [
     String.raw`\b20\d{2}-\d{2}-\d{2}\b`,
     String.raw`\b(?:the\s+)?(?:this|last|past|previous|current|whole|entire)\s+(?:\d{1,3}\s+)?(?:days?|weeks?|weekends?|months?|quarter|years?)\b`,
@@ -93,7 +93,7 @@ const TYPES: readonly (readonly [RegExp, Transaction["type"]])[] = [
 ];
 const NOUN = /\b(?:entry|entries|transactions?|records?|rows?|logs?|everything|items?)\b/i;
 const FILLER =
-  /\b(?:please|pls|can|could|you|me|my|mine|the|a|an|all|every|each|any|of|in|on|for|from|with|to|and|between|during|within|that|which|are|is|were|was|i|have|has|had|do|did|made|make|added|add|entered|recorded|logged|saved|paid|spent|out|up|so|far|now|just|only|there|using|through|via|here|chat|entry|entries|transactions?|records?|rows?|logs?|everything|items?|list|worth|amounts?|than|by|po|yung|mga|ang|sa|ng|ko|purchase|purchases|filed|under|category|kind)\b/gi;
+  /\b(?:please|pls|can|could|you|me|my|mine|the|a|an|all|every|each|any|of|in|on|for|from|with|to|and|between|during|within|that|which|are|is|were|was|i|have|has|had|do|did|made|make|added|add|entered|recorded|logged|saved|paid|pay|spent|spend|where|when|cost|costs|costing|out|up|so|far|now|just|only|there|using|through|via|here|chat|entry|entries|transactions?|records?|rows?|logs?|everything|items?|list|worth|amounts?|than|by|po|yung|mga|ang|sa|ng|ko|purchase|purchases|filed|under|category|kind)\b/gi;
 
 /**
  * The set of entries a phrase names, or null when any word of it is not
@@ -163,6 +163,15 @@ export function readLedgerSet(said: string, reference: ReferenceLists, asOf: Iso
       set.type = type;
       break;
     }
+  }
+  // "The entry where I paid 610", "my 150 entries": exactly that much, only when entries are what is asked for.
+  if (set.over === undefined && set.under === undefined && NOUN.test(said)) {
+    const exact = take(new RegExp(String.raw`(?<![#\d]|\b(?:entry|record|transaction|row|number|no)\.?\s*)${FIGURE}(?![\d%]|\s*(?:st|nd|rd|th|days?|weeks?|months?|entries|records|transactions)\b)`, "i"));
+    const amount = exact?.[1] ? parseAmount(exact[1]) : null;
+    if (amount && amount >= 1000) {
+      set.over = amount - 1;
+      set.under = amount + 1;
+    } else if (exact) return null;
   }
   const left = rest.replace(FILLER, " ").replace(/[^a-z0-9ñ]+/gi, " ").trim();
   return left === "" ? set : null;
@@ -294,7 +303,7 @@ export function setWords(set: LedgerSet, many: boolean): string {
     set.filled ? ` with ${set.filled === "notes" ? "a note" : "a description"}` : "",
     set.wallet ? ` through ${set.wallet}` : "",
     when.replace(/ {2,}/g, " "),
-    set.over !== undefined && set.under !== undefined ? ` between ${money(set.over + 1)} and ${money(set.under - 1)}` : set.over !== undefined ? ` over ${money(set.over)}` : set.under !== undefined ? ` under ${money(set.under)}` : "",
+    set.over !== undefined && set.under === set.over + 2 ? ` of ${money(set.over + 1)}` : set.over !== undefined && set.under !== undefined ? ` between ${money(set.over + 1)} and ${money(set.under - 1)}` : set.over !== undefined ? ` over ${money(set.over)}` : set.under !== undefined ? ` under ${money(set.under)}` : "",
   ].join("");
 }
 

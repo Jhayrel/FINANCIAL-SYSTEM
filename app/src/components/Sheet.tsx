@@ -31,6 +31,7 @@ export function Sheet({
   children,
   actions,
   dialog = false,
+  over = false,
 }: {
   title: ReactNode;
   subtitle?: ReactNode;
@@ -43,6 +44,8 @@ export function Sheet({
    * from below is a phone's (26 October 2026, "this isn't the phone").
    */
   dialog?: boolean;
+  /** Above the floating chat, for a sheet opened from inside it. */
+  over?: boolean;
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
@@ -85,8 +88,8 @@ export function Sheet({
 
   return createPortal(
     <>
-      <div className="fms-scrim fms-scrim--sheet" aria-hidden onClick={() => close.current()} />
-      <div ref={panel} className={dialog ? "fms-rowsheet fms-rowsheet--dialog" : "fms-rowsheet"} role="dialog" aria-modal="true" aria-label={typeof title === "string" ? title : undefined} tabIndex={-1}>
+      <div className={over ? "fms-scrim fms-scrim--sheet fms-scrim--over" : "fms-scrim fms-scrim--sheet"} aria-hidden onClick={() => close.current()} />
+      <div ref={panel} className={`fms-rowsheet${dialog ? " fms-rowsheet--dialog" : ""}${over ? " fms-rowsheet--over" : ""}`} role="dialog" aria-modal="true" aria-label={typeof title === "string" ? title : undefined} tabIndex={-1}>
         {!dialog && <div className="fms-sheethandle" aria-hidden />}
         <div className="fms-rowsheet-head">
           <div className="fms-rowsheet-titles">

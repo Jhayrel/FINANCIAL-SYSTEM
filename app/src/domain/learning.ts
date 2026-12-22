@@ -28,6 +28,7 @@
  * thrown away teaches nothing, because nobody confirmed the correction.
  */
 
+import { saidUnder } from "./saidUnder";
 import { aiEvent, type AiEvent, type AiWhere } from "./aiLog";
 import type { Draft } from "./entry";
 import type { ReferenceLists } from "./types";
@@ -99,7 +100,7 @@ const TELLING = new Set([
  */
 export function describedAs(said: string, reference: ReferenceLists): string {
   // "Mark home internet as paid" and "idagdag mo": how it was told, not what it was (22 December 2026 sweep).
-  return lessonKey(said.replace(/\b(?:mark|set|tag)\b(.{2,40}?)\bas\s+paid\b/i, "$1").replace(/\b(?:i?dagdag|ilista|isulat)(?:\s+(?:mo|ko))?\b/gi, " "), reference)
+  return lessonKey((saidUnder(said, reference)?.text ?? said).replace(/\b(?:mark|set|tag)\b(.{2,40}?)\bas\s+paid\b/i, "$1").replace(/\b(?:i?dagdag|ilista|isulat)(?:\s+(?:mo|ko))?\b/gi, " "), reference)
     .split(" ")
     .filter((w) => w !== "" && !TELLING.has(w))
     .join(" ");

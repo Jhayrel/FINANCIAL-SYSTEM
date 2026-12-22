@@ -44,6 +44,8 @@ import { useBackToClose, useScreenHistory } from "./data/backButton";
 import { Icon, type IconName } from "./components/Icon";
 import { AskPanel } from "./features/AskPanel";
 import { useProposalSink, type SinkInput } from "./features/useProposalSink";
+import { EntryPeekProvider, askingAbout } from "./features/EntrySheet";
+import { copiesFor } from "./domain/copyEntry";
 import { useReportScreenFallback } from "./features/screenReport";
 import { ScreenBoundary } from "./components/ScreenBoundary";
 import { AppBoundary } from "./components/AppBoundary";
@@ -315,6 +317,8 @@ export default function App() {
   /** The floating chat on a computer: open now, and mounted since it was first opened. */
   const [chatOpen, setChatOpen] = useState(false);
   const [chatMounted, setChatMounted] = useState(false);
+  /** Words another screen put in the assistant's box, for the owner to finish: an entry asked about from its sheet. */
+  const [askSeed, setAskSeed] = useState<{ readonly text: string; readonly at: number } | null>(null);
   /** The phone's AI tab: kept since it was first opened, hidden while another screen is up. */
   const [aiOpened, setAiOpened] = useState(false);
   /** The phone's list of the screens its bar has no room for. */
@@ -2467,7 +2471,7 @@ export default function App() {
     if (!chatOpen) return;
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== "Escape") return;
-      if (document.querySelector(".fms-lightbox, .fms-backdrop")) return;
+      if (document.querySelector(".fms-lightbox, .fms-backdrop, .fms-rowsheet")) return;
       setChatOpen(false);
     };
     document.addEventListener("keydown", onKey);
@@ -3023,7 +3027,54 @@ export default function App() {
     setReturnTo(back);
   };
 
+  /** The same entry again, dated today, in the form. Nothing is saved until Save (`copiesFor`). */
+  const repeatEntry = (row: Transaction): void => {
+    const again = copiesFor({ of: { record: row.recordNumber }, date: asOf, amount: null }, transactions).drafts[0];
+    if (!again) return;
+    go("add");
+    setIncoming({ draft: again.draft, at: Date.now() });
+  };
+  /** The assistant, with the entry already named in its box (`AskPanel`, `seed`). */
+  const askAbout = (row: Transaction): void => {
+    setAskSeed({ text: askingAbout(row, settings.credits), at: Date.now() });
+    if (compact) {
+      if (screen !== "ai") go("ai");
+    } else if (screen !== "add") {
+      setChatMounted(true);
+      setChatOpen(true);
+    }
+  };
+  const keepRows = (rows: readonly Transaction[]): void =>
+    handleUpdate(
+      [...rows],
+      BY_OWNER,
+      `Kept ${rows.map((r) => `#${String(r.recordNumber).padStart(4, "0")}`).join(", ")} as ${rows.length > 1 ? "they are" : "it is"}: nothing moved, and Needs review stops listing ${rows.length > 1 ? "them" : "it"}.`,
+    );
+  const showLike = (words: string): void => {
+    go("database");
+    setDbFilter("all");
+    setDbQuery({ query: words, at: Date.now() });
+  };
+
   return (
+    <EntryPeekProvider
+      transactions={transactions}
+      deleted={deleted}
+      debts={settings.credits}
+      plans={settings.plans ?? []}
+      reference={reference}
+      asOf={asOf}
+      onEdit={(row) => {
+        startEditing(row);
+        setChatOpen(false);
+      }}
+      onDelete={handleDelete}
+      onRestore={handleRestore}
+      onKeep={keepRows}
+      onRepeat={repeatEntry}
+      onLike={showLike}
+      onAsk={chatOn ? askAbout : undefined}
+    >
     <div
       className={[
         "fms-app",
@@ -3279,6 +3330,7 @@ export default function App() {
               budgets={budgets}
               asOf={asOf}
               showChat={chatOn && !compact}
+              askSeed={askSeed}
               incoming={incoming}
               lastSaved={lastSaved}
               onSaved={(saved) => {
@@ -3307,13 +3359,10 @@ export default function App() {
               onDelete={handleDelete}
               onDeleteMany={handleDeleteMany}
               onEdit={startEditing}
-              onKeep={(rows) =>
-                handleUpdate(
-                  rows,
-                  BY_OWNER,
-                  `Kept ${rows.map((r) => `#${String(r.recordNumber).padStart(4, "0")}`).join(", ")} as ${rows.length > 1 ? "they are" : "it is"}: nothing moved, and Needs review stops listing ${rows.length > 1 ? "them" : "it"}.`,
-                )
-              }
+              onKeep={keepRows}
+              onRepeat={repeatEntry}
+              onAsk={chatOn ? askAbout : undefined}
+              plans={settings.plans ?? []}
               asOf={asOf}
             />
           )}
@@ -3569,6 +3618,7 @@ export default function App() {
                   budgets={budgets}
                   reference={reference}
                   asOf={asOf}
+                  seed={askSeed}
                   ownerName={theOwner}
                 />
               </div>
@@ -3677,6 +3727,7 @@ export default function App() {
                   budgets={budgets}
                   reference={reference}
                   asOf={asOf}
+                  seed={askSeed}
                   ownerName={theOwner}
                 />
               </AppBoundary>
@@ -3801,5 +3852,6 @@ export default function App() {
         ))}
       </div>
     </div>
+    </EntryPeekProvider>
   );
 }

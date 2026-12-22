@@ -5317,6 +5317,62 @@ Left to the model on purpose: swapping two entries, which subscription to
 cancel. Not read: a service charge as a percent with no kind named, and
 instalments as a plan over months.
 
+### 2026-12-22, last: every entry can be pressed, and mixed messages
+
+The owner asked for every entry shown or numbered to be clickable, for
+messages that mix entries, questions and explanations, and for more ways of
+editing, moving, removing and charting. Supersedes the last lines of the
+section above: a swap, what to cancel, instalments and a percent service
+charge are read now.
+
+**Entries that open**
+
+- `components/EntryRefs.tsx` and `features/EntrySheet.tsx`: a listed entry is
+  a row to press, a number in a sentence (#0045) is a link, and both open one
+  sheet: its details, how it compares, Edit, Move to bin or Restore, Add again
+  today, Others like it, Ask about it. The chat, Database, Activity, Insights,
+  Debt, Planner and the checks use it. An entry in the bin says so.
+- Two links are left out on purpose: a debt row on the Dashboard and the
+  Activity summary, because each already sits inside a button.
+
+**What is read on the device, in the order it is tried**
+
+- `domain/messageParts.ts` cuts a message that asks for more than one thing.
+  Questions are answered last, under the cards.
+- `domain/followUps.ts` reads a short message about what was just shown:
+  "delete the first one", "how much in all?", "chart them", "as a pie", "now
+  food", "actually 140", "no wait, #0046 instead".
+- `domain/rowFix.ts` changes several fields of one entry on one card.
+  `onRowNow` in `chatChanges.ts` puts only the changed fields on the entry as
+  it is now, so two open cards on one entry never undo each other.
+- `domain/swapAsk.ts`, `instalmentAsk.ts`, `subscriptionStops.ts`: a swap, a
+  payment plan (planner cards, no money moves), and what to cancel.
+- `domain/saidUnder.ts`: "250 pet food cash under Pets" goes under Pets,
+  whatever else the words name.
+- `domain/kindAdd.ts`: an entry or a move asked for with a new category waits
+  until the category is approved, then gets its own card. A waiting category
+  card can be renamed or moved to another list by saying so.
+
+Renaming, merging and removing a category stay on Settings. The chat still
+only points there.
+
+**Fixed while checking**
+
+- A message with two parts stayed in the box after it was sent, so a second
+  press sent it all again.
+- "Swap", "move #0045 to bills" and "is #0045 a duplicate?" no longer go to
+  the model or become transfers.
+
+**How it was checked**
+
+91 standard prompts were compared with the answers before this round, and the
+new readers were replayed over the owner's past messages, on this machine
+only. The AI model and the live site cannot be reached from the sandbox, so
+answers the model writes are not checked here.
+
+**Still open**: "grab 180 cash and undo that" is not read as two requests, and
+a chart plus "is it improving?" is the model's to answer.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

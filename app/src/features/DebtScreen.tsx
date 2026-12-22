@@ -26,6 +26,7 @@
  * section, because none of it is borrowing.
  */
 
+import { RefText } from "../components/EntryRefs";
 import { isClearing, type Settlement } from "../domain/settleLine";
 import { useMemo, useState } from "react";
 
@@ -818,17 +819,17 @@ function DebtCard({
             <div key={t.payment.id} className="fms-debttwice" role="note">
               <p className="t-caption" style={{ margin: 0 }}>
                 <span className="t-body-strong">{formatMoney(t.interest.amount)} was counted twice</span> on {formatMedium(t.payment.date)}. It is the fees{" "}
-                {debt.name} added when you borrowed, already in what you owed, and {n(t.payment)} saved it again as interest. That is why{" "}
+                {debt.name} added when you borrowed, already in what you owed, and <RefText text={n(t.payment)} /> saved it again as interest. That is why{" "}
                 {formatMoney(t.leftShown)} looked owed after you paid.
               </p>
               <p className="t-caption" style={{ margin: 0, color: "var(--ink-2)" }}>
                 To put it right{t.followUp ? ", first bin " : ": "}
                 {t.followUp ? (
                   <>
-                    {n(t.followUp)} ({formatMoney(t.followUp.amount)}, paid on that figure) if that payment did not really happen. Then
+                    <RefText text={n(t.followUp)} /> ({formatMoney(t.followUp.amount)}, paid on that figure) if that payment did not really happen. Then
                   </>
                 ) : null}{" "}
-                open {n(t.payment)} and save it again: {formatMoney(meant - t.interest.amount)} with {formatMoney(t.interest.amount)} of interest and fees now reads as one payment of{" "}
+                open <RefText text={n(t.payment)} /> and save it again: {formatMoney(meant - t.interest.amount)} with {formatMoney(t.interest.amount)} of interest and fees now reads as one payment of{" "}
                 {formatMoney(meant)}.
               </p>
               <div className="fms-debttwice-actions">
