@@ -166,8 +166,11 @@ export function capabilitiesAnswer(): string {
   return [
     "Here is what I can do. Nothing is added, changed or deleted until you press the button on its card.",
     "- **Add entries** from a sentence, a receipt, a screenshot or a pasted list: spending, income, transfers, money sent to someone, and debt (borrowing with its fees, charges the lender added, payments with interest inside).",
-    "- **Edit and move entries**: \"change the treat yesterday to 1200\", \"move my spotify from gcash to maya\", \"move all grab rides this month to cash\".",
-    "- **Bin and restore**: \"delete the food I paid yesterday\", \"restore my deleted entry\", \"delete everything entered by ai\".",
+    "- **Edit and move entries**: \"change the treat yesterday to 1200\", \"move my spotify from gcash to maya\", \"move all grab rides this month to cash\", \"change the last 3 entries to Food\", \"make #0045 a transfer to my savings\", \"merge Fun into Food\".",
+    "- **List entries**: \"show my last 5 entries\", \"all transfers this month\", \"show everything over 1000\", \"entries with no description\", \"how many entries in July?\", \"what was #0045?\".",
+    "- **Look the ledger over**: \"any duplicates?\", \"what did I forget to log?\", \"double check the last entry\", \"audit my August\". It reports, and changes nothing.",
+    "- **Make an entry again**: \"same as #0045 but today\", \"duplicate the last entry\", \"same as yesterday\".",
+    "- **Bin and restore**: \"delete the food I paid yesterday\", \"delete the last 3 entries\", \"delete all food entries in July\", \"restore my deleted entry\", \"restore everything\", \"delete everything entered by ai\".",
     "- **Budgets and limits**, for one month or many: \"set my budget to 8000\", \"set october to december to 9000\", \"for the next 3 months\", \"limit food to 3000 from now on\", \"same budget as last month\", \"use the forecast\". After a budget card, \"make it september to december\" moves it.",
     "- **Find a difference**: \"my maya balance is 30000, where's the rest?\", with screenshots of the balance and the history, or the history pasted underneath.",
     "- **Answer questions and advise** from your own figures, including what if: \"what if I buy a 25k phone\", \"how much did I spend from sep 1 to 15\".",

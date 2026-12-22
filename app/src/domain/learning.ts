@@ -90,7 +90,7 @@ const TELLING = new Set([
   "forgot", "forget", "forgotten", "tell", "told", "telling", "you", "your", "remind", "reminder", "log",
   "add", "put", "please", "pls", "plz", "spnt", "spen", "spnd", "spendt", "spended", "apid", "piad",
   "bougth", "boght", "nakalimutan", "sabihin", "ilagay",
-  "about", "around", "roughly", "approximately", "mga", "not", "days", "day", "week", "weeks", "ago", "another",
+  "about", "around", "roughly", "approximately", "everything", "mga", "not", "days", "day", "week", "weeks", "ago", "another",
 ]);
 
 /**
@@ -98,7 +98,8 @@ const TELLING = new Set([
  * the words of the telling. Empty when nothing is left.
  */
 export function describedAs(said: string, reference: ReferenceLists): string {
-  return lessonKey(said, reference)
+  // "Mark home internet as paid" and "idagdag mo": how it was told, not what it was (22 December 2026 sweep).
+  return lessonKey(said.replace(/\b(?:mark|set|tag)\b(.{2,40}?)\bas\s+paid\b/i, "$1").replace(/\b(?:i?dagdag|ilista|isulat)(?:\s+(?:mo|ko))?\b/gi, " "), reference)
     .split(" ")
     .filter((w) => w !== "" && !TELLING.has(w))
     .join(" ");

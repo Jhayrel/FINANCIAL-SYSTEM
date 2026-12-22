@@ -36,7 +36,7 @@ describe("ledger search", () => {
 
   it("lists one entry a line", () => {
     const words = searchLedger("noodles", rows);
-    expect(words.split("\n").filter((l) => l.startsWith("- #"))).toEqual(["- #0003 · May 2, 2026 · Spending · Food, noodles · PHP 90.00"]);
+    expect(words.split("\n").filter((l) => l.startsWith("- #"))).toEqual(["- #0003 · May 2, 2026 · Food, noodles · PHP 90.00"]);
   });
 
   it("reads record numbers to open, never a small count", () => {

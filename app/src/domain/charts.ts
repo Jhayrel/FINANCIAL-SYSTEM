@@ -20,6 +20,7 @@
  * wrong bar is a wrong figure drawn large.
  */
 
+import { weekendIn } from "./dayWords";
 import { spanIn } from "./periodIn";
 import { toPesos } from "./money";
 import { editsBetween } from "./nearly";
@@ -447,7 +448,7 @@ function dimensionOf(question: string, twoMonthsAreBars = true): ChartBy {
  * `windowOf` to fall back to this month.
  */
 export const namesWindow = (question: string): boolean =>
-  /\b(today|yesterday|week|weeks|month|months|year|quarter|q[1-4]|days?|since|ytd|20\d{2}(?:-\d{2}-\d{2})?|january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\b|\bthe\s+\d{1,2}(?:st|nd|rd|th)\b/i.test(
+  /\b(today|yesterday|weekend|week|weeks|month|months|year|quarter|q[1-4]|days?|since|ytd|20\d{2}(?:-\d{2}-\d{2})?|january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\b|\bthe\s+\d{1,2}(?:st|nd|rd|th)\b/i.test(
     question,
   );
 
@@ -513,6 +514,9 @@ export function windowOf(
    * this month and drew a chart of a different question. Read here, before
    * the month rules, because every one of them also names a month.
    */
+  const weekend = weekendIn(question, asOf);
+  if (weekend) return { ...weekend, name: `the weekend of ${short(weekend.from)} to ${short(weekend.to)}` };
+
   /*
    * Across years: "dec 2025 to feb 2026", "march 2024 to june 2025", and
    * "2024 to 2025". Each fell through to this month (27 September 2026).

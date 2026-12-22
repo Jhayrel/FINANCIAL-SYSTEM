@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { asksAboutDeleted, binForModel, deletedRows, deletedWindowIn, deletedWords, onlyAWindow } from "./deletedAsk";
+import { asksAboutDeleted, binListed, binForModel, deletedRows, deletedWindowIn, deletedWords, onlyAWindow } from "./deletedAsk";
 import type { DeletedTransaction } from "./types";
 
 const TODAY = "2026-09-29";
@@ -83,6 +83,13 @@ describe("the bin by date", () => {
     expect(onlyAWindow("how much did I spend on food last month", TODAY)).toBeNull();
   });
 
+  it("lists every row when all are asked for, and says so when it lists fewer", () => {
+    const many = Array.from({ length: 14 }, (_, i) => ({ ...bin[0]!, id: `m${i}`, recordNumber: 100 + i }));
+    expect(deletedRows(many, null, binListed("restore everything", null))).toHaveLength(14);
+    const newest = deletedRows(many, null, binListed("what is in the bin", null));
+    expect(newest).toHaveLength(12);
+    expect(deletedWords(newest, many.length, null)).toMatch(/2 older ones are in the Bin too/);
+  });
   it("says what it found, and what is there when nothing matches", () => {
     expect(deletedWords(deletedRows(bin, null), bin.length, null)).toMatch(/These 4 are in the bin, deleted most recently/);
     expect(deletedWords([], bin.length, deletedWindowIn("this week", "2026-10-20"))).toMatch(/Nothing in the bin was deleted this week.*4 entries/);

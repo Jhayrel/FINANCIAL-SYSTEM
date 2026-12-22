@@ -1001,3 +1001,28 @@ export function saysMoneyMoved(text: string): boolean {
   );
 }
 
+
+/**
+ * Why a budget change changed nothing, in terms of what was asked. "Copy
+ * last month's budget to September" with none set last month, and "remove
+ * the limit on Food" with no limit, both said "the budget already reads that
+ * way" (22 December 2026 sweep), which explains neither.
+ */
+export function unchangedWords(ask: BudgetAsk, budgets: Budgets): string {
+  const month = `${MONTH_NAMES[ask.month - 1] ?? "that month"} ${ask.year}`;
+  if (ask.kind === "limit") {
+    return ask.value === 0
+      ? `${ask.name} has no limit in ${month}, so there is nothing to remove.`
+      : `Nothing to change: the ${ask.name} limit is already ${formatMoney(ask.value)} in ${month}.`;
+  }
+  const before = ask.month === 1 ? { year: ask.year - 1, month: 12 } : { year: ask.year, month: ask.month - 1 };
+  if (ask.kind === "copy") {
+    const from = budgetForMonth(budgets, before.year, before.month);
+    const set = from.spending + from.billsSubs;
+    const name = `${MONTH_NAMES[before.month - 1] ?? "the month before"} ${before.year}`;
+    return set === 0
+      ? `${name} has no budget to copy. Say "make a budget for ${MONTH_NAMES[ask.month - 1] ?? "that month"}" and I work one out from your usual months, or name the amount.`
+      : `Nothing to change: ${month} already has the same budget as ${name}.`;
+  }
+  return `Nothing to change: ${month}'s budget already reads that way.`;
+}

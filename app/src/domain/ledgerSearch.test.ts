@@ -21,7 +21,7 @@ describe("searching the ledger from the chat (13 October 2026)", () => {
     const said = searchLedger("studio work", rows);
     expect(said).toContain('**2 entries mention "studio work"**, from January 5, 2026 to March 1, 2026.');
     expect(said).toContain("In all, came in **PHP 5,000.00**, went out as spending **PHP 1,200.00**.");
-    expect(said).toContain("- #0002 · March 1, 2026 · Spending · Online Buy, Studio work camera strap · PHP 1,200.00");
+    expect(said).toContain("- #0002 · Mar 1, 2026 · Online Buy, Studio work camera strap · PHP 1,200.00");
     expect(searchLedger("nothing like this", rows)).toContain("No entry mentions");
   });
 });

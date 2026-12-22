@@ -35,7 +35,7 @@ const DELETED =
 
 /** Looking for something in it. */
 const LOOKING =
-  /\b(?:wrong|mistake|mistaken|accident|accidentally|show|list|what|which|find|see|check|look|tingnan|alin|ano|did\s+i|have\s+i)\b|\?/i;
+  /\b(?:wrong|mistake|mistaken|accident|accidentally|show|view|open|list|what|which|find|see|check|look|tingnan|alin|ano|did\s+i|have\s+i)\b|\?/i;
 
 /** Bringing a named row back is the restore finder's job, which matches on what the row was. */
 const RESTORE_ONE = /\b(?:restore|bring\s+back|undelete|recover|put\s+back|unbin|retrieve|ibalik)\b/i;
@@ -48,6 +48,8 @@ const ORDER_TO_DELETE = /^\s*(?:please\s+|pls\s+|can\s+you\s+|could\s+you\s+)?(?
 
 export function asksAboutDeleted(text: string): boolean {
   const t = text.trim();
+  // "Restore everything", "bring them all back", with no bin named: there is nowhere else to restore from (22 December 2026 sweep).
+  if (/^\s*(?:please\s+|pls\s+|can\s+you\s+)?(?:(?:restore|recover|undelete|bring\s+back|put\s+back)\s+(?:everything|all(?:\s+of\s+(?:it|them))?|them\s+all|all\s+(?:of\s+)?(?:the\s+|my\s+)?entries)|(?:put|bring)\s+(?:everything|them\s+all|it\s+all)\s+back)\s*(?:please|pls|po)?\s*[.!]*\s*$/i.test(t)) return true;
   if (!t || ORDER_TO_DELETE.test(t)) return false;
   /*
    * Debt taken out of a figure is a sum, not a row: "If you removed debt how
@@ -59,6 +61,9 @@ export function asksAboutDeleted(text: string): boolean {
   if (RESTORE_ONE.test(t) && /\b(?:everything|all)\b/i.test(t)) return DELETED.test(t);
   return DELETED.test(t) && LOOKING.test(t);
 }
+
+/** How many rows of the bin to list: every one when all were asked for or a period was named, else the newest. */
+export const binListed = (text: string, window: DeletedWindow | null): number => (window !== null || /\b(?:everything|all|every|lahat)\b/i.test(text) ? Number.MAX_SAFE_INTEGER : 12);
 
 export interface DeletedWindow {
   readonly from: IsoDate;
@@ -158,7 +163,9 @@ export function deletedWords(found: readonly DeletedRow[], all: number, window: 
   }
   const total = found.reduce((s, f) => s + f.row.total, 0);
   const which = window ? `deleted ${window.name}, or for ${window.name}` : "deleted most recently";
-  return `${found.length === 1 ? "This is" : `These ${found.length} are`} in the bin, ${which}, newest first: ${formatMoney(total)} in all. **Restore** puts one back in the ledger with its record number. Name a day or a month to look further back.`;
+  // A list cut short says so: "Restore all 12" with 14 in the bin read as all of them (22 December 2026 sweep).
+  const older = window ? 0 : all - found.length;
+  return `${found.length === 1 ? "This is" : `These ${found.length} are`} in the bin, ${which}, newest first: ${formatMoney(total)} in all. **Restore** puts one back in the ledger with its record number. ${older > 0 ? `${older} older ${older === 1 ? "one is" : "ones are"} in the Bin too: name a day or a month, or say "restore everything".` : "Name a day or a month to look further back."}`;
 }
 
 /** The bin for the model: how many, and the newest, with when each was deleted. */

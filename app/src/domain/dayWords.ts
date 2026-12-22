@@ -118,3 +118,20 @@ export function withoutDayWords(text: string): string {
     .replace(/\b(?:on\s+)?the\s+(?:[12]\d|3[01]|0?[1-9])(?:st|nd|rd|th)\b/gi, " ")
     .replace(/\b(?:noong|nung|sa)\s+ika-?\s?(?:[12]\d|3[01]|0?[1-9])\b/gi, " ");
 }
+
+/**
+ * The weekend a sentence names, Saturday and Sunday. "Show what I spent last
+ * weekend" was answered with the whole month (22 December 2026 sweep). "The
+ * weekend" on a weekday is the one just gone; on a Saturday or Sunday it is
+ * this one.
+ */
+export function weekendIn(text: string, asOf: IsoDate): { readonly from: IsoDate; readonly to: IsoDate } | null {
+  const m = /\b(this|last|past|previous|the)\s+(?:past\s+)?weekend\b/i.exec(text);
+  if (!m) return null;
+  const today = new Date(`${asOf}T00:00:00Z`).getUTCDay();
+  const saturday = shift(asOf, -((today + 6) % 7) + 5);
+  const said = (m[1] ?? "").toLowerCase();
+  const now = said === "this" || (said === "the" && (today === 0 || today === 6));
+  const from = now ? saturday : shift(saturday, -7);
+  return { from, to: shift(from, 1) };
+}

@@ -1266,7 +1266,12 @@ const REPEAT_FLOOR: Centavos = 50_000;
  * it and fix problems"). Saying "keep #N as it is" marks one real, and the
  * pair is no longer a pair.
  */
-export function savedTwice(transactions: readonly Transaction[], asOf: IsoDate): Transaction[][] {
+export function savedTwice(
+  transactions: readonly Transaction[],
+  asOf: IsoDate,
+  /** The smallest spending worth asking about. The bell keeps to large ones; asked outright, the chat looks lower. */
+  floor: Centavos = REPEAT_FLOOR,
+): Transaction[][] {
   const sameDay = new Map<string, Transaction[]>();
   const since = addDays(asOf, -60);
   for (const t of transactions) {
@@ -1282,7 +1287,7 @@ export function savedTwice(transactions: readonly Transaction[], asOf: IsoDate):
     if ((t.notes ?? "").includes(KEPT_NOTE)) continue;
     if (t.type === "Spending" && (t.category === "Bills" || t.category === "Subscriptions")) continue;
     // Small income repeats too: centavo interest and cashback credits arrive in identical amounts (backup of 7 October 2026).
-    if ((t.type === "Spending" || t.type === "Revenue") && t.total < REPEAT_FLOOR) continue;
+    if ((t.type === "Spending" && t.total < floor) || (t.type === "Revenue" && t.total < REPEAT_FLOOR)) continue;
     const key = [t.date, t.type, t.total, t.item.trim().toLowerCase(), t.debtId ?? "", t.debtEffect ?? ""].join("|");
     sameDay.set(key, [...(sameDay.get(key) ?? []), t]);
   }

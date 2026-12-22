@@ -498,6 +498,9 @@ export function asksForWrongRows(said: string): boolean {
   return (
     /\b(wrong|bad|incorrect|mistaken|faulty|suspicious|weird|odd|flagged|problem|problematic|erroneous|broken|messy|mali|maling)\s+(?:\w+\s+)?(transactions|entries|rows|records|data|ones|inputs)\b/i.test(said) ||
     /\b(needs?|need to)\s+review\b|\bwhat(?:'s| is) wrong with my (?:data|entries|transactions|ledger)\b/i.test(said) ||
-    /\b(find|show|check|list|look for)\b[^.?!]*\b(mistakes|errors|problems)\b/i.test(said)
+    /\b(find|show|check|list|look for)\b[^.?!]*\b(mistakes|errors|problems)\b/i.test(said) ||
+    // "Is there something wrong with my records", "entries with the wrong category" (22 December 2026 sweep).
+    /\b(?:something|anything|what)\s+(?:is\s+)?(?:wrong|off|odd|amiss)\s+(?:with|in|on)\s+(?:my|the)\s+(?:records?|entries|transactions|data|ledger|logs?|books?)\b/i.test(said) ||
+    /\b(?:entries|records|transactions|rows)\s+(?:with|that\s+have|in|under|having)\s+(?:the\s+|a\s+)?(?:wrong|incorrect|bad)\s+(?:categor(?:y|ies)|kinds?|items?|wallets?|accounts?|totals?|amounts?|types?|dates?)\b/i.test(said)
   );
 }

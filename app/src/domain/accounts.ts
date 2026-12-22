@@ -220,6 +220,24 @@ export function goalsOf(
     });
 }
 
+/** "Show my goals", "how are my goals doing": the goals themselves, not a new one. */
+export const asksForGoals = (text: string): boolean =>
+  /^\s*(?:please\s+|pls\s+|can\s+you\s+)?(?:(?:show|list|view|see|display|check|review|what\s+are|how\s+are)\s+(?:me\s+)?(?:all\s+)?(?:of\s+)?(?:my\s+|the\s+)?(?:savings\s+)?goals?(?:\s+(?:doing|going|progress|so\s+far))?|(?:do|did)\s+i\s+have\s+(?:any\s+)?(?:savings\s+)?goals?)\s*[?.!]*\s*$/i.test(text);
+
+/** Every open goal, how far it is and what its date asks for, as Settings, Goals works it out. */
+export function goalsWords(accounts: readonly Account[], transactions: readonly Transaction[], asOf: IsoDate, money: (c: Centavos) => string): string {
+  const open = goalsOf(accounts, transactions, asOf).filter((g) => g.status !== "archived");
+  if (open.length === 0) return 'You have no savings goals. A goal is an account with a target, added in Settings, Goals. To see what one would take first, say "save 5000 by December".';
+  const line = (g: GoalProgress): string => {
+    const head = `- **${g.account.name}:** ${money(g.saved)}${g.target > 0 ? ` of ${money(g.target)}` : ", no target set"}`;
+    if (g.target <= 0) return `${head}.`;
+    if (g.status === "reached") return `${head}, reached.`;
+    if (g.status === "matured") return `${head}. Its date has passed with ${money(g.remaining)} to go.`;
+    return `${head}, ${money(g.remaining)} to go${g.requiredPerMonth !== undefined && g.daysLeft !== undefined ? `, about ${money(g.requiredPerMonth)} a month for the ${g.daysLeft} ${g.daysLeft === 1 ? "day" : "days"} left` : ", with no date set"}.`;
+  };
+  return [`${open.length === 1 ? "Your goal" : `Your ${open.length} goals`}:`, ...open.map(line)].join("\n");
+}
+
 /** Goals sitting inside one parent, for showing what a balance is spoken for. */
 export function goalsInside(
   accounts: readonly Account[],

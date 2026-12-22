@@ -5284,6 +5284,39 @@ Still open: "same as yesterday", buying in instalments, and a price with a
 percent service charge but no kind named go to the model, so they need it
 reachable.
 
+### 2026-12-22, later: adding, viewing, reviewing, deleting, moving, by chat
+
+The owner: "try to think of new prompt like adding or viewing, reviewing,
+deleting, requesting moving". About 190 were typed into the running app with
+no model. What was wrong, and where it is now read:
+
+- **Listing** (`ledgerList.ts`): the newest five, all transfers, over an
+  amount, two kinds at once, the cheapest, a count. Strict: a message with a
+  word it does not understand is left to the readers after it.
+- **The last three meant one, and "all july" meant all year.** `newestRows`
+  takes the count and the kind; a set named with "all" is `readLedgerSet`,
+  for edits and deletes alike. "#0045, #0046" changes both.
+- **"Restore everything"** listed 12 of 14 and offered to restore "all 12".
+  Asked for all, it lists all (`binListed`); a shorter list says how many
+  more there are.
+- **Checks on request** (`ledgerChecks.ts`): twice, forgotten, the last
+  entry, a month. Asked, duplicates are looked for from PHP 50.00; the bell
+  keeps its PHP 500.00.
+- **Made again** (`copyEntry.ts`): a card, never a saved row. A debt movement
+  is refused: its interest is asked on its own card.
+- **Changes** (`chatChanges.ts`): spending into a transfer, an entry's own
+  words, and every entry of one kind into another (the kind's name stays on
+  the list, Settings' to remove).
+- **Pointed at, not done** (`chatPointers.ts`): the budget lock, emptying the
+  bin, the low balance warning, email. Each says what is true and opens the
+  screen.
+- **The found card** puts the amount on the right, the same on every width.
+
+Replayed against 1,634 past messages: none of the new readers took one.
+Left to the model on purpose: swapping two entries, which subscription to
+cancel. Not read: a service charge as a percent with no kind named, and
+instalments as a plan over months.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

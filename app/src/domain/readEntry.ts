@@ -26,6 +26,7 @@
  * borrowing as spending.
  */
 
+import { walletBalance } from "./balances";
 import { withoutPlanClause } from "./planClause";
 import { withDayWordsFixed } from "./typos";
 import { formatMedium } from "./dates";
@@ -948,7 +949,8 @@ export function readEntry(
    * is set aside: this ledger is in pesos and no rate is assumed
    * (`entrySums.ts`, 22 December 2026 sweep).
    */
-  const worked = workedEntry(withoutPlanClause(message));
+  // "Mark home internet as paid 999" is "paid home internet 999": its description was "home internet as" (22 December 2026 sweep).
+  const worked = workedEntry(withoutPlanClause(message.replace(/^\s*(?:please\s+|pls\s+)?(?:mark|set|tag)\s+(?:the\s+|my\s+)?(.{2,40}?)\s+as\s+paid\b/i, "paid $1")));
   const { text: pesosOnly, said: foreign } = withoutForeign(withoutRange(worked.text));
   const range = rangeIn(worked.text);
   const text = swapSaid(pesosOnly, [...reference.wallets, ...reference.savings]) ?? pesosOnly;
@@ -1552,7 +1554,18 @@ export function readEntry(
         : reference.subscriptions.some((b) => b.trim().toLowerCase() === inferred.item.trim().toLowerCase())
           ? "Subscriptions"
           : "";
-  const draft = recurringList && inferred.category !== recurringList ? { ...inferred, category: recurringList } : inferred;
+  const filed = recurringList && inferred.category !== recurringList ? { ...inferred, category: recurringList } : inferred;
+  /*
+   * "Move everything from Wallet B to Wallet A" said how much: what is in
+   * it. It asked "How much was it?" (22 December 2026 sweep). By the entries
+   * up to that day, and said on the card, so a balance that is off is seen.
+   */
+  const whole =
+    amount === null && filed.flow === "Transfer" && filed.fromWallet.trim() !== "" && filed.toWallet.trim() !== "" && filed.fromWallet !== filed.toWallet && /\b(?:everything|all\s+(?:of\s+)?(?:my\s+|the\s+)?(?:money|balance|funds)|all\s+of\s+it|lahat|whole\s+balance|entire\s+balance)\b/i.test(text)
+      ? walletBalance(transactions.filter((t) => t.date <= filed.date), filed.fromWallet)
+      : 0;
+  const draft = whole > 0 ? { ...filed, amount: whole } : filed;
+  if (whole > 0) because.push(`All of ${filed.fromWallet}: ${formatMoney(whole)} by your entries. Check it against the app itself, and add any fee.`);
 
   /**
    * Worth showing when the sentence gave a figure, or the ledger recognised

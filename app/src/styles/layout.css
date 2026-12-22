@@ -6682,8 +6682,32 @@ button.fms-recent-row:disabled {
   border-top: none;
 }
 
-.fms-foundrow > .t-caption {
+.fms-foundline {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  justify-self: stretch;
+  min-width: 0;
+}
+
+.fms-foundwhat {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.fms-foundline > :last-child {
+  flex: 0 0 auto;
+  text-align: right;
+}
+
+/* A text button inside a change row, tall enough for a thumb (rule D10). */
+@media (max-width: 1023px) {
+  .fms-changeedit {
+    min-height: 44px;
+  }
 }
 
 /* A fix card's own explanation, and the condition that makes it right. */

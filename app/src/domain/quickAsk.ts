@@ -79,6 +79,8 @@ export function readQuickAsk(text: string, kinds: readonly string[] = [], wallet
   if (!t || withoutAsides(t).split(/\s+/).filter(Boolean).length > 18) return null;
   // Asked about, not entered: no figure in it ("how much is in my gcash", never "gcash 500").
   const noFigure = !/\d/.test(t.replace(/\b20\d{2}\b/g, ""));
+  // "Show my wallets", "list my accounts": every account and what it holds (22 December 2026 sweep).
+  if (/^\s*(?:please\s+|pls\s+|can\s+you\s+)?(?:show|list|view|see|display|what\s+are|check)\s+(?:me\s+)?(?:all\s+)?(?:of\s+)?(?:my\s+|the\s+)?(?:wallets?|accounts?)(?:\s+(?:balances?|and\s+(?:their\s+)?balances?))?\s*[?.!]*\s*$/i.test(t)) return { kind: "balance", wallet: null };
   if (noFigure && WORTH.test(t)) return { kind: "worth" };
   if (noFigure && RECEIVED.test(t)) return { kind: "received", month: /\blast\b|nakaraang/i.test(t) ? "last" : "this" };
   if (noFigure && RECURRING.test(t)) {

@@ -97,6 +97,8 @@ import {
   detectRecall,
   detectSweep,
   findRows,
+  nearMisses,
+  newestRows,
   sweepRows,
   wantsDiscardAll,
   wantsDiscardOpen,
@@ -152,7 +154,7 @@ import { Icon } from "../components/Icon";
 import { AttachMenu } from "../components/AttachMenu";
 import { readSmallTalk, smallTalkAnswer } from "../domain/smallTalk";
 import { fileAsBefore } from "../domain/fileAsBefore";
-import { asksAboutDeleted, deletedRows, deletedWindowIn, deletedWords, onlyAWindow } from "../domain/deletedAsk";
+import { asksAboutDeleted, binListed, deletedRows, deletedWindowIn, deletedWords, onlyAWindow } from "../domain/deletedAsk";
 import { asksBinReview, binReview, binReviewWords, holdsBack } from "../domain/binReview";
 import { asksSubscriptionStops, subscriptionStops, subscriptionStopWords, subscriptionsNamed } from "../domain/subscriptionStops";
 import { creditWhatIf, creditWhatIfWords, readCreditWhatIf } from "../domain/creditWhatIf";
@@ -188,6 +190,7 @@ import { asksBeforePlans, asksCarryOver, asksNextMonth, asksSafeToSpend, nextMon
 import { challengedAnswer, challengesAnswer, everydayPrices } from "../domain/dayFit";
 import { eatOutAnswer, mealPrice, readEatOutAsk } from "../domain/eatOutAsk";
 import { billsAnswer, readBillsAsk } from "../domain/billsAsk";
+import { asksForGoals, goalsWords } from "../domain/accounts";
 import { goalAnswer, readGoalAsk } from "../domain/goalAsk";
 import { readWeekAsk, weekAnswer } from "../domain/weekAsk";
 import { asksLastTime, itemNamed, lastTimeAnswer, readLastTimeAsk } from "../domain/lastTimeAsk";
@@ -330,7 +333,7 @@ import { AmountInput, Field as FormField } from "../components/forms";
 import type { Provenance } from "../domain/activity";
 import { imageLimits, type AppSettings } from "../domain/settings";
 import type { BudgetYear, Budgets, DeletedTransaction, IsoDate, ReferenceLists, Transaction } from "../domain/types";
-import { changeWords, planEdit, readEditAsk, type EditPlan } from "../domain/chatChanges";
+import { changeRow, changeWords, planEdit, readEditAsk, type EditPlan } from "../domain/chatChanges";
 import {
   asksRatherThanTells,
   confirmsProposal,
@@ -353,11 +356,16 @@ import {
   type BudgetPlan,
   type CardFigures,
   editedAsk,
+  unchangedWords,
 } from "../domain/budgetAsk";
 import { readSpendAsk, spendAnswer } from "../domain/spendAsk";
 import { paceAnswer, readPaceAsk } from "../domain/paceAsk";
 import { earnAnswer, readEarnAsk } from "../domain/earnAsk";
 import { readLedgerSearch, readRecordsShown, searchLedger } from "../domain/ledgerSearch";
+import { entryLine, listAnswer, newestFirst, pickedRows, readListAsk, readPick, readWholeSet, recordNumbersIn, rowsIn, saysNewest, setWords, entryDay, sumsOf } from "../domain/ledgerList";
+import { auditAnswer, forgotAnswer, readCheckAsk, twiceAnswer } from "../domain/ledgerChecks";
+import { copiesFor, readCopyAsk } from "../domain/copyEntry";
+import { asksToSendFile, CANNOT_SEND, readMergeAsk, readPointer } from "../domain/chatPointers";
 import { adviceMonthIn, adviceWords, asksBudgetAdvice, asksShortBudget, asksForTheSplit, budgetAdvice, expectedIncomeIn, judgeWords, judgesSetBudget, keepWords, needWords, newestBudgetChange, savingsGoalIn, type BudgetAdvice } from "../domain/budgetAdvice";
 import { aheadMonthIn, asksWhatItNeeds, plannedSpendIn } from "../domain/plannedSpend";
 import { asksAboutSignIn, asksSettingsChange, howItWorksAnswer, asksWhatChartsExist, capabilitiesAnswer, chartsAnswer, settingsReplyFor, SIGN_IN_IS_GOOGLE, wantsCapabilities, withAccountWord } from "../domain/assistantScope";
@@ -7351,6 +7359,136 @@ export function AskPanel({
     }
 
     /*
+     * What needs no model, because the device holds all of it (22 December
+     * 2026 sweep): a place the chat only points at, a merge of two kinds, an
+     * entry made again, the ledger looked over, and entries listed. Each
+     * reader takes a message only when it understands every part of it.
+     */
+    if (files.length === 0 && !as) {
+      const deviceSays = (words: string, screen: Parameters<typeof aiEvent>[1], go?: GoPlace): void => {
+        setDraft("");
+        say({ kind: "you", text: note });
+        log(aiEvent("asked", screen, { text: note }));
+        say({ kind: "assistant", text: words, from: "this device", ...(go ? { go } : {}) });
+        log(aiEvent("answered", screen, { text: words, model: "this device" }));
+      };
+      const kindsNow = [...reference.spendingTypes.map((k) => k.name), ...reference.bills, ...reference.subscriptions];
+      const place = readPointer(lead, { kinds: kindsNow, recurring: [...reference.bills, ...reference.subscriptions], binned: deleted.length });
+      if (place) {
+        deviceSays(place.words, "add", place.go);
+        return;
+      }
+
+      const merging = readMergeAsk(lead, kindsNow);
+      if (merging) {
+        const categories: GoPlace = { screen: "settings", tab: "categories", label: "Settings, Categories" };
+        const changed = transactions
+          .filter((t) => t.type === "Spending" && t.item === merging.from)
+          .sort(newestFirst)
+          .map((row) => ({ row, result: changeRow(row, { item: merging.to }, transactions, reference, debts) }));
+        const rows = changed.flatMap((c) => ("reason" in c.result ? [] : [{ before: c.row, after: c.result }]));
+        const refused = changed.flatMap((c) => ("reason" in c.result ? [{ row: c.row, reason: c.result.reason }] : []));
+        if (rows.length === 0 || !sink.canUpdate) {
+          deviceSays(`${changed.length === 0 ? `No entry is filed under ${merging.from}` : `The entries under ${merging.from} cannot be moved from here`}, so there is only the name itself to take off your list. That is done in Settings, Categories.`, "add", categories);
+          return;
+        }
+        deviceSays(`${rows.length === 1 ? "The one entry" : `All ${rows.length} entries`} under ${merging.from} would be filed under ${merging.to}. Amounts and days stay, so no balance moves. ${merging.from} itself stays on your list until you remove it in Settings, Categories.`, "add", categories);
+        say({ kind: "change", plan: { rows, refused }, state: "open" });
+        log(aiEvent("proposed", "add", { entry: `${rows.length} entries from ${merging.from} to ${merging.to}`, text: note }));
+        return;
+      }
+
+      const copyAsk = readCopyAsk(lead, asOf);
+      if (copyAsk) {
+        const copied = copiesFor(copyAsk, transactions);
+        if (copied.refused) {
+          deviceSays(copied.refused, "add");
+          return;
+        }
+        setDraft("");
+        say({ kind: "you", text: note });
+        log(aiEvent("asked", "add", { text: note }));
+        for (const { draft: again, from } of copied.drafts) {
+          await offer(
+            { draft: again, confidence: "high", sourceRef: "a saved entry, copied on this device", said: again.description, adjustments: [`Copied from #${String(from.recordNumber).padStart(4, "0")} of ${formatMedium(from.date)}, dated ${formatMedium(again.date)}.`] },
+            again.description,
+            false,
+            copied.drafts.length > 1,
+          );
+        }
+        return;
+      }
+
+      const check = readCheckAsk(lead, asOf);
+      if (check) {
+        if (check.kind === "last") {
+          const newest = [...transactions].sort((a, b) => b.recordNumber - a.recordNumber)[0];
+          if (newest) {
+            const looked = reviewRowAnswer({ recordNumber: newest.recordNumber, keep: false }, transactions, { wallets: [...reference.wallets, ...reference.savings], asOf });
+            deviceSays(looked.words, "database");
+            say({ kind: "found", action: "edit", alsoBin: true, candidates: [{ row: newest, score: 100, why: [] }], done: [] });
+            return;
+          }
+        }
+        if (check.kind === "twice") {
+          const twice = twiceAnswer(transactions, asOf);
+          deviceSays(twice.words, "database");
+          if (twice.later.length > 0) say({ kind: "found", action: "bin", candidates: twice.later.map((row) => ({ row, score: 100, why: [] })), done: [] });
+          return;
+        }
+        if (check.kind === "forgot") {
+          deviceSays(forgotAnswer(transactions, reference, asOf), "add");
+          return;
+        }
+        if (check.kind === "audit") {
+          const audit = auditAnswer(check, transactions, reference, asOf);
+          deviceSays(audit.words, "database", audit.flagged.length > 0 ? { screen: "database", review: true, label: "Needs review" } : undefined);
+          return;
+        }
+      }
+
+      // "List my categories": the owner's own lists, as Settings has them.
+      if (/^\s*(?:please\s+|pls\s+|can\s+you\s+)?(?:show|list|view|see|display|what\s+are)\s+(?:me\s+)?(?:all\s+)?(?:of\s+)?(?:my\s+|the\s+)?(?:categor(?:y|ies)|spending\s+(?:types|categories)|kinds)\s*[?.!]*\s*$/i.test(lead)) {
+        const line = (name: string, of: readonly string[]): string => (of.length > 0 ? `- **${name}:** ${of.join(", ")}` : `- **${name}:** none yet`);
+        deviceSays(
+          ["Your categories:", line("Spending", reference.spendingTypes.map((k) => k.name)), line("Bills", reference.bills), line("Subscriptions", reference.subscriptions), line("Income", reference.revenueCategories), 'To add one, say it, like "add a category called Pets", and I make the card to approve.'].join("\n"),
+          "settings",
+          { screen: "settings", tab: "categories", label: "Settings, Categories" },
+        );
+        return;
+      }
+
+      if (asksForGoals(lead)) {
+        deviceSays(goalsWords(settings.accounts, transactions, asOf, formatMoney), "settings", { screen: "settings", tab: "goals", label: "Settings, Goals" });
+        return;
+      }
+
+      // "How much did I spend on #0045" is that entry, never the month's total.
+      const oneAsked = /^\s*how\s+much\b/i.test(lead) ? readRecordsShown(lead) : null;
+      const oneRow = oneAsked?.length === 1 ? transactions.find((t) => t.recordNumber === oneAsked[0]) : undefined;
+      if (oneRow) {
+        deviceSays(entryLine(oneRow).replace(/^- /, ""), "database");
+        return;
+      }
+
+      // "Edit the biggest expense in July": that entry, ready for the form. A question about the biggest is answered elsewhere.
+      const toEdit = /^\s*(?:(?:can|could)\s+you\s+|please\s+|pls\s+)?edit\b/i.test(lead) ? readPick(lead, reference, asOf) : null;
+      const editRows = toEdit ? pickedRows(toEdit, transactions) : [];
+      if (toEdit && editRows.length > 0 && sink.canUpdate) {
+        deviceSays(`${editRows.length === 1 ? "Here it is" : `Here are all ${editRows.length}`}, the ${toEdit.order} of the ${setWords(toEdit.set, true)}. Edit this puts it in the form.`, "add");
+        say({ kind: "found", action: "edit", candidates: editRows.map((row) => ({ row, score: 100, why: [] })), done: [] });
+        return;
+      }
+
+      const listing = readListAsk(lead, reference, asOf);
+      if (listing) {
+        const listed = listAnswer(listing, transactions);
+        deviceSays(listed.words, "database", listed.more > 0 ? { screen: "database", label: "Database" } : undefined);
+        return;
+      }
+    }
+
+    /*
      * A Planner card still waiting, and something said back to it (owner, 27
      * October 2026): "Before adding that what do you think?" is an opinion on
      * that plan, and "Its not safe spend" changes it. Both went elsewhere, to
@@ -9663,7 +9801,7 @@ export function AskPanel({
           youAsked();
           const usual = usualCost(transactions, intent.name, asOf);
           const differs = intent.amount !== null && usual !== null && Math.abs(intent.amount - usual) * 4 > usual;
-          const text = `${intent.name} is one of your ${reference.subscriptions.includes(intent.name) ? "subscriptions" : "bills"}, so safe to spend holds it back every month already: it needs no plan, and nothing is booked until you pay it.${usual !== null ? ` It usually comes to ${formatMoney(usual)}${differs && intent.amount !== null ? `, so ${formatMoney(intent.amount)} is ${intent.amount > usual ? "more" : "less"} than usual` : ""}.` : ""} When you pay it, say so (like "paid ${intent.name.toLowerCase()} ${intent.amount !== null ? Math.round(intent.amount / 100) : Math.round((usual ?? 50000) / 100)} gcash") and it is saved then.`;
+          const text = `${intent.name} is one of your ${reference.subscriptions.includes(intent.name) ? "subscriptions" : "bills"}, so safe to spend holds it back every month already: it needs no plan, and nothing is booked until you pay it.${usual !== null ? ` It usually comes to ${formatMoney(usual)}${differs && intent.amount !== null ? `, so ${formatMoney(intent.amount)} is ${intent.amount > usual ? "more" : "less"} than usual` : ""}.` : ""} When you pay it, say so (like "paid ${intent.name.toLowerCase()} ${intent.amount !== null ? Math.round(intent.amount / 100) : Math.round((usual ?? 50000) / 100)} ${(reference.wallets[0] ?? "cash").toLowerCase()}") and it is saved then.`;
           await aiFirst(note, text);
           return;
         }
@@ -11563,8 +11701,9 @@ export function AskPanel({
         return;
       }
       if (plan.outcome.written.length === 0) {
-        say({ kind: "assistant", text: "Nothing to change: the budget already reads that way.", from: "this device" });
-        log(aiEvent("answered", "add", { text: "Budget already set.", model: "this device" }));
+        const same = unchangedWords(budgetAsk, budgets);
+        say({ kind: "assistant", text: same, from: "this device" });
+        log(aiEvent("answered", "add", { text: same, model: "this device" }));
         return;
       }
       // The same change already open above is that card, not a second one ("set it" after the recommendation, 2 December 2026).
@@ -11835,7 +11974,7 @@ export function AskPanel({
       // Said and cleared like every other message: it stayed in the box, unsent-looking (28 September 2026).
       setDraft("");
       say({ kind: "you", text: note });
-      say({ kind: "assistant", text: words, from: "this device" });
+      say({ kind: "assistant", text: asksToSendFile(note) ? `${CANNOT_SEND} ${words}` : words, from: "this device" });
       say({ kind: "export", ask: askedToExport, state: "open" });
       log(aiEvent("answered", "statements", { text: words, model: "this device" }));
     };
@@ -12541,13 +12680,13 @@ export function AskPanel({
     }
     if (openCards.length === 0 && !pending && files.length === 0 && !as && (deletedFollowUp || (asksAboutDeleted(ruled) && !talksArithmetic(ruled)))) {
       const window = deletedFollowUp ?? deletedWindowIn(note, asOf);
-      const found = deletedRows(deleted, window);
+      const found = deletedRows(deleted, window, binListed(note, window));
       setDraft("");
       say({ kind: "you", text: note });
       const reply = deletedWords(found, deleted.length, window);
       say({ kind: "assistant", text: reply, from: "this device" });
       if (found.length > 0) {
-        say({ kind: "found", action: "restore", candidates: found.map((f, i) => ({ row: f.row, score: 100 - i, why: [...f.why] })), done: [] });
+        say({ kind: "found", action: "restore", candidates: found.map((f, i) => ({ row: f.row, score: 100 - i, why: [...f.why] })), done: [], ...(found.length > 12 ? { sweep: true } : {}) });
       }
       log(aiEvent("answered", "add", { text: `Listed ${found.length} rows from the bin. Asked: ${note}`, model: "this device" }));
       lastDeletedAsk.current = note;
@@ -12764,6 +12903,8 @@ export function AskPanel({
           ? statement
           : { kind: "statement", type: "account", year: Number(asOf.slice(0, 4)), fromMonth: Number(asOf.slice(5, 7)), toMonth: Number(asOf.slice(5, 7)), format: "pdf", said: note },
       );
+      // "Print my last month" is the file and nothing more: what was left of it, "last month", went on to the model as a second question.
+      if (!/\?|\b(?:how|what|why|which|who|where|when|tell|explain|compare|describe|summari[sz]e|show|also|and|magkano|bakit|ano)\b/i.test(withoutTheFilePart(note))) return;
       setBusy(true);
       try {
         // The file half has just been answered. What goes to the model is
@@ -13257,12 +13398,13 @@ export function AskPanel({
        */
       let widened = "";
       const noBudget = measureOf(hint) === "budget" && drawn.length > 0 && !drawn.some((c) => c.rows.some((r) => (r.previous ?? 0) > 0));
-      if (!namesPeriod && askedNow !== ruled && (drawn.length === 0 || noBudget)) {
-        for (const window of noBudget ? ["this year"] : ["this month", "this year"]) {
+      if (!namesPeriod && (askedNow !== ruled || !measureOf(hint)) && (drawn.length === 0 || noBudget)) {
+        // Asked with no period at all ("chart my transport"), with nothing this month: last month, then the year.
+        for (const window of noBudget ? ["this year"] : askedNow === ruled ? ["last month", "this year"] : ["this month", "this year"]) {
           const wider = chartsFor(`${ruled} ${window}`, hint, null);
           if (wider.length > 0 && (!noBudget || wider.some((c) => c.rows.some((r) => (r.previous ?? 0) > 0)))) {
             // Never "Nothing in November 2026, so this is this month": the same window is not a wider one.
-            const wasNamed = shown?.title.split(", ").pop() ?? "that period";
+            const wasNamed = askedNow === ruled ? windowOf(ruled, asOf).name : shown?.title.split(", ").pop() ?? "that period";
             const sameWindow = windowOf(wasNamed, asOf).from === windowOf(window, asOf).from && windowOf(wasNamed, asOf).to === windowOf(window, asOf).to;
             widened = sameWindow
               ? ""
@@ -13481,8 +13623,49 @@ export function AskPanel({
        * came back with "no entry matches that". The instruction lives in the
        * original message, so that is what is read.
        */
-      const wantsLatest =
-        /\b(last|latest|most recent|newest|recent|huli)\b/i.test(note);
+      const wantsLatest = saysNewest(note);
+      /** "Remove entry 40 and 41": by number, before anything is matched on words. */
+      const numbered = recordNumbersIn(note);
+      /*
+       * "Delete all transfers in July", "delete all food entries last month":
+       * every entry of the set, listed, with what they come to. It offered
+       * the first five of them, or only the newest entry of all, and said
+       * nothing of the rest (22 December 2026 sweep).
+       */
+      const whole = recall.action !== "edit" && numbered.length === 0 ? readWholeSet(note, reference, asOf) : null;
+      /** "Delete the cheapest food", "edit my first entry": one picked by its size or its age. */
+      const pick = recall.action !== "restore" && numbered.length === 0 && !whole ? readPick(note, reference, asOf) : null;
+      const wholeRows = whole ? rowsIn(whole, pool).filter((t) => !t.partOf).sort(newestFirst) : [];
+      if (whole) {
+        setDraft("");
+        say({ kind: "you", text: note });
+        const sums = sumsOf(wholeRows);
+        const words =
+          wholeRows.length === 0
+            ? recall.action === "restore"
+              ? `The bin holds no ${setWords(whole, true)}, so there is nothing to bring back.`
+              : `There are no ${setWords(whole, true)}, so there is nothing to delete.`
+            : recall.action === "restore"
+            ? `**${wholeRows.length} ${setWords(whole, wholeRows.length !== 1)}, from the bin.**${sums ? ` In all, ${sums}.` : ""} Restoring ${wholeRows.length === 1 ? "it" : "them"} changes the balance of every wallet ${wholeRows.length === 1 ? "it" : "they"} went through. Nothing is restored until you press the button.`
+            : `**${wholeRows.length} ${setWords(whole, wholeRows.length !== 1)}.**${sums ? ` In all, ${sums}.` : ""} Moving ${wholeRows.length === 1 ? "it" : "them"} to the bin changes the balance of every wallet ${wholeRows.length === 1 ? "it" : "they"} went through. Nothing moves until you press the button, and the Bin can bring ${wholeRows.length === 1 ? "it" : "them"} back.`;
+        say({ kind: "assistant", text: words, from: "this device" });
+        log(aiEvent("answered", "add", { text: words, model: "this device" }));
+        if (wholeRows.length > 0) say({ kind: "found", action: recall.action, candidates: wholeRows.map((row) => ({ row, score: 100, why: wholeRows.length === 1 ? [] : [setWords(whole, true)] })), done: [], ...(wholeRows.length > 1 ? { sweep: true } : {}) });
+        return;
+      }
+
+      // "Restore everything" with a card still open above: the bin's list, with its Restore all, as with none open.
+      if (recall.action === "restore" && numbered.length === 0 && deleted.length > 0 && asksAboutDeleted(note)) {
+        const period = deletedWindowIn(note, asOf);
+        const gone = deletedRows(deleted, period, binListed(note, period));
+        const words = deletedWords(gone, deleted.length, period);
+        setDraft("");
+        say({ kind: "you", text: note });
+        say({ kind: "assistant", text: words, from: "this device" });
+        log(aiEvent("answered", "add", { text: words, model: "this device" }));
+        if (gone.length > 0) say({ kind: "found", action: "restore", candidates: gone.map((f, i) => ({ row: f.row, score: 100 - i, why: [...f.why] })), done: [], ...(gone.length > 12 ? { sweep: true } : {}) });
+        return;
+      }
 
       /*
        * "Restore it", about the row this conversation just binned.
@@ -13505,11 +13688,12 @@ export function AskPanel({
 
       const candidates = pointsAtWhatHappened
         ? justBinned.slice(0, 1).map((row) => ({ row, score: 100, why: ["the one you just binned"] }))
+        : numbered.length > 0
+        ? numbered.flatMap((n) => pool.filter((t) => t.recordNumber === n)).map((row) => ({ row, score: 100, why: [`record #${String(row.recordNumber).padStart(4, "0")}`] }))
+        : pick
+        ? pickedRows(pick, pool).map((row) => ({ row, score: 100, why: [`the ${pick.order} of the ${setWords(pick.set, true)}`] }))
         : wantsLatest
-        ? [...pool]
-            .sort((a, b) => b.recordNumber - a.recordNumber)
-            .slice(0, 1)
-            .map((row) => ({ row, score: 100, why: ["the most recent one"] }))
+        ? newestRows(note, recall.phrase, pool, asOf) ?? []
         : findRows(recall.phrase, pool, asOf).filter((c, _, all) => {
             /*
              * A borrowing's fees, or a payment's interest, listed beside it is
@@ -13529,11 +13713,16 @@ export function AskPanel({
           kind: "assistant",
           text:
             recall.action === "restore"
-              ? `Nothing in the bin matches that. There ${deleted.length === 1 ? "is 1 entry" : `are ${deleted.length} entries`} in it.`
+              ? deleted.length === 0
+                ? "The bin is empty: nothing has been deleted, so there is nothing to bring back."
+                : `Nothing in the bin matches that. There ${deleted.length === 1 ? "is 1 entry" : `are ${deleted.length} entries`} in it.`
               : /^\s*(?:delete|remove|bin|erase|clear|wipe)\s+(?:out\s+)?(?:everything|all(?:\s+(?:of\s+)?(?:it|them|my\s+entries|the\s+entries|entries|my\s+data|data))?|the\s+(?:whole|entire)\s+(?:ledger|database)|my\s+(?:whole|entire)\s+(?:ledger|database)|lahat)\s*[.!]*\s*$/i.test(note)
               ? // "Delete everything" (21 December 2026 sweep) was told no entry matches: it names no entry, by design.
                 "I do not bin everything at once: each entry goes to the Bin on its own card, so nothing leaves by one tap. Name what to delete, as in \"all food entries this month\", and every match is listed to check first."
-              : "No entry matches that. Naming the day, the item or the amount is usually enough, or give the record number.",
+              : [
+                  "No entry matches that. Naming the day, the item or the amount is usually enough, or give the record number.",
+                  ...((near) => (near.length > 0 ? ["The closest I found, matching only part of it:", ...near.map(entryLine)] : []))(nearMisses(recall.phrase, pool, asOf)),
+                ].join("\n"),
           from: "this device",
         });
         /**
@@ -17004,7 +17193,7 @@ function ChangeCard({
               {changeWords(r)}
             </span>
             {state === "open" && plan.rows.length === 1 && (
-              <button type="button" className="t-micro fms-linkish" onClick={() => onOpen(r.after)}>
+              <button type="button" className="t-micro fms-linkish fms-changeedit" onClick={() => onOpen(r.after)}>
                 Edit in the form instead
               </button>
             )}
@@ -17447,7 +17636,8 @@ function FoundList({
    * sentence above the card.
    */
   const settledAll = candidates.length > 0 && candidates.every((c) => done.includes(c.row.id));
-  const shown = sweep ? candidates.slice(0, 6) : candidates;
+  const [every, setEvery] = useState(false);
+  const shown = sweep && !every ? candidates.slice(0, 6) : candidates;
   const hidden = candidates.length - shown.length;
 
   return (
@@ -17515,12 +17705,20 @@ function FoundList({
         const settled = done.includes(row.id);
         return (
           <div key={row.id} className="fms-foundrow">
-            <div className="t-caption">
-              #{String(row.recordNumber).padStart(4, "0")} · {formatMedium(row.date)} · {row.type} ·{" "}
-              {row.item || row.description || "no item"} · {formatMoney(row.total)}
+            {/* What it is on the left, its amount on the right, as every list of entries: on one wrapping line the amount fell to a row of its own on a phone. */}
+            <div className="fms-foundline">
+              <span className="fms-foundwhat">
+                <span className="t-body-strong">
+                  #{String(row.recordNumber).padStart(4, "0")} {row.item || row.description || row.type}
+                </span>
+                <span className="t-micro" style={{ color: "var(--ink-2)" }}>
+                  {[entryDay(row.date), row.type, [row.fromWallet, row.toWallet].filter(Boolean).join(" to "), row.item && row.description !== row.item ? row.description : ""].filter(Boolean).join(" · ")}
+                </span>
+              </span>
+              <Money value={row.total} size="s" />
             </div>
             {/* A check's own sentence is shown as it is; a matched word gets "Matched on". Asked for by number, there is nothing to say. */}
-            {why.length > 0 && (
+            {why.length > 0 && !sweep && (
               <p className="t-micro fms-proposalnote">
                 {why.some((w) => w.includes(" ") && /[.]$/.test(w))
                   ? why.join(" ")
@@ -17567,9 +17765,11 @@ function FoundList({
       })}
 
       {hidden > 0 && (
-        <p className="t-micro fms-proposalnote">
-          and {hidden} more, all of them {candidates[0]?.why[0] ?? "in this set"}.
-        </p>
+        <div className="fms-proposalactions">
+          <Button size="sm" variant="ghost" onClick={() => setEvery(true)}>
+            Show the other {hidden}
+          </Button>
+        </div>
       )}
 
       <p className="t-micro fms-proposalfrom">

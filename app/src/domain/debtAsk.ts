@@ -27,7 +27,7 @@ const HISTORY = /\b(?:history|movements?|transactions?|entries|records?|activity
 const SHOWS = /^\s*(?:please\s+|pls\s+|can\s+you\s+|could\s+you\s+)?(?:show|see|view|list|open|display|give|pull\s+up|check)\b|\?\s*$|^\s*(?:what|which|where)\b/i;
 
 const ASKS =
-  /\b(?:how much|magkano|ilan)\b[^?.!]*\b(?:owe|owes|owed|utang|debt|debts|due|hold(?:ing)?|held)\b|\bwho\s+(?:owes|still owes)\b|\bwhen\b[^?.!]*\b(?:due|pay|bayad)\b|\b(?:do|does|am)\s+(?:i|he|she|they|\w+)\s+(?:still\s+)?(?:owe|in debt)\b|\b(?:my|all my)\s+(?:debts?|utang|loans?)\b|\butang\s+ko\b|\bnext\s+(?:due|payment)\b/i;
+  /\b(?:how much|magkano|ilan)\b[^?.!]*\b(?:owe|owes|owed|utang|debt|debts|due|hold(?:ing)?|held)\b|\bwho\s+(?:owes|still owes)\b|\bwhen\b[^?.!]*\b(?:due|pay|bayad)\b|\b(?:do|does|am)\s+(?:i|he|she|they|\w+)\s+(?:still\s+)?(?:owe|in debt)\b|\b(?:my|all my)\s+(?:debts?|utang|loans?)\b|^\s*(?:show|list)\s+(?:all\s+)?(?:debts|loans)\b|\butang\s+ko\b|\bnext\s+(?:due|payment)\b/i;
 
 /** A debt question, never an entry: no figure, and asked rather than told. */
 // "What's my balance on Maya Credit?": a debt's balance, only when a debt is named (27 October 2026 sweep).
@@ -48,7 +48,9 @@ export function readDebtAsk(said: string, debts: readonly Debt[]): DebtAsk | nul
   const history = HISTORY.test(t) && SHOWS.test(t);
   if ((!ASKS.test(t) && !byBalance && !HAS_LOAN.test(t) && !payOff && !history) || /\d/.test(t)) return null;
   // "I owe Ana, she lent it to me" tells; a question asks.
-  const asked = /\?\s*$/.test(t) || /^\s*(?:how|what|when|who|which|do|does|is|am|magkano|ilan|kailan|sino|may)\b/i.test(t);
+  const asked = /\?\s*$/.test(t) || /^\s*(?:how|what|when|who|which|do|does|is|am|magkano|ilan|kailan|sino|may)\b/i.test(t) ||
+    // "Show my debts", "list my loans": asked with a verb, and nothing else in it (22 December 2026 sweep).
+    /^\s*(?:please\s+|pls\s+|can\s+you\s+)?(?:show|list|view|see|display|check)\s+(?:me\s+)?(?:all\s+)?(?:my\s+|the\s+)?(?:debts?|utang|loans?)\s*[.!]*\s*$/i.test(t);
   /*
    * "I have loan in maya credit", with no figure: told, but nothing to add,
    * and what it holds is what they want to see (owner's chat, 1 November

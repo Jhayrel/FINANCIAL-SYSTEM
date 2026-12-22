@@ -22,6 +22,8 @@
  * verb, and the same search answers it.
  */
 
+import { dayFromWords, withoutDayWords } from "./dayWords";
+import { lastCount, saysNewest } from "./ledgerList";
 import type { IsoDate, Transaction } from "./types";
 
 export type RecallAction = "bin" | "restore";
@@ -50,7 +52,7 @@ export function saysLatestIsWrong(text: string): boolean {
 
 /** Getting rid of one. */
 const BIN =
-  /\b(delete|remove|erase|bin|cancel|undo|scrap|discard|take out|get rid of)\b/i;
+  /\b(delete|remove|erase|bin|cancel|undo|scrap|discard|take out|get rid of|burahin|tanggalin|alisin|idelete|i-delete)\b/i;
 
 /**
  * Bringing one back.
@@ -71,7 +73,7 @@ const RESTORE =
  * which every row would answer to.
  */
 const INSTRUCTION =
-  /\b(delete|deleted|deleting|remove|removed|erase|erased|bin|binned|cancel|cancelled|undo|scrap|discard|discarded|restore|restored|bring|back|undelete|recover|recovered|put|get|unbin|retrieve|the|a|an|my|me|i|data|entry|entries|row|rows|record|records|transaction|transactions|that|this|about|for|from|with|of|created|made|added|wrote|logged|please|can|you|it|one|last|paid|pay|spent|spend|bought|buy|sent|send|gave|give|used|use|did|was|were|is|are|on|at|in|to)\b/gi;
+  /\b(burahin|tanggalin|alisin|idelete|yung|iyong|ang|mga|ko|mo|po|delete|deleted|deleting|remove|removed|erase|erased|bin|binned|cancel|cancelled|undo|scrap|discard|discarded|restore|restored|bring|back|undelete|recover|recovered|put|get|unbin|retrieve|the|a|an|my|me|i|data|entry|entries|row|rows|record|records|transaction|transactions|that|this|about|for|from|with|of|created|made|added|wrote|logged|please|can|you|it|one|last|paid|pay|spent|spend|bought|buy|sent|send|gave|give|used|use|did|was|were|is|are|on|at|in|to)\b/gi;
 
 /**
  * The app's own vocabulary, which describes no particular row.
@@ -161,6 +163,21 @@ function dayIn(phrase: string, asOf: IsoDate): { day: IsoDate | null; rest: stri
   if (/\bday before yesterday\b/i.test(phrase)) return { day: shift(asOf, -2), rest: phrase };
   if (/\byesterday\b/i.test(phrase)) return { day: shift(asOf, -1), rest: phrase };
   if (/\btoday\b/i.test(phrase)) return { day: asOf, rest: phrase };
+  /*
+   * "The transport on aug 4", "last monday's food", "3 days ago": the day was
+   * left in as a word and a figure, and "4" or "monday" matched no entry
+   * (22 December 2026 sweep).
+   */
+  const named = /\b(jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(20\d{2}))?\b/i.exec(phrase);
+  if (named?.[1] && named[2] && Number(named[2]) >= 1 && Number(named[2]) <= 31) {
+    const m = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"].indexOf(named[1].slice(0, 3).toLowerCase()) + 1;
+    const on = (y: number): IsoDate => `${y}-${String(m).padStart(2, "0")}-${(named[2] ?? "").padStart(2, "0")}`;
+    const y = named[3] ? Number(named[3]) : Number(asOf.slice(0, 4));
+    // A day not yet reached this year is last year's.
+    return { day: !named[3] && on(y) > asOf ? on(y - 1) : on(y), rest: phrase.replace(named[0], " ") };
+  }
+  const worded = dayFromWords(phrase, asOf);
+  if (worded) return { day: worded, rest: withoutDayWords(phrase).replace(/\b(?:last\s+week\s+|last\s+|this\s+|on\s+)?(?:sun|mon|tues|wednes|thurs|fri|satur)day(?:'?s)?\b/gi, " ") };
   return { day: null, rest: phrase };
 }
 
@@ -416,6 +433,34 @@ export function spanIn(phrase: string, asOf: IsoDate): { readonly from: IsoDate;
   return null;
 }
 
+/**
+ * The newest entries a sentence means: "the last one", "the last 3
+ * entries", "my last food".
+ *
+ * One, always the newest of all, was the only answer before 22 December
+ * 2026: "delete the last 3 entries" offered one, "delete the last food"
+ * offered whatever was newest, and "delete all food entries last month"
+ * read "last month" as the last entry. Null when the sentence is not about
+ * the newest at all.
+ */
+export function newestRows(said: string, phrase: string, pool: readonly Transaction[], asOf: IsoDate): Candidate[] | null {
+  if (!saysNewest(said)) return null;
+  const most = lastCount(said) ?? 1;
+  const words = phrase
+    .replace(/\b(?:last|latest|newest|recent|most|huling?|two|three|four|five|six|seven|eight|nine|ten|dalawang|tatlong|apat|limang)\b/gi, " ")
+    .replace(/\b\d{1,2}\b(?!\s*[,.]\d)/g, lastCount(said) === null ? "$&" : " ")
+    .replace(INSTRUCTION, " ");
+  // "The last deleted" is by when it was binned; everything else by record number, the order it was saved in.
+  const binned = (t: Transaction): string => (t as Transaction & { deletedAt?: string }).deletedAt ?? "";
+  const newest = (rows: readonly Transaction[]): Transaction[] => [...rows].sort((a, b) => binned(b).localeCompare(binned(a)) || b.recordNumber - a.recordNumber);
+  const matched = findRows(words, pool, asOf, Number.MAX_SAFE_INTEGER);
+  if (matched.length > 0) {
+    const why = new Map(matched.map((c) => [c.row.id, c.why]));
+    return newest(matched.map((c) => c.row)).slice(0, most).map((row) => ({ row, score: 100, why: [`the most recent with ${(why.get(row.id) ?? []).join(", ")}`] }));
+  }
+  return newest(pool).slice(0, most).map((row) => ({ row, score: 100, why: [most > 1 ? `the ${most} most recent` : "the most recent one"] }));
+}
+
 export function findRows(
   phrase: string,
   everything: readonly Transaction[],
@@ -552,4 +597,21 @@ export function findRows(
     .map(({ row, score, why }) => ({ row, score, why }))
     .sort((a, b) => b.score - a.score || b.row.recordNumber - a.row.recordNumber)
     .slice(0, most);
+}
+
+/**
+ * Entries that match part of what was said, for a request that matched none
+ * in full: "delete the 150 food" with a food of PHP 120.00 and a water of
+ * PHP 150.00. Named in words only, never on a button: each differs from what
+ * was asked, so the owner says which.
+ */
+export function nearMisses(phrase: string, pool: readonly Transaction[], asOf: IsoDate): Transaction[] {
+  const { day, rest } = dayIn(phrase, asOf);
+  const amount = numberMatch(rest) ? null : amountIn(rest);
+  const words = rest.replace(/[₱\d.,]+/g, " ").trim();
+  const newest = (rows: readonly Transaction[]): Transaction[] => [...rows].sort((a, b) => b.date.localeCompare(a.date) || b.recordNumber - a.recordNumber);
+  const ofItem = words ? newest(findRows(words, pool, asOf, Number.MAX_SAFE_INTEGER).map((c) => c.row)).slice(0, 2) : [];
+  const ofAmount = amount !== null ? newest(pool.filter((t) => t.amount === amount)).slice(0, 2) : [];
+  const ofDay = day && ofItem.length === 0 ? newest(pool.filter((t) => t.date === day)).slice(0, 2) : [];
+  return [...new Map([...ofItem, ...ofAmount, ...ofDay].map((t) => [t.id, t])).values()].slice(0, 3);
 }

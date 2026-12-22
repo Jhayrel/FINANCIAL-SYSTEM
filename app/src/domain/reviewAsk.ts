@@ -36,9 +36,12 @@ export function readReviewRowAsk(text: string): ReviewRowAsk | null {
   if (!Number.isInteger(n) || n <= 0) return null;
   // Changing a figure is an edit, read by the edit finder: "change #3831 to 200".
   if (/\b(?:change|edit|set|make|move|delete|bin|remove|restore)\b/i.test(t) && !/\bkeep\b/i.test(t)) return null;
+  // "Is #0045 right?" asks for the check; "#0045 is right" says to keep it.
+  const asks = /^\s*(?:is|are|does|do)\b/i.test(t) && /\b(?:right|correct|ok(?:ay)?|fine|good|tama)\b/i.test(t);
   const keep =
-    /\bkeep\b|\b(?:is|it'?s|looks)\s+(?:correct|right|fine|ok(?:ay)?|good)\b|\bmark\b[^.?!]{0,20}\b(?:checked|reviewed|correct|ok(?:ay)?|fine)\b|\b(?:leave|ignore)\s+(?:it|this|that)\b|\bdismiss\b/i.test(t);
-  const why = /\bwrong\b|\bwhy\b|\bflag\w*\b|\bproblem\b|\bissue\b|\bexplain\b|\bwhat(?:'s| is)\s+(?:the\s+)?(?:matter|up)\b|\breview\b|\bcheck\b|\bano(?:ng)?\s+(?:mali|problema)\b/i.test(t);
+    !asks &&
+    (/\bkeep\b|\b(?:is|it'?s|looks)\s+(?:correct|right|fine|ok(?:ay)?|good)\b|\bmark\b[^.?!]{0,20}\b(?:checked|reviewed|correct|ok(?:ay)?|fine)\b|\b(?:leave|ignore)\s+(?:it|this|that)\b|\bdismiss\b/i.test(t));
+  const why = asks || /\bwrong\b|\bwhy\b|\bflag\w*\b|\bproblem\b|\bissue\b|\bexplain\b|\bwhat(?:'s| is)\s+(?:the\s+)?(?:matter|up)\b|\breview\b|\bcheck\b|\bano(?:ng)?\s+(?:mali|problema)\b/i.test(t);
   if (!keep && !why) return null;
   return { recordNumber: n, keep };
 }
@@ -112,7 +115,7 @@ export function reviewRowAnswer(
       flagged: false,
       words: kept
         ? `${no(row)} was checked and kept as it is, so Needs review no longer lists it. Nothing about it needs doing.`
-        : `${no(row)} is not flagged: the app's checks find nothing wrong with it. If something about it looks wrong to you, say what ("${no(row)} should be 200", "${no(row)} was from Gcash") and I will make the change card.`,
+        : `${no(row)} is not flagged: the app's checks find nothing wrong with it. If something about it looks wrong to you, say what ("${no(row)} should be 200", "${no(row)} was from ${context.wallets.find((w) => w !== row.fromWallet) ?? "another wallet"}") and I will make the change card.`,
     };
   }
   const explained: FlagExplained = explainFlag(row, issues, transactions, context);

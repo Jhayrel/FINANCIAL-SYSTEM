@@ -7,6 +7,7 @@
  * and "find where" are their own readers and are left alone.
  */
 import { formatMedium } from "./dates";
+import { entryLine, recordNumbersIn } from "./ledgerList";
 import { formatMoney, type Centavos } from "./money";
 import { costOf, incomeOf } from "./totals";
 import type { Transaction } from "./types";
@@ -45,6 +46,13 @@ export function readLedgerSearch(said: string): string | null {
  */
 export function readRecordsShown(said: string): number[] | null {
   const t = said.trim();
+  /*
+   * "Show me entry 40", "what was #0045", "see entries 40 and 41": a small
+   * number is a record when "entry" or "#" says so (22 December 2026 sweep).
+   */
+  const asked = /^\s*(?:(?:can|could) you\s+|please\s+|pls\s+)?(?:open|show|view|see|display|pull up|look at|check|find|how\s+much\s+(?:did\s+i\s+(?:spend|pay)|was|is)(?:\s+(?:on|for|in))?|what(?:'s| is| was| are| were)|details?\s+(?:of|for|on))\s+(?:me\s+)?(?:in\s+)?(?:the\s+|my\s+)?(?:details?\s+(?:of|for|on)\s+)?/i.exec(t);
+  const direct = asked ? recordNumbersIn(t.slice(asked[0].length)) : [];
+  if (direct.length > 0 && /^(?:the\s+)?(?:(?:entry|entries|records?|transactions?|rows?)\s*(?:nos?\.?|numbers?)?\s*)?[#\d\s,&+and]*(?:entry\s*)?[#\d\s]*(?:about|for|please|pls|again)?\s*[?.!]*$/i.test(t.slice(asked?.[0].length ?? 0))) return direct;
   const m = /^\s*(?:(?:can|could) you\s+|please\s+|pls\s+)?(?:open|show|view|see|display|pull up|look at|check)\s+(?:me\s+)?(?:the\s+)?(?:entry|entries|record|records|transaction|transactions|no\.?|number)?\s*((?:#?\d{1,5}(?:\s*(?:,|and|&|\+)\s*|\s+))*#?\d{1,5})\b(?:\s+(?:the\s+)?(?:data|details?|entry|entries|record|records|please|pls|in\s+(?:the\s+)?database))*\s*[?.!]*\s*$/i.exec(t);
   if (!m?.[1]) return null;
   const numbers = [...m[1].matchAll(/\d{1,5}/g)].map((x) => Number(x[0]));
@@ -124,15 +132,6 @@ export function searchLedger(phrase: string, transactions: readonly Transaction[
   const sorted = [...hits].sort((a, b) => b.date.localeCompare(a.date) || b.recordNumber - a.recordNumber);
   const first = sorted[sorted.length - 1]!;
   const shown = sorted.slice(0, 8);
-  /*
-   * One entry a line, the description beside it: the newest five ran
-   * together in one sentence ("#0210 March 10, 2026, Spending Snacks, PHP
-   * 150.00; #0198 ..."), and the owner asked for it clean (21 December 2026).
-   */
-  const line = (t: Transaction): string => {
-    const what = [t.item, t.description && t.description !== t.item ? t.description : ""].filter(Boolean).join(", ");
-    return `- #${String(t.recordNumber).padStart(4, "0")} · ${formatMedium(t.date)} · ${t.type}${what ? ` · ${what}` : ""} · ${money(t.total)}`;
-  };
   const head = `**${hits.length} ${hits.length === 1 ? "entry mentions" : "entries mention"} "${phrase}"**${spelled ? ` (searched as "${spelled}", the way the entries spell it)` : ""}, ${hits.length === 1 ? `on ${formatMedium(first.date)}` : `from ${formatMedium(first.date)} to ${formatMedium(sorted[0]!.date)}`}.`;
   const sums = [came > 0 ? `came in **${money(came)}**` : "", went > 0 ? `went out as spending **${money(went)}**` : ""].filter(Boolean).join(", ");
   return [
@@ -140,7 +139,7 @@ export function searchLedger(phrase: string, transactions: readonly Transaction[
     sums ? `In all, ${sums}.` : "",
     "",
     hits.length > shown.length ? `The newest ${shown.length}:` : "",
-    ...shown.map(line),
+    ...shown.map(entryLine),
     hits.length > shown.length ? `\nThe Database screen lists all ${hits.length} when you search "${phrase}" there.` : "",
   ]
     .filter((l, i, all) => l !== "" || (i > 0 && all[i - 1] !== ""))

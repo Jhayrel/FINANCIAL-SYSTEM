@@ -70,7 +70,7 @@ export function asksAboutLimit(text: string, kinds: readonly string[] = []): boo
   });
   if (!/\b(?:limits?|cap)\b/i.test(t) && !kindBudget) return false;
   if (/\b(?:set|make|change|raise|lower|remove|delete|clear|increase|decrease|cut)\b/i.test(t) && !/\b(?:did|have|has)\b/i.test(t)) return false;
-  return /\?\s*$/.test(t) || /^\s*(?:did|am|is|are|was|were|how|what|which|do|does|have|has)\b/i.test(t) || /\b(?:left|over|remaining|natitira|lagpas)\b/i.test(t);
+  return /\?\s*$/.test(t) || /^\s*(?:please\s+|pls\s+)?(?:show|list|view|see|display|check|review)\s+(?:me\s+)?(?:all\s+)?(?:my\s+|the\s+)?(?:[\w&'-]+\s+){0,3}limits?\b/i.test(t) || /^\s*(?:did|am|is|are|was|were|how|what|which|do|does|have|has)\b/i.test(t) || /\b(?:left|over|remaining|natitira|lagpas)\b/i.test(t);
 }
 
 /**

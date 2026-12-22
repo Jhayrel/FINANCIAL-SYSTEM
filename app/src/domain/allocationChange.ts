@@ -452,6 +452,17 @@ export function readAllocationChange(text: string, ctx: ChangeContext): Allocati
   // Not "allocation": only a live line of this month named by its own name, with a verb that changes it.
   const namedNow = linesSaid(t, live(now)).filter((l) => l.name.trim());
   if (!saysIt && !(namedNow.length > 0 && (REMOVE.test(t) || DONE.test(t) || EXTEND.test(t)) && /\b(?:the|my)\s/i.test(t))) return null;
+  /*
+   * "Delete the self care in july", in August, is July's entries. The month
+   * was read as next July, and it answered "July 2027 has no allocations to
+   * remove" (22 December 2026 sweep). Said without "allocation", a month
+   * gone or a day gone is about what was recorded.
+   */
+  if (!saysIt) {
+    const monthSaid = new RegExp(`\\b(${MONTH_WORD})\\b(?:\\s+(20\\d{2}))?`, "i").exec(t);
+    const at = monthSaid?.[1] ? namedMonth(monthSaid[1], monthSaid[2], now) : null;
+    if ((at !== null && !monthSaid?.[2] && Number(at.slice(5)) < Number(now.slice(5))) || /\b(?:last\s+(?:week|month|year)|yesterday|entry|entries|transactions?)\b/i.test(t)) return null;
+  }
   // A question or a what-if is never a change, however politely asked ("please ... what if": stress test, 9 November 2026).
   if (QUESTION.test(t)) return null;
   if (/\?\s*$/.test(t) && !ASKING_FOR.test(t)) return null;
