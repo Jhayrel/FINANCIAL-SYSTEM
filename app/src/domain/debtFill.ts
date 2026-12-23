@@ -20,7 +20,7 @@
  * in the reply, and the card shows it before anything is saved.
  */
 
-import { PAID_FOR_ME } from "./debtSentence";
+import { PAID_FOR_ME, payBackClauseAt } from "./debtSentence";
 import { namesPerson } from "./behalfFor";
 import { debtDue, makeDebtId, positionOf, type Debt, type DebtEffect } from "./debt";
 import { withDebtEffect, type Draft } from "./entry";
@@ -46,7 +46,16 @@ const NOT_A_NAME = new Set([
   "owes", "owed", "will", "going", "later", "sa", "ng", "ang", "ko", "kay", "ni", "mga", "po",
   // How it was paid, never who: "to Tita using cash" was read as "Tita Using" (20 October 2026).
   "using", "via", "thru", "through", "gamit", "gcash", "maya",
+  // What it was for or what to do with it, never who: "gave me 5000 to buy supplies" was read as "Buy" (23 December 2026).
+  "buy", "get", "send", "give", "cover", "help", "use", "order", "eat", "settle", "return", "keep", "hold", "print", "group", "project", "class", "school", "work", "office",
+  "food", "lunch", "dinner", "breakfast", "snack", "snacks", "merienda", "load", "grab", "gas", "fare", "pamasahe", "tuition", "rent", "ticket", "tickets", "movie", "groceries", "medicine", "everyone", "everybody", "all",
+  "let", "what", "there", "here", "who", "where", "how", "mistake", "accident", "now", "later", "first",
 ]);
+
+/** Who someone is to them, which names nobody on its own (`roleIn`). */
+const ROLES = new Set(
+  "friend friends frend freind bestfriend cousin cousins classmate classmates schoolmate officemate coworker colleague workmate roommate housemate boardmate brother sister sibling uncle aunt auntie nephew niece grandmother grandfather boss client customer neighbor neighbour teacher girlfriend boyfriend gf bf wife husband partner son daughter kaibigan tropa barkada pinsan kaklase katrabaho kapatid kapitbahay jowa parents family".split(" "),
+);
 
 const cap = (w: string): string => w.charAt(0).toUpperCase() + w.slice(1);
 
@@ -62,15 +71,21 @@ export function personIn(text: string, accounts: readonly string[]): string | nu
     accounts.flatMap((a) => a.toLowerCase().split(/[^a-z0-9]+/)).filter((w) => w.length > 1),
   );
   const fits = (raw: string | undefined): string | null => {
-    const w = (raw ?? "").toLowerCase();
-    if (w.length < 2 || NOT_A_NAME.has(w) || taken.has(w) || /\d/.test(w)) return null;
-    return cap(raw ?? "");
+    // "For my cousin's load": the cousin, never "Cousin's".
+    const bare = (raw ?? "").replace(/['\u2019]s?$/, "");
+    const w = bare.toLowerCase();
+    if (w.length < 2 || NOT_A_NAME.has(w) || ROLES.has(w) || taken.has(w) || /\d/.test(w)) return null;
+    return cap(bare);
   };
 
   // "my friend Carlo", "kuya Ben": the name after the word for who they are.
   const called = /\b(?:friend|freind|frend|friends|bestfriend|classmate|officemate|cousin|brother|sister|boss|client|neighbor|neighbour)\s+([A-Z][a-z'-]+)/.exec(text);
   const byCalled = fits(called?.[1]);
   if (byCalled) return byCalled;
+
+  const willPay = /^\s*([A-Z][a-z]+)(?:['\u2019]?s|['\u2019]ll|\s+(?:is|will))?\s+(?:gonna\s+|going\s+to\s+)?pay\b/.exec(text);
+  const byWillPay = fits(willPay?.[1]);
+  if (byWillPay) return byWillPay;
 
   const subject = /^\s*([a-z][a-z'-]*)\s+(?:has\s+|already\s+|just\s+)?(?:paid|gave|returned|sent|owes|borrowed|lent|nagbayad|ibinalik)\b/i.exec(text);
   const bySubject = fits(subject?.[1]);
@@ -87,8 +102,58 @@ export function personIn(text: string, accounts: readonly string[]): string | nu
     // "to Tita using cash": the title alone is the person.
     if (m[1]) return cap(m[1]);
   }
+  // "Ben's movie ticket", "dan's lunch": whose it was.
+  const owned = /\b([a-z]{3,})['\u2019]s\s+(?!(?:gonna|going|not|a|an|the|been|paying|paid)\b)[a-z]/i.exec(text);
+  const byOwned = fits(owned?.[1]);
+  if (byOwned) return byOwned;
   const titled = /\b(kuya|ate|tita|tito|lola|lolo|mama|papa|nanay|tatay|mom|dad|mother|father)\b/i.exec(text);
   return titled?.[1] ? cap(titled[1]) : null;
+}
+
+/** What someone is to them, when no name is said: "my friend", "sa pinsan ko". */
+const WHO_THEY_ARE =
+  /\b(?:my|our|a|an|one\s+of\s+my|sa|ng|ni|kay|yung|ang)\s+(?:best\s*)?(friend|frend|freind|cousin|classmate|schoolmate|officemate|co-?worker|colleague|workmate|roommate|housemate|boardmate|brother|sister|sibling|uncle|aunt|auntie|nephew|niece|grandmother|grandfather|boss|client|customer|neighbou?r|teacher|girlfriend|boyfriend|gf|bf|wife|husband|partner|son|daughter|kaibigan|tropa|barkada|pinsan|kaklase|katrabaho|kapatid|kapitbahay|jowa)s?\b/i;
+
+/**
+ * "I paid my friend food 1000 and he's gonna pay me later": nobody is named,
+ * and the card asked who it was with nothing filled (owner, 23 December
+ * 2026). "Friend" is what they called them, so it is offered as the name, to
+ * be typed over when there is more than one.
+ */
+export function roleIn(text: string): string | null {
+  const said = WHO_THEY_ARE.exec(text)?.[1]?.toLowerCase();
+  if (!said) return null;
+  const role = /^fr(?:e|ei|ie)nd$/.test(said) ? "friend" : said === "gf" ? "girlfriend" : said === "bf" ? "boyfriend" : said;
+  return cap(role);
+}
+
+/** Words of a sentence about someone else's money that are not what it was for. */
+const NOT_WHAT_FOR = new Set(
+  ("i i'm im we you he she they it them him her his their its my our your me us the a an and or but so then also just already still again ok okay please pls po na nga naman lang pa ba ako ko akin siya niya nila sila kami namin "
+    + "back later bought said say keep kept left leave mistake mistakenly accident accidentally wrong return returned give given gave asked ask asks told tell wants want needs need who which not he'll she'll they'll hes shes theyre tomorrow monday tuesday wednesday thursday friday saturday sunday week month year january february march april june july august september october november december paid pay pays paying payed payment spent spend sent send gave give given bought buy ordered order got get treated covered cover shouldered advanced advance fronted lent lend transferred transfer deposited nagbayad binayaran bayad bumili binili ibinili binilhan pinadala nagpadala bigay binigay inabonohan abono abonado "
+    + "for to from with by via using thru through in on at of kay ni ng sa para mula galing gamit ang yung mga is are was were will would gonna going "
+    + "pesos peso php today yesterday kanina kahapon ngayon earlier now tonight morning afternoon evening behalf someone somebody first muna worth amount total money cash pera").split(/\s+/),
+);
+
+/**
+ * What the money was for, in their own words: "food" from "i paid my friend
+ * food 1000 and hes gonna pay me later". The card had no trace of it.
+ */
+export function whatForIn(text: string, who: string | null, accounts: readonly string[]): string {
+  const at = payBackClauseAt(text);
+  // "He's gonna pay me the 200 for the snacks": the paying said first, and what for after it.
+  const upTo = (at < 6 ? text.slice(at).replace(/^.*?\bpay\s+me\b/i, "") : text.slice(0, at)).split(/[.;!?\n]/)[0] ?? "";
+  const names = new Set([who ?? "", ...accounts].flatMap((n) => n.toLowerCase().split(/[^a-z0-9]+/)).filter((w) => w.length > 1));
+  const role = WHO_THEY_ARE.exec(upTo)?.[1]?.toLowerCase() ?? "";
+  const words = upTo
+    .replace(/(?:₱|php|p(?=\d))?\s*\d[\d,]*(?:\.\d+)?\s*k?\b/gi, " ")
+    .replace(/\b(?:on\s+)?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\b/gi, " ")
+    .split(/[^A-Za-z0-9'\u2019&-]+/)
+    .filter((w) => {
+      const plain = w.toLowerCase().replace(/['\u2019]s$/, "");
+      return plain.length > 1 && !NOT_WHAT_FOR.has(w.toLowerCase()) && !NOT_WHAT_FOR.has(plain) && !names.has(plain) && plain !== role;
+    });
+  return words.length > 0 && words.length <= 6 ? words.join(" ") : "";
 }
 
 const RECEIVABLE_EFFECTS: readonly DebtEffect[] = ["lend", "collect"];
@@ -141,7 +206,9 @@ export function fillDebt(
   };
 
   if (!next.debtId) {
-    const person = apart?.name ?? personIn(text, [...accounts, ...live.filter((d) => d.counterpartyType !== "person").map((d) => d.name)]);
+    const notThem = [...accounts, ...live.filter((d) => d.counterpartyType !== "person").map((d) => d.name)];
+    // Nobody named: what they called them, for money that is someone else's or lent to someone.
+    const person = apart?.name ?? personIn(text, notThem) ?? (next.behalf || RECEIVABLE_EFFECTS.includes(next.debtEffect ?? "draw") ? roleIn(text) : null);
     const named = (d: Debt): boolean => {
       const name = d.name.trim().toLowerCase();
       const who = (d.counterparty ?? "").trim().toLowerCase();
@@ -197,6 +264,13 @@ export function fillDebt(
 
   // The amount, when a payment was said without one and the Debt screen has a figure due.
   const debt = live.find((d) => d.id === next.debtId);
+  if (debt && next.amount === null && next.debtEffect === "writeoff" && next.behalf) {
+    const left = Math.abs(positionOf(debt, transactions, asOf).outstanding);
+    if (left > 0) {
+      next = { ...next, amount: left };
+      notes.push(`The amount is everything left on it, **${formatMoney(left)}**. Change it if only part of it is meant.`);
+    }
+  }
   if (debt && next.amount === null && (next.debtEffect === "repay" || next.debtEffect === "collect")) {
     const position = positionOf(debt, transactions, asOf);
     const due = debtDue(position, transactions, asOf);
@@ -205,7 +279,7 @@ export function fillDebt(
      * read as the instalment due, which on a credit line happened to be the
      * same figure, and on a loan would not have been.
      */
-    const whole = /\b(full|fully|all of it|paid off|pay off|whole|everything|settled?|(?:my|the) (?:whole |remaining |outstanding )?balance|cleared?|zero)\b/i.test(text);
+    const whole = /\b(full|fully|all of it|the rest|remaining|natira|paid off|pay off|whole|everything|settled?|(?:my|the) (?:whole |remaining |outstanding )?balance|cleared?|zero)\b/i.test(text);
     const figure = whole ? position.outstanding : due.amountDue;
     if (figure > 0) {
       next = { ...next, amount: figure };
@@ -226,6 +300,11 @@ export function fillDebt(
           ? next.debtEffect === "lend" ? "draw" : "repay"
           : null;
     if (flipped) next = withDebtEffect(next, flipped);
+  }
+
+  if (next.behalf && !next.description.trim()) {
+    const whatFor = whatForIn(text, newPerson ?? debts.find((d) => d.id === next.debtId)?.name ?? null, accounts);
+    if (whatFor) next = { ...next, description: whatFor };
   }
 
   return { draft: next, newPerson, notes };

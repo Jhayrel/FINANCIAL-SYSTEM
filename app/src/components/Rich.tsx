@@ -19,7 +19,7 @@
 
 import { Fragment, useContext, type ReactNode } from "react";
 
-import { barsOf, figureCell, placeCharts, shownByChart, tableItems, type AnswerBars, type BarNames } from "../domain/answerPicture";
+import { barsOf, figureCell, figureColumn, placeCharts, shownByChart, tableItems, type AnswerBars, type BarNames } from "../domain/answerPicture";
 import type { Chart } from "../domain/charts";
 import { formatAmount, withPesoSigns } from "../domain/money";
 import { readRich, type Segment } from "../domain/richText";
@@ -162,11 +162,27 @@ export interface RichPicture {
   readonly draw: (chart: Chart) => ReactNode;
 }
 
+/** One cell: an amount by itself has its peso muted and a real minus, as every amount in the app does. */
+function CellWords({ spans }: { spans: readonly Segment[] }) {
+  const words = spans.map((s) => s.text).join("").trim();
+  const m = /^([+\u2212-]?)\s*₱\s*([\u2212-]?)([\d,]+(?:\.\d+)?)$/.exec(words);
+  if (!m) return <Spans spans={spans} />;
+  const minus = /[\u2212-]/.test(`${m[1]}${m[2]}`);
+  const money = (
+    <>
+      {minus ? "\u2212" : m[1]}
+      <span className="fms-richbar-peso">₱</span>
+      {m[3]}
+    </>
+  );
+  return spans.some((s) => s.bold) ? <strong>{money}</strong> : money;
+}
+
 /** A small table the model wrote: names on the left, figures on the right, scrolled inside its own box when it is wider than the screen. */
 function RichTable({ head, rows, size }: { head: readonly (readonly Segment[])[]; rows: readonly (readonly (readonly Segment[])[])[]; size: string }) {
-  const figures = head.map((_, k) => rows.every((r) => (r[k] ?? []).length === 0 || figureCell(r[k] ?? [])));
+  const figures = head.map((_, k) => (k === 0 ? rows.every((r) => (r[k] ?? []).length === 0 || figureCell(r[k] ?? [])) : figureColumn(rows.map((r) => r[k] ?? []))));
   return (
-    <div className="fms-richtable" role="region" aria-label="Table" tabIndex={0}>
+    <div className={`fms-richtable${head.length > 3 ? " fms-richtable--many" : ""}`} role="region" aria-label="Table" tabIndex={0}>
       <table className={size}>
         <thead>
           <tr>
@@ -181,8 +197,8 @@ function RichTable({ head, rows, size }: { head: readonly (readonly Segment[])[]
           {rows.map((r, i) => (
             <tr key={i}>
               {r.map((c, k) => (
-                <td key={k} className={figures[k] ? "fms-richtable-figure fms-proposalmoney" : undefined}>
-                  <Spans spans={c} />
+                <td key={k} className={figures[k] ? `fms-richtable-figure${figureCell(c) ? " fms-proposalmoney" : ""}` : undefined}>
+                  <CellWords spans={c} />
                 </td>
               ))}
             </tr>

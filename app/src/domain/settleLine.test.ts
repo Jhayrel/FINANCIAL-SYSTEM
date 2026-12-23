@@ -82,3 +82,18 @@ describe("clearing a line from the chat", () => {
     expect(readSettleAsk("clear my cash", people)).toBeNull();
   });
 });
+
+describe("part of what is held, or a promise broken (23 December 2026)", () => {
+  const mom = line({ id: "mom", name: "Mom", counterparty: "Mom", kind: "payable", form: "pass-through" });
+  const dan = line({ id: "dan", name: "Dan", counterparty: "Dan", kind: "receivable", form: "pass-through" });
+  const left = (d: Debt): number => (d.id === "mom" ? 200_000 : 60_000);
+  it("never offers the whole when a part was said", () => {
+    expect(readSettleAsk("Mom said keep the 200", [mom, dan], left)).toBeNull();
+    expect(readSettleAsk("Mom said keep the 2000", [mom, dan], left)?.id).toBe("mom");
+  });
+  it("lets go of what someone will not pay, and not of what is only late", () => {
+    expect(readSettleAsk("dan will not pay the rest", [mom, dan], left)?.id).toBe("dan");
+    expect(readSettleAsk("dan can't pay yet", [mom, dan], left)).toBeNull();
+    expect(readSettleAsk("what if dan won't pay?", [mom, dan], left)).toBeNull();
+  });
+});

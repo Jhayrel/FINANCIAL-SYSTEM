@@ -271,6 +271,13 @@ export function tableItems(table: Extract<Block, { kind: "table" }>): readonly (
 }
 
 /** A cell that holds an amount, a share or a count: set to the right, as figures are. */
+/** A column of figures keeps its side when one cell says "Never" or "6 months": it was turned into words, and every amount in it went to the left. */
+export const figureColumn = (cells: readonly (readonly Segment[])[]): boolean => {
+  const filled = cells.filter((c) => c.some((s) => s.text.trim() !== ""));
+  const figures = filled.filter(figureCell).length;
+  return figures > 0 && filled.every((c) => figureCell(c) || c.map((s) => s.text).join("").trim().length <= 12);
+};
+
 export const figureCell = (spans: readonly Segment[]): boolean => /^[\s+\u2212-]*(?:₱|PHP\s?)?\s*[\u2212-]?\s*[\d,]+(?:\.\d+)?\s*%?$/.test(textOf(spans).trim());
 
 /** Whether a chart in the same answer already shows this list: the same rows are never drawn twice. */

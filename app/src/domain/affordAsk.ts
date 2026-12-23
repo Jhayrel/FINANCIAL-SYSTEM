@@ -145,8 +145,10 @@ export function readAffordAsk(
   if (items.length === 0) {
     const yearAgo = addDays(asOf, -365);
     const described = transactions.filter((t) => t.type === "Spending" && t.date >= yearAgo && t.date <= asOf && t.description.trim());
+    // Nor is an account: "on maya credit?" found "Maya usually costs you" (23 December 2026).
+    const accounts = new Set([...reference.wallets, ...reference.savings].flatMap((n) => words(n).trim().split(/\s+/)));
     for (const w of new Set(words(text).trim().split(/\s+/))) {
-      if (w.length < 3 || NOT_A_THING.has(w)) continue;
+      if (w.length < 3 || NOT_A_THING.has(w) || accounts.has(w)) continue;
       const hits = described.filter((t) => ` ${words(t.description)} `.includes(` ${w} `)).length;
       if (hits >= 2) items.push(w.charAt(0).toUpperCase() + w.slice(1));
     }
@@ -164,7 +166,7 @@ export function readAffordAsk(
 /** Words of a question that are never the thing bought. */
 const NOT_A_THING = new Set(
   // "Bill" and "subscription" name what kind it is, never the thing: "my wifi bill" found "Bill usually costs you PHP 199.00" (3 November 2026).
-  "can could should would will the and for but with from into look usual usually expense expenses cost costs much how what when where today tomorrow tommorrow now this that these those you your mine afford buy get pay paid spend spent money cash balance budget go going went want need still also just like please pls bill bills subscription subscriptions next month week year".split(" "),
+  "can could should would will the and for but with from into look usual usually expense expenses cost costs much how what when where today tomorrow tommorrow now this that these those you your mine afford buy get pay paid spend spent money cash balance budget go going went want need still also just like please pls bill bills subscription subscriptions next month week year someone somebody anyone anybody everyone something anything everything possible maybe really tonight out outside inside home friend friends cousin cousins family mama papa mom dad brother sister girlfriend boyfriend call credit loan borrow park ocean beach".split(" "),
 );
 
 /** What one of these usually costs: the middle of the last ninety days' purchases, or by description over a year. */

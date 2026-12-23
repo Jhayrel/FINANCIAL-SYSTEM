@@ -180,3 +180,41 @@ describe("said outright whose it is", () => {
     expect(readOwn("papa gave me 500 for my birthday gcash").flow).not.toBe("Debt");
   });
 });
+
+describe("whose money it is decides, not the verb (23 December 2026)", () => {
+  const held = (id: string, name: string): BehalfPerson => ({ id, name, side: "held" });
+  const owes = (id: string, name: string): BehalfPerson => ({ id, name, side: "owed" });
+  const people = [owes("mom-owed", "Mom"), held("mom-held", "Mom"), held("boss", "Boss"), held("carl", "Carl"), owes("dan", "Dan")];
+  const move = (debtId: string, debtEffect: Transaction["debtEffect"], amount: number): Transaction =>
+    ({ id: `${debtId}-${debtEffect}`, recordNumber: 1, date: "2026-09-20", type: "Debt", debtId, debtEffect, amount, total: amount, fee: 0, item: "", category: "", description: "", fromWallet: "", toWallet: "Cash", status: "", notes: "" }) as unknown as Transaction;
+  const rows = [move("mom-held", "draw", 200_000), move("boss", "draw", 500_000), move("carl", "draw", 300_000), move("dan", "lend", 100_000)];
+  const read = (said: string) => {
+    const r = behalfFor(said, rows, people, "2026-09-27", 10_000, ["Cash", "Wallet"]);
+    return r ? [r.person.id, r.effect] : null;
+  };
+
+  it.each([
+    ["i paid moms electricity 1800 cash", "mom-held", "repay"],
+    ["bought office supplies 3200 from wallet for boss", "boss", "repay"],
+    ["i returned the 3000 to Carl from wallet", "carl", "repay"],
+    ["i spent 300 of moms money on food", "mom-held", "repay"],
+    ["mom said keep the 200", "mom-held", "writeoff"],
+    ["i kept the 200 from mom", "mom-held", "writeoff"],
+    ["Dan paid the rest", "dan", "collect"],
+    ["dan paid 600 cash", "dan", "collect"],
+    ["dan will not pay the rest", "dan", "writeoff"],
+    ["forget what dan owes me", "dan", "writeoff"],
+    ["dan's lunch 120 cash", "dan", "lend"],
+  ])("%s", (said, id, effect) => expect(read(said)).toEqual([id, effect]));
+
+  it("leaves a late payment and a bill someone paid by themselves alone", () => {
+    expect(read("dan can't pay yet")?.[1]).not.toBe("writeoff");
+    expect(read("what if dan will not pay the rest?")?.[1]).not.toBe("writeoff");
+    expect(read("dan paid meralco 1800")?.[1]).not.toBe("collect");
+  });
+
+  it("dates it on the day it was paid, not the day it comes back", () => {
+    const got = readEntry("i paid for my cousin's load 100 cash, he'll pay me back tomorrow", [], REFERENCE, TODAY);
+    expect(got?.draft.date).toBe(TODAY);
+  });
+});

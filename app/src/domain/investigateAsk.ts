@@ -177,6 +177,8 @@ export function readInvestigateAsk(
   inContext?: string,
 ): InvestigateAsk | null {
   const text = said;
+  // "My mom left 2000 cash with me" is her money, handed over: nobody counted a wallet (23 December 2026).
+  if (/\b(?:left|entrusted)\b[^.?]{0,60}\b(?:with|to)\s+me\b/i.test(said)) return null;
   const matchedOn = asOf ? matchedOnIn(said, asOf) : null;
   const named = accountIn(text, accounts) || savingsIn(text, accounts);
   const figuresSaid = figuresIn(text.replace(NOT_MONEY, (m) => " ".repeat(m.length)));

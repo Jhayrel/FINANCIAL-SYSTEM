@@ -4,6 +4,7 @@
  * spend is. All three fell to the month's summary when the model was away
  * (19 October 2026 audit), and with it they were left to the model's sums.
  */
+import { namesPerson } from "./behalfFor";
 import { debtDue, positionsOf, type Debt } from "./debt";
 import { formatMedium } from "./dates";
 import { formatMoney, type Centavos } from "./money";
@@ -46,6 +47,11 @@ export function readDebtAsk(said: string, debts: readonly Debt[]): DebtAsk | nul
    */
   const payOff = /^\s*(?:please\s+|pls\s+)?(?:pay\s+off|settle)\s+(?:my\s+|the\s+)?/i.test(t) && !/\b(?:next|tomorrow|later|on|by|in|before|until|plan|will)\b/i.test(t);
   const history = HISTORY.test(t) && SHOWS.test(t);
+  /** "How much of Mom's money do I still have": an On behalf line of theirs, never the wallets. */
+  const theirs = /^\s*(?:how|what|do|magkano)\b/i.test(t) && /\bmoney\b|\bpera\b/i.test(t) && /\b(?:have|hold|holding|left|with\s+me|keep|keeping|natira|hawak)\b/i.test(t)
+    ? (debts.filter((d) => !d.archived && d.form === "pass-through" && namesPerson(t, d.counterparty.trim() || d.name)).sort((a, b) => Number(b.kind === "payable") - Number(a.kind === "payable"))[0] ?? null)
+    : null;
+  if (theirs && !/\d/.test(t)) return { debt: theirs, said: t };
   if ((!ASKS.test(t) && !byBalance && !HAS_LOAN.test(t) && !payOff && !history) || /\d/.test(t)) return null;
   // "I owe Ana, she lent it to me" tells; a question asks.
   const asked = /\?\s*$/.test(t) || /^\s*(?:how|what|when|who|which|do|does|is|am|magkano|ilan|kailan|sino|may)\b/i.test(t) ||
@@ -150,9 +156,18 @@ export function debtAnswer(ask: DebtAsk, debts: readonly Debt[], transactions: r
   // Led by what was asked: "how much do I hold for others" was answered "You owe PHP 0.00".
   const lead = /\b(?:hold|holding|held)\b/i.test(ask.said ?? "")
     ? `You hold **${money(held)}** for others${youOwe > 0 ? `; you owe ${money(youOwe)}` : ""}${owedYou > 0 ? `; owed to you: ${money(owedYou)}` : ""}.`
-    : /\bowes?\s+me\b|\bowed\s+to\s+me\b|\bwho\s+owes\b/i.test(ask.said ?? "")
-      ? `Owed to you: **${money(owedYou)}**${youOwe > 0 ? `; you owe ${money(youOwe)}` : ""}${held > 0 ? `; held for others: ${money(held)}` : ""}.`
-      : `You owe **${money(youOwe)}** in all${owedYou > 0 ? `; owed to you: ${money(owedYou)}` : ""}${held > 0 ? `; held for others: ${money(held)}` : ""}.`;
+    : `You owe **${money(youOwe)}** in all${owedYou > 0 ? `; owed to you: ${money(owedYou)}` : ""}${held > 0 ? `; held for others: ${money(held)}` : ""}.`;
+  // "Who owes me money?" is about the people, so what the owner owes is one line at the end, not the first five.
+  const theirs = /\bowes?\s+me\b|\bowed\s+to\s+me\b|\bwho\s+owes\b/i.test(ask.said ?? "");
+  if (theirs) {
+    const owing = open.filter((p) => (p.debt.kind === "receivable") === p.outstanding > 0);
+    if (owing.length === 0) return `Nobody owes you anything right now.${youOwe > 0 ? ` You owe ${money(youOwe)} in all.` : ""}`;
+    return [
+      ...(owing.length > 1 ? [`**${money(owedYou)}** in all, from ${owing.length} people.`] : []),
+      ...owing.map(describe),
+      ...(youOwe > 0 ? [`You owe ${money(youOwe)} yourself.`] : []),
+    ].join(" ");
+  }
   return [
     lead,
     ...(open.length > 0 ? open.map(describe) : ["Every debt is at PHP 0.00."]),

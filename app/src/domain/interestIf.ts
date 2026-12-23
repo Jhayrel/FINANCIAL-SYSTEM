@@ -38,6 +38,8 @@ const MONEY = /(?:₱|php\s*)?(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})
 export function readInterestIf(text: string, accounts: readonly string[]): InterestIf | null {
   const t = text.trim();
   if (!/\binterest\b|\btubo\b/i.test(t)) return null;
+  // "Paid maya credit 1200 with 60 interest" is a payment that was made, and was answered with what a wallet earns.
+  if (/\b(?:paid|repaid|borrowed|lent|charged|added|nagbayad|binayaran|hiniram)\b/i.test(t) && !/\b(?:if|kung|would|will|could|how\s+much|magkano)\b/i.test(t)) return null;
   if (!/\b(?:if\s+i\s+(?:have|had|put|save|saved|deposit|keep)|what\s+if|with|kung)\b/i.test(t) && !/\bhow\s+much\b[^.?]*\b(?:would|will|could)\b/i.test(t)) return null;
   const words = centavosInWords(t);
   const m = MONEY.exec(t.replace(/\b(?:19|20)\d{2}\b/g, " "));

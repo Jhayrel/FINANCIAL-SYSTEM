@@ -104,7 +104,7 @@ export function readScenario(text: string, before: readonly string[] = []): Scen
   const carried = here.each === null && here.all === null && stillIn ? (before.map(moneyImagined).find((m) => m.each !== null || m.all !== null) ?? { each: null, all: null }) : here;
   // The money imagined is not a cost: taken out before the costs are read.
   const costs = text.replace(/\bif\s+(?:my|all\s+my|i)\b[^.?!]*?\b(?:each|had|have|has)\b[^.?!,]*?(?:\d[\d,.]*\s*(?:k|thousand|m|million|milyon)?\b(?:\s*(?:pesos?\s+)?each)?)/i, " ");
-  const clauses = costs.split(/\bthen\b|\band\s+(?=[a-z]+\s+(?:is|are|costs?|at|of|would|will|maybe|like|it)\b)|\band\s+(?=(?:a\s+|an\s+)?(?:₱|php\s*)?\d)|[;,]|\?\s|\.\s/i);
+  const clauses = costs.split(/\bthen\b|\band\s+(?=[a-z]+\s+(?:is|are|costs?|at|of|would|will|maybe|like|it)\b)|\band\s+(?=(?:a\s+|an\s+)?(?:₱|php\s*)?\d)|\b(?:and|plus|then)\s+(?=(?:also\s+)?(?:pay|paying|spend|spending|add|adding)\b)|\bwith\s+(?=(?:a\s+)?(?:₱|php\s*)?\d)|;|,(?!\d{3}(?!\d))|\?\s|\.\s/i);
   const once: CostLine[] = [];
   const running: CostLine[] = [];
   for (const raw of clauses) {
@@ -114,7 +114,9 @@ export function readScenario(text: string, before: readonly string[] = []): Scen
     if (figs.length === 0) continue;
     const low = Math.min(...figs.slice(0, 2));
     const high = Math.max(...figs.slice(0, 2));
-    const label = labelOf(raw);
+    const own = labelOf(raw);
+    // "And pay 5,000 monthly for it": it is the thing just named.
+    const label = own === "it" || own === "pay" || own === "paying" ? ((once[once.length - 1] ?? running[running.length - 1])?.label ?? own) : own;
     const p = periodOf(raw);
     if (!p) {
       once.push({ label, low, high });

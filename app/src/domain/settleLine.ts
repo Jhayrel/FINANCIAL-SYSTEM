@@ -25,8 +25,9 @@
  * Nothing is saved here. The caller shows the words and saves on the
  * owner's press, as one change.
  */
+import { wontPay } from "./behalfFor";
 import { owedChange, type Debt } from "./debt";
-import { formatMoney } from "./money";
+import { figuresIn, formatMoney } from "./money";
 import type { IsoDate, ReferenceLists, Transaction } from "./types";
 
 export interface Settlement {
@@ -139,13 +140,14 @@ export function readSettleAsk(
   accounts: readonly string[] = [],
 ): Debt | null {
   const t = text.trim();
-  if (!CLEAR.test(t) || /\?\s*$/.test(t)) return null;
+  const refused = wontPay(t) && !/\d/.test(t);
+  if ((!CLEAR.test(t) && !refused) || /\?\s*$/.test(t)) return null;
   /*
    * Money paid is a payment to record, never a line to clear: "paid 4302.06
    * from maya to clear my maya credit" offered to mark the debt forgiven and
    * dropped the payment (19 October 2026 audit).
    */
-  if (/\b(?:paid|pay|pays|paying|bayad|binayaran|sent|send|transferr?ed)\b/i.test(t) && /\d/.test(t) && !/\b(?:keep|kept|extra|sukli|change|remainder)\b/i.test(t)) return null;
+  if (!refused && /\b(?:paid|pay|pays|paying|bayad|binayaran|sent|send|transferr?ed)\b/i.test(t) && /\d/.test(t) && !/\b(?:keep|kept|extra|sukli|change|remainder)\b/i.test(t)) return null;
   const isAccount = new Set(accounts.map((a) => a.trim().toLowerCase()));
   const named = debts
     .filter((d) => !d.archived)
@@ -154,7 +156,18 @@ export function readSettleAsk(
     .map((d) => ({ d, words: [d.counterparty.trim(), d.name.trim()].filter((w) => w.length >= 3 && !isAccount.has(w.toLowerCase())) }))
     .filter(({ words }) => words.some((w) => new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(t)))
     .map(({ d }) => d);
-  if (named.length <= 1) return named[0] ?? null;
+  /*
+   * Part of it, not all of it: "she said keep the 200" with 2,000 of hers in
+   * hand offered to keep the whole 2,000. One figure that is not what is
+   * left is an entry of its own, on the card (23 December 2026).
+   */
+  const figures = figuresIn(t);
+  const partly = (d: Debt): boolean => figures.length === 1 && leftOf !== undefined && Math.abs(leftOf(d)) !== figures[0];
+  if (refused) {
+    const owing = named.filter((d) => d.kind === "receivable" && (!leftOf || leftOf(d) > 0));
+    return owing.length === 1 ? owing[0]! : null;
+  }
+  if (named.length <= 1) return named[0] && !partly(named[0]) ? named[0] : null;
   /*
    * One name, two lines: money paid for Dad and money held for him. The
    * words say which ("he owes", "gave back", "extra"; "holding", "his
@@ -163,7 +176,7 @@ export function readSettleAsk(
   const owedWords = /\b(owe|owes|owed|gave (?:me )?back|paid (?:me )?back|extra|advance|paid for)\b/i.test(t);
   const heldWords = /\b(hold|holding|held|his money|her money|their money|keep the rest)\b/i.test(t);
   const bySide = named.filter((d) => (owedWords && !heldWords ? d.kind === "receivable" : heldWords && !owedWords ? d.kind === "payable" : true));
-  if (bySide.length === 1) return bySide[0]!;
+  if (bySide.length === 1) return partly(bySide[0]!) ? null : bySide[0]!;
   const open = leftOf ? bySide.filter((d) => leftOf(d) !== 0) : [];
-  return open.length === 1 ? open[0]! : null;
+  return open.length === 1 && !partly(open[0]!) ? open[0]! : null;
 }

@@ -196,6 +196,7 @@ import { costOf, incomeOf } from "../domain/totals";
 import { asksIncomeBudget, budgetFromIncome, checkSplit, holdToMoney, incomeBudget, incomeStillToCome, incomeBudgetWords, mostWords, overWords, readBudgetMove, readIncomePlan, answerMoveIn, type BudgetMove } from "../domain/incomeBudget";
 import { asksBeforePlans, asksCarryOver, asksNextMonth, asksSafeToSpend, nextMonthWords, rateIn, safeWords } from "../domain/safeAsk";
 import { challengedAnswer, challengesAnswer, everydayPrices } from "../domain/dayFit";
+import { decisionTalk, decisionWords, decisionWorked, readDecision, withTheThing, type DecisionRead } from "../domain/decision";
 import { eatOutAnswer, mealPrice, readEatOutAsk } from "../domain/eatOutAsk";
 import { billsAnswer, readBillsAsk } from "../domain/billsAsk";
 import { asksForGoals, goalsWords } from "../domain/accounts";
@@ -221,7 +222,7 @@ import { asSaving, asSavingWords, misfiledSaving, paysPlan, plansAsNow, checkPla
 import { alreadyPlannedWords, closedPlanWords, closedPlansWords, moveSaid, nextPlans, nextPlanWords, NO_DAY, plannedMonthWords, planNamed, planStatusWords, plansWords, readPlannerAsk, sumIn } from "../domain/plannerAsk";
 import { splitPlanClause, withoutPlanClause } from "../domain/planClause";
 import { asksForGoal, goalForPlan, type GoalForPlan } from "../domain/planGoal";
-import { askAmountWords, asksToPlan, costHint, whenFor, namesIt, planInputFor, planLineIn, planLinesIn, readPlanIntent, readPlanLine, readSaveIntent, thingToPlan } from "../domain/planIntent";
+import { askAmountWords, asksToPlan, wantsPlanCard, costHint, whenFor, namesIt, planInputFor, planLineIn, planLinesIn, readPlanIntent, readPlanLine, readSaveIntent, thingToPlan } from "../domain/planIntent";
 import { asksAboutLimit, limitAnswer, limitLines } from "../domain/limitAsk";
 import { spendingTrackByKind } from "../domain/kinds";
 import { borrowedMoney, lenderNames, ownIn } from "../domain/borrowed";
@@ -369,7 +370,7 @@ import type { Draft } from "../domain/entry";
 import type { Proposal } from "../domain/proposal";
 import { choicesFor, effectsFor, feeWasOwed, interestOnTop, netWorth, outstandingOf, owedChange, asAmountAndFees, owedParts, parentOf, positionsOf, withFeeCounted, withFeesPaid, feeReadTwice, type Debt, type DebtEffect } from "../domain/debt";
 import { planDebtLines } from "../domain/planDebt";
-import { BEHALF_EFFECTS, BEHALF_SIDE_LABEL, ON_BEHALF, effectInline, effectLabel, effectMeaning, type BehalfSide } from "../domain/debtWords";
+import { BEHALF_EFFECTS, BEHALF_SIDE_LABEL, ON_BEHALF, behalfAfter, behalfBrief, effectInline, effectLabel, type BehalfSide } from "../domain/debtWords";
 import { debtCardIntro } from "../domain/debtSentence";
 import { splitsWhose } from "../domain/behalfFor";
 import { entryLineIn } from "../domain/intent";
@@ -432,6 +433,8 @@ import { asksAboutSignIn, asksSettingsChange, howItWorksAnswer, asksWhatChartsEx
 import { assessMonthFor, budgetForMonth, budgetForYear } from "../domain/budget";
 import { addDays, daysInMonth, daysLeftInMonth, firstOfMonth, formatMedium, lastOfMonth, MONTH_NAMES } from "../domain/dates";
 import { chatHistory, earlierSessions, keepInMind } from "../domain/memory";
+import { habitCompare, habitCompareChart, habitCompareWords, habitCompareWorked, payGoalWords, readHabitCompare, readPayGoal } from "../domain/habitCompare";
+import { asksWhatIsKept, forgetsIt, keptIn, pointsToRemember } from "../domain/rememberThat";
 import { alikeKey, answerCard, cardAnswerNote, cardQuestion, confirmsIncome, keepTheMoney, looksLikeAnswer, pendingChoices, SKIP_CARD, STOP_ASKING, whatChanged, type CardToAsk, type LineToName } from "../domain/cardQuestions";
 import { discardedWords } from "../domain/discarded";
 import { outlookFor } from "../domain/outlook";
@@ -697,6 +700,8 @@ interface Said {
   readonly from?: string;
   /** A screen this answer offers to open, as a button under it (domain/goAsk.ts). Not kept across a refresh. */
   readonly go?: GoPlace;
+  /** Plans the answer worked out for a question: a quiet button each, never a card nobody asked for. */
+  readonly plans?: readonly PlanInput[];
   /**
    * The question this answer failed to answer, for its Try again button
    * (27 October 2026, the owner: "what happen if a promnt is not answered
@@ -2533,8 +2538,8 @@ export function AskPanel({
       },
       notes: fill.newPerson
         ? [...fill.notes, debts.some((d) => !d.archived && d.name.trim().toLowerCase() === (fill.newPerson ?? "").toLowerCase())
-            ? `Press **Add ${fill.newPerson}** on the card to start it.`
-            : `**${fill.newPerson}** is not on your debt list yet. Press **Add ${fill.newPerson}** on the card and every movement with them adds up in one place.`]
+            ? `This starts a second line for **${fill.newPerson}**.`
+            : `**${fill.newPerson}** is new, and is added with this entry.`]
         : fill.notes,
     };
   };
@@ -5965,6 +5970,28 @@ export function AskPanel({
     log(aiEvent("answered", "add", { text: `Drew ${chart.title}. ${chartInWords(chart)}`, entry: chart.title }));
   };
 
+  /**
+   * The decision this message is part of, worked out from today's figures
+   * (`decision.ts`), or null: none is open, or it is not about the money in
+   * the wallets now (a month ahead, or an income that is only imagined).
+   */
+  const decisionFor = (question: string): DecisionRead | null => {
+    const before = turns.filter(isSaid).filter((t) => t.kind === "you").map((t) => t.text);
+    const talk = decisionTalk(before[before.length - 1] === question ? before.slice(0, -1) : before, question);
+    if (!talk || aheadMonthIn(talk.opened, asOf) !== null) return null;
+    if ([talk.opened, ...talk.since].some((t) => readIncomeIf(t) !== null || expectedIncomeIn(t) !== null)) return null;
+    const coming = expectedState(
+      expectedSaid(
+        [...savedChat.current.filter((m) => m.role === "you").map((m) => ({ text: m.text, day: localDay(m.at) })), ...before.map((text) => ({ text, day: asOf }))],
+        asOf,
+      ),
+      transactions,
+      asOf,
+    ).filter((e) => !e.arrived && e.on !== undefined && e.on > asOf);
+    const soonest = coming.sort((a, b) => a.on!.localeCompare(b.on!))[0];
+    return readDecision(talk, { transactions: reportRows, reference, budgets, debts, asOf, expected: soonest?.on ? { amount: soonest.amount, on: soonest.on } : null });
+  };
+
   const askQuestion = async (
     question: string,
     echo = true,
@@ -5981,6 +6008,13 @@ export function AskPanel({
   ): Promise<void> => {
     if (echo) say({ kind: "you", text: question });
     for (const chart of drawn) drawChart(chart);
+    /*
+     * "Maybe 1000 or 3000", "whats your verdict?", "if we exclude January?"
+     * after "should I treat them?": each reached the model with nothing
+     * worked out, and got "safe to spend is PHP 0.00" back (23 December 2026).
+     */
+    const weighing = !worked && drawn.length === 0 ? decisionFor(question) : null;
+    if (weighing) worked = { text: decisionWorked(weighing, formatMoney), fallback: decisionWords(weighing, formatMoney) };
     /*
      * "Can you explain that?" straight after a chart is about that chart.
      * The model is sent the conversation as words, and a chart is not words:
@@ -6117,6 +6151,8 @@ export function AskPanel({
            */
           screen: [aboutTheScreen(question) ? screenText(currentScreen()) : "", picked ? pickText(picked) : ""].filter(Boolean).join("\n\n"),
           ...(figures ? { worked: figures } : {}),
+          // "Maybe 1000 or 3000" was sent 60 KB of entries it had no use for (23 December 2026).
+          ...(weighing ? { fewRows: true } : {}),
           /*
            * A Plan or Entry line that makes no card is not shown: under an
            * `aiFirst` answer the card is the app's, and elsewhere a line with
@@ -6575,6 +6611,23 @@ export function AskPanel({
      */
     const count = Math.min(3, planLinesIn(text).length);
     let made = 0;
+    /*
+     * A question gets its answer, and the plan as a button under it. "Can I
+     * afford a new laptop worth 90k? Like if I started earning 30k" opened
+     * a card on the Planner, and the owner had to say "Dont setup anything.
+     * I'm just asking" (22 December 2026).
+     */
+    if (!wantsPlanCard(question || lastOwnerWords())) {
+      const inputs = Array.from({ length: count }, (_, nth) => planFromAnswer(text, question, nth)).filter((x): x is PlanInput => x !== null);
+      if (inputs.length > 0) {
+        setTurns((prev) => {
+          let at = prev.length - 1;
+          while (at >= 0 && prev[at]?.kind !== "assistant") at -= 1;
+          return prev.map((t, i) => (i === at && t.kind === "assistant" ? { ...t, text: t.text.replace(/^\s*(?:[-*]\s*)?\**plan\**\s*:.*$/gim, "").replace(/\n{3,}/g, "\n\n").trim(), plans: inputs } : t));
+        });
+      }
+      return inputs.length > 0;
+    }
     for (let nth = 0; nth < count; nth++) {
       const input = planFromAnswer(text, question, nth);
       if (!input) continue;
@@ -6634,15 +6687,22 @@ export function AskPanel({
     const onCard = files.length === 0 && !as ? cardReply((typed ?? draft).trim()) : null;
     // About one saved entry, by its number or as "that": read first, whatever chart is on screen (domain/entryAbout.ts).
     const free = freeOfQuestion(typed ?? draft);
+    const saidSoFar = turns.filter(isSaid).filter((t) => t.kind === "you").map((t) => t.text);
+    // "What if I earn 40k" after "can I buy a 45k laptop if I earn 30k a month" is about the pay, never a thing bought.
+    const payTalk = readPayGoal(typed ?? draft, [...saidSoFar].reverse()) !== null || readHabitCompare(typed ?? draft, [...saidSoFar].reverse()) !== null;
     const about = files.length === 0 && !as && free && !onCard && !readActivityAsk(typed ?? draft, clockDay(new Date()), trailNames) ? aboutEntry(typed ?? draft) : null;
     const parts = files.length === 0 && !as && pending === null && !onCard && !about ? messageParts(typed ?? draft, { accounts: [...reference.wallets, ...reference.savings], open: turns.some((t) => isOffer(t) && t.state === "open"), kinds: reference.spendingTypes.map((k) => k.name), together: budgetTogether(typed ?? draft) }) : null;
     // "Delete the first one", "how much in all?": about what was just shown (domain/followUps.ts).
     const trail = files.length === 0 && !as && free && !onCard && !parts && !about ? trailAsked(typed ?? draft) : null;
-    const follows = files.length === 0 && !as && free && !onCard && !parts && !about && !trail ? readFollowUp(typed ?? draft, justShown()) : null;
+    const follows = !payTalk && files.length === 0 && !as && free && !onCard && !parts && !about && !trail ? readFollowUp(typed ?? draft, justShown()) : null;
     // "And june?", "which was higher", "pay him 100": read with the question before it (domain/carryOn.ts).
-    const carried = files.length === 0 && !as && free && !onCard && !parts && !about && !trail && !follows ? carriedOn(typed ?? draft) : null;
+    const carried = !payTalk && files.length === 0 && !as && free && !onCard && !parts && !about && !trail && !follows ? carriedOn(typed ?? draft) : null;
     // "How much was last month's food": the same as "food last month", which every reader knows (domain/periodPhrase.ts).
     const plainly = files.length === 0 && !as && free && !onCard && !parts && !about && !trail && !follows && !carried ? periodLast(typed ?? draft) : null;
+    // "Ok I bought it, 700 cash" after "should I buy a new bag?": the bag (domain/decision.ts).
+        const didIt = !payTalk && files.length === 0 && !as && pending === null && !onCard && !parts && !about && !trail && !follows && !carried && !plainly
+      ? withTheThing(saidSoFar, typed ?? draft)
+      : null;
     try {
       if (onCard) await onCard();
       else if (about?.kind === "rewrite") await sendFollowUp((typed ?? draft).trim(), { text: about.text });
@@ -6651,6 +6711,7 @@ export function AskPanel({
       else if (follows) await sendFollowUp((typed ?? draft).trim(), follows);
       else if (carried) await sendFollowUp((typed ?? draft).trim(), carried);
       else if (plainly) await sendFollowUp((typed ?? draft).trim(), { text: plainly });
+      else if (didIt) await sendFollowUp((typed ?? draft).trim(), { text: didIt });
       else await sendNow(typed, as);
       // A Planner card waiting on an answer that took a route of its own still comes.
       flushPlans();
@@ -7285,7 +7346,7 @@ export function AskPanel({
       const change = amendDebt(card.draft, note, read?.kind === "figure" ? read : null, { debts, wallets: [...reference.wallets, ...reference.savings], asOf });
       if (!change) return null;
       const { newPerson: _named, ...rest } = card;
-      const changed: DebtChoice = { ...(change.draft.debtId && change.draft.debtId !== card.draft.debtId ? rest : card), draft: change.draft };
+      const changed: DebtChoice = { ...(change.draft.debtId && change.draft.debtId !== card.draft.debtId ? rest : card), draft: change.draft, ...(change.newPerson ? { newPerson: change.newPerson } : {}) };
       return async () => again(changed, change.what, `The card now says ${change.what}. Check it, then add it.`);
     }
 
@@ -7722,6 +7783,8 @@ export function AskPanel({
      * not taken for a balance check or a budget.
      */
     const essay = files.length === 0 && isEssay(note);
+    // A whole month laid out from a pay to come is a plan to talk over: it became a change to this month's budget (22 December 2026).
+    const laidOut = essay && readIncomeSplit(note) !== null;
     const lead = essay ? (ruled.split(/\n/).find((l) => l.trim()) ?? ruled) : ruled;
     /*
      * A "//" note is kept and never acted on, before any reader sees it. It
@@ -7737,6 +7800,76 @@ export function AskPanel({
       say({ kind: "assistant", text: "Noted, and kept in the record rather than acted on.", from: "this device", ephemeral: true });
       log(aiEvent("answered", "add", { text: "Noted, not acted on.", model: "this device" }));
       return;
+    }
+    /*
+     * "Thanks, please remember that": what "that" was, found and said back,
+     * so it is clear what is kept (`rememberThat.ts`).
+     */
+    if (files.length === 0 && !as && (pointsToRemember(note) || forgetsIt(note) || asksWhatIsKept(note))) {
+      const onScreen = turns.filter(isSaid).map((t) => ({ role: t.kind, text: t.text }));
+      const before = keptIn(savedChat.current, onScreen);
+      const after = keptIn(savedChat.current, [...onScreen, { role: "you" as const, text: note }]);
+      const brief = (t: string): string => {
+        const one = t.replace(/\s+/g, " ").trim();
+        return `"${one.slice(0, 150)}${one.length > 150 ? "..." : ""}"`;
+      };
+      const words = asksWhatIsKept(note)
+        ? after.length > 0
+          ? `What you asked me to remember:\n\n${after.slice(0, 5).map((k) => `- ${brief(k.text)}${k.day === "today" ? "" : ` (${formatMedium(k.day)})`}`).join("\n")}\n\nSay "forget everything" to drop them.`
+          : `Nothing yet. Say "remember that" after anything you want kept, and it is used in every answer from then on.`
+        : pointsToRemember(note)
+          ? after[0]
+            ? `Kept, and used in every answer from now on: ${brief(after[0].text)}${after[0].answer ? " It is kept with the answer it got." : ""} Say "forget that" to drop it.`
+            : null
+          : before.length > after.length
+            ? `Forgotten: ${after.length === 0 && before.length > 1 ? "everything you asked me to keep" : brief(before[0]?.text ?? "")}`
+            : asking !== null || clarifying.current !== null || namingAsk.current !== null || whichAccount.current !== null
+              ? null
+              : // Two answers came to it, one of them "No saved entry matches that".
+                before.length > 0
+                ? `Nothing was kept or saved from the last answer. What I do keep for you: ${brief(before[0]?.text ?? "")} Say "forget everything" to drop ${before.length === 1 ? "it" : `all ${before.length}`}.`
+                : "Nothing was kept or saved from it, so there is nothing to forget.";
+      if (words !== null) {
+        setDraft("");
+        if (typed === undefined) setDraftState("");
+        say({ kind: "you", text: note });
+        log(aiEvent("asked", "insights", { text: note }));
+        say({ kind: "assistant", text: words, from: "this device" });
+        log(aiEvent("answered", "insights", { text: words, model: "this device" }));
+        return;
+      }
+    }
+    /*
+     * "If nothing changes and I have 30k now, compare it with if I change",
+     * and "show me a detailed analysis", "try putting numbers" after it: both
+     * sides from their own full months, with a table and a picture
+     * (`habitCompare.ts`). Those two follow-ups were answered with today's
+     * safe to spend (owner, 22 December 2026).
+     */
+    const theirsBefore = [...turns].reverse().filter((t): t is Said => t.kind === "you").map((t) => t.text);
+    const habitAsk = files.length === 0 && !as && !essay ? readHabitCompare(note, theirsBefore) : null;
+    // "Can I afford a phone worth 45k if I start earning 30k a month?": weighed on that pay, not on today's wallets.
+    const payGoal = files.length === 0 && !as && !essay && !habitAsk ? readPayGoal(note, theirsBefore) : null;
+    const imaginedPay = habitAsk ?? (payGoal ? { income: payGoal.income, detail: false } : null);
+    if (imaginedPay) {
+      const splitSaid = theirsBefore.slice(0, 8).map((t) => readIncomeSplit(t)).find((p) => p !== null && p.income === imaginedPay.income && p.parts.length >= 2) ?? keptIn(savedChat.current, []).map((k) => readIncomeSplit(k.text)).find((p) => p !== null && p.income === imaginedPay.income && p.parts.length >= 2) ?? null;
+      const both = habitCompare(imaginedPay, transactions, asOf, splitSaid);
+      if (both && payGoal) {
+        setDraft("");
+        if (typed === undefined) setDraftState("");
+        const reply = payGoalWords(both, payGoal, totalWalletBalance(reportRows, reference.wallets), formatMoney);
+        await askQuestion(note, true, {
+          text: `A thing weighed against a pay to come, worked out by the app from their own full months. They are asking, not setting anything up: add no Entry, Plan or Budget line. Every figure is right: use them as they are and do no sums of your own. Say whether and when first, then the table as given, then what makes it work or fail, by name.\n\n${reply}`,
+          fallback: reply,
+        });
+        return;
+      }
+      if (both) {
+        setDraft("");
+        if (typed === undefined) setDraftState("");
+        await askQuestion(note, true, { text: habitCompareWorked(both, formatMoney), fallback: habitCompareWords(both, formatMoney) }, [habitCompareChart(both, formatMoney)].filter((c) => c !== null));
+        return;
+      }
     }
     /*
      * "pie", "bars please", "yes as a trend" right after a picture was
@@ -7952,6 +8085,8 @@ export function AskPanel({
       return needs ? needsWords(needs, formatMoney, leftOut, (MONTH_NAMES[Number(asOf.slice(5, 7)) - 1] ?? "This month")) : null;
     };
     const moneyAnswer = (text: string): string | null => {
+      // "What if I use my savings", after "should I buy a new bag?": the decision's, never how much can be set aside.
+      if ((decisionFor(text)?.talk.since.length ?? 0) > 0) return null;
       /*
        * "Do you remember what we talked about yesterday?": from the kept
        * conversation, in the owner's words (`chatRecall.ts`). The model is
@@ -9417,6 +9552,17 @@ export function AskPanel({
         const from = turns.lastIndexOf(before);
         const open = turns.map((t, i) => ({ open: closedCard(t) !== null, i })).filter((x) => x.open);
         if (open.length > 0 && open.every((x) => x.i > from)) discardEveryOpen(note);
+        /*
+         * Answered already, and only the card was too much: the answer
+         * stands, and is not said a second time.
+         */
+        const stands = !remark && turns.slice(from + 1).some((t) => t.kind === "assistant" && !(t as Said).held && !(t as Said).retry && (!/^this device/.test((t as Said).from ?? "this device") || (open.length === 0 && t.text.length > 60)));
+        if (stands) {
+          const words = open.length > 0 && open.every((x) => x.i > from) ? "Nothing is set up, and the card is closed. The answer above stands." : "Nothing was set up or saved. The answer above is only an answer.";
+          say({ kind: "assistant", text: words, from: "this device" });
+          log(aiEvent("answered", "insights", { text: words, model: "this device" }));
+          return;
+        }
         if (!remark && asksSafeToSpend(before.text)) {
           await answerSafe(before.text);
           return;
@@ -9852,7 +9998,7 @@ export function AskPanel({
      * (`bridgeAsk.ts`), and its follow-ups: "what can you recommend, I have
      * subscriptions and gas to cover", "that's confusing, fix your response".
      */
-    const bridge = files.length === 0 && !as && !/^\s*\/\//.test(note) ? readBridgeAsk(note, asOf) : null;
+    const bridge = files.length === 0 && !as && !essay && !/^\s*\/\//.test(note) ? readBridgeAsk(note, asOf) : null;
     /*
      * Only straight after that answer, and only about it. It held for eight
      * turns and took any "how much" or "what can": "How much did I spend this
@@ -9894,11 +10040,13 @@ export function AskPanel({
     const eatOut = files.length === 0 && !as ? readEatOutAsk(note) : null;
     if (eatOut) {
       const brief = monthBrief({ transactions: reportRows, reference, budgets, debts, year: Number(asOf.slice(0, 4)), month: Number(asOf.slice(5, 7)), asOf });
-      if (brief.safe) {
+      const mealNow = mealPrice(everydayPrices(reportRows, asOf));
+      // Past the day's figure it is a decision, weighed further down (`decision.ts`): "used up, so no" was the whole answer (23 December 2026).
+      if (brief.safe && mealNow && mealNow.usual <= (eatOut.when === "tomorrow" ? brief.safe.perDayAfter : brief.safe.perDay)) {
         setDraft("");
         say({ kind: "you", text: note });
         log(aiEvent("asked", "add", { text: note }));
-        const reply = eatOutAnswer(eatOut, { today: brief.safe.perDay, after: brief.safe.perDayAfter, daysLeft: brief.safe.daysLeft }, mealPrice(everydayPrices(reportRows, asOf)), formatMoney);
+        const reply = eatOutAnswer(eatOut, { today: brief.safe.perDay, after: brief.safe.perDayAfter, daysLeft: brief.safe.daysLeft }, mealNow, formatMoney);
         say({ kind: "assistant", text: reply, from: "this device" });
         log(aiEvent("answered", "add", { text: reply, model: "this device" }));
         return;
@@ -11972,7 +12120,8 @@ export function AskPanel({
      */
     if (files.length === 0 && !as && !/^\s*\/\//.test(note) && isWhatIf(note) && !plainlyDone(note)) {
       const earlier = [...turns].reverse().filter((t): t is Said => t.kind === "you").slice(0, 8).map((t) => t.text);
-      const scenario = readScenario(note, earlier);
+      // A pasted plan is not a list of prices: its lines were chopped into "The worked, once: 54.00" (22 December 2026).
+      const scenario = essay ? null : readScenario(note, earlier);
       const said = moneyImagined(note);
       const stillIn = /\b(?:scenario|same|still|based\s+on|that\s+balance)\b/i.test(note);
       const imagined = said.each !== null || said.all !== null ? said : stillIn ? (earlier.map(moneyImagined).find((m) => m.each !== null || m.all !== null) ?? null) : null;
@@ -12059,6 +12208,19 @@ export function AskPanel({
       return;
     }
     const certain = (!waiting || newOfItsOwn) && files.length === 0 && !as && certainEntry(note, transactions, reference, asOf);
+    /*
+     * A reply that is part of the decision being weighed is a question, and
+     * needs no model to say so: "maybe 1000 or 3000" waited on two of them,
+     * and the first could have read it as an entry (`decision.ts`).
+     */
+    const inDecision = files.length === 0 && !as && !waiting && !certain && !plainlyDone(note) ? decisionFor(note) : null;
+    if (inDecision && inDecision.talk.since.length > 0) {
+      setDraft("");
+      emptyBox();
+      log(aiEvent("asked", "add", { text: note }));
+      await askQuestion(note);
+      return;
+    }
     const sortedAlready = (!waiting && (isPlan(note) || plainlyDone(note) || todayPlan !== null || askedPlainly)) || certain;
     // A "//" line is a note to the developer: nothing to route, and nothing to wait on a model for.
     if (files.length === 0 && !as && !ai.disabled && !/^\s*\/\//.test(note) && !sortedAlready) {
@@ -12375,7 +12537,9 @@ export function AskPanel({
       const fromIncome = readIncomePlan(ruled) !== null;
       // "What is my budget for food?" asks for Food's own figure, never for a whole month to be recommended.
       const itsOwn = asksAboutLimit(ruled, limitKinds(reference, Object.keys(budgets[asOf.slice(0, 4)]?.categories ?? {})));
-      const budgetish = !affordish && ((asksBudgetAdvice(ruled) && !fromIncome && !itsOwn) || splitAgain || newIncome || checksFit || needs || keepsBudget);
+      // "What can you recommend?" about tonight is not a budget to recommend: it was answered with January's (22 December 2026).
+      const weighed = !affordish && !essay ? decisionFor(note) : null;
+      const budgetish = !affordish && !weighed && ((asksBudgetAdvice(ruled) && !fromIncome && !itsOwn) || splitAgain || newIncome || checksFit || needs || keepsBudget);
       const spent = !affordish && !budgetish && !essay && !wantsChart(note) ? readSpendAsk(ruled, knownItems, asOf, reference.wallets) : null;
       // "how much have I earned since the beginning", "all income since 2022, not only Framelink" (earnAsk.ts).
       const earned = !affordish && !budgetish && !spent && !wantsChart(note) ? readEarnAsk(ruled, reference.revenueCategories, asOf) : null;
@@ -12439,6 +12603,17 @@ export function AskPanel({
           // What "see it in trend" next is about: the things named, not all spending (26 October 2026).
           drawnNext.current = { question: asked.items.length > 0 ? `${asked.items.join(" and ")} spending` : ruled, at: Date.now() };
           const reply = affordAnswer(asked, { transactions: reportRows, reference, budgets, debts, asOf });
+          /*
+           * Past today's figure it is weighed: what is kept back and until
+           * when, what the days need, and the most it can be. "Only by using
+           * money that is already spoken for" was true and no help.
+           */
+          const weighing = !asked.wallet ? decisionFor(note) : null;
+          const costs = weighing ? (weighing.amounts[0]?.amount ?? weighing.usual?.amount ?? 0) : 0;
+          if (weighing && (costs === 0 || costs > weighing.safeToday)) {
+            await answerWithModel(decisionWorked(weighing, formatMoney), decisionWords(weighing, formatMoney));
+            return;
+          }
           await answerWithModel(
             [
               todayPlan !== null
@@ -12706,7 +12881,7 @@ export function AskPanel({
     const challenges =
       /\b(?:why|how come|are you (?:sure|certain)|is (?:that|it|this) (?:right|correct|true|enough)|did you)\b/i.test(ruled) &&
       !/^\s*(?:please\s+|pls\s+)?(?:set|make|change|put|raise|lower)\b/i.test(ruled);
-    const couldBudget = files.length === 0 && !as && !isNoteLine && sink.canBudget && !challenges;
+    const couldBudget = files.length === 0 && !as && !isNoteLine && !laidOut && sink.canBudget && !challenges;
     // Kinds already limited are limitable by name, whatever the list says (7 October 2026 limits audit).
     const limited = Object.keys(budgets[asOf.slice(0, 4)]?.categories ?? {});
     // A form of lines ("Bills and subscriptions: 1641", "Spending: 6359") is read whole, not by its first line.
@@ -16146,6 +16321,7 @@ export function AskPanel({
             local.passThrough,
             card.turn.draft.debtId ? owedParts(transactions, card.turn.draft.debtId, asOf) : undefined,
             card.turn.draft.debtId ? outstandingOf(transactions, card.turn.draft.debtId) : undefined,
+            card.turn.newPerson,
           );
           say({
             kind: "assistant",
@@ -17462,6 +17638,25 @@ export function AskPanel({
                       <Button size="sm" onClick={() => turn.go && sink.go?.(turn.go)}>
                         {turn.go.edit && turn.go.edit.act !== "show" && turn.go.edit.to ? turn.go.label : turn.go.edit?.act === "remove" ? turn.go.label : `Open ${turn.go.label}`}
                       </Button>
+                    </div>
+                  )}
+                  {turn.plans && turn.plans.length > 0 && sink.canPlan && (
+                    <div className="fms-proposalactions">
+                      {turn.plans.map((p) => (
+                        <Button
+                          key={`${p.title} ${p.amount}`}
+                          size="sm"
+                          onClick={() => {
+                            const { plans: _pressed, ...rest } = turn;
+                            const left = (turn.plans ?? []).filter((x) => x !== p);
+                            setTurns((prev) => prev.map((t) => (t === turn ? (left.length > 0 ? { ...rest, plans: left } : rest) : t)));
+                            const plan = makePlan(p, asOf, "ai");
+                            offerPlan(plan, `From the answer above: ${plan.title}. No money moves until you pay.${plan.setAside ? " It is counted in safe to spend in its month, like a bill still to pay." : ""}`);
+                          }}
+                        >
+                          {turn.plans && turn.plans.length > 1 ? `Plan it: ${p.title}` : "Put it on the Planner"}
+                        </Button>
+                      ))}
                     </div>
                   )}
                   {turn.draws && turn.draws.length > 0 && i === turns.length - 1 && (
@@ -18997,42 +19192,6 @@ function ProposalCard({
     </div>
   );
 }
-
-/**
- * One labelled value.
- *
- * A required field left empty is shown in the "stops it saving" colour with
- * the words that say what to do, rather than as an empty cell you have to
- * notice.
- */
-function Field({
-  label,
-  value,
-  required,
-  mono,
-}: {
-  label: string;
-  value: string;
-  required?: boolean;
-  mono?: boolean;
-}) {
-  const missing = !value.trim();
-  return (
-    <div className="fms-pfield">
-      <dt className="t-micro fms-pfieldlabel">{label}</dt>
-      <dd
-        className={mono && !missing ? "t-caption fms-proposalmoney" : "t-caption"}
-        style={{
-          margin: 0,
-          color: missing ? (required ? "var(--over)" : "var(--ink-3)") : "var(--ink)",
-        }}
-      >
-        {value.trim() || (required ? "you pick" : "none")}
-      </dd>
-    </div>
-  );
-}
-
 /**
  * The rows a sentence about deleting or restoring turned up.
  *
@@ -20650,6 +20809,8 @@ function DebtCard({
 }) {
   const { draft, state } = turn;
   const behalf = draft.behalf;
+  // "Someone new" picked, before a letter of their name is typed.
+  const [typing, setTyping] = useState(false);
   // Archived people too, last: picking one reopens them when the entry saves (App.tsx handleSave).
   const live = [...debts].sort((a, b) => Number(a.archived) - Number(b.archived));
   const direction = debtWalletDirection(draft.debtEffect);
@@ -20696,7 +20857,8 @@ function DebtCard({
   const borrowing = !behalf && draft.debtEffect === "draw" && chosen?.form !== "pass-through";
   const paying = !behalf && draft.debtEffect === "repay" && chosen?.form !== "pass-through";
   const parts = paying && draft.debtId ? owedParts(transactions, draft.debtId, draft.date) : null;
-
+  // The interest and the fee sit side by side until one of them has more to say than its own note.
+  const moreToSay = (parts !== null && parts.fees > 0) || Boolean(check.feesPaid) || (paying && draft.debtId !== undefined && draft.debtId !== "" && interestOnTop(draft.amount, outstandingOf(transactions, draft.debtId), draft.interest) !== null) || (paying && feeWasOwed(draft, transactions) !== null);
 
   /*
    * The wallet a line uses, when nothing was said: Maya for Maya Credit.
@@ -20749,7 +20911,19 @@ function DebtCard({
     );
   }
 
-  const left = (ready.debtId ? 0 : 1) + (draft.debtEffect ? 0 : 1) + (behalf === "held" && draft.debtEffect === "writeoff" && !draft.item ? 1 : 0);
+  // What is still to pick, by name, in the card's own heading: two red lines at the foot of it said the same (23 December 2026).
+  const toPick = [
+    ...(draft.debtEffect ? [] : ["what happened"]),
+    ...(draft.amount ? [] : ["the amount"]),
+    ...(ready.debtId ? [] : [behalf || toYou ? "who it is" : "which debt"]),
+    ...(direction !== "none" && !named ? ["the wallet"] : []),
+    ...(behalf === "held" && draft.debtEffect === "writeoff" && !draft.item ? ["the kind of income"] : []),
+  ];
+  const still = toPick.length > 1 ? `${toPick.slice(0, -1).join(", ")} and ${toPick[toPick.length - 1]}` : (toPick[0] ?? "");
+  const problems = [...new Set(check.problems)].filter((p) => toPick.length === 0 || !/^(?:Pick|Enter|Type|Say|Choose|An? amount|The amount)\b/.test(p));
+  const personName = chosen?.name ?? person?.name ?? "";
+  /** The name box: for someone new, or when there is nobody to pick from. */
+  const naming = !draft.debtId && sink.canAddDebt && (Boolean(behalf) || toYou || Boolean(turn.newPerson)) && (typing || Boolean(turn.newPerson) || options.length === 0);
 
   return (
     <div ref={hostRef} className="fms-proposal">
@@ -20758,22 +20932,18 @@ function DebtCard({
           {behalf ? ON_BEHALF : "Debt movement"}
         </span>
         <span className="t-micro" style={{ color: "var(--ink-3)" }}>
-          {left === 0 ? "check, then add" : left === 1 ? "one thing to pick" : `${left} things to pick`}
+          {still ? `Pick ${still}` : "Check, then add"}
         </span>
       </div>
 
-      <dl className="fms-proposalfields">
-        <Field label="Date" value={draft.date} mono />
-      </dl>
-
       {/*
-        What happened first on someone's behalf: both sides in view, because
-        the wrong side moves a balance the wrong way.
+        What happened first on someone's behalf: the side their words picked,
+        and the other one a press away. Both sides, six choices, filled the
+        chat before the amount was on screen.
       */}
       {behalf ? (
         <div className="fms-debteffects">
-          <span className="t-micro fms-pfieldlabel">What happened</span>
-          {(["owed", "held"] as const).map((side) => {
+          {([behalf] as const).map((side) => {
             const shape = { kind: side === "owed" ? ("receivable" as const) : ("payable" as const), form: "pass-through" as const };
             return (
               <div key={side} className="fms-behalf-side">
@@ -20799,13 +20969,17 @@ function DebtCard({
               </div>
             );
           })}
-          {draft.debtEffect && (
-            <p className="t-micro fms-proposalnote">
-              {effectMeaning(draft.debtEffect, { kind: behalf === "owed" ? "receivable" : "payable", form: "pass-through" }, draft.debtId ? outstandingOf(transactions, draft.debtId) : undefined)}
-            </p>
-          )}
+          <p className="t-micro fms-proposalnote">
+            {draft.debtEffect ? `${behalfBrief(behalf, draft.debtEffect)} ` : ""}
+            {draft.debtEffect && draft.amount && personName ? `${behalfAfter(behalf, draft.debtEffect, personName, draft.debtId ? outstandingOf(transactions, draft.debtId) : 0, draft.amount)} ` : ""}
+            <button type="button" className="t-micro fms-linkish" onClick={() => (behalf === "owed" ? chooseSide("held", "draw") : chooseSide("owed", "lend"))}>
+              {behalf === "owed" ? "It is their money instead" : "They owe me instead"}
+            </button>
+          </p>
         </div>
       ) : null}
+
+      <div className="fms-debtfields">
 
       {/*
         The amount and the wallet are changed here, not only in the form.
@@ -20826,6 +21000,11 @@ function DebtCard({
         />
       </div>
 
+      <div className="fms-debtpick">
+        <span className="t-micro fms-pfieldlabel">Date</span>
+        <span className="t-caption fms-debtplain">{formatMedium(draft.date)}</span>
+      </div>
+
       {direction !== "none" && (
         <div className="fms-debtpick">
           <label className="t-micro fms-pfieldlabel" htmlFor={`debt-wallet-${turn.cardId}`}>
@@ -20833,7 +21012,7 @@ function DebtCard({
           </label>
           <select
             id={`debt-wallet-${turn.cardId}`}
-            className="t-caption fms-proposalselect"
+            className={state === "open" && named === "" ? "t-caption fms-proposalselect fms-proposalselect--pick" : "t-caption fms-proposalselect"}
             value={named}
             onChange={(e) =>
               onChange(
@@ -20862,7 +21041,7 @@ function DebtCard({
         <label className="t-micro fms-pfieldlabel" htmlFor={`debt-line-${turn.cardId}`}>
           {behalf
             ? behalf === "owed"
-              ? "On whose behalf"
+              ? "Who it was for"
               : "Whose money"
             : toYou || turn.newPerson
               ? "Who it is"
@@ -20870,11 +21049,13 @@ function DebtCard({
                 ? "Which debt or person"
                 : "Which credit line"}
         </label>
+        {!naming && (
         <select
           id={`debt-line-${turn.cardId}`}
-          className="t-caption fms-proposalselect"
-          value={draft.debtId ?? (person ? NEW : "")}
+          className={state === "open" && !ready.debtId ? "t-caption fms-proposalselect fms-proposalselect--pick" : "t-caption fms-proposalselect"}
+          value={draft.debtId ?? ""}
           onChange={(e) => {
+            setTyping(e.target.value === NEW);
             if (e.target.value === NEW) {
               onChange({ ...draft, debtId: undefined });
               return;
@@ -20890,7 +21071,7 @@ function DebtCard({
           }}
         >
           <option value="">Pick one</option>
-          {person && <option value={NEW}>{person.name} (new, added with this entry)</option>}
+          {sink.canAddDebt && (behalf || toYou || turn.newPerson) && <option value={NEW}>Someone new</option>}
           {options.map((d) => (
             <option key={d.id} value={d.id}>
               {d.name}
@@ -20898,19 +21079,52 @@ function DebtCard({
             </option>
           ))}
         </select>
+        )}
         {/* Someone not on the list: typed here, and added in the same tap as the entry. */}
-        {!draft.debtId && sink.canAddDebt && (behalf || toYou || turn.newPerson) && (
+        {naming && (
           <input
             type="text"
+            id={`debt-line-${turn.cardId}`}
             className="t-caption fms-proposalselect"
             value={turn.newPerson ?? ""}
             maxLength={60}
-            placeholder="Or type a new name"
-            aria-label="A new name"
+            placeholder="Type their name"
             onChange={(e) => onNewPerson(e.target.value)}
           />
         )}
+        {naming && options.length > 0 && (
+          <span className="t-micro">
+            <button
+              type="button"
+              className="fms-linkish"
+              onClick={() => {
+                setTyping(false);
+                onNewPerson("");
+              }}
+            >
+              Pick someone saved
+            </button>
+          </span>
+        )}
       </div>
+
+      {/* What it was for, in their own words: "food" was read and shown nowhere. */}
+      {(behalf || draft.description) && draft.debtEffect !== "writeoff" && (
+        <div className="fms-debtpick">
+          <label className="t-micro fms-pfieldlabel" htmlFor={`debt-what-${turn.cardId}`}>
+            What for
+          </label>
+          <input
+            id={`debt-what-${turn.cardId}`}
+            type="text"
+            className="t-caption fms-proposalselect"
+            value={draft.description}
+            maxLength={120}
+            placeholder="Food, load, a ticket"
+            onChange={(e) => onChange({ ...draft, description: e.target.value })}
+          />
+        </div>
+      )}
 
       {behalf && draft.debtEffect === "writeoff" && (
         <div className="fms-debtpick">
@@ -20935,7 +21149,7 @@ function DebtCard({
       )}
 
       {!behalf && (
-        <div className="fms-debteffects">
+        <div className="fms-debteffects fms-debtpick--wide">
           <span className="t-micro fms-pfieldlabel">What it does</span>
           {/*
             The form's own choice control, in the debt colour.
@@ -20965,7 +21179,7 @@ function DebtCard({
       )}
 
       {borrowing && (
-        <div className="fms-debtpick">
+        <div className="fms-debtpick fms-debtpick--wide">
           <label className="t-micro fms-pfieldlabel" htmlFor={`debt-charges-${turn.cardId}`}>
             Fees added
           </label>
@@ -20986,7 +21200,7 @@ function DebtCard({
       )}
 
       {paying && (
-        <div className="fms-debtpick">
+        <div className={moreToSay ? "fms-debtpick fms-debtpick--wide" : "fms-debtpick"}>
           <label className="t-micro fms-pfieldlabel" htmlFor={`debt-interest-${turn.cardId}`}>
             {parts && parts.fees > 0 ? "Interest and fees" : "Interest included"}
           </label>
@@ -21037,7 +21251,7 @@ function DebtCard({
         Their transfer fee, never interest and never the other person's.
       */}
       {(draft.debtEffect === "repay" || draft.debtEffect === "lend") && (
-        <div className="fms-debtpick">
+        <div className={paying && moreToSay ? "fms-debtpick fms-debtpick--wide" : "fms-debtpick"}>
           <label className="t-micro fms-pfieldlabel" htmlFor={`debt-fee-${turn.cardId}`}>
             Fee
           </label>
@@ -21051,7 +21265,7 @@ function DebtCard({
             <span className="t-micro" style={{ color: "var(--ink-3)" }}>
               {draft.fee > 0 && draft.amount !== null
                 ? `${formatMoney(draft.amount + draft.fee)} leaves ${draft.fromWallet || "the wallet"}, ${formatMoney(draft.fee)} of it your transfer fee.`
-                : "Paid from your own money to send it. Blank if none."}
+                : "Yours, to send it. Blank if none."}
             </span>
           </div>
           {/*
@@ -21074,9 +21288,10 @@ function DebtCard({
           })()}
         </div>
       )}
+      </div>
 
       {/* Only while open: a saved card is checked against a ledger that holds its own rows. */}
-      {state === "open" && [...new Set(check.problems)].map((p) => (
+      {state === "open" && problems.map((p) => (
         <p key={p} className="t-micro fms-proposalnote fms-proposalnote--stop">
           {p}
         </p>
@@ -21137,15 +21352,15 @@ function DebtCard({
         </Button>
       </div>
 
-      <p className="t-micro fms-proposalfrom">
-        {behalf
-          ? "On someone's behalf is never income or spending, until it is written off (spending) or retained (income). Check who it is and what happened before adding."
-          : draft.debtId && draft.debtEffect
+      {!behalf && (
+        <p className="t-micro fms-proposalfrom">
+          {draft.debtId && draft.debtEffect
             ? toYou
               ? "Who it is and what it does were read from your words. Check both before adding: lending read as paid back would say they owe you less."
               : "The line and what it does were read from your words. Check both before adding: reading either wrong turns borrowing into income."
             : "Who it is with and what it does are the two things nobody should guess at with money that is owed, so they are picked unless your words said them plainly."}
-      </p>
+        </p>
+      )}
     </div>
   );
 }

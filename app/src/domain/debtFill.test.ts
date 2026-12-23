@@ -5,7 +5,8 @@
 import { describe, expect, it } from "vitest";
 
 import type { Debt } from "./debt";
-import { fillDebt } from "./debtFill";
+import { fillDebt, personIn, roleIn, whatForIn } from "./debtFill";
+import { debtCardIntro, readBehalf } from "./debtSentence";
 import { emptyDraft } from "./entry";
 
 const debt = (over: Partial<Debt>): Debt =>
@@ -28,5 +29,34 @@ describe("a debt sentence naming an archived line", () => {
     const fill = fillDebt(draft, "I lent 300 to Tita using cash", debts, [], accounts, "2026-10-20");
     expect(fill.newPerson).toBeUndefined();
     expect(fill.draft.debtId).toBe("tita");
+  });
+});
+
+describe("someone else's money, in everyday words (23 December 2026)", () => {
+  const read = (said: string) => [readBehalf(said)?.side ?? null, readBehalf(said)?.effect ?? null, personIn(said, accounts) ?? roleIn(said), whatForIn(said, personIn(said, accounts), accounts)];
+
+  it.each([
+    ["i paid my friend food 1000 and hes gonna pay me later", "owed", "lend", "Friend", "food"],
+    ["paid 350 for Ana lunch cash, she'll pay me back", "owed", "lend", "Ana", "lunch"],
+    ["Dan's gonna pay me 300 later for the milk tea 300 cash", "owed", "lend", "Dan", "milk tea"],
+    ["someone sent me 3000 by mistake, I will return it", "held", "draw", null, ""],
+    ["my mom left 2000 cash with me for the water bill", "held", "draw", "Mom", "water bill"],
+    ["my boss gave me 5000 to buy office supplies", "held", "draw", "Boss", "office supplies"],
+    ["bought office supplies 3200 cash for the office", "owed", "lend", null, "office supplies"],
+  ])("%s", (said, side, effect, who, what) => {
+    const [s, e, w, f] = read(said);
+    expect([s, e]).toEqual([side, effect]);
+    if (who) expect(w).toBe(who);
+    if (what) expect(String(f)).toContain(String(what).split(" ")[0]);
+  });
+
+  it("fills who, what for and the amount, and says it back once", () => {
+    const said = "i paid my friend food 1000 and hes gonna pay me later";
+    const fill = fillDebt({ ...emptyDraft("2026-10-20"), flow: "Debt", amount: 100_000, behalf: "owed", debtEffect: "lend" }, said, debts, [], accounts, "2026-10-20");
+    expect(fill.newPerson).toBe("Friend");
+    expect(fill.draft.description).toBe("food");
+    const words = debtCardIntro(fill.draft, false, debts, null, undefined, undefined, fill.newPerson);
+    expect(words).toContain("you paid **\u20b11,000.00** for **Friend** (food)");
+    expect(words.length).toBeLessThan(160);
   });
 });

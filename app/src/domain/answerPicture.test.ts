@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { barsOf, chartHeading, figureCell, placeCharts, shownByChart, tableItems, type BarNames } from "./answerPicture";
+import { barsOf, chartHeading, figureCell, figureColumn, placeCharts, shownByChart, tableItems, type BarNames } from "./answerPicture";
 import type { Chart } from "./charts";
 import { readRich, type Segment } from "./richText";
 
@@ -145,5 +145,8 @@ describe("a table of amounts", () => {
     expect(t.rows[0]?.map(figureCell)).toEqual([false, true, true]);
     expect(["12%", "-₱5.00", "₱1,000", "3"].map((x) => figureCell([{ text: x, bold: false }]))).toEqual([true, true, true, true]);
     expect(["Food", "₱5.00 more", "Aug 9"].map((x) => figureCell([{ text: x, bold: false }]))).toEqual([false, false, false]);
+    // One cell in words does not send a column of amounts to the left.
+    const column = (...cells: string[]) => figureColumn(cells.map((x) => [{ text: x, bold: false }]));
+    expect([column("₱5.00", "Never", "6 months"), column("Same", "Never"), column("₱5.00", "a whole sentence about it"), column("₱5.00", "")]).toEqual([true, false, false, true]);
   });
 });

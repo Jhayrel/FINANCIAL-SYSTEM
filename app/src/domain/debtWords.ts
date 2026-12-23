@@ -25,6 +25,7 @@
  */
 
 import type { Debt, DebtEffect } from "./debt";
+import { formatMoney, type Centavos } from "./money";
 
 type Shape = Pick<Debt, "kind"> & { readonly form?: Debt["form"] };
 
@@ -249,4 +250,38 @@ export function dueOfChoice(choice: string): { readonly dueDay?: number; readonl
 export function dueWords(debt: { readonly dueDay?: number | undefined; readonly dueAfterDays?: number | undefined; readonly billingDay?: number | undefined }): string {
   if (debt.billingDay && debt.dueAfterDays) return `due ${debt.dueAfterDays} ${debt.dueAfterDays === 1 ? "day" : "days"} after`;
   return debt.dueDay ? `due the ${ordinalDay(debt.dueDay)}` : "";
+}
+
+/** What an On behalf movement counts as, in one short line, for the chat, where the words beside it say the rest. */
+export function behalfBrief(side: "owed" | "held", effect: DebtEffect): string {
+  if (side === "owed") {
+    if (effect === "lend") return "It is not spending while they owe it.";
+    if (effect === "collect") return "It is not income: it is what you paid, coming back.";
+    return "They no longer owe it, and it counts as spending.";
+  }
+  if (effect === "draw") return "It is not income while you hold it.";
+  if (effect === "repay") return "It is not spending: it was theirs.";
+  return "It is yours now, and it counts as income.";
+}
+
+/** What happened, said back: "you paid PHP 1,000.00 for Friend". */
+export function behalfSaid(side: "owed" | "held", effect: DebtEffect, person: string, amount: Centavos | null): string {
+  const sum = amount !== null ? `**${formatMoney(amount)}**` : "it";
+  const who = person ? `**${person}**` : "someone";
+  if (side === "owed") {
+    if (effect === "lend") return `you paid ${sum} for ${who}`;
+    if (effect === "collect") return `${person ? who : "someone"} paid you back ${sum}`;
+    return `${sum} that ${person ? who : "someone"} owed you is let go`;
+  }
+  if (effect === "draw") return `you are holding ${sum} for ${who}`;
+  if (effect === "repay") return `you passed on ${sum} of ${who}'s money`;
+  return `you kept ${sum} of ${who}'s money`;
+}
+
+/** Where they stand once it is added: "After this Ana owes you PHP 950.00." */
+export function behalfAfter(side: "owed" | "held", effect: DebtEffect, person: string, before: Centavos, amount: Centavos): string {
+  const after = before + (effect === "lend" || effect === "draw" ? amount : -amount);
+  if (after === 0) return `After this nothing is left between you and ${person}.`;
+  const theyOwe = side === "owed" ? after > 0 : after < 0;
+  return theyOwe ? `After this ${person} owes you ${formatMoney(Math.abs(after))}.` : `After this you hold ${formatMoney(Math.abs(after))} for ${person}.`;
 }

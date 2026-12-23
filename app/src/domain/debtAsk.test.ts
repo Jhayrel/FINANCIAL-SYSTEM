@@ -54,3 +54,22 @@ describe("a loan said, with no figure", () => {
   });
 });
 
+
+describe("someone's money held, and who owes (23 December 2026)", () => {
+  const mom = { id: "mom", name: "Mom", counterparty: "Mom", kind: "payable", form: "pass-through", archived: false, openedDate: "2026-01-01", interestRate: 0, notes: "" } as unknown as Debt;
+  const rows = [
+    row({ debtId: "mom", debtEffect: "draw", amount: 200_000, total: 200_000, toWallet: "Cash" }),
+    row({ debtId: "pal", debtEffect: "lend", amount: 50_000, total: 50_000, fromWallet: "Cash" }),
+    row({ debtId: "card", debtEffect: "draw", amount: 90_000, total: 90_000, toWallet: "Cash" }),
+  ];
+  it("answers from the line, not from the wallets", () => {
+    for (const q of ["how much of my mom's money do i still have?", "how much of moms money is left with me"]) expect(readDebtAsk(q, [mom, card, friend])?.debt?.id).toBe("mom");
+    expect(readDebtAsk("how much money do i have left?", [mom, card, friend])).toBeNull();
+  });
+  it("leads with the people who owe, and keeps what is owed to one line", () => {
+    const words = debtAnswer(readDebtAsk("who owes me money?", [mom, card, friend])!, [mom, card, friend], rows, "2026-02-01");
+    expect(words.indexOf("Pal")).toBeLessThan(words.indexOf("You owe"));
+    expect(words).toContain("You owe PHP 900.00 yourself.");
+    expect(words).not.toContain("Card Credit");
+  });
+});

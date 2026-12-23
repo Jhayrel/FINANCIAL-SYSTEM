@@ -1166,9 +1166,15 @@ function readWhole(
      * is a charge on the debt instead, and `readDebtSentence` has it.
      */
     const sent = LENDER_FEE.test(text) ? { fee: 0, rest: text } : feeIn(text);
+    /*
+     * "I paid for my cousin's load 100, he'll pay me back tomorrow" was dated
+     * tomorrow: that day is when it comes back, not when it was paid.
+     */
+    const comesBack = payBackClauseAt(text);
+    const whenSaid = comesBack >= 6 && comesBack < text.length ? text.slice(0, comesBack) : text.replace(/\bi\s*(?:'ll|will|have\s+to|need\s+to|should|must)\s+(?:return|give|send|pay)\b[^.!?]*/i, " ");
     const filled: Draft = readsAsDebt
       ? {
-          ...emptyDraft(dateIn(text, asOf).date),
+          ...emptyDraft(dateIn(whenSaid.trim() ? whenSaid : text, asOf).date),
           flow: "Debt",
           amount: debtSaid?.amount ?? amountIn(sent.rest),
           ...(debtSaid?.interest != null ? { interest: debtSaid.interest } : {}),

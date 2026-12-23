@@ -295,3 +295,20 @@ describe("reading the lender's words", () => {
     expect(got.draft).toMatchObject({ debtId: "easy-credit", debtEffect: "draw", toWallet: "Maya", amount: 105000, charges: 7929 });
   });
 });
+
+describe("who added the interest", () => {
+  const figure = (text: string) => readMoney(/\d[\d,.]*/.exec(text)?.[0] ?? "");
+  const said = (text: string) => {
+    const d = readDebtSentence(text, figure, readMoney);
+    return [d.effect, d.amount, d.interest];
+  };
+
+  it("the lender adding it is a charge on the balance, with no wallet", () => {
+    for (const t of ["maya credit added 45 interest", "maya credit charged me 45 interest", "45 interest was added to my bank loan", "add 45 interest to maya credit"]) expect(said(t), t).toEqual(["charge", 4500, null]);
+  });
+
+  it("the owner paying it is interest paid", () => {
+    expect(said("paid 45 interest on maya credit")).toEqual(["interest", 4500, null]);
+    expect(said("paid maya credit 1200 with 60 interest")).toEqual(["repay", 120000, 6000]);
+  });
+});

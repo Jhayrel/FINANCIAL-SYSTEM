@@ -21,7 +21,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { AnswerDepth } from "../domain/answerDepth";
 import { askAi, type AiAnswer, type AiTask } from "../data/aiClient";
 import { buildContext, contextToText } from "../domain/aiContext";
-import { buildChatContext } from "../domain/aiChatContext";
+import { buildChatContext, SUMMARY_ROW_BYTES } from "../domain/aiChatContext";
 import type { BinItem } from "../domain/binItems";
 import { figuresIn, saidAsFigures, untracedFigures, untracedNote } from "../domain/aiFigures";
 import { resolveCalcs } from "../domain/aiCalc";
@@ -96,6 +96,8 @@ export interface UseAi {
       signal?: AbortSignal;
       /** What the app worked out for this question, sent above the figures. */
       worked?: string;
+      /** That is enough to answer from, so only the entries nearest the question go with it. */
+      fewRows?: boolean;
       /** What the model must not forget (`domain/memory.ts`). */
       pinned?: string;
       /** The conversation's figures that count as sources: the owner's and the device's, never a model's. */
@@ -254,6 +256,7 @@ export function useAi({
         /** Stop and Clear this view call it off. */
         signal?: AbortSignal;
         worked?: string;
+        fewRows?: boolean;
         pinned?: string;
         /**
          * What in the conversation counts as a source for the answer's
@@ -314,6 +317,7 @@ export function useAi({
               // The bin, with the plans, allocations and limits in it (`domain/binItems.ts`).
               ...(deleted ? { deleted, bin } : {}),
               ...(options.screen ? { screen: options.screen } : {}),
+              ...(options.fewRows ? { maxRowBytes: SUMMARY_ROW_BYTES } : {}),
             }).text
           : undefined;
       /*

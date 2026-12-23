@@ -305,12 +305,15 @@ export function onlyPutsRight(said: string, lists: { readonly wallets: readonly 
  * to change (23 December 2026 sweep). Null when any word is about something
  * else, so a new entry or a question typed under the card stays what it is.
  */
+/** Words that start with a capital in a reply and are nobody's name. */
+const NOT_A_PERSON = /^(?:yes|no|ok|okay|sure|thanks|thank you|cash|today|yesterday|tomorrow|add|save|discard|delete|cancel|never mind|wait|stop|undo|food|load|bill|bills|rent|gas|water|electricity|internet|jan\w*|feb\w*|mar\w*|apr\w*|may|jun\w*|jul\w*|aug\w*|sep\w*|oct\w*|nov\w*|dec\w*|mon\w*|tue\w*|wed\w*|thu\w*|fri\w*|sat\w*|sun\w*)$/i;
+
 export function amendDebt(
   draft: Draft,
   said: string,
   figure: { readonly value: Centavos; readonly by?: 1 | -1 | undefined } | null,
   lists: { readonly debts: readonly Debt[]; readonly wallets: readonly string[]; readonly asOf: IsoDate },
-): { readonly draft: Draft; readonly what: string } | null {
+): { readonly draft: Draft; readonly what: string; readonly newPerson?: string } | null {
   if (figure) {
     const amount = figure.by ? (draft.amount ?? 0) + figure.by * figure.value : figure.value;
     return amount > 0 ? { draft: { ...draft, amount }, what: formatMoney(amount) } : null;
@@ -319,6 +322,23 @@ export function amendDebt(
   if (t.length > 80 || /\?\s*$/.test(t)) return null;
   const what: string[] = [];
   let next = draft;
+  /*
+   * A name for someone not on the list: "his name is Dan", "it was for Dan",
+   * "si Dan". Said of the person, or written as a name, never a word in small
+   * letters: "it was for food" is what it bought (23 December 2026).
+   */
+  const named =
+    /^\s*(?:(?:his|her|their|its|it's|the|my)\s+)?(?:[a-z]+(?:'s)?\s+)?(?:name|pangalan)(?:'s|\s+is|\s+niya)?\s+(?:is\s+)?([a-z]+(?:\s+[a-z]+){0,2})[\s.!]*$/i.exec(t)?.[1] ??
+    /^\s*(?:(?:it's|its|it\s+was|it\s+is|i\s+meant?|for|si|kay|to)\s+){0,3}([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)[\s.!]*$/.exec(t)?.[1];
+  if (named && !lists.debts.some((d) => d.name.toLowerCase() === named.toLowerCase()) && !lists.wallets.some((w) => w.toLowerCase().includes(named.toLowerCase())) && !NOT_A_PERSON.test(named)) {
+    const person = named.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+    return { draft: { ...draft, debtId: undefined }, what: person, newPerson: person };
+  }
+  // What it was for: "it was for food", "food". Only on a card that has a line for it.
+  const thing = draft.behalf ? /^\s*(?:it's|its|it\s+was|it\s+is|that\s+was)\s+for\s+(?:the\s+|a\s+|his\s+|her\s+|their\s+)?([a-z][a-z ]{1,40}?)[\s.!]*$/.exec(t)?.[1] : undefined;
+  if (thing && !lists.debts.some((d) => new RegExp(`\\b${escaped(d.name)}\\b`, "i").test(thing)) && !lists.wallets.some((w) => w.toLowerCase().includes(thing))) {
+    return { draft: { ...draft, description: thing }, what: thing };
+  }
   const take = (names: readonly string[], before: string): string | null => {
     for (const name of [...names].filter((n) => n.trim().length > 1).sort((a, b) => b.length - a.length)) {
       const m = new RegExp(`${before}${escaped(name)}(?:'s)?(?![a-z0-9])`, "i").exec(t);

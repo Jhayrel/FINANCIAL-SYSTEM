@@ -507,6 +507,20 @@ export function asksToPlan(text: string): boolean {
   );
 }
 
+/**
+ * Whether their words want a plan made, so the answer's Plan line may open a
+ * card. "Can I afford a new laptop worth 90k? Like if I started earning 30k"
+ * is a question, and got a card on the Planner (owner, 22 December 2026:
+ * "Dont setup anything. I'm just asking"). A question gets the plan as a
+ * quiet button under its answer.
+ */
+export function wantsPlanCard(text: string): boolean {
+  if (asksToPlan(text) || /\b(?:make|create|set|give|build|draft|add|put|start|write)\b[^.?!]{0,40}\bplan\b/i.test(text)) return true;
+  const asks = /\?/.test(text) || /^\s*(?:so\s+|ok(?:ay)?[\s,]+|and\s+|but\s+)?(?:can|could|should|would|will|is|are|am|do|does|did|what|when|how|which|who|why|kaya|pwede|magkano|like\s+if|if)\b/i.test(text);
+  if (asks || /\b(?:afford|worth\s+it|kaya\s+ko|thinking\s+(?:of|about)|just\s+asking|curious)\b/i.test(text)) return false;
+  return /\b(?:plan(?:ning)?|schedule|set\s+aside|save\s+(?:up\s+)?for|remind\s+me|(?:i\s+)?(?:want|need|have|going|gonna|will)(?:\s+to)?|i'?ll|balak|plano|gusto|bibili)\b/i.test(text);
+}
+
 /** The thing "add the tuition as a plan" names, when it names one; "" for "add it as a plan". */
 export function thingToPlan(text: string): string {
   const m = /\b(?:add|put|save|make|include|log|list|record)\s+(?:the|my|our|a|an)\s+(.+?)\s+(?:as|into|in|on|to)\s+(?:a\s+|my\s+|the\s+)?(?:plan|planner|plans)\b/i.exec(text);

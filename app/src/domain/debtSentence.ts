@@ -51,7 +51,7 @@
 import type { Debt, DebtEffect, OwedParts } from "./debt";
 import type { Draft } from "./entry";
 import { formatMoney, type Centavos } from "./money";
-import { effectLabel, effectMeaning } from "./debtWords";
+import { behalfBrief, behalfSaid, effectLabel, effectMeaning } from "./debtWords";
 
 export interface DebtSentence {
   /** The effect the words state beyond doubt, or undefined to leave it for the owner. */
@@ -205,6 +205,9 @@ function feesIn(
   return { total: taken.reduce((sum, t) => sum + t.value, 0), without };
 }
 
+/** The lender's doing, on the balance: "added 45 interest", "charged me interest", "45 interest was added". */
+const LENDER_ADDS = /\b(?:added|adds|charged|charges|billed|put|dinagdag(?:an)?|nadagdag(?:an)?|siningil|nagcharge|nag-charge)\b|^\s*(?:please\s+|pls\s+)?add\b[^.]*\b(?:to|on|sa)\b/i;
+
 /** Paying the charge alone, with nothing against the balance. */
 const INTEREST_ONLY = new RegExp(
   String.raw`\b(?:only\s+(?:the\s+)?${INTEREST}|${INTEREST}\s+only|just\s+(?:the\s+)?${INTEREST})\b`,
@@ -317,6 +320,14 @@ export function readDebtSentence(
   /** The interest or fee figure is the only figure: the whole payment was that. */
   const allInterest = inside !== null && rest === null;
 
+  /*
+   * "Maya credit added 45 interest": the lender put it on the balance and no
+   * wallet moved, so it is a charge. It was read as interest paid from one.
+   */
+  if (allInterest && !paying && !borrowing && LENDER_ADDS.test(text)) {
+    return { effect: "charge", amount: inside, charges: null, interest: null, interestUnstated: false };
+  }
+
   let effect: DebtSentence["effect"];
   if ((INTEREST_ONLY.test(text) || allInterest) && !borrowing) effect = "interest";
   else if (paying && !borrowing) effect = "repay";
@@ -339,11 +350,31 @@ export function readDebtSentence(
   };
 }
 
+/**
+ * Short forms written out, for the readings below: "he'll pay me back", "hes
+ * gonna pay me later" and "they're going to pay" are all "will pay". "Hes
+ * gonna pay me later" was read only by its last two words (23 December 2026).
+ */
+const spelledOut = (text: string): string =>
+  text
+    .replace(/\b([a-z]+)['\u2019]ll\b/gi, "$1 will")
+    .replace(/\b(he|she|it|[A-Z][a-z]+)['\u2019]?s\s+(?:gonna|going\s+to)\b/g, "$1 is going to")
+    .replace(/\bthey(?:['\u2019]?re|\s+are)?\s+(?:gonna|going\s+to)\b/gi, "they are going to")
+    .replace(/\bi(?:['\u2019]?m|\s+am)\s+(?:gonna|going\s+to)\b/gi, "i am going to")
+    .replace(/\b(?:is\s+)?gonna\b/gi, "is going to");
+
 /** Money sent for someone who pays it back: "she will pay me back", "inabonohan". */
 const FRONTED =
   /\b(will pay me back|pays me back|going to pay me back|to pay me back|pay me back later|will pay (it|this) back|give (it|me|the money|the cash)? ?back|will give (me )?(it|the money|cash|the cash)|return(s)? (it|the money)|reimburse\w*|abono|abonohan|inabonohan|inabonuhan|nag ?abono|babayaran (ako|niya|nya)|bayaran (ako|niya|nya))\b/i;
 
 /** Money received that belongs to someone else: "for the company, I'll pass it on". */
+/** Money left in the owner's hands: "my mom left 2000 cash with me for the electricity". */
+const LEFT_WITH_ME = /\b(?:left|leaves|leaving|iniwan|entrusted)\b[^.?]{0,60}\b(?:with|to)\s+me\b|\biniwan(?:an)?\s+(?:ako|sa\s+akin)\b/i;
+
+/** Work money, given to buy or pay something with. A relative's "to buy food" can be a gift, so only work is read this way. */
+const WORK_MONEY =
+  /\b(?:boss|client|company|office|employer|manager|supervisor|teacher|professor|customer|treasurer|amo)\b[^.?]{0,20}\b(?:gave|sent|handed|transferred|binigyan)\s+me\b[^.?]{0,40}\b(?:to|for)\s+(?:buy|pay|get|purchase|order|print|the\s+(?:supplies|materials|event|project))\b/i;
+
 const HELD =
   /\b(not mine|hindi akin|to pass (it )?on|pass (it|this) on|passing it on|forward (it|this) to|ipapasa|ipasa|remit (it|this) to|hand (it|this) over|hold(ing)? it for|for (the |my |our )?(company|client|boss|office|employer)|(client|company|boss)('s)? (payment|money))\b/i;
 
@@ -422,16 +453,21 @@ const HOLDING = /\b(?:hold|holding|safekeep\w*|keeping|itinatago)\b[^.]{0,30}?\b
  * the least. A payment back ("paid me back") is left to the person named,
  * because it reads the same for a loan.
  */
-export function readBehalf(text: string): { side: "owed" | "held"; effect: DebtEffect } | null {
+export function readBehalf(said: string): { side: "owed" | "held"; effect: DebtEffect } | null {
+  const text = spelledOut(said);
   if (RETAIN.test(text)) return { side: "held", effect: "writeoff" };
   if (WRITE_OFF.test(text) || NAME_WONT_PAY.test(text)) return { side: "owed", effect: "writeoff" };
   // Let go between two people: only when the words say who owes whom, so a lender waiving a fee is never On behalf.
   if (WAIVE.test(text) && I_OWE.test(text)) return { side: "held", effect: "writeoff" };
   if (WAIVE.test(text) && OWED_TO_ME.test(text)) return { side: "owed", effect: "writeoff" };
   if (COLLECT_VERB.test(text)) return null;
+  // Theirs, on its way back: "someone sent me 3000 by mistake, I will return it" was read as money they owe.
+  if (/\b(?:sent|send|gave|transferred|deposited|padala)\s+(?:me|sa\s+akin)\b|\b(?:received|recieved|got|natanggap)\b/i.test(text) && /\bi\s+(?:will|have\s+to|need\s+to|should|must|am\s+going\s+to)\s+(?:return|give|send|pay)\s+(?:it|them|that|the\s+money)(?:\s+back)?\b|\b(?:by|on)\s+(?:mistake|accident)\b|\bibabalik\s+ko\b/i.test(text)) return { side: "held", effect: "draw" };
   if (FRONTED.test(text) || THEY_WILL_PAY.test(text) || NAME_WILL_PAY.test(text)) return { side: "owed", effect: "lend" };
   if (RELEASE.test(text)) return { side: "held", effect: "repay" };
-  if (HELD.test(text) || HOLDING.test(text) || ASKED_TO_PASS.test(text) || THEIRS_IN.test(text) || FOR_THEIR_THING.test(text)) return { side: "held", effect: "draw" };
+  // "Bought office supplies 3200 for the office" is paid for them; "received 5000 for the client" is theirs.
+  if (/^\s*(?:i\s+)?(?:just\s+|already\s+)?(?:bought|paid|spent|covered|ordered|printed)\b[^.?]*\bfor\s+(?:the\s+|my\s+|our\s+)?(?:company|client|boss|office|employer)\b/i.test(text)) return { side: "owed", effect: "lend" };
+  if (LEFT_WITH_ME.test(text) || WORK_MONEY.test(text) || HELD.test(text) || HOLDING.test(text) || ASKED_TO_PASS.test(text) || THEIRS_IN.test(text) || FOR_THEIR_THING.test(text)) return { side: "held", effect: "draw" };
   return null;
 }
 
@@ -442,7 +478,8 @@ export function payBackClauseAt(text: string): number {
    * "i paid my friend food 180 cash and he will pay me back" paid from Cash,
    * and cutting at "friend" threw the wallet away with the clause.
    */
-  const clause = /(?:\b(?:and|but|so)\s+)?\b[a-z]+\s+(?:will|would|is going to|are going to|promised to)\s+(?:re)?pay\b|\b(?:repay me|pay me (?:back )?later)\b/i;
+  const clause =
+    /(?:\b(?:and|but|so)\s+)?\b[a-z]+(?:['\u2019](?:ll|s|re)|\s+(?:will|would|is|are|promised))?\s+(?:(?:gonna|going\s+to|to)\s+)?(?:re)?pay\s+(?:me|it|this|the)\b|(?:\b(?:and|but|so)\s+)?\b[a-z]+\s+(?:will|would|is going to|are going to|promised to)\s+(?:re)?pay\b|\b(?:repay me|pay me (?:back )?later|ba?bayaran\s+(?:ako|niya|nya|nila))\b/i;
   const found = [FRONTED, clause]
     .map((re) => re.exec(text)?.index ?? -1)
     .filter((i) => i >= 0);
@@ -481,17 +518,29 @@ export function debtCardIntro(
   owed?: OwedParts,
   /** Where the line stands before this entry, signed: an On behalf line below zero holds their money (`effectMeaning`). */
   standing?: Centavos,
+  /** The name read for someone not on the list yet. */
+  who?: string,
 ): string {
   const line = debts.find((d) => d.id === draft.debtId)?.name;
   if (draft.behalf) {
     const shape = { kind: draft.behalf === "owed" ? ("receivable" as const) : ("payable" as const), form: "pass-through" as const };
+    /*
+     * What was read, in one sentence, and what it counts as. It was the
+     * whole explanation of the movement, said again on the card and once
+     * more under it, with "food" and "my friend" nowhere (owner, 23 December
+     * 2026: "fix the logic and entry of on behalf").
+     */
+    const person = line ?? who ?? "";
+    // A line below zero holds their own money, so what is paid from it is not owed back (`effectMeaning`).
+    const over = draft.behalf === "owed" && (standing ?? 0) < 0;
     const parts = [
       draft.debtEffect
-        ? `That reads as On behalf: **${effectLabel(draft.debtEffect, shape)}**${line ? ` with **${line}**` : ""}. ${effectMeaning(draft.debtEffect, shape, standing)}`
-        : `That reads as On behalf${line ? ` with **${line}**` : ""}. Pick what happened on the card.`,
+        ? over
+          ? `On behalf: **${effectLabel(draft.debtEffect, shape)}**${person ? ` with **${person}**` : ""}. ${effectMeaning(draft.debtEffect, shape, standing)}`
+          : `On behalf: ${behalfSaid(draft.behalf, draft.debtEffect, person, draft.amount)}${draft.description.trim() ? ` (${draft.description.trim()})` : ""}. ${behalfBrief(draft.behalf, draft.debtEffect)}`
+        : `On behalf${person ? `, with **${person}**` : ""}. Pick what happened on the card.`,
     ];
-    if (!line) parts.push("Pick who it is on the card, or keep the new name it read.");
-    if (draft.debtEffect === "writeoff" && !draft.item) parts.push("Pick what it counts as on the card.");
+    if (draft.debtEffect === "writeoff" && !draft.item && draft.behalf === "held") parts.push("Pick what kind of income it is on the card.");
     parts.push("Check the card, then add it.");
     return parts.join(" ");
   }

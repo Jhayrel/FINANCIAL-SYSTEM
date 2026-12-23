@@ -89,7 +89,27 @@ const TOWARD_YOU =
   /\b(?:gave me|give me|gives me|given me|sent me|send me|sends me|paid me|pays me|transferred me|received|receive|got|natanggap|binigyan ako|nagbigay|bigay ni|padala ni|nagpadala sa akin)\b/i;
 /** Money leaving the owner. */
 const AWAY_FROM_YOU =
-  /\b(?:paid|pay|payed|paying|sent|send|bought|buy|gave|give|transferred|transfer|loaded|bayad|nagbayad|binayaran|binili|pinadala)\b/i;
+  /\b(?:paid|pay|payed|paying|sent|send|bought|buy|gave|give|transferred|transfer|loaded|returned?|spent|used|passed|handed|refunded|bayad|nagbayad|binayaran|binili|pinadala|binalik|sinauli|ginastos)\b/i;
+/** Given up on by them: "Dan will not pay the rest", "he can't pay it anymore". "Not yet" and "this month" are only late. */
+const WILL_NOT_PAY = /\b(?:will\s+not|won'?t|can'?t|cannot|can\s+not|never(?:\s+going\s+to)?|refuses?\s+to|is\s+not\s+going\s+to|isn'?t\s+going\s+to)\s+(?:be\s+able\s+to\s+)?(?:re)?pay\b|\bhindi\s+na\s+(?:siya\s+|sya\s+)?(?:mag)?babayad/i;
+const ONLY_LATE = /\b(?:yet|until|till|today|tonight|tomorrow|this\s+(?:week|month)|now|muna|pa|if|kung|kapag|unless|maybe|might)\b/i;
+/** Let go by the owner: "forget what Dan owes me". */
+const LET_GO = /\b(?:forget|let\s+(?:it\s+|that\s+)?go|waive|write\s+(?:it\s+)?off|written\s+off|no\s+need\s+to\s+pay|libre\s+ko\s+na)\b/i;
+/** Kept by the owner, with their say so: "I kept the 200 from mom". */
+const KEPT = /\b(?:kept|keep|keeping)\b/i;
+
+/** They said they will not pay, for good. */
+export const wontPay = (text: string): boolean => WILL_NOT_PAY.test(text) && !ONLY_LATE.test(text);
+
+/**
+ * They are the one who paid: "Dan paid the rest", "mom returned 500". A name
+ * and then the payment itself, so "papa paid meralco 1800" (his own bill,
+ * paid by him) is not money coming back.
+ */
+function theyPaid(text: string, name: string): boolean {
+  const m = /^\s*(?:ok(?:ay)?\s+|so\s+|yes\s+|and\s+|my\s+)*([a-z]+(?:\s+[a-z]+)?)\s+(?:already\s+|just\s+|finally\s+|now\s+|also\s+)?(?:(?:gave|sent|transferred)(?=(?:\s+me)?\s+back\b|\s+(?:₱|php\s*)?[\d,.]+k?\s+back\b)|(?:paid|payed|pays|returned|settled|reimbursed|refunded)\b)\s*(?:me\b|back\b|the\s+(?:rest|balance|full|whole|remaining)|in\s+full|everything|it\b|half|another|only|(?:his|her|their)\s+(?:share|part|half|debt|utang)|(?:₱|php\s*)?\d|$)/i.exec(text);
+  return m !== null && !/^(?:i|we|she|he|they|you)$/i.test(m[1] ?? "") && namesPerson(m[1] ?? "", name);
+}
 
 /** Which way the money went, from the owner's side, or null when the words do not say. */
 export function directionOf(text: string): "in" | "out" | null {
@@ -134,7 +154,9 @@ export function behalfFor(
 ): BehalfRead | null {
   if (people.length === 0) return null;
   const said = readBehalf(text);
-  const direction = directionOf(text);
+  /** What stands on a line today: what they owe on one side, what is held for them on the other. */
+  const standing = (id: string): Centavos => transactions.filter((t) => t.debtId === id && t.date <= asOf).reduce((sum, t) => sum + owedChange(t), 0);
+  const direction = people.some((p) => theyPaid(text, p.name)) ? "in" : directionOf(text);
   /*
    * One person can have a line on each side: what they owe you, and what
    * you hold of theirs (the Add form starts the second when it is first
@@ -145,12 +167,39 @@ export function behalfFor(
   const everyNamed = people.filter((p) => namesPerson(text, p.name));
   const forTheirThing = direction === "in" && /\b(?:for|to\s+(?:pay|cover|buy|settle)(?:\s+for)?)\s+(?:his|her|their)\s+[a-z]+|\bpara\s+(?:sa\s+)?[a-z]+\s+(?:niya|nila)\b/i.test(text);
   const wantSide = said?.side ?? (forTheirThing ? "held" : undefined);
-  const named = everyNamed.find((p) => p.side === wantSide) ?? everyNamed[0];
+  /*
+   * One name, two lines: money paid for Mom and money held for her. Paying
+   * her bill is from her own money while there is some, and what she gives
+   * back is for what was paid for her (23 December 2026: "i paid moms
+   * electricity 1800 cash", with 2,000 of hers in hand, was booked as the
+   * owner's own bill and counted as spending).
+   */
+  const open = everyNamed.filter((p) => standing(p.id) > 0);
+  const named =
+    everyNamed.find((p) => p.side === wantSide && !(direction === "out" && wantSide === "held" && said?.effect === "draw")) ??
+    (direction === "out" ? open.find((p) => p.side === "held") : direction === "in" ? open.find((p) => p.side === "owed") : undefined) ??
+    everyNamed.find((p) => p.side === wantSide) ??
+    everyNamed[0];
+
+  // Let go, or kept, by name: the effect is in the words whichever verb came with them.
+  const asked = /\?\s*$/.test(text);
+  const owing = open.find((p) => p.side === "owed");
+  if (owing && !asked && (wontPay(text) || (LET_GO.test(text) && /\bowes?\b|\bowed\b|\butang\b/i.test(text)))) {
+    return { person: owing, effect: "writeoff", because: `${owing.name} still owes ${formatMoney(standing(owing.id))}.` };
+  }
+  if (owing && !asked && theyPaid(text, owing.name)) {
+    return { person: owing, effect: "collect", because: `${owing.name} still owes ${formatMoney(standing(owing.id))}.` };
+  }
+  const holding = open.find((p) => p.side === "held");
+  if (holding && !asked && KEPT.test(text) && direction !== "in") {
+    return { person: holding, effect: "writeoff", because: `${formatMoney(standing(holding.id))} of ${holding.name}'s is still with you.` };
+  }
 
   if (named && said) {
     return {
       person: named,
-      effect: said.side === named.side ? said.effect : effectFor(named.side, direction),
+      // "Bought office supplies for boss" takes money out, whatever "for boss" says on its own.
+      effect: said.side === named.side && !(said.effect === "draw" && direction === "out") ? said.effect : effectFor(named.side, direction),
       because: `${named.name} is on your On behalf list.`,
     };
   }
@@ -163,7 +212,7 @@ export function behalfFor(
    * well be an allowance, so that side waits for the words or the thing.
    */
   if (named && named.side === "held" && direction === "out") {
-    const held = transactions.filter((t) => t.debtId === named.id && t.date <= asOf).reduce((sum, t) => sum + owedChange(t), 0);
+    const held = standing(named.id);
     if (held > 0) {
       return { person: named, effect: "repay", because: `${named.name}: ${formatMoney(held)} of theirs is still with you, so this passes it on.` };
     }
@@ -181,14 +230,16 @@ export function behalfFor(
    * gift for them ("a gift for my father", "birthday cake for papa") is the
    * owner's own spending and never comes back.
    */
-  if (named && direction === "out" && !/\b(?:gift|gifts|regalo|present|treat|libre|birthday|bday|pasalubong|christmas|pamasko|allowance|baon)\b/i.test(text)) {
+  // "Dan's lunch 120 cash": theirs, and a price, with the paying left out.
+  const theirThing = direction === null && amount !== null && !asked && /\b[a-z]+'?s\s+(?:globe|smart|dito|load|bill|bills|plan|wifi|internet|meralco|electric\w*|kuryente|water|tubig|rent|upa|lunch|dinner|breakfast|snacks?|food|tickets?|fare|medicine|gamot|share)\b/i.test(text);
+  if (named && (direction === "out" || theirThing) && !/\b(?:gift|gifts|regalo|present|treat|libre|birthday|bday|pasalubong|christmas|pamasko|allowance|baon)\b/i.test(text)) {
     const calls = callsFor(named.name);
     const forThem = [
       ...text
         .toLowerCase()
-        .matchAll(/\b([a-z]+)'s\b|\b(?:for|para\s+(?:kay|kina|sa))\s+(?:my\s+|our\s+|si\s+|kay\s+)?([a-z]+)\s+(?:globe|smart|dito|tm|tnt|postpaid|prepaid|load|bill|bills|plan|wifi|internet|meralco|electric\w*|kuryente|water|tubig|rent|upa)\b/g),
-    ].some((m) => calls.has(m[1] ?? m[2] ?? ""));
-    if (forThem) return { person: named, effect: effectFor(named.side, direction), because: `Paid for ${named.name}, as you said.` };
+        .matchAll(/\b([a-z]+)'s\b|\b([a-z]+?)s\s+(?:globe|smart|dito|load|bill|bills|plan|wifi|internet|meralco|electric\w*|kuryente|water|tubig|rent|upa|lunch|dinner|food|ticket|fare|medicine|gamot)\b|\b(?:for|para\s+(?:kay|kina|sa))\s+(?:my\s+|our\s+|si\s+|kay\s+)?([a-z]+)\s+(?:globe|smart|dito|tm|tnt|postpaid|prepaid|load|bill|bills|plan|wifi|internet|meralco|electric\w*|kuryente|water|tubig|rent|upa)\b/g),
+    ].some((m) => calls.has(m[1] ?? m[2] ?? m[3] ?? ""));
+    if (forThem) return { person: named, effect: effectFor(named.side, direction ?? "out"), because: `Paid for ${named.name}, as you said.` };
   }
   /*
    * Money they give you for their own thing: "father gave me 1000 for his

@@ -22,6 +22,12 @@ describe("a what-if with a price and what it costs to keep", () => {
     expect(s.running[1]!.monthHigh).toBe(2_666_667);
   });
 
+  it("never cuts a figure at its thousands comma, and names the monthly part after the thing", () => {
+    const s = readScenario("what if i buy a 90,000 laptop and pay 4,000 monthly for it")!;
+    expect(s.once).toEqual([{ label: "laptop", low: 9_000_000, high: 9_000_000 }]);
+    expect(s.running).toEqual([{ label: "laptop", low: 400_000, high: 400_000, per: "a month", monthLow: 400_000, monthHigh: 400_000 }]);
+  });
+
   it("carries money imagined earlier while the owner says it is the same scenario", () => {
     const before = ["I want you to run the numbers", "Lets run a scenario. If my wallets have 4 million each how will the system allow me to budget?"];
     expect(readScenario(`${car} Based on the scenario were running`, before)!.eachWallet).toBe(400_000_000);

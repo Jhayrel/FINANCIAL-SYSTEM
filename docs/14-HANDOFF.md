@@ -5579,6 +5579,50 @@ The owner: "allow also to choose custom / example / Food in cash only in may / I
 - **Two faults in what was live**: a custom statement of everything except charges kept the charges with no figure beside them, and a chart's own words wrote a balance below zero with the minus after the peso sign.
 - Checked: the 30 requests and 20 periods asked of the version before, in a browser, and every month of the owner's backup by counts.
 
+### 2026-12-23, night: decisions, on behalf, and what "that" means
+
+From the owner's backup of 23 December, where their own notes (lines starting
+with `//`) say what is wrong. Seven things, each fixed where it starts:
+
+- **A decision is worked out, and stays with the talk** (`decision.ts`,
+  `regularPay.ts`). "Should I treat them?", "maybe 1000 or 3000", "if we
+  exclude January?", "what can you recommend?" each reached the model with
+  nothing worked out, so it repeated that safe to spend is zero. Now it is
+  handed what is kept back and until when, when money usually comes (never
+  counted), what the days need, and what each amount leaves.
+- **More pay against a change** (`habitCompare.ts`). "If nothing changes and I
+  have 30k now, compare it with if I change" is worked out from their own full
+  months: the same share going out on one side, spending held at today's pesos
+  (or the split they set out in the talk) on the other. A follow-up ("show me a
+  detailed analysis", "try putting numbers") adds their months and every
+  calculation. "Can I afford a 45k laptop if I start earning 30k a month" is
+  weighed on that pay (`readPayGoal`), not on today's wallets. The average here
+  includes big one-off buys; the "usual month" elsewhere does not, so the two
+  are never called by one name.
+- **On behalf by chat fills the card** (`behalfFor.ts`, `debtFill.ts`,
+  `debtSentence.ts`, `settleLine.ts`). Whose money it is decides the side, not
+  the verb. "I paid my friend's food 1000 and he'll pay me later" picks the
+  side, the person (new ones are added in the same tap), what it was for and
+  the date, which is no longer read from "pay me back tomorrow". "He will not
+  pay the rest" offers to let it go. "The lender added 45 interest" is a charge;
+  "paid 1200 with 60 interest" is a payment, never a question about interest.
+- **"Please remember that" is true** (`rememberThat.ts`). What was kept was the
+  sentence itself. Now "that" is the message before it and its answer, read from
+  the chat's own record, with "what do you remember about me" and "forget that".
+- **A question never opens a plan card** (`wantsPlanCard`). The plan is a quiet
+  button under the answer. "Just asking" closes a card and says nothing is set.
+- **A long pasted text is read as a whole.** Its lines were chopped into prices
+  ("The worked, once: 54.00") and given to the model as facts, and a month laid
+  out from a pay to come became a change to this month's budget. Tables and
+  lists in it are now the plan (`incomePlan.ts`), and the rest is prose.
+- **Tables in an answer fit** (`Rich.tsx`). The last column was cut off, amounts
+  went to the left as soon as one cell said "Never", and a word broke in half on
+  a phone. The assistant may use headings and small tables in a long answer since
+  2a31b17; it had been told two opposite things about them.
+
+Private replays of the owner's messages stay out of the repository. Tests use
+invented figures.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

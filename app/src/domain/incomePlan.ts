@@ -41,10 +41,10 @@ function centavos(whole: string, frac: string | undefined, unit: string | undefi
 }
 
 const INCOME = new RegExp(
-  String.raw`\b(?:salary|income|sahod|sweldo|pay|earn(?:ing)?s?|allowance)\s+(?:(?:rises|rose|goes\s+up|went\s+up|increases?|increased|jumps?|grows?)\s+)?(?:is|of|to|will\s+be|would\s+be|=|becomes?|at)?\s*(?:around|about)?\s*` + AMOUNT,
+  String.raw`\b(?:salary|income|sahod|sweldo|pay|earn(?:ing)?s?|allowance)[\s:]+(?:(?:rises|rose|goes\s+up|went\s+up|increases?|increased|jumps?|grows?)\s+)?(?:is|of|to|will\s+be|would\s+be|becomes?|at)?[\s:=#*|_-]*(?:around|about)?\s*` + AMOUNT,
   "i",
 );
-const INCOME_AFTER = new RegExp(AMOUNT + String.raw`\s*(?:a|per|every|each)?\s*(?:month|mo)?\s*(?:salary|income|sahod|sweldo)\b`, "i");
+const INCOME_AFTER = new RegExp(AMOUNT + String.raw`\s*(?:a|per|every|each)?\s*(?:monthly|month|mo)?\s*(?:take-?home\s+)?(?:salary|income|sahod|sweldo)\b`, "i");
 const MONTHLY = /\b(?:per|a|every|each)\s+month\b|\bmonthly\b|\bkada\s+buwan\b/i;
 
 const FILLER = new Set(["around", "about", "like", "or", "and", "possible", "possibly", "soon", "maybe", "worth", "of", "a", "an", "the", "for", "to", "buy", "get", "want", "i", "my", "some", "something", "pesos", "peso", "php", "is", "if", "also", "then", "start", "on", "in"]);
@@ -58,7 +58,21 @@ function cleanLabel(words: string): string {
   while (a < b && FILLER.has((all[a] ?? "").toLowerCase())) a += 1;
   while (b > a && FILLER.has((all[b - 1] ?? "").toLowerCase())) b -= 1;
   const label = all.slice(a, Math.min(b, a + 5)).join(" ");
-  return label ? label.charAt(0).toUpperCase() + label.slice(1) : "";
+  // "iPhone fund" keeps its own spelling.
+  return label ? (/^i[A-Z]/.test(label) ? label : label.charAt(0).toUpperCase() + label.slice(1)) : "";
+}
+
+/** "- Bike repair fund: 24,000 target", "* Camera: target 45,000": what a list says to reach. */
+function goalLines(lines: readonly string[]): PlanPart[] {
+  const goals: PlanPart[] = [];
+  for (const line of lines) {
+    const m = new RegExp(String.raw`^\s*[-*•]\s*([A-Za-z][^:\d]{1,50}?)\s*:\s*(.*)$`, "i").exec(line);
+    if (!m?.[1] || !/\b(?:target|goal)\b/i.test(`${m[1]} ${m[2]}`)) continue;
+    const figure = new RegExp(AMOUNT, "i").exec(m[2] ?? "");
+    const label = cleanLabel(m[1]);
+    if (figure?.[1] && label) goals.push({ label, amount: centavos(figure[1], figure[2], figure[3]) });
+  }
+  return goals;
 }
 
 /**
@@ -77,13 +91,40 @@ export function readIncomeSplit(text: string): IncomePlan | null {
   const partLines = new Set<number>();
   // One part a line: "5k Groceries", "- Groceries: 5k", "20k to set aside".
   const lines = text.split(/\n+/);
+  const targets: PlanPart[] = [];
+  /*
+   * A table, as an answer pasted from elsewhere has it: "| Free spending |
+   * 5,000 |". Three rows of it are the plan, and the prose under it only
+   * explains them, so nothing else is read as a part (22 December 2026: a
+   * whole plan pasted in was read as nothing at all).
+   */
+  const rows = lines.flatMap((line, i) => {
+    const m = new RegExp(String.raw`^\s*\|?\s*\**([A-Za-z][^|\d]{1,50}?)\**\s*\|\s*\**` + AMOUNT + String.raw`\**\s*(?:\||$)`, "i").exec(line);
+    const label = m?.[1] ? cleanLabel(m[1]) : "";
+    return m?.[2] && label && !/^(?:grand\s+)?total\b/i.test(label) ? [{ i, part: { label, amount: centavos(m[2], m[3], m[4]) } }] : [];
+  });
+  if (rows.length >= 3) return { income, parts: rows.map((r) => r.part), goals: goalLines(lines) };
   for (const [i, line] of lines.entries()) {
+    // The pay itself, on a line of its own, is what is split and never a part of it.
+    if (/^[\s*#•-]*(?:monthly\s+|my\s+|new\s+|take-?home\s+)*(?:salary|income|sahod|sweldo|pay)\b/i.test(line)) continue;
     const lead = new RegExp(String.raw`^\s*[-*•]?\s*` + AMOUNT + String.raw`\s+(.{2,60}?)\s*$`, "i").exec(line);
+    const listed = new RegExp(String.raw`^\s*[-*•]\s*([A-Za-z][^:\d]{1,50}?)\s*:\s*(?:ideally|around|about|up\s+to|at\s+most|maximum|max)?\s*` + AMOUNT + String.raw`(.*)$`, "i").exec(line);
     const tail = new RegExp(String.raw`^\s*[-*•]?\s*([A-Za-z][^:\d]{1,50}?)\s*[:=-]\s*` + AMOUNT + String.raw`\s*$`, "i").exec(line);
     if (lead?.[1] && lead[4]) {
       const label = cleanLabel(lead[4]);
       if (label) {
         parts.push({ label, amount: centavos(lead[1], lead[2], lead[3]) });
+        partLines.add(i);
+      }
+    } else if (listed?.[1] && listed[2]) {
+      // "- Household: 6,000/month for groceries", "- Bike repair fund: 24,000 target": the words after say which.
+      const label = cleanLabel(listed[1]);
+      const amount = centavos(listed[2], listed[3], listed[4]);
+      const after = listed[5] ?? "";
+      const byMonth = /^\s*(?:\/|per|a|each|every)\s*(?:mo(?:nth)?)\b|^\s*monthly\b/i.test(after);
+      if (label && !/^(?:grand\s+)?total\b/i.test(label)) {
+        if (!byMonth && (/\b(?:target|goal|in\s+all|total|needed)\b/i.test(after) || /\b(?:fund|target|goal)\b/i.test(listed[1]) || amount > income)) targets.push({ label, amount });
+        else parts.push({ label, amount });
         partLines.add(i);
       }
     } else if (tail?.[1] && tail[2]) {
@@ -100,6 +141,10 @@ export function readIncomeSplit(text: string): IncomePlan | null {
    * change?"): the month is set against the usual one (21 December 2026).
    */
   if (parts.length === 1 || (parts.length === 0 && !MONTHLY.test(text))) return null;
+
+  if (targets.length > 0) return { income, parts, goals: targets };
+  // A long message is prose with figures of every kind in it: only its lists are read.
+  if (text.length > 900) return { income, parts, goals: goalLines(lines) };
 
   // The things named with a price, outside the list: "laptop around 60k and 25k camera".
   const rest = lines.filter((_, i) => !partLines.has(i)).join(" ");

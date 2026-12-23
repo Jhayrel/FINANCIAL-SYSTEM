@@ -7325,11 +7325,14 @@ button.fms-recent-row:disabled {
   display: block;
   height: 8px;
   background: var(--surface-sunk);
+  overflow: hidden;
+  border-radius: var(--radius-full);
 }
 
 .fms-richbar-track > span {
   display: block;
   height: 100%;
+  border-radius: var(--radius-full);
 }
 
 .fms-richbar-rest {
@@ -7358,9 +7361,22 @@ button.fms-recent-row:disabled {
   vertical-align: baseline;
 }
 
+/* Words wrap at a space and figures never do, so three columns fit the bubble instead of losing the last one. */
 .fms-richtable th {
   color: var(--ink-3);
+  vertical-align: bottom;
+}
+
+.fms-richtable :is(th, td) {
+  overflow-wrap: normal;
+}
+
+.fms-richtable td.fms-proposalmoney {
   white-space: nowrap;
+}
+
+.fms-richtable--many :is(th, td) {
+  padding-right: var(--space-2);
 }
 
 .fms-richtable tr:last-child td {
@@ -7847,6 +7863,8 @@ button.fms-recent-row:disabled {
   height: 10px;
   background: var(--surface-sunk);
   border: 1px solid var(--hairline);
+  overflow: hidden;
+  border-radius: var(--radius-full);
 }
 
 .fms-chartbar {
@@ -7854,6 +7872,7 @@ button.fms-recent-row:disabled {
   height: 100%;
   /* Overridden per row by rank. This is the fallback for a single series. */
   background: var(--brand-600);
+  border-radius: var(--radius-full);
 }
 
 .fms-chartvalue {
@@ -8910,6 +8929,57 @@ button.fms-recent-row:disabled {
   border-top: 1px solid var(--hairline);
 }
 
+/*
+ * A debt card's fields: a label above each, two to a row where there is room
+ * for two and one where there is not, all one height. They were a label
+ * beside a box of whatever width was left, each on a line of its own (owner,
+ * 23 December 2026, an On behalf card in the floating chat).
+ */
+.fms-debtfields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--hairline);
+}
+
+/* Straight under the heading, whose own rule is already there. */
+.fms-proposalhead + .fms-debtfields {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.fms-debtfields > .fms-debtpick {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.fms-debtfields > .fms-debtpick--wide {
+  grid-column: 1 / -1;
+}
+
+.fms-debtfields .fms-proposalselect,
+.fms-debtfields .fms-amount,
+.fms-debtplain {
+  width: 100%;
+  min-height: 40px;
+}
+
+.fms-debtplain {
+  display: flex;
+  align-items: center;
+  color: var(--ink);
+}
+
+/* Still to be picked: the one place the hand goes next. */
+.fms-proposalselect--pick {
+  border-color: var(--brand-600);
+}
+
 /* The interest inside a payment: the box as wide as the choices above it, its split under it. */
 .fms-debtinterest {
   display: grid;
@@ -8940,10 +9010,10 @@ button.fms-recent-row:disabled {
 }
 
 /*
- * Four choices on a phone are two rows of two. Three and then one left
+ * Four choices in a narrow chat are two rows of two. Three and then one left
  * "Waived" alone on a row of its own, which read as a separate control.
  */
-@media (max-width: 719px) {
+@container thread (max-width: 460px) {
   .fms-debteffects .fms-choicerow:has(> :nth-child(4):last-child) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

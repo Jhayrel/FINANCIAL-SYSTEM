@@ -634,6 +634,9 @@ export function saysItWasAStatement(text: string): boolean {
 }
 
 export function saysItWasAQuestion(text: string): boolean {
-  const t = text.trim();
+  // "Dont setup anything. I'm just asking": the refusal said first (owner, 22 December 2026).
+  const t = text
+    .trim()
+    .replace(/^(?:please\s+|pls\s+|no[,.!]?\s+|hey[,.!]?\s+)?(?:don'?t|do\s+not|huwag|wag)\s+(?:mo\s+)?(?:set\s*-?up|add|save|make|create|do|plan|put|record|enter|log)(?:\s+(?:up|anything|any|it|that|this|a|an|the|plans?|entry|entries|cards?|yet|muna|please))*[\s.,!;]+(?:and\s+|coz\s+|cause\s+|because\s+|kasi\s+)?(?=\S)/i, "");
   return t.split(/\s+/).length <= 10 && SAYS_IT_WAS_A_QUESTION.test(t);
 }

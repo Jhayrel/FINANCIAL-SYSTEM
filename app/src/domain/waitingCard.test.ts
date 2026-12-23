@@ -149,3 +149,18 @@ describe("a debt's card", () => {
     expect(amendDebt(lent, "500 less", { value: 50_000, by: -1 }, lists)).toBeNull();
   });
 });
+
+describe("putting an On behalf card right by typing (23 December 2026)", () => {
+  const card = { ...emptyDraft("2026-10-20"), flow: "Debt" as const, amount: 100_000, behalf: "owed" as const, debtEffect: "lend" as const };
+  const lists = { debts: [], wallets: ["Cash", "Wallet A"], asOf: "2026-10-20" };
+  it.each([
+    ["his name is dan", "Dan"],
+    ["it was for Dan", "Dan"],
+    ["Dan", "Dan"],
+  ])("%s names the person", (said, who) => expect(amendDebt(card, said, null, lists)?.newPerson).toBe(who));
+  it("tells what it was for from who it was for", () => {
+    expect(amendDebt(card, "it was for data", null, lists)).toMatchObject({ draft: { description: "data" } });
+    expect(amendDebt(card, "cash", null, lists)?.draft.fromWallet).toBe("Cash");
+    for (const said of ["Yes", "Thanks", "Cancel", "Friday"]) expect(amendDebt(card, said, null, lists)?.newPerson).toBeUndefined();
+  });
+});

@@ -19,6 +19,7 @@ import { isWhatIf } from "./chatMeant";
 import { expectedIncomeIn, savingsGoalIn } from "./budgetAdvice";
 import { formatMoney } from "./money";
 import { localDay } from "./dates";
+import { keptIn, pointsToRemember } from "./rememberThat";
 import { expectedLines, expectedSaid, expectedState } from "./expected";
 import type { Transaction } from "./types";
 
@@ -199,7 +200,11 @@ export function keepInMind(saved: readonly ChatMessage[], onScreen: readonly Spo
     const found = said.filter((m) => test(m.text)).slice(0, most);
     for (const m of found) facts.push(`${label} (${m.day}): "${short(m.text, 160)}"`);
   };
-  pick((t) => REMEMBER.test(t), 4, "Asked you to remember");
+  // "Please remember that": what "that" was, and the answer it got, not the sentence itself (`rememberThat.ts`).
+  for (const k of keptIn(saved, onScreen).slice(0, 3)) {
+    facts.push(`Asked you to remember, so keep to it in every answer it touches (${k.day}): "${short(k.text, 1_100)}"${k.answer ? ` What you answered to it then: "${short(k.answer, 600)}"` : ""}`);
+  }
+  pick((t) => REMEMBER.test(t) && !pointsToRemember(t), 4, "Asked you to remember");
   /*
    * A plan is for its own few days. 3 October 2026: "I'm planning to go to
    * the gym this week and 70 per session 2x a week", said on 28 September,
