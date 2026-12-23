@@ -10484,6 +10484,18 @@ button.fms-recent-row:disabled {
   border-top: 0;
 }
 
+/* Which entry it is and what it is now, the figure at the right like every other row of one. */
+.fms-changewhat {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.fms-changewhat > :first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .fms-changerow > .fms-linkish {
   justify-self: start;
 }

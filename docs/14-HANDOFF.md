@@ -5654,6 +5654,46 @@ From the owner's notes in the backup of 23 December.
   another: once a budget, once an edit, once a backup. `isPastedText` and
   `laidOut` now send it straight to one answer.
 
+### 2026-12-23, after midnight: a budget that never promises money that is not there
+
+From the same backup, and from a sweep of the open findings.
+
+- **"Run a revised budget this December and explain why raise"** was answered
+  with a usual month's budget and "the money is there", while nearly all the
+  money held was for bills. `domain/runningBudget.ts` reads a request about the
+  month running (the first five days are still a usual month's plan) and gives a
+  verdict first: raise, keep, lower or set. The rule: what is spent, plus the
+  usual pace of the days left, never past what the wallets can still pay after
+  the bills and the debt. Income a usual month still brings is said and never
+  counted. "Give me the breakdown" shares the days left kind by kind, and "set
+  it" puts it on a card. The raise question on Budget and on every budget card
+  now says what the wallets have for it; it no longer says "the money is there"
+  because income came in earlier.
+- **Fees, interest, debt charges and withdrawals asked as a figure**
+  (`domain/feesAsk.ts`) are added up by the custom statement's own rules, with a
+  button that opens that statement. A year of fees was answered with everything
+  spent in the year.
+- **One set of rows for every figure in the chat.** A comparison's words, the
+  calendar's colours, the habit comparison and the forecast read the saved rows
+  while the charts beside them read the rows spread over the days they cover
+  (`reportRows`). June was two figures in one answer. Anything new that adds up
+  a period must read `reportRows`.
+- **The button that opens the screen stays when the AI words the answer.** It
+  was shown only with the AI off (`worked.go` in `askQuestion`).
+- **The change card says which entry it is**: day, account, note and amount
+  above what changes. When "my last food entry" is the last one saved and not
+  the last by day, both are named.
+- **A category with no name, or on no list** (`domain/kindAdd.ts`): "to a new
+  one" asks what it is called; "to Camping", with no Camping, says so and offers to
+  add it, then does the change. The first was saved as an entry of one peso:
+  "one" is a figure only with pesos after it.
+- **"Ben owes me 200"** (`domain/oweSaid.ts`) is held to the record: nothing to
+  add, the step that makes them agree, or the card for lending it.
+- "When was that?", "which wallet?" and "how much?" give the one fact and the
+  entry to press. Two months compared are a table, the biggest change first.
+  "Why is it that low?" after a budget names the kinds past a usual month and
+  the biggest entries.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

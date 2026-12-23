@@ -130,11 +130,11 @@ describe("said gently when it is usually a real adjustment", () => {
     expect(raiseWords(found, 12, formatMoney)[0]).toMatch(/no more than a usual month's ₱3,700\.00, so it reads as setting it right/);
   });
 
-  it("kept within what had come in that month: the money was there", () => {
+  it("kept within what had come in that month", () => {
     const pay: Transaction = { ...spend("2026-12-15", 500_000), type: "Revenue", category: "Revenue" as Transaction["category"], item: "Salary", fromWallet: "", toWallet: "Cash" };
     const found = budgetRaises({ plan: plan(350_000, [raise("2026-12-20T10:00:00", 300_000, 350_000)]), year: 2026, month: 12, transactions: [...ledger, pay] });
     expect(found[0]?.raises[0]?.withinIncome).toBe(true);
-    expect(raiseWords(found, 12, formatMoney)[0]).toMatch(/₱5,000\.00 had come in by then, enough for both budgets, so the money was there\./);
+    expect(raiseWords(found, 12, formatMoney)[0]).toMatch(/₱5,000\.00 had come in by then, more than both budgets together\./);
   });
 
   it("a month that has ended says was, not is", () => {

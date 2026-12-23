@@ -160,6 +160,14 @@ const EARNS = /\b(?:earn(?:s|ed|ing|ings)?|income|receiv(?:e|ed)|made|make|kumit
 const NOT_THIS =
   /\b(?:can|could|should|would|will|may\s+i|might|if|afford|budget(?:s|ed)?|limits?|safe|plan(?:s|ned)?|owe|owes|debts?|loans?|allocat\w*|goals?|left|remaining|charts?|graphs?|pie|bars?|trend|plot|draw|pdf|csv|export|delete|remove|edit|change|add|bin|forecast|expect\w*|pwede|kaya)\b/i;
 
+/** The word "plan" taken off a bill's own name, so what is left can be read for a plan of the Planner. */
+function withoutBillPlan(text: string, bills: readonly string[]): string {
+  const name = billNamed(text, bills);
+  if (!name) return text;
+  const own = name.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && w !== "plan" && w !== "home");
+  return own.reduce((s, w) => s.replace(new RegExp(`\\b(${escaped(w)})\\s+plans?\\b`, "i"), "$1"), text);
+}
+
 /** The question, or null. */
 export function readFigureAsk(said: string, lists: FigureLists): FigureAsk | null {
   const { reference, asOf } = lists;
@@ -167,7 +175,8 @@ export function readFigureAsk(said: string, lists: FigureLists): FigureAsk | nul
   if (!t || t.split(" ").length > 18 || /\n|#\s*\d/.test(said)) return null;
   // A figure in it is money, a record or a count; a year or a day of the month is not.
   if (/\d/.test(withoutStretch(t))) return null;
-  if (NOT_THIS.test(t)) return null;
+  // "The internet plan" and "my phone plan" are bills by those names, not a plan of the Planner.
+  if (NOT_THIS.test(withoutBillPlan(t, [...reference.bills, ...reference.subscriptions]))) return null;
   const q = t.replace(LEAD, "").replace(/\s*[?.!]+\s*$/, "").replace(/\bwhat['\u2019]?s\b/gi, "what is").trim();
 
   const one = readOne(q, lists);
@@ -278,7 +287,7 @@ function readBill(q: string, bare: string, when: Stretch | null, reference: Refe
     if (!when || (when.from === `${asOf.slice(0, 7)}-01` && readBillsAsk(q, names))) return null;
     return only(bare.replace(/\b(?:was|is|were|has|been|settled|nabayaran|bayad|already)\b/gi, " ")) ? { kind: "paid", name, when } : null;
   }
-  if (/^(?:how\s+much\s+(?:is|are|does|was)|what\s+(?:is|does)|magkano)\b/i.test(q) && !when && !AVERAGE.test(q.replace(/\busual(?:ly)?|normal(?:ly)?\b/gi, "")) && !PER.test(q)) {
+  if (/^(?:how\s+much\s+(?:is|are|does|was|do\s+(?:i|we)\s+(?:usually\s+)?pay)|what\s+(?:is|does)|magkano)\b/i.test(q) && !when && !AVERAGE.test(q.replace(/\busual(?:ly)?|normal(?:ly)?\b/gi, "")) && !PER.test(q)) {
     return only(bare.replace(/\b(?:how\s+much|what)\b/gi, " ")) ? { kind: "cost", name } : null;
   }
   return null;
@@ -401,7 +410,7 @@ export function figureAnswer(ask: FigureAsk, transactions: readonly Transaction[
   if (!first) return { words: "There are no entries yet, so there is nothing to work this out from." };
   switch (ask.kind) {
     case "times":
-      return timesAnswer(ask, live, first, asOf);
+      return timesAnswer(ask, live, saved, first, asOf);
     case "average":
       return averageAnswer(ask, live, first, asOf);
     case "share":
@@ -423,7 +432,7 @@ export function figureAnswer(ask: FigureAsk, transactions: readonly Transaction[
   }
 }
 
-function timesAnswer(ask: Extract<FigureAsk, { kind: "times" }>, live: readonly Transaction[], first: IsoDate, asOf: IsoDate): FigureAnswer {
+function timesAnswer(ask: Extract<FigureAsk, { kind: "times" }>, live: readonly Transaction[], saved: readonly Transaction[], first: IsoDate, asOf: IsoDate): FigureAnswer {
   const w = ask.when ?? { from: `${asOf.slice(0, 7)}-01`, to: asOf, name: monthName(asOf.slice(0, 7)) };
   const to = w.to > asOf ? asOf : w.to;
   const list = rowsOf(ask.of, live, w.from, to);
@@ -437,6 +446,16 @@ function timesAnswer(ask: Extract<FigureAsk, { kind: "times" }>, live: readonly 
   else {
     const days = new Set(list.map((x) => x.t.date)).size;
     out.push(`**${every ? many(n, "spending entry", "spending entries") : many(n, "time")} ${inWhen(w)}**${every ? "" : ` for ${thingWords(ask.of)}`}, ${formatMoney(sum(list))} in all${n > 1 ? `, ${formatMoney(Math.round(sum(list) / n))} each on average` : ""}.${days < n && days > 1 ? ` That is over ${many(days, "different day")}.` : ""}`);
+  }
+  // One paid on another day and shared over these ones is in the figure and not in a list of what is dated here: said, or the two disagree.
+  const shared = [...new Map(list.filter((x) => x.t.coveredBy).map((x) => [x.t.coveredBy!, x])).keys()].map((id) => saved.find((t) => t.id === id)).filter((t): t is Transaction => t !== undefined && (t.date < w.from || t.date > to));
+  if (shared[0]) {
+    const part = sum(list.filter((x) => x.t.coveredBy === shared[0]!.id));
+    out.push(
+      shared.length === 1
+        ? `${formatMoney(part)} of it is the part of #${String(shared[0].recordNumber).padStart(4, "0")}, paid on ${formatMedium(shared[0].date)} for several days, that falls in these ones.`
+        : `${many(shared.length, "entry", "entries")} of them were paid on another day and shared over several.`,
+    );
   }
   if (isWholeMonth(w) || (ask.when === null && w.to === asOf)) {
     const prev = shiftMonth(w.from.slice(0, 7), -1);

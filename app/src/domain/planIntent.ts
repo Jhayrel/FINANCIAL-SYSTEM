@@ -539,10 +539,13 @@ export function namesIt(text: string, name: string): boolean {
 }
 
 /** "How much will it be?": the question when a plan was said with no amount, with what it cost before. */
+/** A plan named by what is done, not by a thing: "visit Ana", "fix the roof". */
+const TO_DO_FIRST = /^(?:treat|buy|pay|visit|watch|eat|go|get|travel|celebrate|give|help|fix|repair|book|order|upgrade|replace|renew|join|attend|surprise|enrol+)\s+[a-z]/i;
+
 export function askAmountWords(title: string, hint: string, _due: IsoDate, dueSaid: boolean): string {
   return [
     // "PS5" and "iPhone" keep their capitals: only a plain word is lowered ("the pS5", 27 October 2026 sweep).
-    `How much will ${title.toLowerCase().startsWith("my ") ? title : `the ${/^[A-Z][a-z]/.test(title) ? `${title.charAt(0).toLowerCase()}${title.slice(1)}` : title}`} be? Say the amount${dueSaid ? "" : ", and when if you know it"}, like "5000"${dueSaid ? "" : ', "5000 by December 20" or "5000 in December"'}.${dueSaid ? "" : " With no date it is kept on the Planner and counted nowhere until it has one."} It comes back as a card to press; nothing is saved until you press it.`,
+    `How much will ${TO_DO_FIRST.test(title) ? `it cost to ${title.charAt(0).toLowerCase()}${title.slice(1).replace(/\bmy\b/gi, "your")}` : title.toLowerCase().startsWith("my ") ? `${title} be` : `the ${/^[A-Z][a-z]/.test(title) ? `${title.charAt(0).toLowerCase()}${title.slice(1)}` : title} be`}? Say the amount${dueSaid ? "" : ", and when if you know it"}, like "5000"${dueSaid ? "" : ', "5000 by December 20" or "5000 in December"'}.${dueSaid ? "" : " With no date it is kept on the Planner and counted nowhere until it has one."} It comes back as a card to press; nothing is saved until you press it.`,
     hint,
   ]
     .filter(Boolean)

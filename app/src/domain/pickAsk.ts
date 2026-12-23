@@ -10,7 +10,11 @@ import { costOf } from "./totals";
 import type { IsoDate, Transaction } from "./types";
 
 /** "biggest spending day", "which date did I spend the most", "worst day". */
+const SHORT_TIME = /\b(?:this|last|past)\s+(?:month|week)\b|\b(?:january|february|march|april|may|june|july|august|september|october|november|december)\b/i;
+const EVERY_WEEK = /\bday\s+of\s+the\s+week\b|\bweekdays?\b|\busually\b|\bnormally\b|\baverage\b|\btend\b|\balways\b|\bdays\b/i;
+/** "Which day did I spend the most in july": within a month it is a date; over longer it is a day of the week. */
 export const asksBiggestDay = (text: string): boolean =>
+  (/\b(?:which|what)\s+day\b[^?]{0,40}\b(?:the\s+)?most\b/i.test(text) && SHORT_TIME.test(text) && !EVERY_WEEK.test(text)) ||
   /\b(?:biggest|highest|largest|worst|most\s+expensive|heaviest)\s+(?:spending\s+)?(?:day|date)\b|\b(?:which|what)\s+date\b[^?]{0,30}\b(?:spen[dt]|most)\b/i.test(text);
 
 /** "most expensive purchase", "biggest thing I bought", "largest transaction". */

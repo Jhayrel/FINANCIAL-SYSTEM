@@ -95,6 +95,11 @@ export function personIn(text: string, accounts: readonly string[]): string | nu
   const byOwe = fits(owe?.[1]);
   if (byOwe) return byOwe;
 
+  // "Lent Carl 250": straight after the word, with the figure behind it.
+  const lentTo = /\b(?:lent|lend|loaned|pinautang|pinahiram|pahiram)\s+(?:kay\s+|si\s+)?([a-z][a-z'-]*)\s+(?:(?:₱|php)\s*)?\d/i.exec(text);
+  const byLent = fits(lentTo?.[1]);
+  if (byLent) return byLent;
+
   for (const m of text.matchAll(/\b(?:to|from|kay|ni|for)\s+(?:my\s+)?(?:(ate|kuya|tita|tito)\s+)?([a-z][a-z'-]*)/gi)) {
     const found = fits(m[2]);
     // "kuya", "ate", "tita" are how a person is named here, and are kept as the name.

@@ -63,6 +63,7 @@ describe("numbers written in words", () => {
    * the check that matters is that this does not become PHP 1.00.
    */
   it("is not fooled by the ordinary English use of one", () => {
-    expect(numbersInWords("I made a mistake with one of my entries earlier")).toEqual([1]);
+    expect(numbersInWords("I made a mistake with one of my entries earlier")).toEqual([]);
+    expect(numbersInWords("one peso")).toEqual([1]);
   });
 });

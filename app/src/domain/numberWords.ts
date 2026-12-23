@@ -82,10 +82,12 @@ export function numbersInWords(text: string): number[] {
   /** "a" and "and" only count once something has started, or before a scale. */
   let pendingGlue = false;
 
-  const close = (): void => {
+  /** Only "one" so far: "a new one", "the last one" and "this one" name a thing. One peso is said with the peso. */
+  let onlyOne = false;
+  const close = (next = ""): void => {
     if (open) {
       const value = total + current;
-      if (value > 0) found.push(value);
+      if (value > 0 && !(onlyOne && !/^(?:pesos?|piso|php)$/.test(next))) found.push(value);
     }
     total = 0;
     current = 0;
@@ -98,6 +100,7 @@ export function numbersInWords(text: string): number[] {
     const scale = SCALES[word];
 
     if (unit !== undefined) {
+      onlyOne = !open && word === "one";
       current += unit;
       open = true;
       pendingGlue = false;
@@ -116,6 +119,7 @@ export function numbersInWords(text: string): number[] {
       } else {
         current = multiplier * scale;
       }
+      onlyOne = false;
       open = true;
       pendingGlue = false;
       continue;
@@ -129,11 +133,11 @@ export function numbersInWords(text: string): number[] {
         continue;
       }
       if (pendingGlue) continue;
-      close();
+      close(word);
       continue;
     }
 
-    close();
+    close(word);
   }
 
   close();

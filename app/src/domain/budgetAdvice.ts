@@ -56,7 +56,8 @@ const ENOUGH = 3;
 /** How far back to reach for them. */
 const REACH = 12;
 /** Each line rounds up to this, in centavos. */
-const STEP = 5_000;
+export const BUDGET_STEP = 5_000;
+const STEP = BUDGET_STEP;
 
 /**
  * Wants, which give first when a budget has to shrink.

@@ -1669,6 +1669,39 @@ function buildComparison(
 }
 
 /**
+ * The same comparison for when no model puts it in words: which side is
+ * higher and by how much, then the kinds that moved it as a table, the
+ * biggest change first. It was one sentence of nine figures in brackets
+ * (23 December 2026 sweep).
+ */
+export function comparisonWords(question: string, transactions: readonly Transaction[], pair: ComparedPeriods): string {
+  const focus = focusOf(question, transactions);
+  const short = (name: string, other: string): string => (name.slice(-5) === other.slice(-5) && /^[A-Z][a-z]+ \d{4}$/.test(name) ? name.slice(0, -5) : name);
+  const now = short(pair.now.name, pair.before.name);
+  const before = short(pair.before.name, pair.now.name);
+  const out: string[] = [];
+  for (const direction of ["spending", "revenue"] as const) {
+    const chart = buildComparison(question, transactions, pair, direction, focus, dimensionOf(question, false));
+    if (!chart?.against) continue;
+    const moved = chart.total - chart.against.total;
+    const did = direction === "revenue" ? "came in" : "was spent";
+    const capped = (w: string): string => w.charAt(0).toUpperCase() + w.slice(1);
+    out.push(
+      moved === 0
+        ? `**The same ${did} in both**, ${chartLabel(chart.total)}.`
+        : `**${chartLabel(Math.abs(moved))} ${moved > 0 ? "more" : "less"} ${did} in ${pair.now.name}**: ${chartLabel(chart.total)}, against ${chartLabel(chart.against.total)} in ${pair.before.name}.`,
+    );
+    const rows = [...chart.rows].filter((r) => r.value !== (r.previous ?? 0)).sort((a, b) => Math.abs(b.value - (b.previous ?? 0)) - Math.abs(a.value - (a.previous ?? 0)));
+    if (rows.length > 1) {
+      out.push(
+        [`| ${capped(chart.by)} | ${capped(before)} | ${capped(now)} |`, "|---|---:|---:|", ...rows.slice(0, 6).map((r) => `| ${r.label} | ${chartLabel(r.previous ?? 0)} | ${chartLabel(r.value)} |`)].join("\n"),
+      );
+    }
+  }
+  return out.join("\n\n");
+}
+
+/**
  * Two periods side by side, in words, for a question asked in words: "did I
  * spend more this month than last month?". The same figures the chart draws,
  * money in and money out, so the answer is built on them rather than on a

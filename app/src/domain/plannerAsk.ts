@@ -116,7 +116,8 @@ export function dayFor(text: string, asOf: IsoDate): IsoDate | null {
     if (ahead === 0) ahead = 7;
     return addDays(asOf, ahead);
   }
-  if (/\bthis\s+weekend\b/.test(t)) return addDays(asOf, Math.max(1, (6 - dayOfWeek(asOf) + 7) % 7 || 7));
+  // On the Saturday it is the Sunday still to come, and on the Sunday it is that day: the next Saturday is another weekend.
+  if (/\bthis\s+weekend\b/.test(t)) return dayOfWeek(asOf) === 0 ? asOf : addDays(asOf, dayOfWeek(asOf) === 6 ? 1 : 6 - dayOfWeek(asOf));
   if (/\bthis\s+week\b/.test(t)) return addDays(asOf, (7 - dayOfWeek(asOf)) % 7 || 7);
   if (/\bthis\s+month\b/.test(t)) return lastOfMonth(y, Number(asOf.slice(5, 7)));
   if (/\bnext\s+year\b/.test(t)) return `${y + 1}-12-31`;

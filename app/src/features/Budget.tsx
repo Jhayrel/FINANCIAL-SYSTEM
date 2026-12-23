@@ -476,7 +476,8 @@ export function Budget({
     if (outcome.refused || outcome.written.length === 0) return commit(outcome, done, setNote);
     const added = raisesFromSave({ before: y.plan, after: outcome.plan, year, month, transactions });
     if (added.length === 0) return commit(outcome, done, setNote);
-    const q = raiseQuestion(added[0]!, month, formatMoney);
+    // What the wallets can still pay, so a raise is weighed on the money and not on what came in.
+    const q = raiseQuestion(added[0]!, month, formatMoney, incomeView ? Math.max(0, incomeView.most - incomeView.spent) : null);
     void confirmPage({ title: q.title, body: q.body, confirmLabel: "Raise it", cancelLabel: q.keep, tone: "normal" }).then((ok) => {
       if (ok) commit(outcome, `${done} ${raiseWords(added, month, formatMoney).join(" ")}`, setNote);
       else setNote({ text: `Nothing changed. ${name} keeps the budget it had.`, over: false });

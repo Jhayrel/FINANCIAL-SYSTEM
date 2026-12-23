@@ -84,6 +84,8 @@ export function asksAboutThat(said: string): boolean {
   if (DO.test(bare)) return false;
   // "Tell me more", "explain", "why?": nothing named, so it is what was just said.
   if (new RegExp(String.raw`^(?:${TELL}|why|why\s+(?:so|that|not)(?:\s+(?:high|much|low|expensive|big|cheap))?|what\s+for|what\s+happened)$`, "i").test(bare) && !/^(?:what\s+(?:is|was)|what'?s|how\s+about|about)$/i.test(bare)) return true;
+  // "Which wallet?", "what day?", "how much?": one fact of it, with nothing else named (23 December 2026 sweep).
+  if (/^(?:and\s+)?(?:(?:from\s+|in(?:to)?\s+|on\s+)?(?:which|what)\s+(?:wallet|account|card|day|date|category|kind|type)|when|how\s+much|magkano|kailan|saan(?:\s+galing)?|(?:from\s+)?where(?:\s+from)?)$/i.test(bare)) return true;
   if (/\bthat(?:'s|\s+is|\s+was)?\s+(?:all|it)\b/i.test(bare)) return false;
   // "What about the one before that?" is about its neighbour, never about it (followUps.ts; 23 December 2026 sweep).
   if (/\b(?:before|after)\s+(?:that|it|this)\b|\b(?:previous|prior|next)\s+(?:one|entry)\b/i.test(bare)) return false;

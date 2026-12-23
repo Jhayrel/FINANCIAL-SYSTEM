@@ -45,6 +45,9 @@ const POINTS_BACK = /^(?:it|this|that|these|those|them|one|another|a\s+new\s+one
 const listOf = (said: string): KindList =>
   /\bsub/i.test(said) ? "subscriptions" : /\bbill/i.test(said) ? "bills" : /\b(?:income|revenue)\b/i.test(said) ? "revenueCategories" : "spendingTypes";
 
+/** One entry by its number, with its category named or not: "#0045", "#0045's category", "the category of #0045". */
+const ONE_NUMBER = String.raw`(?:the\s+category\s+(?:of|for|on)\s+)?#\s*\d{1,6}(?:['\u2019]?s)?(?:\s+category)?`;
+
 /** The name as a list keeps one: no quotes, no closing words, a capital first. */
 function tidyName(raw: string): string {
   const name = raw
@@ -85,6 +88,14 @@ export function readAddKindAsk(message: string): AddKindAsk | null {
     if (good(name)) return { name, list: listOf(into[2] ?? ""), listSaid: /bill|sub/i.test(into[2] ?? ""), then: `change ${(into[1] ?? "").trim()} to ${name}` };
   }
 
+  // "Move my last food entry to a new category called Pets", "change it to a new category called Pets".
+  const onto1 = new RegExp(String.raw`^${ASK}((?:change|move|put|file|set|switch)\s+(?:.*\b(?:entry|entries|last|latest|it|its|that|this|them|those|their)\b.*?|${ONE_NUMBER}|\S+))\s+(?:to|into|under|in|as)\s+(?:a\s+|an\s+)?(?:brand\s+)?new\s+${SORT}\s+(?:called|named|na)\s+(.+)$`, "i").exec(text);
+  if (onto1) {
+    const name = tidyName(onto1[5] ?? "");
+    const said = onto1[2] ?? onto1[4] ?? "";
+    if (good(name)) return { name, list: listOf(said), listSaid: said !== "", then: `${(onto1[1] ?? "").trim()} to ${name}` };
+  }
+
   // Asked for with no name yet, or how it is done.
   if (new RegExp(String.raw`^${ASK}(?:how\s+(?:do|can|to)\s+(?:i\s+)?)?${MAKE}\s+(?:a\s+|an\s+|another\s+|new\s+|my\s+|own\s+)*${SORT}(?:\s+(?:here|from\s+here|please|pls|for\s+me))*\s*[.?!]*$`, "i").test(text)) {
     return { name: "", list: listOf(text), listSaid: /\b(?:income|revenue|spending|expense)/i.test(text), then };
@@ -119,6 +130,58 @@ export function readAddKindAsk(message: string): AddKindAsk | null {
     if (good(name)) return { name, list: listOf(said), listSaid: /\b(?:bill|sub|income|revenue|spending|expense)/i.test(said), then };
   }
   return null;
+}
+
+/**
+ * "Change my last food entry category to a new one", "move it to a new
+ * category": what to do once there is a name, with the name still to ask for.
+ * The words said ahead of it are kept, and the name is put after them
+ * (23 December 2026 sweep: it became an entry of one peso).
+ */
+export function readNamelessKind(message: string): string | null {
+  const text = message.trim().replace(/\s+/g, " ");
+  if (!text || text.length > 160 || !/\b(?:categor(?:y|ies)|kind|type|entr(?:y|ies)|purchases?)\b|#\s*\d/i.test(text)) return null;
+  const m = new RegExp(String.raw`^${ASK}((?:change|move|put|file|set|switch|edit|update|transfer)\s+\S.*?)\s+(?:to|into|under|in|as|with)\s+(?:a\s+|an\s+|some\s+)?(?:brand\s+)?new\s+(?:one|(?:spending\s+|income\s+)?(?:category|kind|type)|name)(?:\s+(?:please|pls|po|instead))*\s*[.?!]*$`, "i").exec(text);
+  const what = m?.[1]?.trim() ?? "";
+  // "Change the food category to a new name" is the category's own name, which is changed on Settings, and a new wallet is a wallet.
+  return what && !/\bnew\s+name\b|\b(?:wallet|account|date|amount|description|note|fee|budget|limit|plan)\b/i.test(text) ? what : null;
+}
+
+/** Words that say another thing changes: a day, a status, a kind of money. */
+const NOT_A_KIND =
+  /^(?:paid|unpaid|pending|done|cancelled|today|yesterday|tomorrow|spending|expenses?|income|revenue|transfers?|debts?|bills?|subscriptions?|borrowed|lent|cash|card|the\s+bin|bin|trash|planner|on\s+behalf|(?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*(?:\s+\d.*)?|same.*|next.*|last.*)$/i;
+
+/**
+ * "Change all food entries in August to Camping", "move #0045 to Pets", with no
+ * such category: which entries, and the name. It was read as an entry of its
+ * own and asked "How much was it?" (23 December 2026 sweep). `known` is every
+ * name the change could mean instead.
+ */
+export function readMoveToUnknown(message: string, known: readonly string[]): { readonly what: string; readonly name: string } | null {
+  const text = message.trim().replace(/\s+/g, " ");
+  if (!text || text.length > 160 || /[?\n]/.test(text)) return null;
+  const m = new RegExp(
+    String.raw`^${ASK}((?:change|move|put|file|switch|convert|re-?categori[sz]e)\s+(?:(?:all|both|every|the|my|these|those|last|latest)\b.*\b(?:entry|entries|transactions?|purchases?|ones?|last|latest)\b.*?|#\s*\d{1,6}(?:\s*(?:,|and)\s*#?\s*\d{1,6})+|${ONE_NUMBER}))\s+(?:to|into|under|as)\s+(?:(?:the|my|a|an)\s+)?(?:category\s+)?(["'\u201c]?[a-z][\w &'\u2019-]{1,30}?["'\u201d]?)(?:\s+category)?(?:\s+(?:please|pls|po|instead|now))*\s*[.!]*$`,
+    "i",
+  ).exec(text);
+  const name = tidyName(m?.[2] ?? "");
+  if (!m || !good(name) || name.split(" ").length > 3 || NOT_A_KIND.test(name) || /\b(?:amount|date|fee|description|note|wallet|account|status|name)\b/i.test(m[1] ?? "")) return null;
+  const lower = name.toLowerCase();
+  return known.some((k) => k.trim().toLowerCase() === lower || k.trim().toLowerCase().split(" ").includes(lower)) ? null : { what: (m[1] ?? "").trim(), name };
+}
+
+/** "Yes", "add it", "add Camping as a category" after being told Camping is not one: the name to add, or null. */
+export function addsIt(message: string, name: string | undefined): string | null {
+  if (!name) return null;
+  const t = message.trim().replace(/[.!\s]+$/, "").toLowerCase();
+  return /^(?:yes|yep|yeah|ok(?:ay)?|sure|oo|opo|sige)?[\s,]*(?:please|pls)?[\s,]*(?:add\s+(?:it|that|a\s+new\s+one)|make\s+it|create\s+it)?(?:\s+(?:please|pls|then))?$/.test(t) && t !== "" ? name : t === `add ${name.toLowerCase()} as a category` ? name : null;
+}
+
+/** The name given when asked for one: "Pets", "call it Pets", "Pets please". Null when it is anything else. */
+export function kindNameIn(message: string): string | null {
+  const said = message.trim().replace(/\s+/g, " ").replace(/^(?:ok(?:ay)?|yes|sure)[\s,]+/i, "").replace(/^(?:call\s+it|name\s+it|it'?s|make\s+it|let'?s\s+call\s+it)\s+/i, "");
+  const name = tidyName(said);
+  return name && !/[?]/.test(message) && name.split(" ").length <= 3 && good(name) && !new RegExp(String.raw`^(?:no|nope|never\s*mind|cancel|stop|undo|wait|why|how|what|when|show|open|add|delete|remove|log|record|thanks?)\b`, "i").test(name) ? name : null;
 }
 
 /** "Rename it to Animals", "no, call it Animals", "make it a bill" of a category card still waiting. */

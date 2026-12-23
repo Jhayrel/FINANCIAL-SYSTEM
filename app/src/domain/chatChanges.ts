@@ -592,6 +592,20 @@ export function onRowNow({ before, after }: ChangedRow, now: Transaction | undef
   return { before: now, after: sums };
 }
 
+/**
+ * "My last food entry" is the last one saved. One dated back is saved later
+ * than it is dated, so the last by day is another: both are named, or the
+ * change goes on an entry they did not mean (23 December 2026 sweep).
+ */
+export function otherLastWords(said: string, row: Transaction, transactions: readonly Transaction[], asOf: IsoDate): string {
+  if (!saysNewest(said) || /#\s*\d/.test(said)) return "";
+  const alike = transactions.filter((t) => t.type === row.type && t.item === row.item && t.date <= asOf);
+  const byDay = [...alike].sort(newestFirst)[0];
+  if (!byDay || byDay.id === row.id || byDay.date === row.date) return "";
+  const no = (t: Transaction): string => `#${String(t.recordNumber).padStart(4, "0")}`;
+  return ` ${no(row)} is the last one you saved, dated ${formatMedium(row.date)}. By day the last is ${no(byDay)}, on ${formatMedium(byDay.date)}: say its number to change that one.`;
+}
+
 /** What a change does to one row, in words: "₱1,100.00 to ₱1,200.00". */
 export function changeWords({ before, after }: ChangedRow): string {
   const parts: string[] = [];

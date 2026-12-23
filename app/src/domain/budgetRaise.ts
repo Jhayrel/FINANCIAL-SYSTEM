@@ -184,7 +184,7 @@ function howSpent(r: BudgetRaise, money: (c: Centavos) => string): string {
 /** Why one raise reads as an adjustment, or "" when it does not. */
 function gentleWords(r: BudgetRaise, t: TrackRaises, money: (c: Centavos) => string): string {
   if (r.moved) return `It came from the ${trackName(t.track === "spending" ? "billsSubs" : "spending")}, so the two together did not grow.`;
-  if (r.withinIncome) return `${money(r.cameIn)} had come in by then, enough for both budgets, so the money was there.`;
+  if (r.withinIncome) return `${money(r.cameIn)} had come in by then, more than both budgets together.`;
   if (r.toUsual) return `That is no more than a usual month's ${money(t.usual)}, so it reads as setting it right, not extra room.`;
   return "";
 }
@@ -240,18 +240,39 @@ export function raisesFromSave(input: {
     .filter((t) => t.raises.length > 0);
 }
 
+/** A spending budget that would leave more to spend than the wallets have for it, said, or "" when they have it. */
+export function beyondMoneyWords(now: Centavos, spent: Centavos, free: Centavos, money: (c: Centavos) => string): string {
+  const left = now - spent;
+  return left > free ? `Your wallets have ${money(free)} for it after the bills and debt still to pay, so ${money(left - free)} of that is not there.` : "";
+}
+
 /**
  * Asked before a raise that makes room is saved: what is spent, what the
  * raise adds. The owner decides; the question never refuses.
  */
-export function raiseQuestion(t: TrackRaises, month: number, money: (c: Centavos) => string): { title: string; body: string; keep: string } {
+export function raiseQuestion(
+  t: TrackRaises,
+  month: number,
+  money: (c: Centavos) => string,
+  /**
+   * What the wallets can still pay for spending this month (`spendable`), for
+   * the month running. What came in says nothing about what is left of it:
+   * "enough for both budgets, so the money is there" was said with nearly all
+   * of it spent (owner, 22 December 2026).
+   */
+  free: Centavos | null = null,
+): { title: string; body: string; keep: string } {
   const r = t.raises[t.raises.length - 1]!;
   const name = t.track === "spending" ? "spending budget" : "bills and subscriptions budget";
   const spent = r.spentThen > r.was ? `${money(r.spentThen)} is spent, ${money(r.spentThen - r.was)} past its ${money(r.was)}` : `${money(r.spentThen)} of its ${money(r.was)} is spent`;
   const soft = r.moved
     ? " It comes from the other budget, so the total stays the same."
-    : r.withinIncome
-      ? ` ${money(r.cameIn)} has come in this month, enough for both budgets, so the money is there.`
+    : free !== null && t.track === "spending"
+      ? r.now - r.spentThen > free
+        ? ` ${beyondMoneyWords(r.now, r.spentThen, free, money)}`
+        : ` Your wallets have ${money(free)} for it after the bills and debt still to pay, so the money is there.`
+      : r.withinIncome
+      ? ` ${money(r.cameIn)} has come in this month, more than both budgets together.`
       : r.toUsual
         ? ` ${money(r.now)} is no more than a usual month, so this may simply be setting it right.`
         : "";

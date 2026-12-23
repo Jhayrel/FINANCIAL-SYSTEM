@@ -138,6 +138,13 @@ const SPENT =
 const GOT =
   /\b(revenue|income|sukli|cash ?back|cashback|refund|refunded|received|receive|recieved|recieve|recived|recive|got|earned|earn|earnd|easrn|earnt|collected|allowance|salary|paid me|pays me|sent me|send me|sends me|gave me|give me|gives me|credited to|natanggap|nakatanggap|tinanggap|nakuha|kumita|sahod|binigyan ako|pinadalhan ako)\b/i;
 
+/** Something got at a price: "got a new case for 250". What is got in "got 300 for lunch" is the money itself. */
+const GOT_A_THING =
+  /\bgot\s+(?:(?:myself|me|us|her|him|them)\s+)?(?:(?:a|an|one|some|two|three|new|the|this)\s+|\d{1,2}\s*(?:x|pcs?|pieces?)?\s+(?=[a-z]))[^.\n]*?[a-z]{3,}[^.\n]*?\bfor\s+(?:only\s+|just\s+|like\s+|around\s+)?(?:₱|php\s*)?\d/i;
+/** What is got when it is money: it came in, whatever it was for. */
+const GOT_MONEY =
+  /\b(?:refund\w*|salary|sweldo|allowance|bonus|cash\s?back|commission|payment|paid|interest|sukli|change|loan|prize|reward|tips?|money|pesos?|deposit|raffle|gcash\s+from|gift\s+money|scholarship|grant|incentive|dividend)\b|\bfrom\s+(?:my\s+)?(?:mom|mama|dad|papa|friend|boss|client|work|office|company|sister|brother|ate|kuya|tita|tito|lola|lolo)\b/i;
+
 /**
  * Money in that no word above says: something sold, or money found. "sold my
  * old phone for 3500" and "found 100 pesos in my jacket" read as nothing at
@@ -252,6 +259,8 @@ const PURPOSE =
  * phrases are tested before the moving ones.
  */
 function flowOf(text: string): Flow | null {
+  // "Got one new phone case for 250", "got 2 shirts for 500": a thing, for a price, is bought.
+  if (GOT_A_THING.test(text) && !GOT_MONEY.test(text)) return "Spending";
   // "Had 50 off": a discount is no money at all (`everydayVerbs.ts` says it with "had").
   if (GOT.test(text)) return "Revenue";
   // Sold or found, with nothing bought in the same breath: "bought from a shop that sold it for 500" is still a purchase.
