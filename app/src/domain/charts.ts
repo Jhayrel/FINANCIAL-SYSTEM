@@ -56,6 +56,8 @@ export interface ChartRow {
   readonly previous?: number | undefined;
   /** And its bar length, on the same scale as `share`. */
   readonly previousShare?: number | undefined;
+  /** On a month still ahead: what comes in and what goes out in it, in centavos (`monthsAhead.ts`). */
+  readonly moved?: readonly [number, number] | undefined;
 }
 
 export interface Chart {
@@ -92,7 +94,9 @@ export interface Chart {
    * budget, in `previous`; a balance or what is owed is a level, read at the
    * end of each period, so `total` is the latest level rather than a sum.
    */
-  readonly measure?: "budget" | "balance" | "owed" | "forecast" | "allocation" | "safe" | "upcoming" | "flow" | undefined;
+  readonly measure?: "budget" | "balance" | "owed" | "forecast" | "allocation" | "safe" | "upcoming" | "flow" | "projection" | undefined;
+  /** False when the answer under it holds the same figures in a table: the line, without its list. */
+  readonly listed?: boolean | undefined;
   /** What a chart narrowed to the owner's wants or needs counts, said under it (`wantsAsk.ts`). */
   readonly scope?: string | undefined;
   /** Spending still to come, by what it is (`upcoming.ts`): the parts its reading names. */
@@ -2290,6 +2294,12 @@ export function chartInWords(chart: Chart): string {
       ? ` Forecast ${chartLabel(chart.total)}; usual income ${chartLabel(p.income)}${p.debtDue > 0 ? `; debt payments due ${chartLabel(p.debtDue)}` : ""}; ${p.left >= 0 ? `left about ${chartLabel(p.left)}` : `short ${chartLabel(-p.left)}`}. From your usual month over ${p.readFrom}, one-offs left out.`
       : ` Forecast ${chartLabel(chart.total)}.`;
     return `${parts.join(", ")}.${tail}`;
+  }
+  // The months ahead added up: what the spending wallets are left with at each one's end.
+  if (chart.measure === "projection") {
+    const said = chart.rows.map((r) => `${r.label} ${r.value < 0 ? `${chartLabel(-r.value)} short` : chartLabel(r.value)}`).join(", ");
+    const was = chart.against ? ` ${chart.against.now}; as things are it ends ${chart.against.total < 0 ? `${chartLabel(-chart.against.total)} short` : `with ${chartLabel(chart.against.total)}`}.` : "";
+    return `An estimate from usual months. Left at the end of each: ${said}.${was}`;
   }
   // A level, not a flow: what each account holds, or what was held or owed at each period's end.
   if (chart.measure === "balance" || chart.measure === "owed") {

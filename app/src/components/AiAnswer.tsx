@@ -8,6 +8,7 @@
  * part of the component, not an optional extra a call site can forget.
  */
 
+import { plainReason } from "../domain/aiReason";
 import type { AiAnswer } from "../data/aiClient";
 import { modelLabel } from "../domain/modelName";
 import { describeAge } from "../domain/aiCache";
@@ -57,7 +58,9 @@ export function AiAnswerView({ answer }: { answer: AiAnswer }) {
           {/* When the model could not answer, the text says so and this says why. */}
           {fromModel
             ? `Written by ${modelLabel(answer.model ?? "") || "the provider"} from figures this app calculated.`
-            : (answer.reason ?? "")}
+            : answer.reason
+              ? plainReason(answer.reason)
+              : ""}
         </span>
       </p>
     </div>

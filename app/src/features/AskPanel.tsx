@@ -349,6 +349,7 @@ import { asksIfMuch, CHARTS_THEM, messageParts, type MessagePart } from "../doma
 import { comparedWords } from "../domain/entryStory";
 import { asksSetAside, imaginedWords, setAsideFor, setAsideWords } from "../domain/setAside";
 import { isWhatIf } from "../domain/chatMeant";
+import { plainReason } from "../domain/aiReason";
 import { answerDepth } from "../domain/answerDepth";
 import { feeForTransferSaid, feeHome, feeHomeWords, noFeeHomeWords } from "../domain/feeFor";
 import { moneyImagined, readScenario, scenarioWords } from "../domain/scenarioCost";
@@ -452,6 +453,8 @@ import { chatHistory, earlierSessions, keepInMind } from "../domain/memory";
 import { readRunningBudget, runningBudget, runningBudgetWorked, runningBudgetWords, budgetWhyWords, runningSplitWords, type RunningBudget } from "../domain/runningBudget";
 import { readVisualReview, visualReview, visualReviewWorked, type ReviewExtra, type VisualReview } from "../domain/visualReview";
 import { budgetLine, cutChart, cutOneWords, kindWords, cutWords, habitsWorked, readHabitsAsk, trendOneWords, trendWords, worryLead } from "../domain/habitsAsk";
+import { monthsAhead, readMonthsAhead, splitAhead, type AheadAsk, type AheadNames, type MonthsAhead } from "../domain/monthsAhead";
+import { aheadChart, aheadNext, aheadWords, aheadWorked, keepsItsLine } from "../domain/monthsAheadSaid";
 import { habitCompare, habitCompareChart, habitCompareWords, habitCompareWorked, payGoalWords, readHabitCompare, readPayGoal } from "../domain/habitCompare";
 import { asksWhatIsKept, forgetsIt, keptIn, pointsToRemember } from "../domain/rememberThat";
 import { alikeKey, answerCard, cardAnswerNote, cardQuestion, confirmsIncome, keepTheMoney, looksLikeAnswer, pendingChoices, SKIP_CARD, STOP_ASKING, whatChanged, type CardToAsk, type LineToName } from "../domain/cardQuestions";
@@ -3380,6 +3383,8 @@ export function AskPanel({
    * after the answer, as a Move card when another time was said
    * (`alreadyPlannedWords`, `moveSaid`).
    */
+  /** The app's own words, said because no model answered: a card under them does not say them again. */
+  const ownSaid = useRef("");
   const queuedPlans = useRef<({ readonly plan: Plan; readonly words: string; readonly quiet?: PlanInput } | { readonly ask: string } | { readonly move: Plan; readonly to: { readonly due: IsoDate; readonly kind: DueKind } | null; readonly words: string })[]>([]);
   /** The last "money until my salary" question, for its follow-ups ("what about gas", "that's confusing"). */
   const bridgeRef = useRef<{ readonly ask: BridgeAsk; readonly asked: string } | null>(null);
@@ -4584,7 +4589,7 @@ export function AskPanel({
     if (!seen) {
       // Looked at and not made out is the picture's fault, not the model's.
       const unclear = looked.reason === NOT_MADE_OUT;
-      say({ kind: "assistant", text: unclear ? `${NOT_MADE_OUT} A clearer or closer one usually works.` : downSentence(looked.reason), from: unclear ? "the provider" : looked.reason ?? "this device", retry: "try again" });
+      say({ kind: "assistant", text: unclear ? `${NOT_MADE_OUT} A clearer or closer one usually works.` : downSentence(looked.reason), from: unclear ? "the provider" : looked.reason ? plainReason(looked.reason) : "this device", retry: "try again" });
       return;
     }
     // "Can I afford this?" over one thing with one price: weighed as if it had been typed.
@@ -4908,7 +4913,7 @@ export function AskPanel({
         const offWords = `The AI is off in Settings, so ${sent.length === 1 ? "this file was" : "these files were"} not read into entries. Turn it on in Settings, AI, or type the entries in a message.`;
         // A picture held this session can be read again from here, with the words sent with it.
         const again = !ai.disabled && pictures.length > 0;
-        say(ai.disabled && sent.every((f) => f.kind === "text") ? { kind: "assistant", text: offWords, from: "this device", go: { screen: "settings", tab: "ai", label: "Settings, AI" } } : { kind: "assistant", text: downSentence(result.reason), from: result.reason ?? "this device", ...(again ? { retry: "try again" } : {}) });
+        say(ai.disabled && sent.every((f) => f.kind === "text") ? { kind: "assistant", text: offWords, from: "this device", go: { screen: "settings", tab: "ai", label: "Settings, AI" } } : { kind: "assistant", text: downSentence(result.reason), from: result.reason ? plainReason(result.reason) : "this device", ...(again ? { retry: "try again" } : {}) });
         // The words typed with them can still be read here (`offerWordsAlone`).
         picturesUnread.current = note.trim() !== "";
       }
@@ -5603,7 +5608,7 @@ export function AskPanel({
         }),
       );
       if (read.source === "offline" && read.reason) {
-        say({ kind: "assistant", text: `The pictures could not be read: ${read.reason}`, from: "this device", ephemeral: true });
+        say({ kind: "assistant", text: `The pictures could not be read. ${plainReason(read.reason)}`, from: "this device", ephemeral: true });
       }
     }
 
@@ -5824,7 +5829,36 @@ export function AskPanel({
    * both directions as two charts when both were asked for (rule D3: one
    * chart is one direction). Every figure is added up here.
    */
+  /** What a month ahead can be without, and the names that make a question about one account or debt (`monthsAhead.ts`). */
+  const aheadNames = (): AheadNames => ({
+    things: [...reference.bills, ...reference.subscriptions, ...reference.spendingTypes.map((t) => t.name)],
+    // "Cash" and "savings" are how anybody says money: only a name of its own is about one account.
+    others: [...reference.wallets, ...reference.savings, ...debts.map((d) => d.name)].filter((n) => !/^(?:cash|savings?|wallet|bank|money)$/i.test(n.trim())),
+  });
+  /** The plans due in a month, as the forecast counts them. */
+  const plansIn = (y: number, m: number): readonly { readonly name: string; readonly amount: number }[] =>
+    plannedIn(plansAsNow(settings.plans ?? [], transactions).map((p) => viewOf(p, { transactions, accounts: settings.accounts, asOf })), y, m);
+  const aheadOf = (ask: AheadAsk): MonthsAhead | null => {
+    const safe = monthBrief({ transactions: reportRows, reference, budgets, debts, year: Number(asOf.slice(0, 4)), month: Number(asOf.slice(5, 7)), asOf }).safe;
+    if (!safe) return null;
+    return monthsAhead(ask, { transactions: reportRows, budgets, debts, stopped: settings.stopped ?? [], plansIn, asOf, safe, savings: totalWalletBalance(reportRows, reference.savings) });
+  };
+  /** The months ahead drawn: what is left at each one's end, or a month of its own by what it is spent on. */
+  const aheadPicture = (r: MonthsAhead, asked: string): Chart | null =>
+    r.months.length > 1
+      ? aheadChart(r, formatMoney, asked, /\bbars?\b/i.test(asked) ? "bars" : "line")
+      : r.months[0]
+        ? (chartsFor(`forecast for ${r.months[0].name}`, { money: "forecast" }, null)[0] ?? null)
+        : null;
+
   const chartsFor = (asked: string, hint: ChartHint | null, pair: ComparedPeriods | null): Chart[] => {
+    // The months ahead added up, drawn again: "as bars" after "how will next year look".
+    const aheadAsked = pair || measureOf(hint) ? null : readMonthsAhead(asked, asOf, aheadNames());
+    const aheadNow = aheadAsked && aheadAsked.reach.first < aheadAsked.reach.last ? aheadOf(aheadAsked) : null;
+    if (aheadNow) {
+      const drawn = aheadPicture(aheadNow, asked);
+      return drawn ? [drawn] : [];
+    }
     /*
      * "My bad spending": the kinds marked Discretionary, drawn as Wants with
      * the kinds named under it (owner, 9 November 2026: it drew every peso).
@@ -5857,7 +5891,7 @@ export function AskPanel({
         asOf,
         stopped: settings.stopped ?? [],
         // Plans due in a month are spent in it: a forecast counts them (`buildForecastChart`).
-        plansIn: (y: number, m: number) => plannedIn(plansAsNow(settings.plans ?? [], transactions).map((p) => viewOf(p, { transactions, accounts: settings.accounts, asOf })), y, m),
+        plansIn,
         ...(allocationMonth ? { allocations: { month: allocationMonth, named: linesNamed(asked, allocationMonth.lines.map((l) => l.line)).map((l) => l.id) } } : {}),
         ...(measureOf(hint) === "safe"
           ? { safe: monthBrief({ transactions: reportRows, reference, budgets, debts, year: Number(asOf.slice(0, 4)), month: Number(asOf.slice(5, 7)), asOf }).safe }
@@ -6097,7 +6131,7 @@ export function AskPanel({
     question: string,
     echo = true,
     /** `go` is the screen that shows the same figures: its button stays under the answer, whoever words it. */
-    worked: { readonly text: string; readonly fallback?: string; readonly go?: GoPlace | undefined } | null = null,
+    worked: { readonly text: string; readonly fallback?: string; readonly go?: GoPlace | undefined; readonly says?: readonly SayButton[] | undefined } | null = null,
     /**
      * Charts drawn for this question, above the answer. The owner, 4 October
      * 2026: "if the result need to show charts or pie or tend etc show
@@ -6109,7 +6143,7 @@ export function AskPanel({
     after?: (answer: string) => void,
   ): Promise<void> => {
     if (echo) say({ kind: "you", text: question });
-    const opens = worked?.go ? { go: worked.go } : {};
+    const opens = { ...(worked?.go ? { go: worked.go } : {}), ...(worked?.says && worked.says.length > 0 ? { says: worked.says } : {}) };
     for (const chart of drawn) drawChart(chart, true);
     /*
      * "Maybe 1000 or 3000", "whats your verdict?", "if we exclude January?"
@@ -6330,7 +6364,7 @@ export function AskPanel({
     if (stopper.current === control) stopper.current = null;
     // Asked of a model that is on, and none answered: Try again goes under what is said instead.
     const failed = answer.source !== "model" && settings.ai.enabled && settings.ai.features.chat !== false && !/^Not signed in/i.test(answer.reason ?? "");
-    const why = tookTooLong ? `no answer came within ${CHAT_DEADLINE_MS / 1000} seconds` : (answer.reason ?? "no model answered");
+    const why = tookTooLong ? `no answer came within ${CHAT_DEADLINE_MS / 1000} seconds` : plainReason(answer.reason);
     // Stopped, or the view cleared, while it was on its way: it is not said.
     if (generation.current !== asked) {
       log(aiEvent("answered", "add", { text: `Not shown, stopped before it arrived: ${answer.text.slice(0, 160)}`, model: "this device" }));
@@ -6355,11 +6389,13 @@ export function AskPanel({
     // Doubted ("are you sure", "its not 0"): worked out again, and said so, rather than the same words a second time.
     const fallback = plain && lean && leansOn(lean) === "check" ? `Worked out again from your entries:\n\n${plain}` : plain;
     if (answer.source !== "model" && fallback) {
+      ownSaid.current = fallback;
       say({ kind: "assistant", text: fallback, from: `this device, because ${why.replace(/\.$/, "").replace(/^([A-Z])(?![A-Z])/, (c) => c.toLowerCase())}`, ...opens, ...(failed ? { retry: question } : {}) });
-      log(aiEvent("answered", "add", { text: fallback, model: "this device" }));
+      // The provider's own words are for the Coder view, not for the chat.
+      log(aiEvent("answered", "add", { text: `${failed && answer.reason ? `No model answered (${answer.reason.slice(0, 160)}). ` : ""}${fallback}`, model: "this device" }));
       return;
     }
-    const from = answer.source === "model" ? model : tookTooLong ? `No answer came within ${CHAT_DEADLINE_MS / 1000} seconds.` : (answer.reason ?? model);
+    const from = answer.source === "model" ? model : tookTooLong ? `No answer came within ${CHAT_DEADLINE_MS / 1000} seconds.` : answer.reason ? plainReason(answer.reason) : model;
     /*
      * A budget the answer proposes, ended with its "set November spending
      * to ..." line, becomes the card under it. The line was printed for the
@@ -6675,8 +6711,9 @@ export function AskPanel({
     for (const q of waiting) {
       if ("ask" in q) say({ kind: "assistant", text: q.ask, from: "this device", go: { screen: "planner", label: "the Planner" } });
       else if ("move" in q) sayPlanned(q.move, q.to, q.words);
-      else if (!q.quiet) offerPlan(q.plan, q.words);
+      else if (!q.quiet) offerPlan(q.plan, ownSaid.current.includes(q.words) ? AS_ABOVE : q.words);
     }
+    ownSaid.current = "";
     offerQuietly(waiting.flatMap((q) => ("plan" in q && q.quiet ? [q.quiet] : [])));
   };
 
@@ -6713,7 +6750,7 @@ export function AskPanel({
       for (const chart of opts.charts ?? []) drawChart(chart);
       say({ kind: "assistant", text: own, from: "this device", ...(opts.go ? { go: opts.go } : {}) });
       log(aiEvent("answered", opts.where ?? "budget", { text: own, model: "this device" }));
-      for (const c of cards) if (!c.quiet) offerPlan(c.plan, c.words);
+      for (const c of cards) if (!c.quiet) offerPlan(c.plan, own.includes(c.words) ? AS_ABOVE : c.words);
       offerQuietly(cards.flatMap((c) => (c.quiet ? [c.quiet] : [])));
       return;
     }
@@ -6872,7 +6909,10 @@ export function AskPanel({
     const entry = files.length === 0 && !as && free && !onCard && !readActivityAsk(typed ?? draft, clockDay(new Date()), trailNames) ? aboutEntry(typed ?? draft) : null;
     // "What do you think about it?" after "what did I spend on last month": the month, not the one entry its answer named.
     const about = entry?.kind === "explain" && !/#\s*\d/.test(typed ?? draft) && asksPeriodSpent(onTheTable(saidSoFar)) && leanedOn(typed ?? draft, saidSoFar) !== null ? null : entry;
-    const parts = files.length === 0 && !as && pending === null && !onCard && !about ? messageParts(typed ?? draft, { accounts: [...reference.wallets, ...reference.savings], open: turns.some((t) => isOffer(t) && t.state === "open"), kinds: reference.spendingTypes.map((k) => k.name), together: budgetTogether(typed ?? draft) }) : null;
+    const cut = files.length === 0 && !as && pending === null && !onCard && !about ? messageParts(typed ?? draft, { accounts: [...reference.wallets, ...reference.savings], open: turns.some((t) => isOffer(t) && t.state === "open"), kinds: reference.spendingTypes.map((k) => k.name), together: budgetTogether(typed ?? draft) }) : null;
+    // The months ahead beside something else ("my budget next month, also how will next year look"): each answered (domain/monthsAhead.ts).
+    const beside = !cut && files.length === 0 && !as && pending === null && !onCard && !about ? splitAhead(typed ?? draft, asOf, aheadNames()) : null;
+    const parts = cut ?? beside?.map((text): MessagePart => ({ text, kind: "question" })) ?? null;
     // "Delete the first one", "how much in all?": about what was just shown (domain/followUps.ts).
     const trail = files.length === 0 && !as && free && !onCard && !parts && !about ? trailAsked(typed ?? draft) : null;
     /*
@@ -8256,6 +8296,31 @@ export function AskPanel({
       }
     }
     /*
+     * The months ahead as a whole: "how will next year look", "how much will
+     * I have by June", "if I have 500k salary per month, how will that play".
+     * The first had no answer without a model, the last was worked out as
+     * money arriving today (owner, 23 December 2026). Worked out month by
+     * month from what the wallets hold (`monthsAhead.ts`), drawn, and said.
+     */
+    const aheadAsk = files.length === 0 && !as && !essay ? readMonthsAhead(note, asOf, aheadNames(), theirsBefore) : null;
+    const ahead = aheadAsk ? aheadOf(aheadAsk) : null;
+    if (ahead) {
+      setDraft("");
+      if (typed === undefined) setDraftState("");
+      const drawnNow = noPicture(note) ? null : aheadPicture(ahead, note);
+      const shownNow = recentChart();
+      // "Month by month in a table", right after its chart: the table, not the same picture twice.
+      const again = drawnNow !== null && shownNow !== undefined && shownNow.measure === drawnNow.measure && shownNow.title === drawnNow.title && shownNow.total === drawnNow.total && ahead.ask.monthly;
+      const seen = drawnNow !== null;
+      await askQuestion(
+        note,
+        true,
+        { text: aheadWorked(ahead, formatMoney, seen), fallback: aheadWords(ahead, formatMoney, { drawn: seen }), go: { screen: "budget", label: "Budget" }, says: aheadNext(ahead) },
+        drawnNow && !again ? [drawnNow] : [],
+      );
+      return;
+    }
+    /*
      * "pie", "bars please", "yes as a trend" right after a picture was
      * offered: the question that was answered in words, drawn that way.
      */
@@ -8983,6 +9048,21 @@ export function AskPanel({
      * ledger's. "Come up with random data", then "chart that", drew the
      * ledger (owner, 10 November 2026; `answerChart.ts`).
      */
+    /*
+     * The months ahead in another shape: the figures on screen, never read
+     * again from its question ("how about 40k" says nothing by itself). One
+     * that has no meaning in the shape asked for says why (23 December 2026:
+     * "as a pie" was told to say "pie").
+     */
+    if (!as && lastChart?.measure === "projection" && (shapeSaid === "pie" || shapeSaid === "bars" || (shapeSaid === "trend" && lastChart.kind !== "line"))) {
+      emptyBox();
+      say({ kind: "you", text: note });
+      log(aiEvent("asked", "insights", { text: note }));
+      const stays = keepsItsLine(lastChart, shapeSaid);
+      if (stays) say({ kind: "assistant", text: stays.words, from: "this device", ...(stays.says ? { says: [stays.says] } : {}) });
+      else drawChart({ ...lastChart, kind: shapeSaid === "bars" ? "bars" : "line", listed: undefined });
+      return;
+    }
     const answerBefore = bareDraw && !as && files.length === 0 ? [...turns].reverse().find((t): t is Said => isSaid(t) && t.kind === "assistant" && Boolean(t.from) && !(t.from ?? "").startsWith("this device")) : undefined;
     const ownFigures = answerBefore && meant && (asksInvented(meant) || SUPPOSED.test(meant) || drawTopic === null) ? answerChart(answerBefore.text, lead) : null;
     if (ownFigures) {
@@ -15786,7 +15866,7 @@ export function AskPanel({
        */
       const fresh = !followUp && !narrows;
       const keptMeasure: ChartHint | null =
-        !fresh && shown?.measure && !namesDirection ? { money: shown.measure === "flow" ? "both" : shown.measure, ...(shown.by === "wallet" ? { by: "wallet" as const } : {}) } : null;
+        !fresh && shown?.measure && shown.measure !== "projection" && !namesDirection ? { money: shown.measure === "flow" ? "both" : shown.measure, ...(shown.by === "wallet" ? { by: "wallet" as const } : {}) } : null;
       /*
        * "I want graphs", "Chart", nothing else, after a snapshot of what each
        * account holds: the same money over time, which a second snapshot
@@ -19037,6 +19117,9 @@ function settleCardWords(words: string): string {
   return rest.replace(/\s*Nothing is saved until you press [^.]+\.\s*$/, "").trim();
 }
 
+/** What a Planner card says when the answer right above it is the app's own, with every word it would have said. */
+const AS_ABOVE = "As worked out above. No money moves until you pay.";
+
 /** The line under an answer: "this device" said as a sentence; a model's name as it is. */
 function answeredBy(from: string): string {
   if (from === "this device") return "Answered on this device";
@@ -20675,7 +20758,7 @@ const toneOf = (chart: Chart): string => `var(--flow-${flowOf(chart)})`;
  */
 function flowOf(chart: Chart): "revenue" | "spending" | "transfer" | "debt" {
   // What the wallets hold, by what it is for: money held, neither gain nor loss.
-  if (chart.measure === "balance" || chart.measure === "safe") return "transfer";
+  if (chart.measure === "balance" || chart.measure === "safe" || chart.measure === "projection") return "transfer";
   if (chart.measure === "owed") return "debt";
   return chartDirection(chart) === "revenue" ? "revenue" : "spending";
 }
@@ -20785,6 +20868,19 @@ function ChartRead({ chart, at }: { chart: Chart; at: number | null }) {
     );
   }
 
+  if (chart.measure === "projection") {
+    const [cameIn, wentOut] = row.moved ?? [0, 0];
+    return (
+      <p className="t-micro fms-chartread">
+        <span className="fms-chartread-label">{row.label}</span>
+        <span className="fms-proposalmoney fms-chartread-money">{chartMoney(row.value)}</span>
+        <span className="fms-chartread-of">
+          {`${row.value < 0 ? "short" : "left"} at its end: ${chartMoney(cameIn)} in, ${chartMoney(wentOut)} out${chart.against && row.previous !== undefined ? `. ${chart.against.name}: ${chartMoney(row.previous)}` : ""}`}
+        </span>
+      </p>
+    );
+  }
+
   if (chart.measure === "balance" || chart.measure === "owed") {
     return (
       <p className="t-micro fms-chartread">
@@ -20883,6 +20979,11 @@ function ChartView({ chart, within = false }: { chart: Chart; /** Part of an ans
         <span className="t-micro fms-proposalmoney" style={{ color: "var(--ink-3)" }}>
           {(chart.measure === "balance" || chart.measure === "owed") && chart.by !== "wallet"
             ? `Now ${chartMoney(chart.total)}`
+            : chart.measure === "projection"
+              ? // Where it ends, which is what the key's two figures are of.
+                chart.against
+                ? `At the end of ${chart.rows[chart.rows.length - 1]?.label ?? ""}`
+                : `Ends at ${chartMoney(chart.total)}`
             : chart.measure === "flow" && chart.against
               ? // One of the two totals alone said nothing of the other: what was kept is the chart's one figure.
                 `${chart.total >= chart.against.total ? "Kept" : "Short"} ${chartMoney(Math.abs(chart.total - chart.against.total))}`
@@ -20900,7 +21001,7 @@ function ChartView({ chart, within = false }: { chart: Chart; /** Part of an ans
             {chart.against.now}: <span className="fms-proposalmoney">{chartMoney(chart.total)}</span>
           </span>
           <span className="fms-chartkey-entry">
-            <span className="fms-chartkey-swatch fms-chartkey-swatch--before" style={chart.measure === "flow" ? { background: "var(--flow-spending)" } : undefined} aria-hidden />
+            <span className={chart.kind === "line" && chart.measure === "projection" ? "fms-chartkey-swatch fms-chartkey-swatch--dashed" : "fms-chartkey-swatch fms-chartkey-swatch--before"} style={chart.measure === "flow" ? { background: "var(--flow-spending)" } : undefined} aria-hidden />
             {chart.measure === "budget" ? "Budget" : chart.against.name}: <span className="fms-proposalmoney">{chartMoney(chart.against.total)}</span>
           </span>
         </p>
@@ -20971,7 +21072,7 @@ function ChartView({ chart, within = false }: { chart: Chart; /** Part of an ans
                 {chartMoney(r.value)}
                 {chart.against && (
                   <span className="fms-chartbefore">
-                    {chart.measure === "flow"
+                    {chart.measure === "flow" || chart.measure === "projection"
                       ? chartMoney(r.previous ?? 0)
                       : chart.measure === "budget"
                       ? r.previous
@@ -21007,6 +21108,8 @@ function ChartView({ chart, within = false }: { chart: Chart; /** Part of an ans
           ? "Money in is income, as Insights counts it: not transfers between your accounts, not borrowing. Money out is spending, bills, subscriptions and fees. Worked out on this device."
           : chart.measure === "budget"
           ? "Spending as the budget counts it: spending, bills, subscriptions, fees and interest. Worked out on this device."
+          : chart.measure === "projection"
+            ? "An estimate: what the spending wallets hold now, with each month's money in and out added up. Worked out on this device."
           : chart.measure === "balance"
             ? "Balances worked out on this device, from your entries, the same way every screen does."
             : chart.measure === "owed"
@@ -21188,11 +21291,10 @@ function PieView({
   );
 }
 
-/** A month label, shortened when the year goes without saying: "January 2026" to "Jan". */
+/** A month label, shortened: "January 2026" to "Jan 2026", and to "Jan" when the year goes without saying. */
 function shortLabel(label: string, sameYear: boolean): string {
-  if (!sameYear) return label;
-  const m = /^([A-Za-z]{3})[a-z]*\s+\d{4}$/.exec(label);
-  return m?.[1] ?? label;
+  const m = /^([A-Za-z]{3})[a-z]*\s+(\d{4})$/.exec(label);
+  return !m?.[1] ? label : sameYear ? m[1] : `${m[1]} ${m[2] ?? ""}`;
 }
 
 /** A figure for the middle of a donut: centavos below ten thousand pesos, whole pesos above. */
@@ -21225,6 +21327,9 @@ function LineView({
   pin: (i: number) => void;
   leave: () => void;
 }) {
+  // Two of these on one page need their own cut lines.
+  const clip = useId();
+  const [open, setOpen] = useState(chart.listed !== false);
   const width = 260;
   const height = 110;
   const pad = 6;
@@ -21238,9 +21343,10 @@ function LineView({
    * scale, so where the two lines cross is where the month went over.
    */
   // Against a forecast, the usual income is the guide: where the line passes it, the month is short.
-  const pace = chart.measure === "budget" || chart.measure === "forecast" ? chart.rows.map((r) => r.previous ?? 0) : [];
+  // For the months ahead it is the other way they could go: as things are, or without one-off buys.
+  const pace = chart.measure === "budget" || chart.measure === "forecast" || (chart.measure === "projection" && chart.against) ? chart.rows.map((r) => r.previous ?? 0) : [];
   const highest = Math.max(...chart.rows.map((r) => r.value), ...pace, 1);
-  const lowest = Math.min(0, ...chart.rows.map((r) => r.value));
+  const lowest = Math.min(0, ...chart.rows.map((r) => r.value), ...(chart.measure === "projection" ? pace : []));
   const yOf = (value: number): number => bottom - ((value - lowest) / (highest - lowest)) * (bottom - top);
 
   /**
@@ -21262,7 +21368,7 @@ function LineView({
     x: single ? width / 2 : pad + i * step,
     y: yOf(r.value),
   }));
-  const paceLine = pace.some((v) => v > 0) ? points.map((p, i) => `${p.x.toFixed(1)},${yOf(pace[i] ?? 0).toFixed(1)}`).join(" ") : "";
+  const paceLine = pace.some((v) => v !== 0) ? points.map((p, i) => `${p.x.toFixed(1)},${yOf(pace[i] ?? 0).toFixed(1)}`).join(" ") : "";
   const zeroY = yOf(0);
 
   const line = points.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
@@ -21285,7 +21391,7 @@ function LineView({
     if (!r) return false;
     if (level) return i === 0 || i === chart.rows.length - 1 || r.value !== chart.rows[i - 1]?.value;
     if (chart.measure === "budget") return r.count > 0 || i === chart.rows.length - 1;
-    if (chart.measure === "forecast") return true;
+    if (chart.measure === "forecast" || chart.measure === "projection") return true;
     return r.value !== 0;
   };
   /*
@@ -21303,14 +21409,30 @@ function LineView({
   const grab = single ? width / 2 : step / 2;
 
   return (
-    <div className="fms-line" onMouseLeave={leave}>
+    <div className="fms-linechart" onMouseLeave={leave}>
+      {/* Stretched to its place, and every stroke kept its own size: on a tablet the line was 6px thick and the dots 15px across. */}
       <svg
         viewBox={`0 0 ${width} ${height}`}
+        preserveAspectRatio="none"
         className="fms-linesvg"
         role="img"
         aria-label={chart.title}
       >
-        {single ? null : <polygon points={area} className="fms-linefill" style={{ fill: toneOf(chart) }} />}
+        {single ? null : lowest < 0 ? (
+          /* Money held, and money short: the part under zero is the part to see. */
+          <>
+            <clipPath id={`${clip}-over`}>
+              <rect x={0} y={0} width={width} height={Math.max(0, zeroY)} />
+            </clipPath>
+            <clipPath id={`${clip}-under`}>
+              <rect x={0} y={zeroY} width={width} height={Math.max(0, height - zeroY)} />
+            </clipPath>
+            <polygon points={area} className="fms-linefill" clipPath={`url(#${clip}-over)`} style={{ fill: toneOf(chart) }} />
+            <polygon points={area} className="fms-linefill" clipPath={`url(#${clip}-under)`} style={{ fill: "var(--over)" }} />
+          </>
+        ) : (
+          <polygon points={area} className="fms-linefill" style={{ fill: toneOf(chart) }} />
+        )}
         {/* Zero, drawn only when the line goes under it. */}
         {lowest < 0 ? <line x1={pad} y1={zeroY} x2={width - pad} y2={zeroY} className="fms-linezero" /> : null}
         {/* The steady pace to the budget: a guide, in the quiet ink, dashed. */}
@@ -21329,13 +21451,11 @@ function LineView({
         ) : null}
 
         {points.map((p, i) => (
-          <circle
+          <path
             key={p.label}
-            cx={p.x}
-            cy={p.y}
-            r={at === i ? 4 : 2.5}
+            d={`M${p.x} ${p.y}h0.001`}
             className="fms-linedot"
-            style={{ fill: toneOf(chart) }}
+            style={{ stroke: p.value < 0 ? "var(--over)" : toneOf(chart), strokeWidth: at === i ? 11 : 7 }}
           />
         ))}
 
@@ -21366,7 +21486,7 @@ function LineView({
         A quiet day is on the line at zero and left out of the list, or a
         month of days reads as thirty rows of PHP 0.00.
       */}
-      <ul className="fms-linelegend">
+      {!open ? null : <ul className="fms-linelegend">
         {points.map((p, i) => (!listed(i) ? null : (
           <li key={p.label}>
             <button
@@ -21379,11 +21499,17 @@ function LineView({
               onClick={() => pin(i)}
             >
               <span className="fms-pielabel" title={p.label}>{shortLabel(p.label, sameYear)}</span>
-              <span className="fms-piefigure fms-proposalmoney">{chartMoney(p.value)}</span>
+              <span className="fms-piefigure fms-proposalmoney" style={p.value < 0 ? { color: "var(--over)" } : undefined}>{chartMoney(p.value)}</span>
             </button>
           </li>
         )))}
-      </ul>
+      </ul>}
+      {/* The answer under it has them in a table: kept to one press here, so the chart is whole by itself too. */}
+      {chart.listed === false && (
+        <button type="button" className="t-caption fms-chartmore" aria-expanded={open} onClick={() => setOpen((now) => !now)}>
+          {open ? `Hide the ${chart.by}s` : `Show each ${chart.by}`}
+        </button>
+      )}
     </div>
   );
 }

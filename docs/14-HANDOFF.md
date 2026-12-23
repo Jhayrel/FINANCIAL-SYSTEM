@@ -5795,6 +5795,56 @@ them together for the same window (`domain/followUps.ts`).
 Coder view. The ones that say an old category name means a new one come from
 renames made in Settings, and are right.
 
+### 2026-12-23, afternoon: how the months ahead look
+
+The owner's note in the chat: "it can also show future or etc like projection
+etc like not trigger by by keyword or anything like it will be accurate". Of 15
+ways of asking ("how will next year look", "if I have 500k salary per month,
+how will that play", "in 6 months how much can I save", "will I run out of
+money"), 8 had no answer without a model, and the pay was worked out as money
+arriving today.
+
+**What is read** (`domain/monthsAhead.ts`, `readMonthsAhead`): a time ahead, or
+a way of living that carries on, and a question about the money as a whole. A
+budget, a bill, a debt, a plan or one account named is another subject with its
+own answer, and a thing only told is not a question. The changes it knows: pay
+(a sum a day, week, month or year, more of it, or a share), saving, spending
+in all or on one kind, a cut, a bill or a kind stopped, and something bought or
+received once. "How about 40k", "what if I also save 2k", "until june only",
+"month by month" and "why" carry on from the question before. "Forecast the
+next 6 months" is still the forecast chart by item.
+
+**How it is worked out** (`monthsAhead`). It starts from the spending wallets,
+less what is still due, less the days left at a usual day, plus what a usual
+month still brings in. Every month after it adds what comes in and goes out:
+bills, debt payments and the Planner's plans from the Budget screen's own
+forecast, and the rest **as the full months kept really averaged, one-off buys
+included**. A usual month leaves one-offs out, which is right for one month's
+budget and wrong for a year of them: added up, it promised money that never
+builds up. What usual months alone would leave is said beside it. With under three full months kept there is no average, and a
+usual month is used and named so.
+
+**How it is said** (`monthsAheadSaid.ts`): the answer in the first line, a
+table with the change beside things as they are, then what is counted, what is
+not, and where it starts from. A saving the wallets cannot carry is said to be
+one, with the month they run out. A model is handed the same figures and told
+to do no sums. A message that asks this beside something else ("my budget next
+month, also how will next year look") gets both (`splitAhead`).
+
+**Line charts** keep their line and dots one size on every screen (they grew
+with the chart on a tablet), and are 130 to 220px high. The chart's class name
+was also that of a row of figures elsewhere, whose rules it took by accident:
+it is `.fms-linechart` now.
+
+**When no model answers**, the line under the answer says what to do ("The AI
+service is busy. Try again in a minute."), never the provider's own words
+(`domain/aiReason.ts`). Those are kept in the Coder view. A plan card under
+the app's own answer no longer says every word of it again.
+
+**An opinion never cuts more of a thing than it costs.** "Trim Online Buy
+(usually 3,100 a month) by 18,561.39" was advised. It names what the wants come
+to when cutting them all would not be enough.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

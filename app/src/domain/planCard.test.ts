@@ -109,6 +109,19 @@ describe("an opinion on a plan already saved", () => {
  * I am asking or adding". A plan asked about with no price got "I need the
  * amount first"; it is answered now, and the price is asked only to add it.
  */
+describe("what to cut for a plan", () => {
+  const month = { name: "December 2026", usual: 1_900_000, others: 0, income: 1_900_000 };
+  const wants = [{ name: "Online Buy", usual: 310_000 }, { name: "Fun", usual: 90_000 }];
+  const said = (amount: number, over: object = {}) => planOpinion({ ...trip, amount }, { asOf, month, freeNow: 70_085, savings: 0, wants, ...over });
+
+  it("is never more of a thing than it costs", () => {
+    expect(said(200_000)).toContain("trim Online Buy (usually ₱3,100.00 a month, a want) by ₱2,000.00 in December");
+    expect(said(350_000)).toContain("skip Online Buy in December (usually ₱3,100.00 a month, a want) and take ₱400.00 more from your other wants");
+    expect(said(900_000)).toContain("Cutting back alone would not cover it: your wants come to ₱4,000.00 a month, Online Buy the largest.");
+    expect(said(900_000)).not.toMatch(/by ₱9,000\.00/);
+  });
+});
+
 describe("an opinion asked before the price is known", () => {
   const phone: PlanInput = { title: "iPhone 18 Pro Max", amount: null, due: "2026-11-30", dueKind: "month", item: "", wallet: "", need: false, setAside: true, notes: "" };
   const facts = (spare: number) => ({ asOf, month: { name: "November 2026", usual: 1_632_200, others: 900_000, income: 2_532_200 + spare }, freeNow: 0, savings: 354_535 });

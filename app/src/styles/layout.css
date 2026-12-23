@@ -8174,6 +8174,15 @@ button.fms-recent-row:disabled {
   background: var(--ink-3);
 }
 
+/* The dashed line of a chart, as it is drawn. */
+.fms-chartkey-swatch--dashed {
+  width: 16px;
+  height: 0;
+  border-top: 2px dashed var(--ink-3);
+  border-radius: 0;
+  background: none;
+}
+
 /* ── Attachments, as squares ──────────────────────────────────────────────
    A row of filenames tells you what you attached; a row of thumbnails shows
    you. At 44px each they are a real touch target (rule D10) and four fit
@@ -8719,15 +8728,21 @@ button.fms-recent-row:disabled {
   color: var(--ink);
 }
 
-.fms-line {
+.fms-linechart {
   display: grid;
   gap: var(--space-3);
   min-width: 0;
 }
 
+/* As wide as its place and never taller than a glance: the line is stretched, its strokes are not. */
 .fms-linesvg {
+  display: block;
   width: 100%;
-  height: auto;
+  height: clamp(130px, 42cqi, 220px);
+}
+
+.fms-linesvg :is(line, path, polyline) {
+  vector-effect: non-scaling-stroke;
 }
 
 /* The fill is what makes a thin line read as a quantity rather than a wire. */
@@ -9084,7 +9099,9 @@ button.fms-recent-row:disabled {
 
 /* A month with one entry should be visible as a point, not only as a bend. */
 .fms-linedot {
-  fill: var(--brand-600);
+  fill: none;
+  stroke: var(--brand-600);
+  stroke-linecap: round;
 }
 
 /* The two things a debt movement needs picked, side by side with the rest. */

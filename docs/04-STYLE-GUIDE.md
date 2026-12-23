@@ -766,6 +766,16 @@ same on a phone, a tablet and a computer.
   "Thinking" and Stop show under it, then the words come in there. It never
   changes size or place. Past seven rows it shows six and one line, "Show 4
   more, ₱1,240.00 together"; a run of months keeps the newest.
+- **A line chart** is as wide as its place and 130 to 220px high. Its line,
+  its dots and its dashes keep one size on every screen. Money held is grey;
+  what is under zero is filled, dotted and written in `--over`. A dashed line
+  is the other way it could go ("As things are"), and the key shows it dashed.
+  Its months are listed under it, or, when a table in the answer has them,
+  kept behind "Show each month".
+- **The months ahead are a line**, never a pie (what is left at each month's
+  end adds up to nothing) and bars only when none of them ends below zero.
+  Asked for a shape it cannot take, the chat says why and offers one that
+  works.
 - **An answer comes whole**, after its figures are checked, never letter by
   letter: a figure half written would be read before it is checked. It fades in
   from the top down in about half a second.

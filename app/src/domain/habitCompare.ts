@@ -186,7 +186,13 @@ export interface HabitCompare {
 
 const SAVED = /\b(?:set\s*aside|sav(?:e|ings?)|ipon|invest\w*|emergency|fund|aside|goal)\b/i;
 
-export function habitCompare(ask: HabitAsk, transactions: readonly Transaction[], asOf: IsoDate, split: IncomePlan | null = null): HabitCompare | null {
+/**
+ * The full months kept without a break, newest first, up to a year of them:
+ * what came in and what went out, one-off buys and all. Six were not enough:
+ * money that arrives in one month pays for the ones after it, so a short run
+ * read as spending a third more than ever came in.
+ */
+export function keptMonths(transactions: readonly Transaction[], asOf: IsoDate): { readonly month: string; readonly cameIn: Centavos; readonly wentOut: Centavos }[] {
   const byMonth = new Map<string, { in: Centavos; out: Centavos }>();
   const thisMonth = asOf.slice(0, 7);
   for (const t of transactions) {
@@ -195,17 +201,18 @@ export function habitCompare(ask: HabitAsk, transactions: readonly Transaction[]
     const at = byMonth.get(m) ?? { in: 0, out: 0 };
     byMonth.set(m, { in: at.in + incomeOf(t), out: at.out + costOf(t) });
   }
-  /*
-   * The full months kept without a break, up to a year of them. Six were not
-   * enough: money that arrives in one month pays for the ones after it, so a
-   * short run read as spending a third more than ever came in.
-   */
-  const used: [string, { in: Centavos; out: Centavos }][] = [];
+  const used: { month: string; cameIn: Centavos; wentOut: Centavos }[] = [];
   for (let m = monthBefore(thisMonth); used.length < 12; m = monthBefore(m)) {
     const v = byMonth.get(m);
     if (!v || (v.in === 0 && v.out === 0)) break;
-    used.push([m, v]);
+    used.push({ month: m, cameIn: v.in, wentOut: v.out });
   }
+  return used;
+}
+
+export function habitCompare(ask: HabitAsk, transactions: readonly Transaction[], asOf: IsoDate, split: IncomePlan | null = null): HabitCompare | null {
+  const thisMonth = asOf.slice(0, 7);
+  const used = keptMonths(transactions, asOf).map((m): [string, { in: Centavos; out: Centavos }] => [m.month, { in: m.cameIn, out: m.wentOut }]);
   if (used.length < 2 || !used.some(([, v]) => v.in > 0)) return null;
   const cameIn = used.reduce((s, [, v]) => s + v.in, 0);
   const wentOut = used.reduce((s, [, v]) => s + v.out, 0);

@@ -1084,6 +1084,12 @@ export function chartReading(chart: Chart): string {
   const lastName = chart.running ? `${asName(last.label)} so far` : asName(last.label);
   const ahead = chart.ahead ? ` Counts ${chart.ahead} ${chart.ahead === 1 ? "entry" : "entries"} dated after today.` : "";
 
+  // The months ahead: where they end, beside the other way they could go.
+  if (chart.measure === "projection") {
+    const at = (c: number): string => (c < 0 ? `${m(-c)} short` : `with ${m(c)}`);
+    return `${last.label} ends ${at(last.value)}${chart.against ? `, against ${at(chart.against.total).replace(/^with /, "")} ${chart.against.name.charAt(0).toLowerCase()}${chart.against.name.slice(1)}` : ""}. An estimate.`;
+  }
+
   if (chart.measure === "budget") {
     const budget = chart.against?.total ?? 0;
     if (chart.by === "day") {

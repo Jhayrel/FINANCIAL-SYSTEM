@@ -343,10 +343,19 @@ export function planOpinion(
   const trim = gap !== null && gap < 0 ? (shortAfterCarry !== null && shortAfterCarry > 0 ? shortAfterCarry : -gap) : 0;
   const want = (f.wants ?? []).find((w) => w.usual >= trim && trim > 0) ?? (f.wants ?? [])[0];
   if (want && trim > 0) {
+    /*
+     * Never more of a thing than it costs: "trim Online Buy (usually PHP
+     * 3,100.00 a month) by PHP 18,561.39" was advised (23 December 2026).
+     */
+    const all = (f.wants ?? []).reduce((s, w) => s + w.usual, 0);
+    const start = shortAfterCarry === 0 ? "Not to lean on what carries over" : "To close it";
+    const usually = `usually ${formatMoney(want.usual)} a month, a want`;
     lines.push(
-      shortAfterCarry === 0
-        ? `- Not to lean on what carries over, trim ${want.name} (usually ${formatMoney(want.usual)} a month, a want) by ${formatMoney(trim)} in ${monthName}.`
-        : `- To close it, trim ${want.name} (usually ${formatMoney(want.usual)} a month, a want) by ${formatMoney(Math.min(trim, want.usual))} in ${monthName}${trim > want.usual ? `, and ${formatMoney(trim - want.usual)} more from your other wants` : ""}.`,
+      trim <= want.usual
+        ? `- ${start}, trim ${want.name} (${usually}) by ${formatMoney(trim)} in ${monthName}.`
+        : trim <= all
+          ? `- ${start}, skip ${want.name} in ${monthName} (${usually}) and take ${formatMoney(trim - want.usual)} more from your other wants.`
+          : `- Cutting back alone would not cover it: your wants come to ${formatMoney(all)} a month, ${want.name} the largest.`,
     );
   } else if (want && f.askedCut) {
     lines.push(`- Nothing has to be cut for this. If you want more room, your largest want is ${want.name}, usually ${formatMoney(want.usual)} a month.`);
@@ -402,7 +411,7 @@ export function planOpinion(
   if (plan.due === NO_DATE) suggestion = saved ? "Give it a month once you know, so it is counted there." : "Add it with no date for now, and give it a month once you know, so it is counted there.";
   else if (gap !== null && gap < 0 && shortAfterCarry === 0) {
     const thisName = MONTH_NAMES[Number(f.asOf.slice(5, 7)) - 1] ?? "this month";
-    suggestion = `yes, with care: ${monthName} is ${formatMoney(-gap)} short on its own, and what is free now covers that if it carries over. ${add.replace(/^./, (c) => c.toUpperCase())}, spend only what you must until ${thisName} ends${want ? `, or trim ${want.name} by ${formatMoney(-gap)} in ${monthName}` : ""}.`;
+    suggestion = `yes, with care: ${monthName} is ${formatMoney(-gap)} short on its own, and what is free now covers that if it carries over. ${add.replace(/^./, (c) => c.toUpperCase())}${want && -gap <= want.usual ? `, spend only what you must until ${thisName} ends, or trim ${want.name} by ${formatMoney(-gap)} in ${monthName}` : `, and spend only what you must until ${thisName} ends`}.`;
   } else if (gap !== null && gap < 0) suggestion = `a usual ${monthName} cannot cover it alone. ${add.replace(/^./, (c) => c.toUpperCase())}, and ${either(ways)}.`;
   else if (gap !== null) suggestion = saved ? `it fits a usual ${monthName}. Keep it as it is.` : `it fits a usual ${monthName}. Add it when you are ready.`;
   else suggestion = months >= 2 ? `${add}, and set aside about ${formatMoney(perMonth)} a month so it is ready.` : thisMonth && f.freeNow !== null && f.freeNow < amount ? `this month's money does not cover it. ${either(ways.length > 0 ? ways : ["move it to a later month"]).replace(/^./, (c) => c.toUpperCase())}.` : `${add} if the money above covers it.`;
