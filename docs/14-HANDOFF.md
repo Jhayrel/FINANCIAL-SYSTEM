@@ -5986,6 +5986,61 @@ few entries and with 955. What was put right:
 - **Find a difference** also knows a decimal point in the wrong place: 24.70
   written for 247.00, or 1,250.50 typed with no point (`slipsOf`).
 
+### 2026-12-24, small hours: a short message is about what was just said
+
+The owner's note: "ai is forgetting about the topic ... it need to align with
+the actual discussion". Whole conversations were typed, one short message after
+another, about a chart, a list, two accounts, transfers and bills. Most short
+messages had no answer without a model, or one about something else.
+
+- **Talking about a chart** (`chartTalk.ts`). "What went up the most", "why",
+  "whats the top one", "show its entries", "is that good", "by how much",
+  "which month was the highest", "what about food" are answered from the chart
+  on screen and the entries behind it, and never by a figure the chart does not
+  hold. `withPeriodSpoken` turns "that month" and "that day" into the one the
+  last answer named: "what did I buy that month" was answered with this month.
+- **Money between their own accounts** (`movedAsk.ts`): how much, how many
+  times, the last one, the list, month by month, and how much can still be
+  moved. "How much did I move to savings this month" was answered with what is
+  safe to spend. A move is grey in its chart (measure "moved"), because it is
+  neither gained nor lost.
+- **Several bills at once** (`billsTalk.ts`): "paid Netflix and Water" made one
+  card, "paid Netflix and lunch 120" put the lunch's money on the bill, and
+  "paid everything except Water" made a card for Water. Each bill gets its own
+  card at its last amount, a figure for all of them is asked apart unless it is
+  their usual sum, and "pay the first one", "the rest", "when is the second one
+  due", "can I pay them all" go by the list on screen, in its order.
+- **An order with a day to come** is a plan or a bill still ahead, never a
+  payment on the Friday before: "pay rent 5000 on friday" (`planIntent.ts`).
+  "Paid" and "bought" with a weekday stay in the past.
+- **Two accounts in one question** are added up, with a line for each, today or
+  on a day gone by, and "which has more" and "both together" go on from there.
+- **What would be left**: "how much will I have after I pay 500", "how much is
+  left after all my bills" (`affordAsk.ts`, `safeAsk.ts`).
+- **"800 this friday"** was read as "800th" by the Planner, so a plan said with
+  "this week" or "this month" after its price had none (`sumIn`).
+- **A move only being thought about** (`ifMoved.ts`): "what if I move 5000 from
+  Wallet B to savings", "how much will be left in it if I do", "can I transfer
+  3000". The account it leaves decides, never all of them together: it said
+  "it fits" while that account did not hold it. Then what each would hold, what
+  it does to safe to spend, and a button for each way it can be made. "Better
+  not" still has its button: advised against, never refused.
+- **The button under an answer, said in words** (`buttonMeant.ts`): "do it",
+  "yes please", "no thanks" or its own label. With more than one, which one is
+  asked. A yes is never taken for a button when the model asked something else.
+- **The best and the least** (`figureAsk.ts`): "my biggest food day", "which day
+  did I spend the most", "what did I spend the least on" (fees and interest are
+  left out and said beside it), and "why was my income low", which was answered
+  with spending. "Why is it so high" about a month that is not high says so.
+- "Delete the first" with nothing listed asks which, "delete it" under an entry
+  just opened is that entry, "in all" counts every open card, and "how much did
+  I save in July" is July.
+
+The readers were compared on 4,094 messages, before and after: thirteen differ,
+all of them put right. Whole conversations were run on both versions side by
+side. Tests: `chartTalk`, `movedAsk`, `billsTalk`, `talkMore`, `ifMoved`,
+`buttonMeant`.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

@@ -17,7 +17,9 @@ import type { Debt, NetWorth } from "./debt";
 import { addDays, formatMedium } from "./dates";
 import { lastsWords, type MonthBrief } from "./monthPlan";
 import type { Centavos } from "./money";
+import { accountsIn } from "./betweenAccounts";
 import { inPeriod } from "./pickAsk";
+import { asksAfterBills } from "./safeAsk";
 import { costOf, incomeOf } from "./totals";
 import type { IsoDate, Transaction } from "./types";
 
@@ -40,7 +42,14 @@ export type QuickAsk =
   | { readonly kind: "savings" }
   | { readonly kind: "saved" }
   /** "How much is in my gcash?", "magkano pera ko?": one wallet, or every account. */
-  | { readonly kind: "balance"; readonly wallet: string | null }
+  | {
+      readonly kind: "balance";
+      readonly wallet: string | null;
+      /** The other accounts named beside it: "how much is in Cash and Savings Bank together" (23 December 2026 sweep: only one was answered). */
+      readonly also?: readonly string[] | undefined;
+      /** Asked which holds more, or by how much. */
+      readonly against?: boolean | undefined;
+    }
   | { readonly kind: "worth" }
   /** "How much did I receive this month?": money that came in, by source. */
   | { readonly kind: "received"; readonly month: "this" | "last" }
@@ -90,7 +99,8 @@ export function readQuickAsk(text: string, kinds: readonly string[] = [], wallet
     return { kind: "recurring", which: w.startsWith("bills and") ? "both" : w.startsWith("bill") ? "bills" : "subscriptions" };
   }
   if (noFigure) {
-    const named = wallets.find((w) => new RegExp(`\\b${w.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(t));
+    const every = accountsIn(t, wallets);
+    const named = every[0];
     const asksIn = /\b(?:how\s+much|magkano|what'?s|what\s+is|balance|laman|left)\b/i.test(t) && /\b(?:in|on|sa|my|ng|balance|laman|left|have)\b/i.test(t);
     /*
      * What an account held in a time gone by is not what it holds now: "how
@@ -99,14 +109,22 @@ export function readQuickAsk(text: string, kinds: readonly string[] = [], wallet
      */
     const now = t.replace(/\b(?:this\s+(?:month|week|year)|(?:right\s+)?now|today|ngayon\w*|as\s+of\s+(?:now|today))\b/gi, " ");
     const gone = namesWindow(now) || /\b(?:yesterday|kahapon|ago|nakaraang)\b/i.test(now);
-    if (named && asksIn && !gone && !/\b(?:spend|spent|gastos|nagastos|budget|limit|paid|pay|credit|loan|utang)\b/i.test(t)) return { kind: "balance", wallet: named };
+    // What was moved there is not what it holds: "how much did I transfer to Savings Bank" (`movedAsk.ts`).
+    const didMove = /\b(?:did|have|has)\s+(?:i|we)\s+(?:\w+\s+)?(?:transfer\w*|mov\w+|deposit\w*|put|sen[dt]|withdr\w+|t(?:ake|ook|aken)|saved?|add(?:ed)?)\b|\bwent\s+(?:in)?to\b/i.test(t);
+    const against = every.length > 1 && /\b(?:which|compared?|more|less|higher|lower|bigger|smaller|difference|versus|vs\.?|than|or)\b/i.test(t);
+    const together = every.length > 1 && /\b(?:total|sum|together|combined|altogether|added)\b/i.test(t);
+    if (named && every.length > 1 && (asksIn || against || together) && !gone && !didMove && !/\b(?:spend|spent|gastos|nagastos|budget|limit|paid|pay|credit|loan|utang|fees?|from|transfers?|move|when|why)\b/i.test(t))
+      return { kind: "balance", wallet: named, also: every.slice(1), ...(against ? { against: true } : {}) };
+    if (named && every.length === 1 && asksIn && !gone && !didMove && !/\b(?:spend|spent|gastos|nagastos|budget|limit|paid|pay|credit|loan|utang)\b/i.test(t)) return { kind: "balance", wallet: named };
     /*
      * "Can you show me the flow where my money went this month" is where it
      * went, not what each account holds: it was answered with Balance by
      * account (owner, 24 November 2026).
      */
     const wentWhere = /\bwhere\b[^?.!]{0,25}\bmoney\s+(?:go|goes|went|is\s+going)\b|\bflow\b|\bnapunta\b|\bmoney\s+(?:went|goes|came|comes)\b/i.test(t);
-    if (MONEY_NOW.test(t) && !wentWhere && !gone && !/\b(?:spend|spent|gastos|nagastos|budget|save|saved|owe|debt|utang|need|credit|loan)\b/i.test(t)) return { kind: "balance", wallet: null };
+    // "How much is in all my wallets together", "total of all my accounts".
+    const everyAccount = !named && /\b(?:how\s+much|magkano|what'?s|what\s+is|total|sum)\b/i.test(t) && /\b(?:in|of|across|on|sa)\s+(?:all\s+(?:of\s+)?)?(?:my|the|our)?\s*(?:spending\s+)?(?:wallets|accounts)\b/i.test(t) && !didMove && !/\b(?:transfers?|move|entries|from)\b/i.test(t);
+    if ((MONEY_NOW.test(t) || everyAccount) && !asksAfterBills(t) && !wentWhere && !gone && !/\b(?:spend|spent|gastos|nagastos|budget|save|saved|owe|debt|utang|need|credit|loan)\b/i.test(t)) return { kind: "balance", wallet: null };
   }
   if (BUDGET_STATUS.test(t)) return { kind: "budget" };
   const flat = ` ${t.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
@@ -114,7 +132,9 @@ export function readQuickAsk(text: string, kinds: readonly string[] = [], wallet
     const w = k.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
     return w.length > 2 && flat.includes(` ${w} `);
   });
-  if (SAVED.test(t) && !/\b(?:per|a|each)\s+month\s+for\b|\bto\s+(?:have|reach|buy)\b/i.test(t)) return { kind: "saved" };
+  // Another month's saving is `savedAsk.ts`'s: "how much did I save in july" was answered with August.
+  const anotherTime = namesWindow(t.replace(/\b(?:this\s+month|(?:right\s+)?now|today|ngayon\w*)\b/gi, " "));
+  if (SAVED.test(t) && !anotherTime && !/\b(?:per|a|each)\s+month\s+for\b|\bto\s+(?:have|reach|buy)\b/i.test(t)) return { kind: "saved" };
   if (SAVINGS.test(t)) return { kind: "savings" };
   // "i need a breakdown of my spending this month": every kind, biggest first (owner's chat, 1 November 2026).
   const breakdown = BREAKDOWN.test(t) && !/\b(?:chart|graph|pie|bars?|trend)\b/i.test(t);
@@ -159,6 +179,25 @@ export function quickAnswer(ask: QuickAsk, f: QuickFacts, money: (c: Centavos) =
   const t = brief.tracks;
   if (ask.kind === "balance") {
     const wallets = f.wallets ?? [];
+    if (ask.wallet && ask.also?.length) {
+      const held = [ask.wallet, ...ask.also].map((a) => ({ name: a, holds: [...wallets, ...f.savings].find((x) => x.name === a)?.holds ?? 0 }));
+      const names = `${held.slice(0, -1).map((h) => h.name).join(", ")} and ${held[held.length - 1]?.name}`;
+      const [top, next] = [...held].sort((a, b) => b.holds - a.holds);
+      const under = held.filter((h) => h.holds < 0).map((h) => h.name);
+      const lead =
+        ask.against && top && next
+          ? top.holds === next.holds && held.length === 2
+            ? `**${names} hold the same: ${money(top.holds)} each**, going by your entries up to ${formatMedium(f.asOf)}.`
+            : `**${top.name} holds ${held.length === 2 ? `${money(top.holds - next.holds)} more` : "the most"}**: ${money(top.holds)}${held.length === 2 ? `, against ${money(next.holds)} in ${next.name}` : ""}, going by your entries up to ${formatMedium(f.asOf)}.`
+          : `**${names} hold ${money(held.reduce((s, h) => s + h.holds, 0))} together**, going by your entries up to ${formatMedium(f.asOf)}.`;
+      return [
+        lead,
+        ...(ask.against && held.length === 2 ? [] : held.map((h) => `- ${h.name}: ${money(h.holds)}`)),
+        under.length > 0 ? `${under.join(" and ")} ${under.length === 1 ? "is" : "are"} below zero, which ${ask.against ? "no account can be" : "lowers the total"}: an entry is missing or has the wrong wallet.` : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+    }
     if (ask.wallet) {
       const w = wallets.find((x) => x.name === ask.wallet) ?? f.savings.find((x) => x.name === ask.wallet);
       const holds = w?.holds ?? 0;

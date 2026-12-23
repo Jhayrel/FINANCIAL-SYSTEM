@@ -254,7 +254,8 @@ describe("a short message about what was just shown", () => {
     expect(text("move all of them to wallet b")).toBe("move #0047, #0046 and #0045 to wallet b");
     expect(text("delete the last one")).toBe("delete #0045 and #0047");
     expect(text("delete the fifth one")).toContain("only 3 entries");
-    expect(text("delete the first one", { rows: [], whole: [] })).toBeNull();
+    // Nothing listed: asked which, never the ledger's own first row, the opening balance.
+    expect(text("delete the first one", { rows: [], whole: [] })).toContain("Nothing is listed here");
     expect(text("delete my first entry")).toBeNull();
     expect(text("delete the cheapest food")).toBeNull();
   });

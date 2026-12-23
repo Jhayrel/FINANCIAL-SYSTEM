@@ -65,7 +65,7 @@ const INCOME_ONLY = (text: string): boolean =>
   !/\b(?:buy|bought|spend|spent|afford|pay\s+for|purchase|order|gastos)\b/i.test(text);
 /** "if I pay 50 for the gym, is it ok?", "if I spend 1000 tomorrow, how much is left?": a decision too (9 November 2026). */
 const IF_THEN =
-  /\bif\s+(?:i|we)\s+(?:buy|spend|get|pay(?:\s+for)?|order|book|purchase)\b[^?.!]*\b(?:is\s+(?:it|that)|would\s+(?:it|that)\s+be)\s+(?:ok(?:ay)?|fine|alright|possible|enough|safe)\b|\bif\s+(?:i|we)\s+(?:buy|spend|pay(?:\s+for)?)\b[^?.!]*\d[^?.!]*\bhow\s+much\b/i;
+  /\bif\s+(?:i|we)\s+(?:buy|spend|get|pay(?:\s+for)?|order|book|purchase)\b[^?.!]*\b(?:is\s+(?:it|that)|would\s+(?:it|that)\s+be)\s+(?:ok(?:ay)?|fine|alright|possible|enough|safe)\b|\bif\s+(?:i|we)\s+(?:buy|spend|pay(?:\s+for)?)\b[^?.!]*\d[^?.!]*\bhow\s+much\b|\b(?:how\s+much|what(?:'?s|\s+is|\s+will)?|magkano)\b[^?.!]{0,60}\b(?:left|remain\w*|ma(?:ti)?tira|natitira|will\s+(?:i|we|it|there|[a-z][\w ]{1,24}?)\s+(?:still\s+)?(?:have|be|hold)|would\s+(?:i|we)\s+(?:still\s+)?have)\b[^?.!]{0,40}\b(?:if|after|once|when|kung|pag)\s+(?:i|we)\s+(?:buy|spend|pay(?:\s+for)?|purchase|order)\b[^?.!]*\d/i;
 export const isAffordQuestion = (text: string): boolean => (AFFORD.test(text) || IF_THEN.test(text)) && !INCOME_ONLY(text);
 
 /**

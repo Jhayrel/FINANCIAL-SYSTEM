@@ -13,6 +13,7 @@
  * so "how much did I have for food in july" is left to the readers of
  * spending, and today's balance keeps its own answer (`quickAsk.ts`).
  */
+import { accountsIn } from "./betweenAccounts";
 import { walletBalance, walletDelta } from "./balances";
 import { wantsChart } from "./charts";
 import { addDays, formatMedium, lastOfMonth, MONTH_NAMES } from "./dates";
@@ -30,6 +31,8 @@ export interface BalanceThen {
   readonly debt?: string | null;
   /** What was owed to the owner, rather than by them: "how much did people owe me in july". */
   readonly toMe?: boolean;
+  /** The other accounts named beside it: "how much did I have in Cash and Wallet A in july". */
+  readonly also?: readonly string[];
   /** The balance after this day's entries. */
   readonly day: IsoDate;
   /** The days asked about, when more than one: what came in and went out over them is said beside it. */
@@ -84,8 +87,9 @@ export function readBalanceThen(said: string, reference: ReferenceLists, asOf: I
   const t = (periodLast(said) ?? said).trim().replace(/\s+/g, " ").replace(/\bwhat['’]?s\b/gi, "what is").replace(/['’]s\b/g, "");
   if (!t || t.split(" ").length > 18 || /\n|#\s*\d/.test(said)) return null;
   const accounts = [...reference.wallets, ...reference.savings].filter((a) => a.trim().length > 1).sort((a, b) => b.length - a.length);
-  const wallet = accounts.find((a) => new RegExp(`(?<![a-z0-9])${esc(a)}(?![a-z0-9])`, "i").test(t)) ?? null;
-  const unnamed = wallet ? t.replace(new RegExp(`(?<![a-z0-9])${esc(wallet)}(?![a-z0-9])`, "ig"), " ") : t;
+  const every = accountsIn(t, accounts);
+  const wallet = every[0] ?? null;
+  const unnamed = every.reduce((left, a) => left.replace(new RegExp(`(?<![a-z0-9])${esc(a)}(?![a-z0-9])`, "ig"), " "), t).replace(every.length > 1 ? /\b(?:and|together|combined|altogether|both|total)\b/gi : /(?!)/g, " ");
   // "Maya Credit" is a debt, whatever wallet shares a word with it, and so is anything said to be owed.
   if (/\b(?:ow(?:e|ed|ing)|utang|outstanding|debts?|loans?)\b/i.test(t) || debts.some((d) => d.name.trim().length > 1 && new RegExp(`(?<![a-z0-9])${esc(d.name)}(?![a-z0-9])`, "i").test(t)))
     return wantsChart(t) || OTHER_OWED.test(t) ? null : readOwedThen(t, debts, asOf);
@@ -112,6 +116,7 @@ export function readBalanceThen(said: string, reference: ReferenceLists, asOf: I
   return {
     of: wallet ? "wallet" : worth ? "worth" : savings ? "savings" : "all",
     wallet,
+    ...(every.length > 1 ? { also: every.slice(1) } : {}),
     day,
     over: !starts && span.from < span.to ? span : null,
     opens: starts && !/\bbefore\b/i.test(bare) ? span.from : null,
@@ -157,6 +162,14 @@ export function balanceThenWords(ask: BalanceThen, transactions: readonly Transa
     return into === 0 && out === 0 ? `Nothing moved in or out in that time.` : into === 0 ? `${began}, and ${formatMoney(out)} went out.` : out === 0 ? `${began}, and ${formatMoney(into)} came in.` : `${began}: ${formatMoney(into)} came in and ${formatMoney(out)} went out.`;
   };
 
+  if (ask.of === "wallet" && ask.wallet && ask.also?.length) {
+    const names = [ask.wallet, ...ask.also];
+    const then = held(names, upTo);
+    return [
+      `**${names.slice(0, -1).join(", ")} and ${names[names.length - 1]} held ${formatMoney(then)} together ${when}.** ${since(then, held(names, transactions), "they hold")}`,
+      ...names.map((a) => `- ${a}: ${formatMoney(walletBalance(upTo, a))}`),
+    ].join("\n");
+  }
   if (ask.of === "wallet" && ask.wallet) {
     const then = walletBalance(upTo, ask.wallet);
     return [`**${ask.wallet} held ${formatMoney(then)} ${when}.**`, moved([ask.wallet]), since(then, walletBalance(transactions, ask.wallet), "it holds")].filter(Boolean).join(" ");

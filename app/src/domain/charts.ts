@@ -94,7 +94,7 @@ export interface Chart {
    * budget, in `previous`; a balance or what is owed is a level, read at the
    * end of each period, so `total` is the latest level rather than a sum.
    */
-  readonly measure?: "budget" | "balance" | "owed" | "forecast" | "allocation" | "safe" | "upcoming" | "flow" | "projection" | undefined;
+  readonly measure?: "budget" | "balance" | "owed" | "forecast" | "allocation" | "safe" | "upcoming" | "flow" | "projection" | "moved" | undefined;
   /** False when the answer under it holds the same figures in a table: the line, without its list. */
   readonly listed?: boolean | undefined;
   /** What a chart narrowed to the owner's wants or needs counts, said under it (`wantsAsk.ts`). */

@@ -19,11 +19,18 @@ export interface BillsAsk {
   readonly name: string | null;
   /** Only what falls due within seven days. */
   readonly week: boolean;
+  /** The others named beside it. */
+  readonly also?: readonly string[] | undefined;
+  /** Asked for its day ("when is Water due"), rather than whether it is paid. */
+  readonly when?: boolean | undefined;
 }
 
 const DUE =
   // "whats due this week", "what's due", "anything due", "my next bill" (27 October 2026 sweep).
   /\bwhat(?:'?s|s|\s+is|\s+are)\s+(?:still\s+)?due\b|\bdue\s+(?:this|next)\s+week\b|\bnext\s+(?:bill|payment|due)\b|\b(?:what|which|any|anything|are there|is there|list|show)\b[^?.!]*\b(?:bills?|subscriptions?|subs|payments?)\b[^?.!]*\b(?:due|to pay|left|upcoming|coming|pending|unpaid|still|next)\b|\b(?:anything|something|what)\s+(?:else\s+)?(?:to pay|due)\b|\b(?:upcoming|unpaid|pending)\s+(?:bills?|subscriptions?|payments?)\b|\bbills?\s+(?:due|this (?:week|month))\b/i;
+/** The day of one bill: "when is water due", "is Netflix due", "water due date", "when is my next water bill". It got the debts (23 December 2026 sweep). */
+const WHEN =
+  /^\s*(?:(?:and|so|ok(?:ay)?|please|pls)[\s,]+)*(?:(?:when|what\s+(?:day|date)|kailan)\b(?!.*\b(?:last|did|was|were|paid|bought|start|end)\b).*\b(?:due|pay|bill|next|bayad(?:an)?|payment)\b|(?:is|are)\s+(?:my\s+|the\s+)?.{2,40}\s+(?:already\s+|still\s+)?(?:due|late|overdue)\b(?!.*\bto\b)|.{2,40}\s+due\s+(?:date|day)\s*[?.!]*$|(?:my\s+|the\s+)?next\s+.{2,40}\s+(?:bill|payment)\s*[?.!]*$)/i;
 const PAID = /\b(?:did|have)\s+i\s+(?:already\s+)?(?:pay|paid)\b|\bis\s+[a-z ]+\s+paid\b|\balready\s+paid\b/i;
 
 /** The question, or null. `names` is every bill and subscription on the owner's lists. */
@@ -64,7 +71,15 @@ export function readBillsAsk(text: string, names: readonly string[]): BillsAsk |
         const own = full.split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !/^(?:home|bill|bills|plan|plans|monthly|service|payment|subscription|account|prepaid|postpaid)$/.test(w));
         return lower.includes(full) || own.some((w) => new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(lower));
       }) ?? null;
-  if (name && PAID.test(t)) return { name, week: false };
+  if (name && PAID.test(t)) {
+    // "Have I paid Netflix and Water": both, never the first of them.
+    const rest = t.replace(new RegExp(name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "ig"), " ");
+    const more = names.filter((n) => n !== name && new RegExp(`(?<![a-z0-9])${n.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9])`, "i").test(rest));
+    return { name, week: false, ...(more.length > 0 ? { also: more } : {}) };
+  }
+  if (name && WHEN.test(t)) return { name, week: false, when: true };
+  // "What is my water bill this month" is that bill, never all of them: what it costs is read further on (`quickRead`).
+  if (name && /^\s*(?:(?:so|and|ok(?:ay)?)\s+)*(?:what|how\s+much|magkano)\b/i.test(t) && !/\b(?:due|to\s+pay|unpaid|pending|upcoming)\b/i.test(t)) return null;
   if (!DUE.test(t)) return null;
   return { name: null, week: /\b(?:this|next)\s+week\b|\bwithin\s+(?:a|the)\s+week\b|\b7\s+days\b/i.test(t) };
 }
@@ -95,6 +110,9 @@ export function billsAnswer(
   const month = Number(asOf.slice(5, 7));
   const when = (d: IsoDate | undefined): string => (d ? (d === asOf ? "today" : d === addDays(asOf, 1) ? "tomorrow" : dayInWords(d)) : "");
 
+  if (ask.name && ask.also?.length) {
+    return [ask.name, ...ask.also].map((name) => `- ${billsAnswer({ name, week: false }, input, money).replace(/ Say "paid .*$/, "").replace(/^Not yet this month\. (.*?) was last paid/, "**$1**: not yet this month. Last paid").replace(/^Yes: (.*?) is paid this month/, "**$1**: paid this month")}`).join("\n");
+  }
   if (ask.name) {
     const status = billStatuses(transactions, reference, asOf).find((b) => b.item === ask.name);
     if (!status || status.timesPaid === 0) return `${ask.name} has no payment in your entries yet, so the app has no date or amount for it.`;
@@ -104,9 +122,12 @@ export function billsAnswer(
         .map((t) => t.date)
         .sort()
         .at(-1);
+      if (ask.when) return `**About ${when(status.nextDue)}**: ${ask.name} is already paid this month, ${money(status.paidThisMonthAmount)}${paidOn ? ` on ${when(paidOn)}` : ""}, and the next one is expected a month after.`;
       return `Yes: ${ask.name} is paid this month, ${money(status.paidThisMonthAmount)}${paidOn ? ` on ${when(paidOn)}` : ""}.`;
     }
     const late = status.daysToDue !== undefined && status.daysToDue < 0;
+    if (ask.when)
+      return `**${ask.name} ${late ? `is late, since ${when(status.nextDue)}` : `is due about ${when(status.nextDue)}`}**${late ? ` (${-(status.daysToDue ?? 0)} ${status.daysToDue === -1 ? "day" : "days"})` : ""}: a month after it was last paid, ${when(status.lastPaid)}, ${money(status.lastAmount)}. Say "paid ${ask.name} ${typed(status.lastAmount)}" once it is, and the card is ready to add.`;
     return `Not yet this month. ${ask.name} was last paid ${when(status.lastPaid)}, ${money(status.lastAmount)}, so the next one is ${late ? "late since" : "due about"} ${when(status.nextDue)}${late ? ` (${-(status.daysToDue ?? 0)} days)` : ""}. Say "paid ${ask.name} ${typed(status.lastAmount)}" and the card is ready to add.`;
   }
 

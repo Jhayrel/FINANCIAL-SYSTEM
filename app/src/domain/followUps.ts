@@ -206,6 +206,17 @@ export function readFollowUp(said: string, shown: JustShown): FollowUp | null {
   }
 
   /*
+   * "Delete the first", with nothing listed to be first of: which one, never
+   * the oldest entry of all, which is the opening balance (23 December 2026
+   * sweep). "My first entry" says what it is, and the last one is the last saved.
+   */
+  const bare = rows.length === 0 && !card && !shown.chart ? /^(?:(?:please|pls|now|then|and|ok(?:ay)?)\s+)*(delete|remove|bin|trash|edit|change|open|show|duplicate|copy)\s+(?:me\s+)?(?:the\s+)?(?:first|1st|second|2nd|third|3rd|fourth|4th|fifth|5th)(?:\s+one)?\s*[.!]*$/i.exec(t) : null;
+  if (bare?.[1]) {
+    const does = bare[1].toLowerCase();
+    return { say: `Which one? Nothing is listed here to pick from. Say its number, such as "${does} #0045", or what it was, such as "${does} my last food entry". "Show my food entries" lists them first.` };
+  }
+
+  /*
    * "Show it", "let me see it first" under a card that would bin or change an
    * entry: the entry itself, and the card stays as it is. It went to the
    * model, which has nothing to show (owner, 21 December 2026: "when delete
@@ -268,6 +279,15 @@ export function readFollowUp(said: string, shown: JustShown): FollowUp | null {
     return { say: `**The ${of} ${earlier ? "before" : "after"} ${no(it.recordNumber)}:**\n${entryLine(next)}` };
   }
 
+  /*
+   * "Delete it" under one entry opened on its own card ("show #0955", "the
+   * biggest one"): that entry. Its card has the button, and the words asked
+   * "Which entry?" (23 December 2026 sweep).
+   */
+  if (shown.subject && shown.subjectNow && !card && new RegExp(String.raw`^${LEAD}(?:${BIN}|duplicate|copy|repeat)\s+(?:it|that|this)(?:\s+(?:one|entry|record|transaction))?(?:\s+(?:please|pls|now|too|again))?\s*[?.!]*$`, "i").test(t)) {
+    return { text: t.replace(/\b(?:it|that|this)(?:\s+(?:one|entry|record|transaction))?\b/i, no(shown.subject.recordNumber)) };
+  }
+
   if (rows.length === 0) return null;
   // A kind, a number or an amount of its own says which entries it means.
   const own = shown.names.some((n) => n.trim().length > 1 && new RegExp(String.raw`^${LEAD}${VERB}\s+(?:all\s+|the\s+|my\s+|\w+\s+)?${escaped(n)}\b`, "i").test(t));
@@ -301,7 +321,7 @@ export function readFollowUp(said: string, shown: JustShown): FollowUp | null {
   // "The second one", "what about the third?": that entry, opened up.
   if (rows.length > 0) {
     const which = new RegExp(String.raw`^${LEAD}(?:(?:what|how)\s+about\s+|(?:i\s+meant?|it'?s)\s+)?(?:the\s+)?(.+?)\s*[?.!]*$`, "i").exec(t)?.[1] ?? "";
-    const bare = [...ORDINALS, ["last", (r: readonly Transaction[]) => r.slice(-1)] as const].find(([words]) => new RegExp(String.raw`^(?:${words})(?:\s+(?:one|entry|row|record|transaction))(?:\s+(?:on|in|of|from)\s+(?:the\s+|that\s+)?(?:list|them|those|these|that))?$`, "i").test(which)) ?? (/\b(?:what|how)\s+about\s+the\b/i.test(t) ? ORDINALS.slice(0, 5).find(([words]) => new RegExp(String.raw`^(?:${words})$`, "i").test(which)) : undefined);
+    const bare = [...ORDINALS, ["last", (r: readonly Transaction[]) => r.slice(-1)] as const].find(([words]) => new RegExp(String.raw`^(?:${words})(?:\s+(?:one|entry|row|record|transaction))(?:\s+(?:on|in|of|from)\s+(?:the\s+|that\s+)?(?:list|them|those|these|that))?$`, "i").test(which)) ?? (/^(?:and|so|then)\s+(?:(?:what|how)\s+about\s+)?the\b|\b(?:what|how)\s+about\s+the\b/i.test(t) && rows.length > 1 ? ORDINALS.find(([words]) => new RegExp(String.raw`^(?:${words})$`, "i").test(which)) : undefined);
     if (bare && (rows.length > 1 || /first|last|top/.test(bare[0]))) {
       const row = bare[1](/first|second|third|fourth|fifth|bottom|last/.test(bare[0]) ? rows : whole)[0];
       return row ? { text: `show ${no(row.recordNumber)}` } : { say: `The list above has only ${rows.length} entries, so there is no such one on it. Say its record number, or press the entry.` };
@@ -327,7 +347,8 @@ export function readFollowUp(said: string, shown: JustShown): FollowUp | null {
       return { text: last[1] ? `delete ${no(bottom.recordNumber)}` : `delete ${no(bottom.recordNumber)} and ${no(top.recordNumber)}` };
     }
   }
-  if (ALL.test(t) && !/\b(?:to|into|from|as|with)\s+(?:them|those|these)\b/i.test(t)) {
+  // Not once one of them was opened: "delete them" then names more than what is on screen.
+  if (ALL.test(t) && (shown.fresh || !shown.subjectNow) && !/\b(?:to|into|from|as|with)\s+(?:them|those|these)\b/i.test(t)) {
     if (/\bboth\b/i.test(t) && whole.length !== 2) return null;
     if (whole.length > 20) return { say: `That is ${whole.length} entries, more than I change on one card. Narrow the list first, by a month, a kind or a wallet, then say it again.` };
     return { text: t.replace(ALL, joined(whole.map((r) => no(r.recordNumber)))) };

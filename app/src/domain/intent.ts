@@ -329,7 +329,8 @@ export function allPaidScope(text: string): AllPaid | null {
   const said = text.trim();
   if (!said || said.length > 80 || said.endsWith("?") || /\d/.test(said)) return null;
   if (!/\b(?:paid|pay|payed|settled|done with|nabayaran|binayaran)\b/i.test(said)) return null;
-  if (!/\b(?:all|every|each|lahat)\b/i.test(said)) return null;
+  // "The rest of my bills", "the other subscriptions": only the ones still open get a card, so it is the same thing said.
+  if (!/\b(?:all|every|each|lahat)\b|\b(?:rest\s+of|remaining|other|others|unpaid|leftover)\b[^.?!]{0,20}\b(?:bills?|subscriptions?|subs|dues)\b/i.test(said)) return null;
   /*
    * "I paid my debt all of it": a debt named is the debt, not a question of
    * which list. It was asked "bills, subscriptions, both, or Maya Credit?"

@@ -728,6 +728,9 @@ The Debt screen has to read as well with five lenders as with one. The owner,
 | A table in an answer | Names at the left, amounts at the right with the peso muted. Words wrap at a space, amounts never do, and a column stays at the right when one cell says "Never". Four columns fit a 390px phone; a wider one scrolls in its own box. Bars in the chat are the same bar as everywhere: 8 to 10px, `radius-full`. |
 | A file | Export is one button in the card's heading. It opens a sheet that says what the file will hold, counted as it is set, with Spreadsheet and Save as PDF. Statements and Activity work the same way; Activity's has When, Who did it, What kind of change, words, and how much of each, and starts from the filters on the screen or from what was asked for in the chat (`domain/trailFilter.ts`). |
 | Room before scrolling | A dropdown shows about nine rows before it scrolls, never more than the room it has. |
+| Several bills paid at once | One line that says how many, at what it cost last time, and what they come to; then a card for each. One figure for several that is not their usual sum is asked apart, never split by guessing. |
+| Two accounts in one answer | Their sum in strong words, then a line for each. Asked which has more, the difference leads. |
+| A chart of transfers | Grey, like every transfer: "What you moved" is neither gained nor lost. |
 | Signs | In a list, money into a wallet is +, out of one is −, and a move between two of your own, or a row that moves no money, has no sign. |
 
 ### 3.14d Find a difference

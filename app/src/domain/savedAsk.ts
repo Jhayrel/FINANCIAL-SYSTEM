@@ -8,6 +8,7 @@
  * replay): the answer was in the ledger all along.
  */
 import { formatMedium, lastOfMonth, MONTH_NAMES } from "./dates";
+import { stretchIn } from "./figureAsk";
 import { formatMoney, type Centavos } from "./money";
 import type { IsoDate, Transaction } from "./types";
 
@@ -21,9 +22,16 @@ const ASKS = /\b(?:what|how\s+much|magkano)\b[^?.!]{0,40}\b(?:did\s+i\s+|have\s+
 
 export function readSavedAsk(text: string, asOf: IsoDate): SavedAsk | null {
   const t = text.trim();
-  if (!ASKS.test(t) || /\b(?:plan|goal|need|should|to\s+save|can\s+i|will|for\s+a)\b/i.test(t) || /\d{3,}/.test(t.replace(/\b20\d{2}\b/g, ""))) return null;
+  if (!ASKS.test(t) || /\b(?:plan|goal|need|should|to\s+save|can\s+i|will|would|could|for\s+a|(?:what\s+)?if\s+(?:i|we)|kung)\b/i.test(t) || /\d{3,}/.test(t.replace(/\b20\d{2}\b/g, ""))) return null;
   const y = Number(asOf.slice(0, 4));
   const mo = Number(asOf.slice(5, 7));
+  // Any other period, as said: "how much did I save in july" was answered with August (23 December 2026 sweep).
+  const said = stretchIn(t, asOf);
+  if (said && !/\b(?:last\s+month|this\s+year|the\s+year|last\s+year|ytd)\b/i.test(t)) {
+    if (said.from > asOf) return null;
+    const running = said.to >= asOf && said.from < said.to && !/^(?:this|today|since)/i.test(said.name);
+    return { from: said.from, to: said.to > asOf ? asOf : said.to, name: `${said.name}${running ? " so far" : ""}` };
+  }
   const month = (yy: number, mm: number): SavedAsk => ({ from: `${yy}-${String(mm).padStart(2, "0")}-01`, to: lastOfMonth(yy, mm), name: `${MONTH_NAMES[mm - 1]} ${yy}` });
   if (/\blast\s+month\b/i.test(t)) return mo === 1 ? month(y - 1, 12) : month(y, mo - 1);
   if (/\b(?:this|the)\s+year\b|\bso\s+far\s+this\s+year\b|\bytd\b/i.test(t)) return { from: `${y}-01-01`, to: asOf, name: `${y} so far` };

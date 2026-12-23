@@ -23,6 +23,7 @@ import { itemHintIn, kindForHint, weakHintIn } from "./filipino";
 import { billNamed, readBillsAsk } from "./billsAsk";
 import { spreadCovered } from "./covers";
 import { entryLine, PERIOD_WORDS, pickedRows, readListAsk, type ListAsk } from "./ledgerList";
+import { kindOf } from "./kinds";
 import { formatMoney, type Centavos } from "./money";
 import { daysIn } from "./readEntry";
 import { costOf, incomeOf } from "./totals";
@@ -52,11 +53,13 @@ export type FigureAsk =
   | { readonly kind: "share"; readonly of: Thing; readonly when: Stretch }
   | { readonly kind: "ofIncome"; readonly saved: boolean; readonly of: Thing; readonly when: Stretch }
   | { readonly kind: "peak"; readonly unit: "day" | "week" | "month" | "year"; readonly least: boolean; readonly of: Thing; readonly when: Stretch | null; readonly income: boolean }
-  | { readonly kind: "why"; readonly of: Thing; readonly when: Stretch }
+  /** What the least went to: "which kind did I spend the least on in august". */
+  | { readonly kind: "lowest"; readonly of: Thing; readonly when: Stretch }
+  | { readonly kind: "why"; readonly of: Thing; readonly when: Stretch; /** Of money that came in: "why was my income low in june". */ readonly income?: boolean; /** Which way they take it to have gone: "why did I spend more", "why is food so high". Said plainly when it went the other way. */ readonly said?: "more" | "less" | "high" | "low" }
   /** Two or more kinds added together: "how much on food and transport in july". */
   | { readonly kind: "sum"; readonly items: readonly string[]; readonly wallet: string | null; readonly when: Stretch }
   /** What a bill or subscription costs: "how much is my internet". */
-  | { readonly kind: "cost"; readonly name: string }
+  | { readonly kind: "cost"; readonly name: string; /** The others asked with it: "how much is Netflix and Water in total". */ readonly also?: readonly string[] }
   /** Whether a bill was paid in a month that is not this one: "was water paid last month". */
   | { readonly kind: "paid"; readonly name: string; readonly when: Stretch }
   | { readonly kind: "one"; readonly pick: ListAsk | null; readonly of: Thing; readonly order: ListAsk["order"]; readonly when: Stretch | null; readonly said: string };
@@ -220,19 +223,24 @@ export function readFigureAsk(said: string, lists: FigureLists): FigureAsk | nul
   // "Which month did I spend the most", "my most expensive month", "what week did I spend the least on food".
   const MOST = String.raw`(?:the\s+)?(?:most|highest|biggest|largest|more|(?:most\s+)?expensive|pinakamalaki(?:ng)?|pinakamataas)`;
   const LEAST = String.raw`(?:the\s+)?(?:least|lowest|smallest|cheapest|fewest|less|pinakamaliit|pinakamababa(?:ng)?)`;
+  // "My biggest food day": the words between are the thing, never "the biggest one of the month".
+  const between = String.raw`(?<kept>(?:(?!(?:of|the|this|that|last|next|in|on|per|for|a|an|my|each|every|and|or|to|from)\b)[a-z]+\s+){0,2})`;
+  // "Which day of the week", "what day do I usually": a habit (`habitsAsk.ts`), not one day.
+  const aHabit = /\bdays?\s+of\s+(?:the|a)\s+week\b|\bweekdays?\b|\b(?:usually|usual|typically|normally|often|mostly|madalas)\b/i.test(bare);
   const peak =
-    /\b(?:which|what|anong?|alin(?:g)?)\s+(month|week|year|buwan|linggo|taon)\b/i.exec(bare) ??
-    new RegExp(String.raw`\b(?:${MOST}|${LEAST})\s+(?:spending\s+|income\s+)?(month|week|year)\b`, "i").exec(bare) ??
-    /\b(month|week|year)\s+(?:that\s+|when\s+|where\s+|in\s+which\s+)?(?:i|we)\s+(?:spend|spent|earned|received)\b/i.exec(bare) ??
+    /\b(?:which|what|anong?|alin(?:g)?)\s+(?<unit>month|week|year|buwan|linggo|taon)\b/i.exec(bare) ??
+    (aHabit ? null : /\b(?:which|what|anong?|alin(?:g)?)\s+(?<unit>day|araw)\b/i.exec(bare)) ??
+    new RegExp(String.raw`\b(?:${MOST}|${LEAST})\s+${between}(?<unit>${aHabit ? "" : "day|"}month|week|year)\b`, "i").exec(bare) ??
+    new RegExp(String.raw`\b(?<unit>${aHabit ? "" : "day|"}month|week|year)\s+(?:that\s+|when\s+|where\s+|in\s+which\s+)?(?:i|we)\s+(?:spend|spent|earned|received)\b`, "i").exec(bare) ??
     /^when\s+did\s+(?:i|we)\s+(?:spend|earn|receive)\b/i.exec(bare);
   if (peak && new RegExp(String.raw`\b(?:${MOST}|${LEAST})(?![a-z])`, "i").test(bare)) {
     const least = new RegExp(String.raw`\b${LEAST}(?![a-z])`, "i").test(bare);
     // "When did I spend the most in july": the day of it. Over a longer stretch, or none, the month.
-    const unit = peak[1] ? (PER_WORD[peak[1].toLowerCase()] as "week" | "month" | "year") : when && daysBetween(when.from < "1900" ? "1900-01-01" : when.from, when.to) < 62 ? "day" : "month";
+    const unit = peak.groups?.unit ? (PER_WORD[peak.groups.unit.toLowerCase()] as "day" | "week" | "month" | "year") : when && daysBetween(when.from < "1900" ? "1900-01-01" : when.from, when.to) < 62 ? "day" : "month";
     const income = EARNS.test(bare);
     const thing = of(
       bare
-        .replace(peak[0], " ")
+        .replace(peak[0], ` ${peak.groups?.kept ?? ""} `)
         .replace(new RegExp(String.raw`\b(?:${MOST}|${LEAST})(?![a-z])`, "gi"), " ")
         .replace(new RegExp(EARNS.source, "gi"), " ")
         .replace(/\b(?:saw|by\s+far)\b/gi, " "),
@@ -242,13 +250,29 @@ export function readFigureAsk(said: string, lists: FigureLists): FigureAsk | nul
     return { kind: "peak", unit, least, of: thing, when, income };
   }
 
+  // "Which kind did I spend the least on in august", "what did I spend the least on", "my smallest expense category". What the most went to is `quickAsk.ts`'s.
+  const KIND = String.raw`(?:kinds?|categor(?:y|ies)|spending\s+types?|types?)`;
+  const lowest = [
+    String.raw`^(?:which|what)\s+(?:(?:${KIND}|things?)\s+)?(?:did|do|have|had)\s+(?:i|we)\s+(?:spend|spent)\s+(?:my\s+money\s+)?${LEAST}(?:\s+(?:money|amount))?(?:\s+on\b|\s*$)`,
+    String.raw`^(?:which|what)\s+${KIND}\s+(?:is|was|has|had|cost|costs|got|gets|took)\s+(?:me\s+)?(?:my\s+)?${LEAST}(?:\s+(?:spending|spent|expenses?|money))?`,
+    String.raw`\b${LEAST}\s+(?:spending\s+|expenses?\s+)?${KIND}\b`,
+  ].flatMap((p) => new RegExp(p, "i").exec(bare) ?? [])[0];
+  if (lowest) {
+    const thing = of(bare.replace(lowest, " "));
+    return thing && thing.item === null && thing.word === null && !EARNS.test(bare) ? { kind: "lowest", of: thing, when: when ?? thisMonth(asOf) } : null;
+  }
+
   // "Why is food so high this month", "why did I spend so much on transport in july".
   const why = /^(?:why|how\s+come|bakit)\b/i.exec(bare);
   if (why && !/\b(?:than|versus|vs|or|compared?)\b/i.test(bare)) {
-    const body = bare.slice(why[0].length).replace(/\b(?:so|too|that|this|very|ang|kay|ganito|ganoon)?\s*(?:high|much|big|large|low|little|expensive|many|laki|malaki|mahal|taas|mataas|liit|maliit|baba|mababa)\b/gi, " ");
-    const thing = body.length < bare.length - why[0].length ? of(body) : null;
+    const body = bare.slice(why[0].length).replace(/\b(?:so|too|that|this|very|ang|kay|ganito|ganoon)?\s*(?:higher|bigger|larger|lower|less|smaller|more|high|much|big|large|low|little|small|expensive|many|laki|malaki|mahal|taas|mataas|liit|maliit|baba|mababa)\b|\blike\s+(?:that|this)\b|\b(?:ganyan|ganoon)\b/gi, " ");
+    const earns = EARNS.test(body);
+    const way = /\b(?:higher|bigger|larger|more)\b/i.test(bare) ? { said: "more" as const } : /\b(?:lower|less|smaller|fewer)\b/i.test(bare) ? { said: "less" as const } : /\b(?:high|much|big|large|expensive|many|laki|malaki|mahal|taas|mataas)\b/i.test(bare) ? { said: "high" as const } : /\b(?:low|little|small|liit|maliit|baba|mababa)\b/i.test(bare) ? { said: "low" as const } : {};
+    const thing = body.length < bare.length - why[0].length ? of(earns ? body.replace(new RegExp(EARNS.source, "gi"), " ") : body) : null;
+    // "Why was my income low in june", "why is my salary lower": of what came in, never of spending on something called that.
+    if (thing && (earns || (thing.item !== null && reference.revenueCategories.includes(thing.item))) && !/\b(?:spend|spent|spending|expenses?|gastos)\b/i.test(bare)) return { kind: "why", of: thing, when: when ?? thisMonth(asOf), income: true, ...way };
     // What a wallet holds is not this: "why is my cash so low".
-    return thing && !(isEverything(thing) && !/\b(?:spend|spent|spending|expenses?|gastos)\b/i.test(bare)) ? { kind: "why", of: thing, when: when ?? thisMonth(asOf) } : null;
+    return thing && !(isEverything(thing) && !/\b(?:spend|spent|spending|expenses?|gastos)\b/i.test(bare)) ? { kind: "why", of: thing, when: when ?? thisMonth(asOf), ...way } : null;
   }
 
   // "Average food per month", "how much do I spend on food a week", "my average daily spending this month".
@@ -281,13 +305,22 @@ function readBill(q: string, bare: string, when: Stretch | null, reference: Refe
   const names = [...reference.bills, ...reference.subscriptions];
   const name = billNamed(q, names);
   if (!name) return null;
+  // "What is my water bill this month", "how much is Netflix and Water in total": what they cost, as of now.
+  const nowish = when !== null && ((when.from === `${asOf.slice(0, 7)}-01` && /\bthis\s+month\b/i.test(q)) || (when.from <= "0001-01-01" && /\bin\s+(?:all|total)\b/i.test(q))) && !/\b(?:spen[dt]|paid|did|was|were)\b/i.test(q);
   const only = (body: string): boolean => thingIn(body.replace(/\b(?:bills?|subscriptions?|payment|plan|usually|normally|now|lately|current(?:ly)?|cost|price)\b/gi, " "), reference)?.item === name;
   if (/^(?:was|is|were|has|did|have)\b[^?]*\b(?:paid|pay|settled)\b|^(?:nabayaran|bayad)\b/i.test(q)) {
     // This month's is the Budget screen's list, answered from it (`billsAsk.ts`).
     if (!when || (when.from === `${asOf.slice(0, 7)}-01` && readBillsAsk(q, names))) return null;
     return only(bare.replace(/\b(?:was|is|were|has|been|settled|nabayaran|bayad|already)\b/gi, " ")) ? { kind: "paid", name, when } : null;
   }
-  if (/^(?:how\s+much\s+(?:is|are|does|was|do\s+(?:i|we)\s+(?:usually\s+)?pay)|what\s+(?:is|does)|magkano)\b/i.test(q) && !when && !AVERAGE.test(q.replace(/\busual(?:ly)?|normal(?:ly)?\b/gi, "")) && !PER.test(q)) {
+  if (/^(?:how\s+much\s+(?:is|are|does|was|do\s+(?:i|we)\s+(?:usually\s+)?pay)|what\s+(?:is|does)|magkano)\b/i.test(q) && (!when || nowish) && !AVERAGE.test(q.replace(/\busual(?:ly)?|normal(?:ly)?\b/gi, "")) && !PER.test(q)) {
+    const named = (n: string): RegExp => new RegExp(`(?<![a-z0-9])${n.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9])`, "ig");
+    const also = names.filter((n) => n !== name && named(n).test(q));
+    if (also.length > 0) {
+      const left = [name, ...also].reduce((l, n) => l.replace(named(n), " "), q).replace(/\b(?:how|much|what|is|are|does|do|was|i|we|usually|pay|for|my|the|bills?|subscriptions?|subs?|and|both|together|combined|altogether|in|all|total|cost|a|per|each|every|month|monthly|come|to|magkano|ang|sum|of)\b|[^a-z0-9]+/gi, " ").trim();
+      const said = [name, ...also].sort((a, b) => q.search(named(a)) - q.search(named(b)));
+      return left ? null : { kind: "cost", name: said[0]!, also: said.slice(1) };
+    }
     return only(bare.replace(/\b(?:how\s+much|what)\b/gi, " ")) ? { kind: "cost", name } : null;
   }
   return null;
@@ -367,6 +400,8 @@ function rowsOf(of: Thing, rows: readonly Transaction[], from: IsoDate, to: IsoD
   });
 }
 
+/** "July 3, 2026, July 5, 2026 and July 9, 2026": a day holds a comma of its own. */
+const inARow = (names: readonly string[]): string => (names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
 const sum = (list: readonly { readonly value: Centavos }[]): Centavos => list.reduce((s, x) => s + x.value, 0);
 /** One entry over several days is one entry. */
 const entriesIn = (list: readonly { readonly t: Transaction }[]): number => new Set(list.map((x) => x.t.coveredBy ?? x.t.id)).size;
@@ -419,6 +454,8 @@ export function figureAnswer(ask: FigureAsk, transactions: readonly Transaction[
       return ofIncomeAnswer(ask, live, asOf);
     case "peak":
       return peakAnswer(ask, live, first, asOf);
+    case "lowest":
+      return lowestAnswer(ask, live, asOf);
     case "why":
       return whyAnswer(ask, live, saved, first, asOf);
     case "sum":
@@ -494,6 +531,18 @@ function sumAnswer(ask: Extract<FigureAsk, { kind: "sum" }>, live: readonly Tran
 
 /** What a bill costs, going by its own entries: the last one, the ones before it, and whether it moves. */
 function costAnswer(ask: Extract<FigureAsk, { kind: "cost" }>, saved: readonly Transaction[], asOf: IsoDate): FigureAnswer {
+  if (ask.also?.length) {
+    const each = [ask.name, ...ask.also].map((name) => ({ name, last: rowsOf({ ...NOTHING, item: name }, saved, "0001-01-01", asOf).map((x) => x.t).sort((a, b) => b.date.localeCompare(a.date) || b.recordNumber - a.recordNumber)[0] }));
+    const known = each.filter((e) => e.last);
+    if (known.length === 0) return { words: `No entry is on record for ${each.map((e) => e.name).join(" or ")}, so what they cost is not known yet.` };
+    return {
+      words: [
+        `**${known.map((e) => e.name).join(" and ")} last cost ${formatMoney(known.reduce((n, e) => n + e.last!.total, 0))}${known.length > 1 ? " together" : ""}.**`,
+        ...known.map((e) => `- ${e.name}: ${formatMoney(e.last!.total)}, on ${formatMedium(e.last!.date)}`),
+        ...each.filter((e) => !e.last).map((e) => `- ${e.name}: no entry yet`),
+      ].join("\n"),
+    };
+  }
   const rows = rowsOf({ ...NOTHING, item: ask.name }, saved, "0001-01-01", asOf).map((x) => x.t).sort((a, b) => b.date.localeCompare(a.date) || b.recordNumber - a.recordNumber);
   const last = rows[0];
   if (!last) return { words: `No ${ask.name} entry is on record, so what it costs is not known yet. The first one you add will say.` };
@@ -653,8 +702,8 @@ function peakAnswer(ask: Extract<FigureAsk, { kind: "peak" }>, live: readonly Tr
   const key = (d: IsoDate): string => (ask.unit === "day" ? d : ask.unit === "month" ? d.slice(0, 7) : ask.unit === "year" ? d.slice(0, 4) : addDays(d, -((new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7)));
   const list = rowsOf(ask.of, live, from, to, ask.income);
   const by = new Map<string, Centavos>();
-  // Every month in the stretch counts, one with nothing in it too: it is the least.
-  if (ask.least) for (let d = from; d <= to; d = addDays(d, 1)) if (!by.has(key(d))) by.set(key(d), 0);
+  // Every month in the stretch counts, one with nothing in it too: it is the least. A day with nothing spent is no news: they are only counted.
+  if (ask.least && ask.unit !== "day") for (let d = from; d <= to; d = addDays(d, 1)) if (!by.has(key(d))) by.set(key(d), 0);
   for (const x of list) by.set(key(x.t.date), (by.get(key(x.t.date)) ?? 0) + x.value);
   const what = ask.income ? (ask.of.item ? `${ask.of.item} income` : "income") : thingWords(ask.of);
   if (list.length === 0) return { words: `${noEntry(ask.of, ask.income)} is on record${ask.when ? ` ${inWhen(ask.when)}` : ""}, so no ${ask.unit} stands out.` };
@@ -669,12 +718,16 @@ function peakAnswer(ask: Extract<FigureAsk, { kind: "peak" }>, live: readonly Tr
   const Name = name(top![0]).charAt(0).toUpperCase() + name(top![0]).slice(1);
   const out = [
     tied.length > 0
-      ? `**${[top!, ...tied].map(([k]) => name(k)).slice(0, 4).join(", ").replace(/, ([^,]+)$/, " and $1").replace(/^./, (c) => c.toUpperCase())} are the same: ${formatMoney(top![1])} ${did}${on} in each.**`
+      ? `**${inARow([top!, ...tied].map(([k]) => name(k)).slice(0, 4)).replace(/^./, (c) => c.toUpperCase())} are the same: ${formatMoney(top![1])} ${did}${on} in each.**`
       : `**${Name} is the ${ask.unit} you ${did} the ${ask.least ? "least" : "most"}${on}: ${formatMoney(top![1])}${top![0] === running ? " so far" : ""}.**`,
   ];
   const others = rest.filter(([k]) => !tied.some(([x]) => x === k)).slice(0, 2);
   if (others.length > 0) out.push(`Then ${others.map(([k, v]) => `${name(k)}, ${formatMoney(v)}${k === running ? " so far" : ""}`).join("; ")}.`);
   if (ask.least && by.size > 1 && by.has(running)) out.push(`${name(running).charAt(0).toUpperCase() + name(running).slice(1)} is not over, so it is left out: ${formatMoney(by.get(running)!)} so far.`);
+  if (ask.least && ask.unit === "day") {
+    const none = daysBetween(from, to) + 1 - by.size;
+    if (none > 0) out.push(`Nothing was ${did}${on} on ${many(none, "other day", "other days")}.`);
+  }
   // What made it so, for the whole of spending in a month.
   if (!ask.income && (isEverything(ask.of) || ask.of.wallet) && !ask.of.item && !ask.of.word && !ask.least && tied.length === 0) {
     const kinds = new Map<string, Centavos>();
@@ -683,20 +736,62 @@ function peakAnswer(ask: Extract<FigureAsk, { kind: "peak" }>, live: readonly Tr
     if (biggest.length > 0) out.push(`Most of it was ${biggest.map(([k, v]) => `${k} (${formatMoney(v)})`).join(" and ")}.`);
   }
   if (!ask.when && first.slice(0, 7) !== asOf.slice(0, 7)) out.push(`Going by your entries since ${formatMedium(first)}.`);
-  const drawn = !ask.of.word && !ask.of.wallet && !ask.of.group && by.size > 1;
+  // By day needs a stretch to draw, and no more of one than can be read.
+  const drawn = !ask.of.word && !ask.of.wallet && !ask.of.group && by.size > 1 && (ask.unit !== "day" || (ask.when !== null && daysBetween(from, to) < 93));
   return { words: out.join(" "), ...(drawn ? { draw: { asked: `${ask.income ? "income" : `${ask.of.item ?? ""} spending`.trim()} by ${ask.unit}${ask.when && !/^since/.test(ask.when.name) ? ` ${ask.when.name}` : ask.unit === "month" ? " all time" : ""}`, by: ask.unit } } : {}) };
+}
+
+/** Every kind with something spent on it in a stretch, the least first, under the names Insights files them by. Fees and interest are charged, not spent on, so they are no answer to "what did I spend the least on". */
+const CHARGED = /^(?:Transaction Fee$|Interest and fees)/;
+function byKind(ask: Extract<FigureAsk, { kind: "lowest" }>, live: readonly Transaction[], asOf: IsoDate): [string, { value: Centavos; n: Set<string> }][] {
+  const by = new Map<string, { value: Centavos; n: Set<string> }>();
+  for (const { t, value } of rowsOf(ask.of, live, ask.when.from, ask.when.to > asOf ? asOf : ask.when.to)) {
+    const key = kindOf(t);
+    if (CHARGED.test(key)) continue;
+    const at = by.get(key) ?? { value: 0, n: new Set<string>() };
+    at.value += value;
+    at.n.add(t.coveredBy ?? t.id);
+    by.set(key, at);
+  }
+  return [...by].sort((a, b) => a[1].value - b[1].value || a[0].localeCompare(b[0]));
+}
+
+/** The one kind the least went to, for "why" and "show its entries" after it. */
+export const lowestKind = (ask: Extract<FigureAsk, { kind: "lowest" }>, live: readonly Transaction[], asOf: IsoDate): string | null => byKind(ask, live, asOf)[0]?.[0] ?? null;
+
+/** What the least went to, the next ones up, and what the most went to. Only kinds with something spent: the others are no small spending. */
+function lowestAnswer(ask: Extract<FigureAsk, { kind: "lowest" }>, live: readonly Transaction[], asOf: IsoDate): FigureAnswer {
+  const w = ask.when;
+  const from = ask.of.wallet ? ` from ${ask.of.wallet}` : "";
+  const [low, ...rest] = byKind(ask, live, asOf);
+  if (!low) return { words: `Nothing was spent${from} ${inWhen(w)}, so no category is the lowest.` };
+  if (rest.length === 0) return { words: `**${low[0]}** is the only thing ${from ? `paid${from}` : "you spent on"} ${inWhen(w)}: ${formatMoney(low[1].value)}, over ${many(low[1].n.size, "entry", "entries")}.` };
+  const tied = rest.filter(([, v]) => v.value === low[1].value);
+  const next = rest.filter(([k]) => !tied.some(([x]) => x === k));
+  const most = next[next.length - 1];
+  const out = [
+    tied.length > 0
+      ? `**${inARow([low, ...tied].map(([k]) => k).slice(0, 4))} are the lowest${from} ${inWhen(w)}: ${formatMoney(low[1].value)} each.**`
+      : `**${low[0]} is what you spent the least on${from} ${inWhen(w)}: ${formatMoney(low[1].value)}**, over ${many(low[1].n.size, "entry", "entries")}.`,
+  ];
+  if (next.length > 1) out.push(`Then ${next.slice(0, Math.min(2, next.length - 1)).map(([k, v]) => `${k}, ${formatMoney(v.value)}`).join("; ")}.`);
+  if (most) out.push(`The most went to ${most[0]}, ${formatMoney(most[1].value)}.`);
+  const charged = sum(rowsOf(ask.of, live, w.from, w.to > asOf ? asOf : w.to).filter((x) => CHARGED.test(kindOf(x.t))));
+  if (charged > 0) out.push(`Fees and interest, ${formatMoney(charged)}, are left out.`);
+  return { words: out.join(" ") };
 }
 
 /** Why something came to what it did: more or fewer entries, dearer ones, and which were the largest. */
 function whyAnswer(ask: Extract<FigureAsk, { kind: "why" }>, live: readonly Transaction[], saved: readonly Transaction[], first: IsoDate, asOf: IsoDate): FigureAnswer {
   const w = ask.when;
   const to = w.to > asOf ? asOf : w.to;
-  const list = rowsOf(ask.of, live, w.from, to);
+  const income = ask.income === true;
+  const list = rowsOf(ask.of, live, w.from, to, income);
   const now = sum(list);
   const n = entriesIn(list);
-  const what = thingWords(ask.of);
+  const what = income ? (ask.of.item ?? "income") : thingWords(ask.of);
   const Label = cap(what);
-  if (n === 0) return { words: `${noEntry(ask.of)} is on record ${inWhen(w)}, so there is nothing to explain.` };
+  if (n === 0) return { words: `${noEntry(ask.of, income)} is on record ${inWhen(w)}, so there is nothing to explain.` };
   const out: string[] = [];
   // Against the same days of the period before, so a month still running is not set against a whole one.
   const days = daysBetween(w.from, to) + 1;
@@ -708,10 +803,13 @@ function whyAnswer(ask: Extract<FigureAsk, { kind: "why" }>, live: readonly Tran
     : { from: addDays(w.from, -days), to: addDays(w.from, -1), name: days === 1 ? "the day before" : `the ${many(days, "day")} before` };
   out.push(`**${Label} ${inWhen(w)} came to ${formatMoney(now)}** over ${many(n, "entry", "entries")}${running ? " so far" : ""}.`);
   if (before.to >= first) {
-    const was = rowsOf(ask.of, live, before.from, before.to);
+    const was = rowsOf(ask.of, live, before.from, before.to, income);
     const old = sum(was);
     const m = entriesIn(was);
     const diff = now - old;
+    // Asked why it went up when it went down: that first, or the rest reads as a yes.
+    if ((ask.said === "high" && diff < 0) || (ask.said === "low" && diff > 0 && m > 0)) out[0] = `**It is no ${ask.said === "high" ? "higher" : "lower"} than ${before.name}.** ${out[0]!.replace(/\*\*/g, "")}`;
+    if ((ask.said === "more" || ask.said === "less") && (diff === 0 || diff > 0 !== (ask.said === "more"))) out[0] = `**${diff === 0 ? "It is neither more nor less" : `It is ${diff > 0 ? "more, not less" : "less, not more"}`}.** ${out[0]!.replace(/\*\*/g, "")}`;
     if (m === 0) out.push(`${before.name.charAt(0).toUpperCase() + before.name.slice(1)} had none, so all of it is new.`);
     else if (diff === 0) out.push(`That is the same as ${before.name}, so ${w.name} was not unusual.`);
     else {
@@ -721,9 +819,9 @@ function whyAnswer(ask: Extract<FigureAsk, { kind: "why" }>, live: readonly Tran
       const byPrice = (each - eachWas) * n;
       const more = diff > 0;
       const counted = n === m ? "" : `${many(Math.abs(n - m), "entry", "entries")} ${n > m ? "more" : "fewer"}`;
-      const priced = Math.abs(each - eachWas) * 20 < eachWas ? "" : `each cost ${formatMoney(each)} on average against ${formatMoney(eachWas)}`;
+      const priced = Math.abs(each - eachWas) * 20 < eachWas ? "" : `each ${income ? "came to" : "cost"} ${formatMoney(each)} on average against ${formatMoney(eachWas)}`;
       const reasons = (Math.abs(byCount) >= Math.abs(byPrice) ? [counted, priced] : [priced, counted]).filter(Boolean);
-      out.push(`That is ${formatMoney(Math.abs(diff))} ${more ? "more" : "less"} than ${before.name} (${formatMoney(old)} over ${m}): ${reasons.join(", and ") || "about as many, at about the same price"}.`);
+      out.push(`That is ${formatMoney(Math.abs(diff))} ${more ? "more" : "less"} than ${before.name} (${formatMoney(old)} over ${m}): ${reasons.join(", and ") || (income ? "about as many, of about the same size" : "about as many, at about the same price")}.`);
       if (isEverything(ask.of) || ask.of.wallet || ask.of.group) {
         const change = new Map<string, Centavos>();
         for (const x of list) change.set(x.t.item.trim() || x.t.category, (change.get(x.t.item.trim() || x.t.category) ?? 0) + x.value);

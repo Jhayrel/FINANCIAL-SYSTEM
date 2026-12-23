@@ -152,3 +152,42 @@ describe("left to others", () => {
     }
   });
 });
+
+/* 23 December 2026 sweep: each had no answer without a model, or a chart with no reason. */
+describe("one day of all, and the least of all", () => {
+  it("finds the day, of everything or of one kind", () => {
+    expect(said("what was my biggest food day in july 2026")).toMatch(/^\*\*July 23, 2026 is the day you spent the most on Food: ₱411\.00\.\*\*/);
+    expect(said("which day did I spend the most in july 2026")).toMatch(/^\*\*July 11, 2026 .*₱999\.00/);
+    expect(said("what was my most expensive day this month")).toMatch(/^\*\*August 9, 2026/);
+  });
+  it("leaves a day with nothing spent out of the least, and counts them", () => {
+    const words = said("what day did I spend the least in july 2026");
+    expect(words).toMatch(/^\*\*July 3, 2026 and July 5, 2026 are the same: ₱150\.00/);
+    expect(words).toContain("Nothing was spent on 26 other days.");
+  });
+  it("is one day, never the day of the week they usually spend on", () => {
+    for (const q of ["which day of the week do I spend the most", "what day do I usually spend the most", "what day is my salary", "the biggest purchase of the month"]) expect(readFigureAsk(q, lists), q).toBeNull();
+  });
+  it("names what the least went to", () => {
+    expect(said("which kind did I spend the least on in july 2026")).toMatch(/^\*\*Water is what you spent the least on in July 2026: ₱150\.00\*\*.*Then Transport, ₱300\.00.*The most went to Home Internet, ₱999\.00\.$/);
+    expect(said("what did I spend the least on this month")).toMatch(/^\*\*Food .*₱120\.00/);
+    expect(said("my smallest expense category in july 2026")).toMatch(/^\*\*Water/);
+    expect(readFigureAsk("what kind of food did I spend the least on", lists)?.kind).not.toBe("lowest");
+  });
+});
+
+describe("why, of what came in, and which way it really went", () => {
+  it("explains income from income, never from spending", () => {
+    const words = said("why was my income low in august 2026");
+    expect(words).toMatch(/^\*\*Income in August 2026 came to ₱5,000\.00\*\*/);
+    expect(words).toContain("Salary, ₱4,000.00 less");
+    expect(said("why is my salary so low this month")).toMatch(/^\*\*Salary in August 2026 came to ₱5,000\.00/);
+  });
+  it("says first when it went the other way", () => {
+    expect(said("why did I spend more this month")).toMatch(/^\*\*It is less, not more\.\*\* Spending in August 2026 came to ₱890\.00/);
+    expect(said("why was food higher in july 2026")).toMatch(/^\*\*Food in July 2026 came to ₱561\.00\*\*/);
+  });
+  it("leaves what a wallet holds alone", () => {
+    expect(readFigureAsk("why is my cash so low", lists)).toBeNull();
+  });
+});

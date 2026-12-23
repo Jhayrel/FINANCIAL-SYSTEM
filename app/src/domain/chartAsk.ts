@@ -1255,7 +1255,7 @@ export function chartReading(chart: Chart): string {
     const high = counted.reduce((a, b) => (b.value > a.value ? b : a));
     const low = counted.reduce((a, b) => (b.value < a.value ? b : a));
     const average = Math.round(whole.reduce((s, r) => s + r.value, 0) / Math.max(whole.length, 1));
-    const word = chart.direction === "revenue" ? "in" : "spent";
+    const word = chart.measure === "moved" ? "moved" : chart.direction === "revenue" ? "in" : "spent";
     const parts = [`Highest ${when(high.label)}, ${m(high.value)}${low !== high ? `; lowest ${when(low.label)}, ${m(low.value)}` : ""}.`];
     const empty = whole.filter((r) => r.value === 0);
     const days = chart.by === "day" && empty.length > 0;

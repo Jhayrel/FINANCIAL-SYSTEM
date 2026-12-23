@@ -176,8 +176,8 @@ const withoutDays = (t: string): string => t.replace(NO_DAY_G, " ");
 
 /** A sum said: "9000", "9k", "PHP 9,000". */
 export function sumIn(text: string): Centavos | null {
-  // "iphone 18 pro max" names a model, not PHP 18.00 (`modelNumbers.ts`).
-  const m = /(?:₱|php\s*)?(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)\s*(k)?\b(?!\s*(?:st|nd|rd|th|days?|weeks?|months?|%))/i.exec(withoutModelNumbers(withoutYears(text)).replace(new RegExp(String.raw`\b${MONTH_RE}\.?\s+\d{1,2}(?:st|nd|rd|th)?\b`, "gi"), " "));
+  // "iphone 18 pro max" names a model, not PHP 18.00 (`modelNumbers.ts`). "800 this friday" is 800, never "800th" (23 December 2026 sweep).
+  const m = /(?:₱|php\s*)?(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)\s*(k)?\b(?!\s*(?:(?:st|nd|rd|th|days?|weeks?|months?)\b|%))/i.exec(withoutModelNumbers(withoutYears(text)).replace(new RegExp(String.raw`\b${MONTH_RE}\.?\s+\d{1,2}(?:st|nd|rd|th)?\b`, "gi"), " "));
   if (!m?.[1]) return null;
   const base = parseAmount(m[1]);
   return base === null || base <= 0 ? null : m[2] ? base * 1000 : base;
@@ -524,7 +524,8 @@ export function readPlannerAsk(
   // "it", "that", "this one" with something to do to it, and no plan named.
   const pointsAt =
     focus !== null &&
-    /\b(?:it|its|it'?s|that|this(?:\s+one)?)\b/i.test(t) &&
+    // "This saturday" is a day, never "this plan" ("plan dinner 800 this saturday", 23 December 2026 sweep).
+    /\b(?:it|its|it'?s|that|this(?!\s+(?:coming\s+)?(?:week(?:end)?|month|year|(?:mon|tues?|wednes|thurs?|fri|satur|sun)day|morning|afternoon|evening)\b)(?:\s+one)?)\b/i.test(t) &&
     /\b(?:move|moved|push|postpone|resched\w*|delay|extend|skip|cancel|remove|delete|drop|pay|paid|settle|put|bring|restore|reopen|rename|call|make|change|set|update|link|unlink|count\w*|want|need|note|save|saved|deposited|transferred|afford|think|again|mark\w*|done|worth)\b/i.test(t) &&
     planNamed(t, plans, ["open", "done", "skipped", "removed"]) === null;
   const named = (list: readonly Plan[], prefer: readonly Plan["status"][]): Plan | null =>
@@ -617,6 +618,8 @@ export function readPlannerAsk(
       .replace(/(?:₱|php\s*)?\d[\d,]*(?:\.\d{1,2})?\s*k?\b/gi, " ")
       .replace(new RegExp(String.raw`\b(?:on|by|for|in|until|before|this|next)?\s*${MONTH_RE}\.?(?:\s+\d{1,2}(?:st|nd|rd|th)?)?(?:,?\s+20\d{2})?\b`, "gi"), " ")
       .replace(/\b(?:by|on|for|in|due|before)?\s*(?:next\s+(?:month|week|year)|this\s+(?:month|year)|end of (?:the |this )?month|tomorrow|(?:the\s+day\s+before\s+)?yesterday|kahapon|last\s+week|in\s+\w+\s+(?:days?|weeks?|months?)|in\s+20\d{2})\b/gi, " ")
+      // "plan shoes 1500 on friday" is Shoes, not "Shoes on friday" (23 December 2026 sweep).
+      .replace(/\b(?:(?:by|on|for|in|due|before|until|sa)\s+)?(?:(?:this|next|coming|this\s+coming)\s+)?(?:(?:mon|tues?|wednes|thurs?|fri|satur|sun)day|weekend)(?:\s+(?:morning|afternoon|evening|night))?(?!['’]s)\b/gi, " ")
       // "a phone 9000 sometime in january" is a Phone, not "Phone sometime" (21 December 2026 sweep).
       .replace(/\b(?:some\s*time(?:\s+(?:soon|later))?|someday|some\s+day|eventually|soon|anytime|any\s+time)\b/gi, " ")
       .replace(NO_DAY_G, " ")

@@ -102,7 +102,7 @@ export function asksSetAside(text: string): boolean {
    * What has been set aside already is a question about the past, not about
    * room: "how much have I set aside so far" (21 December 2026 sweep).
    */
-  if (/\b(?:have|has|did)\s+(?:i|we)\s+(?:already\s+)?(?:set\s+aside|saved|put\s+(?:aside|away))\b|\bso\s+far\b/.test(t)) return false;
+  if (/\b(?:have|has|did)\s+(?:i|we)\s+(?:already\s+)?(?:set\s+aside|saved?|put\s+(?:aside|away|in(?:to)?))\b|\bso\s+far\b/.test(t)) return false;
   // "How much would I save if I cancel Netflix": what stopping it saves, never what can be put away (22 December 2026 sweep).
   if (/\b(?:cancel\w*|unsubscrib\w*|subscriptions?|subs)\b/.test(t)) return false;
   /*

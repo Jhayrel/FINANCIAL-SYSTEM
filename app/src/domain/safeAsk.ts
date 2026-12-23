@@ -53,7 +53,9 @@ const BOTH_KINDS = /\bbills?\b[^.?!]{0,30}\bsubscriptions?\b|\bsubscriptions?\b[
 
 /** "how much is left after paying the bills", "what do I have after bills and subscriptions". */
 const AFTER_BILLS =
-  /\b(?:left|have|remain\w*|natira|matitira|free|usable)\b[^.?!]{0,40}\bafter\s+(?:paying\s+|i\s+pay\s+)?(?:the\s+|my\s+|all\s+)?(?:bills?|subscriptions?|subs)\b/i;
+  /\b(?:left|have|remain\w*|natira|matitira|free|usable)\b[^.?!]{0,40}\bafter\s+(?:paying\s+|i\s+pay\s+|i'?ve\s+paid\s+)?(?:all\s+)?(?:of\s+)?(?:the\s+|my\s+)?(?:monthly\s+)?(?:bills?|subscriptions?|subs|debts?|expenses|everything)\b/i;
+/** "How much do I have left after paying my bills": what is free, never what the accounts hold. */
+export const asksAfterBills = (text: string): boolean => AFTER_BILLS.test(text);
 
 /** "how much can I spend on food": one kind of spending, which the affordability answer knows the usual cost of. */
 const ON_ONE_THING = /\bspend(?:ing)?\s+(?:on|for)\s+(?!today\b|tomorrow\b|the\s+rest\b|this\b|now\b|the\s+day\b|the\s+week(?:end)?\b|the\s+month\b|ngayon\b|(?:the\s+)?next\b|the\s+coming\b|the\s+whole\b|(?:the\s+)?weekend\b|\d+\s+days?\b|a\s+few\s+days\b|[a-z]+\s+days?\b)[a-z]/i;

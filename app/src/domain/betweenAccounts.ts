@@ -34,6 +34,18 @@ export function accountPattern(accounts: readonly string[]): string {
   return names.length > 0 ? `(?:${names.map((n) => n.replace(/ /g, "[^a-z0-9]+")).join("|")})` : "";
 }
 
+/** Every account a message names, in the order said. The longest name wins: "Savings Bank" is one account, never also "Savings". */
+export function accountsIn(text: string, accounts: readonly string[]): string[] {
+  const pattern = accountPattern(accounts);
+  if (!pattern) return [];
+  const short = (a: string): string => flat(a.replace(/\([^)]*\)/g, " ")).trim();
+  const found = [...text.matchAll(new RegExp(String.raw`(?<![a-z0-9])${pattern}(?![a-z0-9])`, "gi"))].flatMap((m) => {
+    const said = flat(m[0]).trim();
+    return accounts.find((a) => flat(a).trim() === said) ?? accounts.find((a) => short(a) === said) ?? [];
+  });
+  return [...new Set(found)];
+}
+
 /** The words left once the figure, the fee, the day and the polite words are out. */
 function bareWords(text: string): { readonly words: string; readonly figures: number } {
   const bare = withoutDate(text.replace(FEES, " "))

@@ -4646,7 +4646,12 @@
   align-items: center;
 }
 
-
+/* On a phone the box is a bar with an edge: the pictures stand clear of it. */
+@media (max-width: 1023px) {
+  .fms-aiscreen .fms-askfiles {
+    padding-bottom: var(--space-2);
+  }
+}
 
 /* ── A proposed row ──────────────────────────────────────────────────────── */
 

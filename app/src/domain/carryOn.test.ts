@@ -52,7 +52,7 @@ describe("a figure, moved to another period or another thing", () => {
 
   it("the thing alone keeps the period", () => {
     expect(talk("how much did I spend in july", "on food?", "from cash?")).toEqual(["how much did I spend on Food in July 2026", "how much did I spend on Food from Cash in July 2026"]);
-    expect(talk("magkano nagastos ko sa food nung july", "sa transport naman", "bakit")).toEqual(["how much did I spend on Transport in July 2026", "why was my Transport so high in July 2026"]);
+    expect(talk("magkano nagastos ko sa food nung july", "sa transport naman", "bakit")).toEqual(["how much did I spend on Transport in July 2026", "why was my Transport like that in July 2026"]);
   });
 
   it("the other side of it", () => {

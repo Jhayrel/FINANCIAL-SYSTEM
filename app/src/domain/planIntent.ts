@@ -34,6 +34,8 @@ import { formatMoney, withoutYears, type Centavos } from "./money";
 import { aheadMonthIn, plannedSpendIn } from "./plannedSpend";
 import type { PlanDebtLine } from "./planDebt";
 import { dueFor, isRecurringKind, kindFromHistory, onlySharesAWord, NO_DATE, planKinds, savesOutOfSpending, type DueKind, type PlanInput } from "./planner";
+import { allBillsAhead, billsAhead } from "./billsTalk";
+import { monthBills } from "./budgetView";
 import { capitalised, NO_DAY, sumIn, titleWords, whenFor } from "./plannerAsk";
 import { protectModels } from "./modelNumbers";
 import type { IsoDate, ReferenceLists, Transaction } from "./types";
@@ -65,7 +67,7 @@ export type PlanIntent =
    * every month already, so it is no plan; it was booked as a paid entry
    * dated November 5 (27 October 2026 sweep).
    */
-  | { readonly kind: "bill"; readonly name: string; readonly amount: Centavos | null; readonly due: IsoDate | null }
+  | { readonly kind: "bill"; readonly name: string; readonly amount: Centavos | null; readonly due: IsoDate | null; /** The others said with it: "pay Netflix and Water on friday". */ readonly also?: readonly string[] }
   /**
    * Money said to be coming in: "I will get my salary on the 30th", "my
    * friend will pay me 500 tomorrow". Booked when it arrives, never before;
@@ -125,6 +127,13 @@ const SUM = String.raw`(?:₱|php\s*)?\d[\d,]*(?:\.\d{1,2})?\s*k?`;
  */
 const FROM = String.raw`(?:\s+(?:(?:from|in|using|via|with)\s+)?(?:cash|gcash|g-cash|maya|paymaya|bank|card|savings))?`;
 const TERSE = new RegExp(String.raw`^\s*(?:${AHEAD}\s+[a-z][a-z' ]{1,40}?\s+${SUM}${FROM}|[a-z][a-z' ]{1,40}?\s+${AHEAD}\s+${SUM}${FROM}|[a-z][a-z' ]{1,40}?\s+${SUM}${FROM}\s+${AHEAD})\s*$`, "i");
+
+/*
+ * An order given now with a weekday beside it: "pay rent 5000 on friday" is
+ * the Friday to come. It was read as paid last Friday (23 December 2026
+ * sweep). "Paid", "bought" and "i pay" tell what happened, and stay entries.
+ */
+const ORDER_ON = /^\s*(?:(?:ok(?:ay)?|and|also|then|now|please|pls|paki|let'?s)[\s,]+)*(?:pay|buy|get|order|book|renew|purchase|settle)\s+.*\b(?:on|by|this|coming)\s+(?:(?:this\s+)?coming\s+)?(?:mon|tues?|wednes|thurs?|fri|satur|sun)day\b/i;
 
 /** Money coming in, said ahead. */
 const INCOME_AHEAD =
@@ -389,6 +398,12 @@ export function readSaveIntent(text: string, ctx: PlanContext): PlanIntent | nul
   return { kind: "later", plans: [plan], title, amountSaid: amount !== null, dueSaid: dueKind !== "none", hint: "", asked: false };
 }
 
+/** The bills and subscriptions not paid yet this month, for "pay all my bills on friday". */
+function stillOpen(ctx: PlanContext): readonly string[] | null {
+  const open = monthBills(ctx.transactions, ctx.reference, Number(ctx.asOf.slice(0, 4)), Number(ctx.asOf.slice(5, 7)), ctx.asOf).bills.filter((b) => b.state !== "paid" && b.amount > 0).map((b) => b.item);
+  return open.length > 0 ? open : null;
+}
+
 export function readPlanIntent(text: string, ctx: PlanContext): PlanIntent | null {
   const t = text.trim();
   if (!t || t.split(/\s+/).length > 45) return null;
@@ -398,6 +413,11 @@ export function readPlanIntent(text: string, ctx: PlanContext): PlanIntent | nul
   // A payment planned on a loan or credit line (P12), before the debt guard below sends it to the debt readers.
   const repay = readDebtPlanIntent(t, ctx);
   if (repay) return repay;
+  // "Pay water on friday", "plan Netflix and Water for friday": the owner's own bills, on a day still to come.
+  const theirs = billsAhead(t, [...ctx.reference.bills, ...ctx.reference.subscriptions]) ?? (allBillsAhead(t) ? stillOpen(ctx) : null);
+  const billsOn = theirs ? whenFor(t, ctx.asOf) : null;
+  if (theirs && billsOn && billsOn.due > ctx.asOf && !(sumIn(t) !== null && /^\s*(?:please\s+|pls\s+)?(?:plan|schedule)\b/i.test(t)))
+    return { kind: "bill", name: theirs[0]!, amount: theirs.length === 1 ? sumIn(t) : null, due: billsOn.due, ...(theirs.length > 1 ? { also: theirs.slice(1) } : {}) };
   const lower = t.toLowerCase();
   const owed = (ctx.debtNames ?? []).some((d) => d.trim() && lower.includes(d.trim().toLowerCase()));
   if (INCOME_AHEAD.test(t) && !ASKED.test(t) && !MOVED.test(t) && !owed) {
@@ -414,7 +434,7 @@ export function readPlanIntent(text: string, ctx: PlanContext): PlanIntent | nul
    */
   const monthEnd = lastOfMonth(Number(ctx.asOf.slice(0, 4)), Number(ctx.asOf.slice(5, 7)));
   const affordLater = AFFORD_LATER.test(t) && !/\b(?:bills?|subscriptions?|budget)\b/i.test(t) && ((whenFor(t, ctx.asOf)?.due ?? "") > monthEnd || aheadMonthIn(t, ctx.asOf) !== null);
-  if (!(((INTENT.test(t) || WOULD_BUY.test(t) || should) && SPENDS.test(t)) || TERSE.test(t) || affordLater)) return null;
+  if (!(((INTENT.test(t) || WOULD_BUY.test(t) || should) && SPENDS.test(t)) || TERSE.test(t) || ORDER_ON.test(t) || affordLater)) return null;
   if (MOVED.test(t) || NOT_SPENDING.test(t) || SETS_BUDGET.test(t)) return null;
   if (owed) return null;
   // "Should I buy a ps5?" with no later day is about today's money; with one, it is a plan asked about.

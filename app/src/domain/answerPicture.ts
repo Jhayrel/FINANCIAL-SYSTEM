@@ -33,6 +33,8 @@ export function chartHeading(chart: Chart): string {
       return "What you hold";
     case "owed":
       return "What you owe";
+    case "moved":
+      return "What you moved";
     case undefined:
       break;
     default:
@@ -62,6 +64,7 @@ function speaksOf(chart: Chart): RegExp {
   if (chart.measure === "flow") return /\b(?:in and out|cash ?flow|income (?:and|vs|against) (?:spending|expenses)|kept|month by month|trend)\b/i;
   if (chart.measure === "budget") return /\bbudgets?\b/i;
   if (chart.measure === "owed") return /\b(?:owe[ds]?|debts?|borrow\w*|credit)\b/i;
+  if (chart.measure === "moved") return /\b(?:mov(?:e|ed|es|ing)|transfers?|transferred)\b/i;
   if (chart.measure === "balance") return /\b(?:balances?|hold|wallets?|accounts?)\b/i;
   if (chart.by === "month" || chart.by === "week" || chart.by === "day" || chart.by === "year") return /\b(?:month by month|trends?|over time|moved|changed|yearly|context|months)\b/i;
   return chart.direction === "revenue" ? /\b(?:income|earn\w*|came in|revenue|sources?)\b/i : /\b(?:spend\w*|spent|went|habits?|patterns?|categor\w*|expenses?)\b/i;
