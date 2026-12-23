@@ -1236,6 +1236,9 @@ function namedAll(question: string, names: readonly string[]): string[] {
   return found;
 }
 
+/** "Food", "Food and Gas", "Food, Gas and Pets". */
+const inARow = (names: readonly string[]): string => (names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
+
 /** "only happened once", "one-offs", "one-time", "isang beses lang". */
 const ONCE = /\b(?:(?:only\s+)?happened\s+(?:only\s+)?once|only\s+once|one[-\s]?offs?|one[-\s]?time|once[-\s]?off|isang\s+beses(?:\s+lang)?)\b/i;
 
@@ -1326,6 +1329,32 @@ export interface ComparedPeriods {
   readonly before: { readonly from: IsoDate; readonly to: IsoDate; readonly name: string };
 }
 
+/** Words that put two periods against each other. */
+const COMPARES = /\b(compar\w*|versus|vs\.?|against|than|difference|differ\w*|changed|increase[sd]?|decrease[sd]?|stack(?:s|ed)? up|(?:went|gone|go) (?:up|down)|up from|down from)\b|\bhow\b.*\bchange\b/;
+/** Income against spending: two sides of the money, and one period. */
+const MONEY_SIDE = String.raw`(?:income|revenue|earnings?|money\s+in|spending|expenses?|money\s+out)`;
+const MONEY_SIDES = new RegExp(String.raw`\b${MONEY_SIDE}\s+(?:vs\.?|versus|against|and|compared\s+(?:to|with))\s+(?:my\s+)?${MONEY_SIDE}\b`);
+
+/**
+ * The two periods a question compares: both of them named, or one month set
+ * beside this one ("compare my spending with july", "is my food higher than
+ * july"), which drew July alone and compared nothing (23 December 2026).
+ * After a chart, "compare it with june" is about the chart's own month, so
+ * what reads a follow-up asks `bothPeriods`.
+ */
+export function comparedPeriods(question: string, asOf: IsoDate): ComparedPeriods | null {
+  const both = bothPeriods(question, asOf);
+  if (both) return both;
+  const q = question.toLowerCase();
+  if (!COMPARES.test(q) || MONEY_SIDES.test(q)) return null;
+  const named = [...new Set([...q.matchAll(new RegExp(String.raw`\b(${MONTHS.map((m) => m.toLowerCase()).join("|")}|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\b(?:\s+20\d{2})?`, "g"))].map((x) => x[0]))];
+  const only = named[0];
+  if (named.length !== 1 || !only || !new RegExp(String.raw`\b(?:with|to|against|than|vs\.?|versus|from)\s+(?:in\s+|that\s+of\s+|the\s+month\s+of\s+)?${only}\b`).test(q)) return null;
+  const then = windowOf(only.replace(/^[a-z]+/, (m) => MONTHS.find((x) => x.toLowerCase().startsWith(m.slice(0, 3))) ?? m), asOf);
+  const now = windowOf(`${MONTHS[Number(asOf.slice(5, 7)) - 1] ?? ""} ${asOf.slice(0, 4)}`, asOf);
+  return then.from < now.from ? fairPair({ now, before: then }, asOf) : null;
+}
+
 /**
  * Two periods side by side, said in relative words.
  *
@@ -1340,14 +1369,14 @@ export interface ComparedPeriods {
  * one before it, as Insights does: three days of October against all of
  * September says nothing about either.
  */
-export function comparedPeriods(question: string, asOf: IsoDate): ComparedPeriods | null {
+export function bothPeriods(question: string, asOf: IsoDate): ComparedPeriods | null {
   const q = withThisMonthNamed(question.toLowerCase(), asOf);
   /*
    * Words that put two periods against each other. Not "from last month" or
    * "over last month": "chart my spending from last month" is last month
    * alone, and comparing it with this one draws a different question.
    */
-  if (!/\b(compar\w*|versus|vs\.?|against|than|difference|differ\w*|changed|increase[sd]?|decrease[sd]?|stack(?:s|ed)? up|(?:went|gone|go) (?:up|down)|up from|down from)\b|\bhow\b.*\bchange\b/.test(q)) return null;
+  if (!COMPARES.test(q)) return null;
   /*
    * Two whole periods gone, one after the other: "last week with the week
    * before", "last month vs the month before", "yesterday against the day
@@ -1360,8 +1389,7 @@ export function comparedPeriods(question: string, asOf: IsoDate): ComparedPeriod
    * month against another: it drew August beside July (22 December 2026).
    * Two periods still compare when both are named.
    */
-  const sides = String.raw`(?:income|revenue|earnings?|money\s+in|spending|expenses?|money\s+out)`;
-  if (new RegExp(String.raw`\b${sides}\s+(?:vs\.?|versus|against|and|compared\s+(?:to|with))\s+(?:my\s+)?${sides}\b`).test(q) && !/\b(?:this|current)\s+(?:week|month|year)\b.*\b(?:last|previous|prior)\s+(?:week|month|year)\b|\b(?:vs\.?|versus|against|to|with|than|from)\s+(?:the\s+)?(?:last|previous|prior)\s+(?:week|month|year)\b|\bbefore\b/.test(q)) return null;
+  if (MONEY_SIDES.test(q) && !/\b(?:this|current)\s+(?:week|month|year)\b.*\b(?:last|previous|prior)\s+(?:week|month|year)\b|\b(?:vs\.?|versus|against|to|with|than|from)\s+(?:the\s+)?(?:last|previous|prior)\s+(?:week|month|year)\b|\bbefore\b/.test(q)) return null;
   const lastUnit = /\b(?:last|previous|past)\s+(week|month|year)\b/.exec(q)?.[1] ?? (/\byesterday\b/.test(q) ? "day" : null);
   const beforeUnit = /\b(?:the\s+)?(day|week|month|year)\s+before(?:\s+(?:that|it|last))?\b|\b(day|week|month|year)\s+prior\b/.exec(q);
   if (lastUnit && beforeUnit && (beforeUnit[1] ?? beforeUnit[2]) === lastUnit) {
@@ -1415,9 +1443,9 @@ export function comparedPeriods(question: string, asOf: IsoDate): ComparedPeriod
     const named = [...q.matchAll(new RegExp(String.raw`\b(${MONTHS.map((m) => m.toLowerCase()).join("|")}|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\b(?:\s+(20\d{2}))?`, "g"))].map((x) => `${x[1]}${x[2] ? ` ${x[2]}` : ""}`);
     // "may" is a month only where a month goes: "in may", "and may", "may 2026", never "what I may spend".
     const two = [...new Set(named)].filter((w) => w !== "may" || /\b(?:in|of|and|vs|versus|to|from|with|than)\s+may\b/.test(q));
-    if (two.length !== 2) return null;
     // "dec" and "jan" as their months: `windowOf` reads whole names.
     const whole = (w: string): string => w.replace(/^[a-z]+/, (m) => MONTHS.find((x) => x.toLowerCase().startsWith(m.slice(0, 3))) ?? m);
+    if (two.length !== 2) return null;
     const [a, b] = two.map((w) => windowOf(whole(w), asOf)) as [ReturnType<typeof windowOf>, ReturnType<typeof windowOf>];
     if (a.from === b.from) return null;
     return fairPair(a.from > b.from ? { now: a, before: b } : { now: b, before: a }, asOf);
@@ -1550,7 +1578,7 @@ function withThisMonthNamed(q: string, asOf: IsoDate): string {
  * had replaced the window (9 November 2026 sweep).
  */
 export function versusPair(question: string, shownTitle: string, asOf: IsoDate): ComparedPeriods | null {
-  const vs = /\b(?:vs\.?|versus|against|compared?\s+(?:to|with)|than)\b/i.exec(question);
+  const vs = /\b(?:vs\.?|versus|against|compared?\s+(?:(?:it|that|this|them|those|these)\s+)?(?:to|with)|than)\b/i.exec(question);
   if (!vs || !namesWindow(question)) return null;
   /*
    * The words after "vs" have to name a period: "Yearly earnings vs
@@ -1558,7 +1586,7 @@ export function versusPair(question: string, shownTitle: string, asOf: IsoDate):
    * against May it drew November against May again (10 November 2026).
    */
   if (!namesWindow(question.slice(vs.index + vs[0].length))) return null;
-  if (comparedPeriods(question, asOf)) return null;
+  if (bothPeriods(question, asOf)) return null;
   const at = shownTitle.lastIndexOf(", ");
   const shownWindow = at >= 0 ? shownTitle.slice(at + 2) : "";
   if (!shownWindow || !namesWindow(shownWindow)) return null;
@@ -1674,13 +1702,19 @@ function buildComparison(
  * biggest change first. It was one sentence of nine figures in brackets
  * (23 December 2026 sweep).
  */
-export function comparisonWords(question: string, transactions: readonly Transaction[], pair: ComparedPeriods): string {
+export function comparisonWords(
+  question: string,
+  transactions: readonly Transaction[],
+  pair: ComparedPeriods,
+  /** One side of the money when the question is about one: "compare my income in june and july". */
+  sides: readonly ("spending" | "revenue")[] = ["spending", "revenue"],
+): string {
   const focus = focusOf(question, transactions);
   const short = (name: string, other: string): string => (name.slice(-5) === other.slice(-5) && /^[A-Z][a-z]+ \d{4}$/.test(name) ? name.slice(0, -5) : name);
   const now = short(pair.now.name, pair.before.name);
   const before = short(pair.before.name, pair.now.name);
   const out: string[] = [];
-  for (const direction of ["spending", "revenue"] as const) {
+  for (const direction of sides) {
     const chart = buildComparison(question, transactions, pair, direction, focus, dimensionOf(question, false));
     if (!chart?.against) continue;
     const moved = chart.total - chart.against.total;
@@ -2145,7 +2179,7 @@ export function buildChart(
      * month's spending and is wrong by everything it left out. The same goes
      * for one wallet.
      */
-    title: `${focus.items.length > 0 ? focus.items.join(" and ") : focus.item || (direction !== "revenue" && focus.group) || word}${leftWords}${focus.about ? ` on ${capital(focus.about)}` : ""}${focus.wallet ? ` from ${focus.wallet}` : ""} by ${by}, ${
+    title: `${focus.items.length > 0 ? inARow(focus.items) : focus.item || (direction !== "revenue" && focus.group) || word}${leftWords}${focus.about ? ` on ${capital(focus.about)}` : ""}${focus.wallet ? ` from ${focus.wallet}` : ""} by ${by}, ${
       period.name
     }`,
     by,
@@ -2429,6 +2463,39 @@ export function wantsBothDirections(question: string): boolean {
   const incoming = /\b(income|revenue|earnings|earning|earned|earn|money in|received|allowance|salary)\b/.test(q);
   const outgoing = /\b(spending|spent|expenses?|money out|outflow)\b/.test(q);
   return (incoming && outgoing) || /\b(cash ?flow|in and out|ins and outs|coming in and going out)\b/.test(q);
+}
+
+/**
+ * What a drawn chart says, in two or three sentences: the answer under it when
+ * no model words one. The whole list was printed again below bars that showed
+ * the same rows (23 December 2026).
+ */
+export function chartInBrief(chart: Chart): string {
+  if (chart.measure || chart.rows.length < 2) return chartAsText(chart);
+  const m = chartLabel;
+  const names = (list: readonly string[]): string => (list.length <= 1 ? (list[0] ?? "") : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`);
+  const did = chart.direction === "revenue" ? "came in" : "was spent";
+  if (chart.against) {
+    const by = chart.total - chart.against.total;
+    const moved = chart.rows.map((r) => ({ label: r.label, by: r.value - (r.previous ?? 0) }));
+    const side = (up: boolean): string => {
+      const list = moved.filter((r) => (up ? r.by > 0 : r.by < 0)).sort((a, b) => Math.abs(b.by) - Math.abs(a.by)).slice(0, 3);
+      return list.length === 0 ? "" : `${up ? "Up" : "Down"} the most: ${names(list.map((r) => `${r.label} by ${m(Math.abs(r.by))}`))}.`;
+    };
+    return [
+      by === 0
+        ? `**The same ${did} in both**, ${m(chart.total)}.`
+        : `**${m(Math.abs(by))} ${by > 0 ? "more" : "less"} ${did}** in ${chart.against.now ?? "the first"}: ${m(chart.total)}, against ${m(chart.against.total)} in ${chart.against.name}.`,
+      ...(by >= 0 ? [side(true), side(false)] : [side(false), side(true)]),
+    ]
+      .filter(Boolean)
+      .join(" ");
+  }
+  // Time has an order of its own, and its highs and lows are already said over the drawing.
+  if (chart.by === "day" || chart.by === "week" || chart.by === "month" || chart.by === "year") return `**${m(chart.total)} ${did} in all**, ${chart.rows.length} ${chart.by}s.`;
+  const top = [...chart.rows].filter((r) => !/^(?:other|others|the other)\b/i.test(r.label)).sort((a, b) => b.value - a.value).slice(0, 3);
+  const together = top.reduce((v, r) => v + r.value, 0);
+  return `**${m(chart.total)} ${did} in all.** ${names(top.map((r) => `${r.label} (${m(r.value)})`))} ${chart.rows.length > top.length ? `are the largest, ${percentOf(together, chart.total)} of it together` : "are all of it"}.`;
 }
 
 /**

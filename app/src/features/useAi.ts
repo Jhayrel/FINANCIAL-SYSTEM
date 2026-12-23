@@ -15,6 +15,7 @@
  *     walks 441 rows.
  */
 
+import { echoes, headingsApart } from "../domain/answerSense";
 import { sumNote } from "../domain/sumCheck";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -370,6 +371,30 @@ export function useAi({
        * 2026, a model that wrote nothing else).
        */
       if (options.tidy) answered = { ...answered, text: options.tidy(answered.text) };
+      /*
+       * The question said back is no answer: asked once more, told so, and
+       * left empty when it comes back again, so the app's own working is said
+       * in its place (`answerSense.ts`, 23 December 2026).
+       */
+      if (task === "chat" && options.question && echoes(options.question, answered.text)) {
+        const again = await askAi({
+          context,
+          task,
+          tone: ai.tone,
+          provider: ai.provider,
+          model: ai.model,
+          contextText: `## Read this first\nYour last reply only said their message back to them. Answer it: what they want is in the message, the conversation and the figures below.\n\n${withWorked ?? contextToText(context)}`,
+          question: options.question,
+          ...(options.history ? { history: options.history } : {}),
+          ...(options.signal ? { signal: options.signal } : {}),
+          ...(options.pinned ? { pinned: options.pinned } : {}),
+          ...(options.depth ? { depth: options.depth } : {}),
+        });
+        const better = again.source === "model" ? (options.tidy ? options.tidy(again.text) : again.text) : "";
+        answered = better && !echoes(options.question, better) ? { ...again, text: better } : { ...answered, text: "" };
+        if (!answered.text) return answered;
+      }
+      if (task === "chat") answered = { ...answered, text: headingsApart(answered.text) };
 
       /*
        * The conversation counts as a source: a figure the device worked out a

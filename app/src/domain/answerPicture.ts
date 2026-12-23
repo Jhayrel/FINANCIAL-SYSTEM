@@ -45,6 +45,18 @@ export function chartHeading(chart: Chart): string {
   return chart.direction === "revenue" ? "What came in" : "Where it went";
 }
 
+/**
+ * The words under a chart that stands at the top of its answer. Its own
+ * heading, when that is the first one, is not drawn: the opening and what it
+ * says of the chart above read on as one part.
+ */
+export function underTop(blocks: readonly Block[], top: Chart): readonly Block[] {
+  const at = blocks.findIndex((b) => b.kind === "paragraph" && b.heading);
+  const first = blocks[at];
+  const its = first?.kind === "paragraph" && textOf(first.spans).replace(/[:.\s]+$/, "").toLowerCase() === chartHeading(top).toLowerCase();
+  return its ? blocks.filter((_, i) => i !== at) : blocks;
+}
+
 /** The words a part of an answer uses when it speaks of this chart. */
 function speaksOf(chart: Chart): RegExp {
   if (chart.measure === "flow") return /\b(?:in and out|cash ?flow|income (?:and|vs|against) (?:spending|expenses)|kept|month by month|trend)\b/i;

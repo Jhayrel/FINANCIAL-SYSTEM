@@ -24,6 +24,10 @@
  *
  * Without it, the ledger alone still says a good deal:
  *
+ *   mistyped          one entry whose digits were swapped, or that has a zero
+ *                     too many or too few, for exactly the gap
+ *   backwards         one entry of half the gap, saved the wrong way round
+ *   fee missing       a transfer with no fee, on a way that usually costs one
  *   duplicate         two rows that are the same movement
  *   together          a handful of recent rows that add up to the gap exactly,
  *                     offered as a possibility and never as a finding
@@ -50,8 +54,8 @@
  * the chat's job; this takes the lines it read.
  */
 
-import { addDays, daysBetween, formatMedium } from "./dates";
-import { draftToTransactions, emptyDraft, type Draft } from "./entry";
+import { addDays, addMonths, daysBetween, formatMedium } from "./dates";
+import { draftToTransactions, emptyDraft, transactionToDraft, type Draft } from "./entry";
 import { formatMoney, type Centavos } from "./money";
 import type { IsoDate, Transaction } from "./types";
 import { feeInside } from "./withdrawal";
@@ -101,6 +105,21 @@ export type Clue =
    * PHP 18.00 that never arrived (4 October 2026).
    */
   | { readonly kind: "fee-inside"; readonly rows: readonly Transaction[]; readonly explains: Centavos }
+  /**
+   * One entry whose figure, typed the way figures get mistyped, is the whole
+   * difference: two digits the wrong way round, a zero too many or too few.
+   */
+  | { readonly kind: "mistyped"; readonly row: Transaction; readonly amount: Centavos; readonly how: "digits" | "zero-more" | "zero-less"; readonly explains: Centavos }
+  /** One entry of exactly half the difference: saved as money in when it went out, or the other way round. */
+  | { readonly kind: "backwards"; readonly row: Transaction; readonly explains: Centavos }
+  /** Transfers saved with no fee on a way that usually costs one, and the fees make the difference. */
+  | { readonly kind: "fee-missing"; readonly rows: readonly Transaction[]; readonly fee: Centavos; readonly explains: Centavos }
+  /**
+   * What this account usually pays, gets or moves, for exactly the
+   * difference: a bill of every month with no entry this month, or a fare of
+   * one price taken most days. The likeliest thing to have been left out.
+   */
+  | { readonly kind: "usual"; readonly row: Transaction; readonly every: "month" | "often"; readonly times: number; readonly explains: Centavos }
   /** Entries dated after the day the balance was read, counted already, as every screen counts them (`countAhead`). */
   | { readonly kind: "ahead"; readonly rows: readonly Transaction[]; readonly explains: Centavos };
 
@@ -354,6 +373,26 @@ export interface InvestigateInput {
 }
 
 const INTEREST_WORDS = /\binterest\b|\btubo\b/i;
+
+/** Leads that rest on something in the ledger, not on a coincidence of sums or on money nobody wrote down. */
+const RESTS_ON: ReadonlySet<Clue["kind"]> = new Set(["mistyped", "backwards", "fee-missing", "usual", "estimate", "fee-inside", "wrong-account"]);
+
+/**
+ * "Off by 15" says how far and not which way. What the account then holds,
+ * the way the ledger has a reason for, or null when neither or both have one
+ * and it has to be asked.
+ */
+export function whichWay(input: Omit<InvestigateInput, "actual">, recorded: Centavos, by: Centavos): Centavos | null {
+  const reason = (actual: Centavos): number => {
+    const r = investigate({ ...input, actual });
+    if (r.found.length > 0 && r.unexplained === 0) return 3;
+    if (r.possible.some((c) => RESTS_ON.has(c.kind))) return 2;
+    return r.possible.some((c) => c.kind === "together" && c.rows.length === 1) ? 1 : 0;
+  };
+  const less = reason(recorded - by);
+  const more = reason(recorded + by);
+  return less === more ? null : less > more ? recorded - by : recorded + by;
+}
 
 export function investigate(input: InvestigateInput): Investigation {
   const { transactions, account, actual, asOf } = input;
@@ -660,6 +699,8 @@ export function investigate(input: InvestigateInput): Investigation {
       possible.push({ kind: "together", rows, explains: unexplained });
     }
 
+    for (const clue of slips(onAccount.filter((t) => searched(t, input.lookBackDays ?? 60) && (!covered || t.date < covered.from) && !namedAhead.has(t.id)), transactions, account, unexplained)) possible.push(clue);
+
     /*
      * Cash keeps no statement. If there is less cash than recorded, the likely
      * reason is spending nobody wrote down, and the recent rate says how much
@@ -701,6 +742,8 @@ export function investigate(input: InvestigateInput): Investigation {
       }
     }
 
+    for (const clue of usuals(onAccount.filter((t) => t.date <= asOf), account, unexplained, asOf)) possible.push(clue);
+
     // Money nobody wrote down, which is the answer whenever nothing recorded is.
     if (!(isCash && unexplained > 0)) {
       possible.push({ kind: "unrecorded", direction: unexplained < 0 ? "in" : "out", explains: unexplained, ...(isCash ? { cash: true } : {}) });
@@ -720,6 +763,102 @@ export function investigate(input: InvestigateInput): Investigation {
     : undefined;
 
   return { account, asOf, recorded, actual, gap, found, possible, aside, ...(against.length > 0 ? { against } : {}), explained, unexplained, overshoot, covered, since, movedSince };
+}
+
+/** The figures one amount becomes by the usual slips of the hand: a pair of neighbouring digits swapped, a zero more, a zero less. */
+function slipsOf(amount: Centavos): { amount: Centavos; how: "digits" | "zero-more" | "zero-less" }[] {
+  const whole = Math.floor(amount / 100);
+  const cents = amount % 100;
+  const digits = String(whole);
+  const out: { amount: Centavos; how: "digits" | "zero-more" | "zero-less" }[] = [];
+  for (let i = 0; i + 1 < digits.length; i += 1) {
+    if (digits[i] === digits[i + 1] || (i === 0 && digits[1] === "0")) continue;
+    out.push({ amount: Number(`${digits.slice(0, i)}${digits[i + 1]}${digits[i]}${digits.slice(i + 2)}`) * 100 + cents, how: "digits" });
+  }
+  // The figure saved has a zero too many, so the real one has fewer, and the other way round.
+  if (whole % 10 === 0 && cents === 0 && whole >= 100) out.push({ amount: amount / 10, how: "zero-more" });
+  if (whole >= 10 && cents === 0) out.push({ amount: amount * 10, how: "zero-less" });
+  return out;
+}
+
+/**
+ * The slips a bookkeeper looks for first, with only the ledger to go by.
+ *
+ * Each is the whole difference to the centavo and rests on one entry, or on
+ * the fee that way of moving money usually costs. Two of a kind at most, the
+ * newest first: with more than that to pick from it is coincidence, not a
+ * lead. The owner, 22 December 2026: "the findings the difference improve it
+ * make it more advanced".
+ */
+function slips(rows: readonly Transaction[], all: readonly Transaction[], account: string, gap: Centavos): Clue[] {
+  const newest = [...rows].sort((a, b) => b.date.localeCompare(a.date) || b.recordNumber - a.recordNumber);
+  const out: Clue[] = [];
+
+  // Half the difference, on the side that is too heavy: turning it round takes it away twice.
+  const back = newest.filter((t) => movedOn(t, account) * 2 === gap && t.type !== "Debt" && !(t.fromWallet === account && t.toWallet === account)).slice(0, 2);
+  for (const row of back) out.push({ kind: "backwards", row, explains: gap });
+
+  const typed: Clue[] = [];
+  for (const row of newest) {
+    const now = movedOn(row, account);
+    const side = Math.sign(now);
+    for (const slip of slipsOf(row.amount)) {
+      // What this account would hold with the other figure, less what it holds with this one, closes the gap.
+      if (side * (row.amount - slip.amount) !== gap) continue;
+      typed.push({ kind: "mistyped", row, amount: slip.amount, how: slip.how, explains: gap });
+      break;
+    }
+    if (typed.length === 2) break;
+  }
+  out.push(...typed);
+
+  // More recorded than there is by a fee, or a few of them: the ways this account's money moves that cost one.
+  if (gap > 0 && gap <= 20_000) {
+    const ways = new Map<string, Transaction[]>();
+    for (const t of newest) if (t.type === "Transfer" && t.fromWallet === account && t.toWallet && t.fee === 0) ways.set(t.toWallet, [...(ways.get(t.toWallet) ?? []), t]);
+    for (const [to, bare] of ways) {
+      const costs = all.filter((t) => t.type === "Transfer" && t.fromWallet === account && t.toWallet === to && t.fee > 0).map((t) => t.fee);
+      const usual = [...new Set(costs)].map((fee) => ({ fee, times: costs.filter((c) => c === fee).length })).sort((a, b) => b.times - a.times)[0];
+      if (!usual || usual.times < 2 || gap % usual.fee !== 0) continue;
+      const n = gap / usual.fee;
+      // Exactly that many with none, or the latest one: which of several it was is not something to guess.
+      if (n === bare.length || (n === 1 && bare.length <= 3)) out.push({ kind: "fee-missing", rows: n === 1 ? bare.slice(0, 1) : bare, fee: usual.fee, explains: gap });
+    }
+  }
+  return out;
+}
+
+/** What an entry is, to tell a bill from a fare: its kind, or the way the money went. */
+const sortOf = (t: Transaction): string => (t.type === "Transfer" ? `${t.fromWallet} to ${t.toWallet}` : t.item);
+
+/**
+ * What usually moves on this account for exactly the difference.
+ *
+ * A bill paid in two of the last three months with none this month comes
+ * first, then what is taken at one price at least four times in 45 days. The
+ * price has to be the difference to the centavo: near it is not a lead.
+ */
+function usuals(rows: readonly Transaction[], account: string, gap: Centavos, asOf: IsoDate): Clue[] {
+  const same = rows.filter((t) => t.type !== "Debt" && !t.partOf && sortOf(t).trim() !== "" && !isEstimate(t) && movedOn(t, account) === -gap);
+  const groups = new Map<string, Transaction[]>();
+  for (const t of same) groups.set(sortOf(t), [...(groups.get(sortOf(t)) ?? []), t]);
+  const month = asOf.slice(0, 7);
+  const before = [1, 2, 3].map((n) => addMonths(`${month}-01`, -n).slice(0, 7));
+  const newestOf = (list: readonly Transaction[]): Transaction => [...list].sort((a, b) => b.date.localeCompare(a.date) || b.recordNumber - a.recordNumber)[0]!;
+  const out: Clue[] = [];
+  for (const list of groups.values()) {
+    // Any entry of its kind this month, at any price, means this month's is in.
+    const kind = sortOf(list[0]!);
+    if (rows.some((t) => t.date.startsWith(month) && sortOf(t) === kind)) continue;
+    const times = before.filter((m) => list.filter((t) => t.date.startsWith(m)).length === 1).length;
+    if (times >= 2) out.push({ kind: "usual", row: newestOf(list), every: "month", times, explains: gap });
+  }
+  const often = [...groups.values()]
+    .map((list) => list.filter((t) => daysBetween(t.date, asOf) <= 45))
+    .filter((list) => list.length >= 4)
+    .sort((a, b) => b.length - a.length)[0];
+  if (often) out.push({ kind: "usual", row: newestOf(often), every: "often", times: often.length, explains: gap });
+  return out.slice(0, 2);
 }
 
 /**
@@ -783,6 +922,29 @@ export function clueWords(clue: Clue): string {
       return `${row(clue.row)} is filed on ${clue.other}, for exactly ${formatMoney(Math.abs(clue.explains))}. If it really ${
         clue.explains > 0 ? "came out of" : "went into"
       } this account, that is the difference.`;
+    case "mistyped":
+      return `${row(clue.row)} is ${formatMoney(clue.row.amount)}. If it was ${formatMoney(clue.amount)}, ${
+        clue.how === "digits" ? "with two digits typed the wrong way round" : clue.how === "zero-more" ? "with a zero too many" : "with a zero missing"
+      }, that is the whole difference.`;
+    case "backwards":
+      return clue.row.type === "Transfer"
+        ? `${row(clue.row)} moved ${formatMoney(clue.row.amount)} from ${clue.row.fromWallet} to ${clue.row.toWallet}. If it went the other way, that is the whole difference.`
+        : `${row(clue.row)}, ${formatMoney(clue.row.amount)}, is saved as money ${clue.explains > 0 ? "in" : "out"}. If it really ${clue.explains > 0 ? "went out" : "came in"}, that is the whole difference: it counts twice.`;
+    case "fee-missing": {
+      const n = clue.rows.length;
+      return `${n === 1 ? `${row(clue.rows[0]!)} has` : `${n} transfers to ${clue.rows[0]!.toWallet} have`} no fee, and ${n === 1 ? `a transfer to ${clue.rows[0]!.toWallet}` : "each"} usually costs ${formatMoney(clue.fee)}. ${
+        n === 1 ? "That fee is" : "Those fees are"
+      } the whole difference.`;
+    }
+    case "usual": {
+      const t = clue.row;
+      const sum = formatMoney(Math.abs(clue.explains));
+      const last = `the last one is #${String(t.recordNumber).padStart(4, "0")} on ${formatMedium(t.date)}`;
+      const what = t.type === "Transfer" ? `what moves from ${t.fromWallet} to ${t.toWallet}` : `what ${t.item} ${t.type === "Revenue" ? "brings in" : "costs"}`;
+      return clue.every === "month"
+        ? `${sum} is ${what} every month, and this month has none: ${last}. If it already happened, add it.`
+        : `${sum} is ${what} most times: ${clue.times} times in the last 45 days, and ${last}. One may not have been written down.`;
+    }
     case "estimate": {
       const was = clue.row.total;
       const over = Math.abs(clue.explains);
@@ -964,7 +1126,15 @@ export function choicesForClue(
  * helping fix it". Each of these was "Check it" beside the row, and the
  * figure had to be worked out and typed by hand.
  */
-export function fixForClue(clue: Clue, account: string): { readonly before: Transaction; readonly after: Transaction; readonly why: string } | null {
+export interface ClueFix {
+  readonly before: Transaction;
+  readonly after: Transaction;
+  readonly why: string;
+  /** What the button that opens it filled in says. */
+  readonly label: string;
+}
+
+export function fixForClue(clue: Clue, account: string): ClueFix | null {
   const edited = (t: Transaction, change: Partial<Transaction>): Transaction => {
     const next = { ...t, ...change };
     return { ...next, total: next.amount + next.fee };
@@ -973,17 +1143,30 @@ export function fixForClue(clue: Clue, account: string): { readonly before: Tran
     const t = clue.row;
     if (t.type === "Spending" && t.fromWallet === account && clue.line.amount < 0) {
       const amount = -clue.line.amount - t.fee;
-      return amount > 0 ? { before: t, after: edited(t, { amount }), why: `The history shows ${formatMoney(-clue.line.amount)} out on ${formatMedium(clue.line.date)}.` } : null;
+      return amount > 0 ? { before: t, after: edited(t, { amount }), why: `The history shows ${formatMoney(-clue.line.amount)} out on ${formatMedium(clue.line.date)}.`, label: `Change it to ${formatMoney(amount)}` } : null;
     }
     if (t.type === "Revenue" && t.toWallet === account && clue.line.amount > 0 && t.fee === 0) {
-      return { before: t, after: edited(t, { amount: clue.line.amount }), why: `The history shows ${formatMoney(clue.line.amount)} in on ${formatMedium(clue.line.date)}.` };
+      return { before: t, after: edited(t, { amount: clue.line.amount }), why: `The history shows ${formatMoney(clue.line.amount)} in on ${formatMedium(clue.line.date)}.`, label: `Change it to ${formatMoney(clue.line.amount)}` };
     }
     return null;
   }
   if (clue.kind === "estimate") {
     const t = clue.row;
     const amount = t.amount - Math.abs(clue.explains);
-    return t.type === "Spending" && amount > 0 ? { before: t, after: edited(t, { amount }), why: `An estimate: ${formatMoney(Math.abs(clue.explains))} of it was never spent.` } : null;
+    return t.type === "Spending" && amount > 0 ? { before: t, after: edited(t, { amount }), why: `An estimate: ${formatMoney(Math.abs(clue.explains))} of it was never spent.`, label: `Lower it to ${formatMoney(amount)}` } : null;
+  }
+  if (clue.kind === "mistyped") {
+    const t = clue.row;
+    return { before: t, after: edited(t, { amount: clue.amount }), why: clue.how === "digits" ? "Two digits typed the wrong way round." : clue.how === "zero-more" ? "Typed with a zero too many." : "Typed with a zero missing.", label: `Change it to ${formatMoney(clue.amount)}` };
+  }
+  // A transfer turned round is one edit. Income that was spending needs its category too, which only the form can ask.
+  if (clue.kind === "backwards" && clue.row.type === "Transfer" && clue.row.fee === 0 && clue.row.fromWallet && clue.row.toWallet) {
+    const t = clue.row;
+    return { before: t, after: edited(t, { fromWallet: t.toWallet, toWallet: t.fromWallet }), why: `It went from ${t.toWallet} to ${t.fromWallet}.`, label: "Turn it round" };
+  }
+  if (clue.kind === "fee-missing" && clue.rows.length === 1) {
+    const t = clue.rows[0]!;
+    return { before: t, after: edited(t, { fee: clue.fee }), why: `A transfer to ${t.toWallet} usually costs ${formatMoney(clue.fee)}.`, label: `Add the ${formatMoney(clue.fee)} fee` };
   }
   if (clue.kind === "wrong-account") {
     const t = clue.row;
@@ -992,9 +1175,24 @@ export function fixForClue(clue: Clue, account: string): { readonly before: Tran
     // Moving it here must not make it a transfer from an account into itself.
     const after = edited(t, change);
     if (after.fromWallet && after.fromWallet === after.toWallet) return null;
-    return { before: t, after, why: `Filed on ${clue.other}: if it was ${account}, this moves it.` };
+    return { before: t, after, why: `Filed on ${clue.other}: if it was ${account}, this moves it.`, label: `Move it to ${account}` };
   }
   return null;
+}
+
+/**
+ * An entry saved the wrong way round, with its direction turned and its
+ * category left to pick: only the form can ask that, so this is what the form
+ * opens with, never a card to press.
+ */
+export function turnedRound(clue: Clue, account: string): ClueFix | null {
+  if (clue.kind !== "backwards" || clue.row.type === "Transfer") return null;
+  const t = clue.row;
+  const wasIn = t.type === "Revenue";
+  const after: Transaction = wasIn
+    ? { ...t, type: "Spending", category: "Spending", item: "", fromWallet: account, toWallet: "", status: "Paid" }
+    : { ...t, type: "Revenue", category: "Revenue", item: "", fromWallet: "", toWallet: account, status: "Received" };
+  return { before: t, after, why: `It ${wasIn ? "went out" : "came in"}.`, label: `Make it money ${wasIn ? "out" : "in"}` };
 }
 
 /** The withdrawals a fee-inside finding names, each with the cash in Amount and the machine's fee in Fee. */
@@ -1026,6 +1224,11 @@ export function draftForClue(clue: Clue, account: string, asOf: IsoDate, interes
       description: clue.line.description,
       status: out ? "Paid" : "Received",
     };
+  }
+  if (clue.kind === "usual") {
+    // The same thing again, today: a new entry, never the old one under its own number.
+    const { id: _id, coversTo: _covers, ...again } = transactionToDraft(clue.row);
+    return { ...again, date: asOf, notes: "" };
   }
   if (clue.kind === "cash") {
     return {

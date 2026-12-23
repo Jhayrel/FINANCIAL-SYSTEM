@@ -69,6 +69,8 @@ export interface SinkInput {
   readonly onUpdateDebt?: ((debt: Debt) => void) | undefined;
   /** Open a screen. Changes nothing. */
   readonly onGo?: ((place: GoPlace) => void) | undefined;
+  /** A notice under the top bar: "Chat cleared", with Undo. */
+  readonly onTell?: ((words: string, action?: { readonly label: string; readonly run: () => void }) => void) | undefined;
   /** A plan saved in the Planner, with its line for the activity trail (docs/16-PLANNER.md). */
   readonly onSavePlan?: ((plan: Plan, action: PlanAction, summary: string) => void) | undefined;
   /** A plan paid: the entry saved and linked. Returns what stopped it, or null. */
@@ -199,6 +201,7 @@ export function useProposalSink(input: SinkInput): ProposalSink {
       canUpdateDebt: Boolean(input.onUpdateDebt),
       updateDebt: (debt) => handlers.current.onUpdateDebt?.(debt),
       go: (place) => handlers.current.onGo?.(place),
+      tell: (words, action) => handlers.current.onTell?.(words, action),
       canPlan: Boolean(input.onSavePlan),
       savePlan: (plan, action, summary) => handlers.current.onSavePlan?.(plan, action, summary),
       /*

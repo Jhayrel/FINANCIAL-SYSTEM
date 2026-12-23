@@ -40,7 +40,7 @@ import { limitKindOf, spendingTrackByKind } from "./kinds";
 import { borrowedMoney, lenderNames } from "./borrowed";
 import { isNeedRow } from "./spendNote";
 import { budgetBeyondMoney, moneyForBudgetWords, type NextMonthStart } from "./monthPlan";
-import { unusualRows } from "./unusual";
+import { unusualRows, slipsInKind, wrongYears } from "./unusual";
 import { wholeRows } from "./covers";
 import { incomeSinceSet } from "./incomeBudget";
 import { actionableIssues, checkIntegrity, KEPT_NOTE } from "./integrity";
@@ -1104,7 +1104,10 @@ export function financeAlerts(input: AlertInput): Alert[] {
   }
 
   // ── Extra zeros ──────────────────────────────────────────────────────────
+  // One the owner looked at and kept as it is stays quiet, here and below.
+  const kept = (t: Transaction): boolean => (t.notes ?? "").includes(KEPT_NOTE);
   for (const found of unusualRows(ledger, asOf)) {
+    if (kept(found.row)) continue;
     /*
      * Money held or paid for someone else is theirs, not a figure of the
      * owner's own to measure against: an aunt's PHP 25,000.00 for a funeral
@@ -1119,6 +1122,41 @@ export function financeAlerts(input: AlertInput): Alert[] {
       title: `${money(found.row.total)} is far more than usual`,
       detail: `Record ${number}, ${found.row.type === "Revenue" ? "income" : found.row.type.toLowerCase()} on ${formatMedium(found.row.date)}, is ${found.times} times the largest before it (${money(found.largest)}). If a zero slipped in, it is moving every total.`,
       weight: 80,
+      query: number,
+    });
+  }
+
+  /*
+   * Against its own kind: a zero too many in a meal is small beside a rent,
+   * so the rule above never saw it.
+   */
+  const asked = new Set(out.map((a) => a.id));
+  for (const slip of slipsInKind(ledger, asOf).slice(-3)) {
+    if (kept(slip.row) || asked.has(`unusual-${slip.row.id}`)) continue;
+    const number = `#${String(slip.row.recordNumber).padStart(4, "0")}`;
+    const item = slip.row.item.trim();
+    out.push({
+      id: `slip-${slip.row.id}`,
+      level: "warn",
+      area: "review",
+      title: `${money(slip.row.total)} is far more than ${item} usually takes`,
+      detail: `Record ${number}, on ${formatMedium(slip.row.date)}, is ${slip.times} times the largest ${item} before it (${money(slip.largest)}). ${slip.tenth !== null ? `If a zero slipped in, it was ${money(slip.tenth)}.` : "If it is right, leave it."}`,
+      weight: 70,
+      query: number,
+    });
+  }
+
+  // ── A year typed wrong, behind us ────────────────────────────────────────
+  for (const off of wrongYears(ledger, asOf).slice(-3)) {
+    if (kept(off.row)) continue;
+    const number = `#${String(off.row.recordNumber).padStart(4, "0")}`;
+    out.push({
+      id: `wrong-year-${off.row.id}`,
+      level: "warn",
+      area: "review",
+      title: `${number} is dated far before the entries saved beside it`,
+      detail: `It says ${formatMedium(off.row.date)}, and they are from about ${formatMedium(off.beside)}. A year typed wrong files it in a month that is over, where the figures for now leave it out.`,
+      weight: 64,
       query: number,
     });
   }

@@ -66,11 +66,13 @@
  */
 
 import { beyondMoneyWords, raiseQuestion, raisesFromSave, raiseWords } from "../domain/budgetRaise";
-import { useContext, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useContext, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Button, Money } from "../components/primitives";
 import { PlainBox } from "../components/PlainBox";
+import { useConfirm } from "../components/Confirm";
+import { keepDraft, keptDraft } from "../data/askDraft";
 import {
   amend,
   applyReply,
@@ -101,7 +103,7 @@ import {
   newestRows,
   sweepRows,
   wantsDiscardAll,
-  wantsDiscardOpen,
+  wantsChatCleared, wantsDiscardOpen,
   type Candidate,
   type RecallAction,
 } from "../domain/recall";
@@ -116,7 +118,9 @@ import {
   wantsBothDirections,
   flowChart,
   chartDirection,
+  bothPeriods,
   chartAsText,
+  chartInBrief,
   chartInWords,
   isChartFollowUp,
   groupingOf,
@@ -141,7 +145,7 @@ import {
   type Chart,
   type ComparedPeriods,
 } from "../domain/charts";
-import { asksForecast, BUDGET_PURPOSE, buildAllocationChart, buildMeasureChart, forecastEmptyWords, chartHelps, chartReading, chartsWorked, incomeWithDebt, inWords, localHint, measureOf, mergeHint, type ChartHint } from "../domain/chartAsk";
+import { asksForecast, foldOf, BUDGET_PURPOSE, buildAllocationChart, buildMeasureChart, forecastEmptyWords, chartHelps, chartReading, chartsWorked, incomeWithDebt, inWords, localHint, measureOf, mergeHint, type ChartHint } from "../domain/chartAsk";
 import { questionMeant } from "../domain/drawBack";
 import { asksUpcoming, buildUpcomingChart, upcomingOf, upcomingWords } from "../domain/upcoming";
 import { billNamed } from "../domain/billsAsk";
@@ -198,7 +202,9 @@ import { costOf, incomeOf } from "../domain/totals";
 import { asksIncomeBudget, budgetFromIncome, checkSplit, holdToMoney, incomeBudget, incomeStillToCome, incomeBudgetWords, mostWords, overWords, readBudgetMove, readIncomePlan, answerMoveIn, type BudgetMove } from "../domain/incomeBudget";
 import { asksBeforePlans, asksCarryOver, asksNextMonth, asksSafeToSpend, nextMonthWords, rateIn, safeWords } from "../domain/safeAsk";
 import { challengedAnswer, challengesAnswer, everydayPrices } from "../domain/dayFit";
-import { decisionTalk, decisionWords, decisionWorked, readDecision, withTheThing, type DecisionRead } from "../domain/decision";
+import { decisionTalk, decisionWords, decisionWorked, readDecision, weighsFirst, withTheThing, leavesOut, opensDecision, type DecisionRead } from "../domain/decision";
+import { contradicts } from "../domain/answerSense";
+import { asksPeriodSpent, historyWithoutDropped, leansOn, onTheTable, readDropped, topicNote, withoutDropped } from "../domain/topic";
 import { eatOutAnswer, mealPrice, readEatOutAsk } from "../domain/eatOutAsk";
 import { billsAnswer, readBillsAsk } from "../domain/billsAsk";
 import { asksForGoals, goalsWords } from "../domain/accounts";
@@ -243,6 +249,8 @@ import { categoryFor, kindAsSaid, partsForCards, reconcile } from "../domain/rec
 import { kindsByLine } from "../domain/batchKinds";
 import { isQuestionList, listWorked, questionLines, withoutDoneClaims } from "../domain/questionList";
 import { readAgainst, statementAccount } from "../domain/statement";
+import { useChatView } from "./useChatView";
+import { useSlimBox } from "./useSlimBox";
 import { useMediaQuery } from "./useMediaQuery";
 import { ownNamesIn, senseStatementRows } from "../domain/statementSense";
 import { allWalletBalances, totalSavingsBalance, totalWalletBalance, walletBalance, walletBalances } from "../domain/balances";
@@ -252,6 +260,7 @@ import {
   fixForClue,
   investigate,
   investigationWords,
+  whichWay,
   linesFromDrafts,
   readHistory,
   type Clue,
@@ -319,7 +328,7 @@ import { readOriginal, readPicture } from "../data/ocr";
 import { holdUpdates } from "../data/updateCheck";
 import { useBackToClose } from "../data/backButton";
 import { aiLogStore } from "../data/aiLogStore";
-import { aiEvent, correctionsFrom, taughtFor, type AiEvent, type AiWhere, type AttachmentNote } from "../domain/aiLog";
+import { aiEvent, correctionsFrom, itemsKnown, taughtFor, type AiEvent, type AiWhere, type AttachmentNote } from "../domain/aiLog";
 import { clauseFor, followNamedKind, verifyReading } from "../domain/verify";
 import { interestIfWords, readInterestIf } from "../domain/interestIf";
 import { applyCreditConfirms, creditConfirmsIn } from "../domain/creditConfirm";
@@ -359,8 +368,8 @@ import { notEditable, transactionToDraft } from "../domain/entry";
 import { notArrivedWords, placeSentMoney } from "../domain/destination";
 import { carryWords, dayFigures, nextMonthStart, safeOverDays, yesterdayOf } from "../domain/monthPlan";
 import { daysAskedAbout } from "../domain/safeAsk";
-import { allocationMeant, allocationWords, asksAllocations, asksTimesLeft, followsAllocation, kindAsked, kindLeftWords, lineTalkedAbout, linesNamed, monthAsked, SAFE_RULE } from "../domain/allocationAsk";
-import { amendAllocation, readAllocationChange } from "../domain/allocationChange";
+import { allocationMeant, asideMeant, allocationWords, asksAllocations, asksTimesLeft, followsAllocation, kindAsked, kindLeftWords, lineTalkedAbout, linesNamed, monthAsked, SAFE_RULE } from "../domain/allocationAsk";
+import { amendAllocation, addsToThere, readAllocationChange } from "../domain/allocationChange";
 import type { AllocationChange } from "../domain/monthAllocation";
 import { billPayWords, incomeIfWords, noSpendWords, readBillPayIf, readIncomeIf, readNoSpendDays, readSkipIf, skipWords } from "../domain/whatIfAsk";
 import { monthAllocations, monthOfDay, monthWords } from "../domain/monthAllocation";
@@ -441,7 +450,8 @@ import { assessMonthFor, budgetForMonth, budgetForYear } from "../domain/budget"
 import { addDays, daysInMonth, daysLeftInMonth, firstOfMonth, formatMedium, lastOfMonth, MONTH_NAMES } from "../domain/dates";
 import { chatHistory, earlierSessions, keepInMind } from "../domain/memory";
 import { readRunningBudget, runningBudget, runningBudgetWorked, runningBudgetWords, budgetWhyWords, runningSplitWords, type RunningBudget } from "../domain/runningBudget";
-import { readVisualReview, visualReview, visualReviewWorked } from "../domain/visualReview";
+import { readVisualReview, visualReview, visualReviewWorked, type ReviewExtra, type VisualReview } from "../domain/visualReview";
+import { budgetLine, cutChart, cutOneWords, kindWords, cutWords, habitsWorked, readHabitsAsk, trendOneWords, trendWords, worryLead } from "../domain/habitsAsk";
 import { habitCompare, habitCompareChart, habitCompareWords, habitCompareWorked, payGoalWords, readHabitCompare, readPayGoal } from "../domain/habitCompare";
 import { asksWhatIsKept, forgetsIt, keptIn, pointsToRemember } from "../domain/rememberThat";
 import { alikeKey, answerCard, cardAnswerNote, cardQuestion, confirmsIncome, keepTheMoney, looksLikeAnswer, pendingChoices, SKIP_CARD, STOP_ASKING, whatChanged, type CardToAsk, type LineToName } from "../domain/cardQuestions";
@@ -540,6 +550,8 @@ export interface ProposalSink {
   readonly updateDebt?: ((debt: Debt) => void) | undefined;
   /** Open a screen (domain/goAsk.ts). Changes nothing. */
   readonly go?: ((place: GoPlace) => void) | undefined;
+  /** A notice under the top bar, with one thing to press on it: "Chat cleared", Undo. */
+  readonly tell?: ((words: string, action?: { readonly label: string; readonly run: () => void }) => void) | undefined;
   /** The Planner (docs/16-PLANNER.md): save a plan, or pay one. */
   readonly canPlan?: boolean | undefined;
   readonly savePlan?: ((plan: Plan, action: PlanAction, summary: string) => void) | undefined;
@@ -558,6 +570,12 @@ export interface ProposalSink {
 }
 
 /** A person's or lender's line about to be cleared in one step. See domain/settleLine.ts. */
+/** A figure the way it is typed: "3000", "1250.50". */
+const plainPesos = (c: Centavos): string => formatMoney(c).replace(/[^\d.]/g, "").replace(/\.00$/, "");
+
+/** A button that says something: its own words, or a short label for longer ones. No words at all means "leave it as it is". */
+type SayButton = string | { readonly label: string; readonly words: string };
+
 interface Settling {
   readonly kind: "settle";
   readonly debtId: string;
@@ -590,6 +608,8 @@ interface Settling {
   readonly allocation?: { readonly rows: readonly { readonly label: string; readonly value: string }[]; readonly change?: AllocationChange };
   /** A restore taken back. `again` lives in this session only, as the changes above do. */
   readonly bin?: { readonly again?: Restored };
+  /** Another way to do it, beside the card's own: "Change that one" when a plan by the name is there already. */
+  readonly other?: { readonly label: string; readonly words: string };
   readonly planner?: {
     readonly rows: readonly { readonly label: string; readonly value: string }[];
     /** `more`: the rest of a purchase paid over months, one plan for each payment, added with the first (domain/instalmentAsk.ts). */
@@ -710,7 +730,7 @@ interface Said {
   /** A screen this answer offers to open, as a button under it (domain/goAsk.ts). Not kept across a refresh. */
   readonly go?: GoPlace;
   /** What can be said next, each a button that says it: "Read it" under a receipt that was only asked about. */
-  readonly says?: readonly string[];
+  readonly says?: readonly SayButton[];
   /** Plans the answer worked out for a question: a quiet button each, never a card nobody asked for. */
   readonly plans?: readonly PlanInput[];
   /**
@@ -786,6 +806,14 @@ interface Found {
 interface Drawn {
   readonly kind: "chart";
   readonly chart: Chart;
+  /**
+   * The words about it are being written: it is drawn as the top of that
+   * answer from the start, and they come in under it. Drawn as a card first
+   * and moved into the answer when the words came, it changed its layout in
+   * front of the owner (23 December 2026: "it changes the layout of the
+   * chart and mixed it in the chat ... make sure to coordinate properly").
+   */
+  readonly opens?: true;
 }
 
 /**
@@ -926,8 +954,13 @@ const readOffPicture = (p: Proposal): boolean =>
   !p.typed && !/^(user text|this message|the difference|balance\b)/i.test(p.sourceRef.trim()) && (!p.said || /\b(image|picture|photo|screenshot|receipt|statement|part \d)/i.test(p.sourceRef));
 const isFound = (t: Turn): t is Found => t.kind === "found";
 const isChart = (t: Turn): t is Drawn => t.kind === "chart";
+/** The answer whose chart is on screen and whose words are on their way. */
+const BEING_WRITTEN: Said = { kind: "assistant", text: "", held: "writing" };
 const isDebt = (t: Turn): t is DebtChoice => t.kind === "debt";
 const isChanging = (t: Turn): t is Changing => t.kind === "change";
+/** Two cards that would leave the same entries reading exactly the same. */
+const sameEdit = (a: EditPlan, b: EditPlan): boolean =>
+  a.rows.length === b.rows.length && a.rows.length > 0 && a.rows.every((r, i) => r.before.id === b.rows[i]!.before.id && JSON.stringify(r.after) === JSON.stringify(b.rows[i]!.after));
 const isBudgeting = (t: Turn): t is Budgeting => t.kind === "budget";
 const isExporting = (t: Turn): t is Exporting => t.kind === "export";
 const isSettling = (t: Turn): t is Settling => t.kind === "settle";
@@ -1785,7 +1818,9 @@ export function AskPanel({
      * stick").
      */
   }, [formDraft, inFormCardId]);
-  const [draft, setDraftState] = useState("");
+  // Carried from the box it was typed in, when this one takes its place (`askDraft.ts`).
+  const [draft, setDraftState] = useState(keptDraft);
+  useEffect(() => keepDraft(draft), [draft]);
   /*
    * The box is emptied the moment a message is sent (`sendNow`), and stays
    * open to type in while it is answered, so the keyboard does not drop and
@@ -1823,7 +1858,13 @@ export function AskPanel({
     });
   }, [seed]);
   const [files, setFiles] = useState<Attachment[]>([]);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusyState] = useState(false);
+  /** The same, readable at once: a question asked inside a longer piece of work must not end it. */
+  const busyNow = useRef(false);
+  const setBusy = useCallback((on: boolean): void => {
+    busyNow.current = on;
+    setBusyState(on);
+  }, []);
   /*
    * The message just sent, shown at once while it is read. The box empties on
    * Send, and the bubble used to wait for the router (up to 3.5 seconds), so
@@ -1984,7 +2025,7 @@ export function AskPanel({
    */
   const stopper = useRef<AbortController | null>(null);
   /**
-   * Counts Stop and Clear this view, so an answer to something called off is
+   * Counts Stop and Clear the chat, so an answer to something called off is
    * dropped when it lands rather than shown.
    *
    * 28 September 2026: "why that number?" was stopped at 08:53:48, said
@@ -2036,12 +2077,7 @@ export function AskPanel({
 
   const learnedItems = useMemo(
     () =>
-      correctionsFrom(learnedEvents, "item", [
-        ...reference.spendingTypes.map((s) => s.name),
-        ...reference.bills,
-        ...reference.subscriptions,
-        ...reference.revenueCategories,
-      ]),
+      correctionsFrom(learnedEvents, "item", itemsKnown(reference)),
     [learnedEvents, reference],
   );
   /** The wallets corrected before, keyed on the words, never on a wallet's own name. */
@@ -2086,7 +2122,6 @@ export function AskPanel({
       live = false;
     };
   }, [uid]);
-  const threadRef = useRef<HTMLDivElement>(null);
   const pickerRef = useRef<HTMLInputElement>(null);
   /** The phone's camera, opened straight to taking a picture (owner, 26 September 2026). */
   const cameraRef = useRef<HTMLInputElement>(null);
@@ -2287,86 +2322,24 @@ export function AskPanel({
   }, [previewing]);
 
   /**
-   * Follow the conversation, unless you have scrolled up to read something.
+   * Where the view is: `domain/chatView.ts` has the rules, `useChatView` moves it.
    *
-   * ── What this used to do ────────────────────────────────────────────────
-   *
-   * It jumped to the bottom on every change, including the ones you caused
-   * while reading. The owner wrote it down: "why if I scroll up then click
-   * discard and it just scroll back again in the bottom fix it". Pressing a
-   * button on a card you had scrolled up to look at threw you back to the
-   * end, so the result of the thing you just did was off screen.
-   *
-   * Near the bottom means you are following along and a new line should
-   * follow you. Scrolled up means you are reading something, and the page
-   * should hold still. Sixty pixels of tolerance, so a line arriving while
-   * you sit at the end still counts as being at the end.
-   *
-   * ── Why that was not enough ─────────────────────────────────────────────
-   *
-   * It fixed the case where you had scrolled away, and missed the one where
-   * you had not. The owner described it exactly: three cards stacked, add the
-   * first, and the view lands on the third. Add the second, and the view
-   * lands on the third again.
-   *
-   * Nothing scrolled. A card that is added loses its buttons and a card that
-   * is discarded collapses to one line, so the content above the fold got
-   * shorter, and a browser whose `scrollTop` is now past the end of a shorter
-   * document clamps it to the new end. The view moved because the page
-   * shrank underneath it, which no amount of tolerance can detect after the
-   * fact: by the time the effect runs, the clamp has already happened and it
-   * reads as being at the bottom.
-   *
-   * So the position is taken before the change instead. `hold` remembers
-   * where on screen the card you pressed was sitting, and the layout effect
-   * puts it back there before the browser paints. Press Add on the first of
-   * three and it stays exactly where it is, saying it saved, with the second
-   * card following it up the screen. Nothing jumps, and the next thing to
-   * decide arrives where you are already looking.
+   * What they send goes to the top and its answer is read from its first line
+   * (owner, 23 December 2026: "do i need to see the last part of every
+   * response"). Two rulings from before it still hold. Pressing a button on a
+   * card scrolled up to never throws the view to the end ("why if I scroll up
+   * then click discard and it just scroll back again in the bottom fix it"),
+   * and adding the first of three cards never lands on the third: `hold`
+   * takes the card's place before the press changes anything, because a card
+   * that is added loses its buttons and everything under it moves up.
    */
-  const NEAR_BOTTOM = 60;
+  const { confirm, dialog: clearing } = useConfirm();
+  const view = useChatView(turns, busy, inFlight);
+  const askBox = useSlimBox(draft);
 
   /** The live card elements, by their index in `turns`. */
   const cardElements = useRef(new Map<number, HTMLDivElement>());
-  /** Where the card being acted on sat, measured before the state changed. */
-  const held = useRef<{ readonly index: number; readonly offset: number } | null>(null);
-
-  /**
-   * Whether the thread has been put at the latest message yet.
-   *
-   * A refresh restores the whole conversation in one render, and the rules
-   * below only hold the view at the end when it is already near the end. On
-   * the render where the history arrives the view is at the top, so that is
-   * where it stayed: the owner opened the panel above months of conversation
-   * and had to scroll all the way down to what they were last reading.
-   *
-   * Once, on the first render that has anything in it. After that the rules
-   * below own the position again, so following along still follows and
-   * reading something further up still holds still.
-   */
-  const landed = useRef(false);
-
-  /**
-   * How far below the top of the thread this element starts.
-   *
-   * Measured off the rectangles rather than `offsetTop`, so it does not
-   * depend on which ancestor happens to be positioned.
-   */
-  const topWithin = (el: HTMLElement, thread: HTMLElement): number =>
-    el.getBoundingClientRect().top - thread.getBoundingClientRect().top;
-
-  /**
-   * Remember where a card is, so pressing a button on it does not move it.
-   *
-   * Called from the button, before the state update. React has not touched
-   * the DOM yet at that point, so this measures what the owner can still see.
-   */
-  const hold = (index: number): void => {
-    const thread = threadRef.current;
-    const el = cardElements.current.get(index);
-    if (!thread || !el) return;
-    held.current = { index, offset: topWithin(el, thread) };
-  };
+  const hold = (index: number): void => view.hold(cardElements.current.get(index));
 
   /**
    * A card, registering itself so it can be measured.
@@ -2381,78 +2354,14 @@ export function AskPanel({
   };
 
   /*
-   * Whether the view was at the end before this change, kept as it happens.
-   *
-   * Measured after the change, a reply and a card arriving together were
-   * taller than the tolerance by themselves, so the view read as scrolled
-   * away and stopped: a budget card's Apply sat under the message box until
-   * it was scrolled to (3 October 2026). What counts is where the owner was,
-   * so it is noted on every scroll and after every placement.
-   */
-  const atEnd = useRef(true);
-  const distanceToEnd = (thread: HTMLElement): number => thread.scrollHeight - thread.scrollTop - thread.clientHeight;
-  const noteScroll = (): void => {
-    const thread = threadRef.current;
-    if (thread) atEnd.current = distanceToEnd(thread) <= NEAR_BOTTOM;
-  };
-
-  useLayoutEffect(() => {
-    const thread = threadRef.current;
-    if (!thread) return;
-
-    const anchor = held.current;
-    held.current = null;
-    const follow = atEnd.current;
-
-    const placed = ((): boolean => {
-      if (anchor) {
-        const el = cardElements.current.get(anchor.index);
-        if (el) {
-          thread.scrollTop = Math.max(0, thread.scrollTop + topWithin(el, thread) - anchor.offset);
-          return true;
-        }
-      }
-      // The restored conversation, opened at its latest message.
-      if (!landed.current && turns.length > 0) {
-        landed.current = true;
-        thread.scrollTop = thread.scrollHeight;
-        return true;
-      }
-      return false;
-    })();
-
-    // Nothing said yet: the greeting is read from its first word, not from its last.
-    if (!placed && follow) thread.scrollTop = turns.length > 0 || busy ? thread.scrollHeight : 0;
-    atEnd.current = distanceToEnd(thread) <= NEAR_BOTTOM;
-  }, [turns, busy]);
-
-  /*
-   * The thread itself changing size: the bar under it grows or shrinks once
-   * an answer is in, and the view was left 52px short of the end, a card's
-   * buttons under the message box. At the end stays at the end.
-   */
-  useEffect(() => {
-    const thread = threadRef.current;
-    if (!thread || typeof ResizeObserver === "undefined") return;
-    const watch = new ResizeObserver(() => {
-      if (atEnd.current && !thread.querySelector(".fms-askempty")) thread.scrollTop = thread.scrollHeight;
-    });
-    watch.observe(thread);
-    return () => watch.disconnect();
-  }, []);
-
-  /*
    * The card a question is about, brought into view. With a batch of
    * twenty four the question would otherwise be about a card the owner has
    * to go looking for.
    */
   const askedCard = asking ? asking.cards[asking.at]?.cardId : undefined;
   useEffect(() => {
-    const thread = threadRef.current;
-    if (!askedCard || !thread) return;
-    const index = turns.findIndex((t) => isOffer(t) && t.cardId === askedCard);
-    const el = cardElements.current.get(index);
-    if (el) thread.scrollTop = Math.max(0, thread.scrollTop + topWithin(el, thread) - 8);
+    if (!askedCard) return;
+    view.show(cardElements.current.get(turns.findIndex((t) => isOffer(t) && t.cardId === askedCard)));
     // Only when the question moves to another card, not on every change to the thread.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [askedCard]);
@@ -2586,6 +2495,18 @@ export function AskPanel({
   const quietYou = useRef(false);
   const say = (given: Turn): void => {
     if (given.kind === "you" && quietYou.current) return;
+    /*
+     * The same edit asked for again while its card is still open ("yes change
+     * it to 247", under a finding that offered exactly that): the one card,
+     * brought down to here, not a second one doing the same thing.
+     */
+    const edit = isChanging(given) ? given : null;
+    const again = edit?.state === "open" ? turns.find((t): t is Changing => isChanging(t) && t.state === "open" && sameEdit(t.plan, edit.plan)) : undefined;
+    if (edit && again?.cardId) {
+      const moved: Turn = { ...edit, cardId: again.cardId };
+      setTurns((prev) => [...prev.filter((t) => t !== again && !(isChanging(t) && t.cardId === again.cardId)), moved]);
+      return;
+    }
     // Every card gets an id it keeps across a refresh, so its later states replay onto it.
     const turn: Turn =
       (isFound(given) || isChanging(given) || isBudgeting(given) || isExporting(given) || isSettling(given)) && !given.cardId
@@ -2594,6 +2515,7 @@ export function AskPanel({
     if (isOffer(turn) && !firstRead.current.has(turn.cardId)) firstRead.current.set(turn.cardId, turn.proposal.draft);
     setTurns((prev) => [...prev, turn]);
     if (turn.kind === "you") {
+      view.sent();
       askedThisLoad.add(turn.text);
       try {
         window.localStorage.setItem(ASKED_HERE, turn.text);
@@ -2757,7 +2679,7 @@ export function AskPanel({
     let live = true;
     /*
      * The mark read as each answer comes, not once when the chat opens: a
-     * conversation that finished loading after "Clear this view" was put
+     * conversation that finished loading after "Clear the chat" was put
      * back on screen with everything that had just been cleared (29
      * November 2026 robot, clearing within two seconds of opening).
      */
@@ -2965,7 +2887,7 @@ export function AskPanel({
   /**
    * Everything the conversation was holding, let go with it.
    *
-   * 28 September 2026: "Clear this view" emptied the screen and nothing
+   * 28 September 2026: "Clear this view" (Clear the chat now) emptied the screen and nothing
    * else. A question still in flight answered into the empty view, an entry
    * still waiting on "which wallet?" took the next message as its answer, and
    * "set it" could reach a recommendation no longer on screen. A cleared
@@ -5724,6 +5646,18 @@ export function AskPanel({
     // Read today, the ledger's figure is the sidebar's, entries dated ahead included (`countAhead`).
     const today = readOn === asOf;
     const ledgerThen = walletBalance(transactions.filter((t) => today || t.date <= readOn), account);
+    let way = "";
+    if (actual === null && ask.gap !== null && ask.either) {
+      // "Off by 15": the way the ledger has a reason for, or asked, with a button for each.
+      actual = whichWay({ transactions, account, asOf: readOn, statement, matchedOn: ask.matchedOn ?? undefined, countAhead: today }, ledgerThen, ask.gap);
+      if (actual === null) {
+        const reply = `Which way is **${account}** off by ${formatMoney(ask.gap)}? The ledger says it holds **${formatMoney(ledgerThen)}**.`;
+        say({ kind: "assistant", text: reply, from: "this device", says: [`${account} really holds ${formatMoney(ledgerThen - ask.gap)}`, `${account} really holds ${formatMoney(ledgerThen + ask.gap)}`] });
+        log(aiEvent("answered", "add", { text: reply, model: "this device" }));
+        return;
+      }
+      way = `You said how far off it is, not which way. This is with ${formatMoney(ask.gap)} ${actual < ledgerThen ? "less" : "more"} there than recorded, the way the ledger has a reason for.`;
+    }
     if (actual === null && ask.gap !== null) actual = ledgerThen - ask.gap;
     if (actual === null) {
       const reply = `The ledger says **${account}** holds **${formatMoney(ledgerThen)}**. What does it really hold? Say the figure, or send a screenshot of the balance, and its history if you have it, and I will look for where the difference went.`;
@@ -5751,7 +5685,7 @@ export function AskPanel({
      * before it had been thrown away. "add it", or what it was ("it was
      * food"), makes the card (`differenceFollowUp.ts`).
      */
-    const ledgerCouldSay = result.possible.some((c) => c.kind === "together" || c.kind === "estimate" || c.kind === "wrong-account" || c.kind === "fee-inside" || c.kind === "ahead");
+    const ledgerCouldSay = result.possible.some((c) => c.kind === "together" || c.kind === "estimate" || c.kind === "wrong-account" || c.kind === "fee-inside" || c.kind === "ahead" || c.kind === "mistyped" || c.kind === "backwards" || c.kind === "fee-missing");
     const shown = (clue: Clue): boolean =>
       clue.kind === "missing" || (clue.kind === "unrecorded" && clue.direction === "in" && !clue.cash && interestItem !== "" && Math.abs(clue.explains) <= 10000);
     const clues = [...result.found, ...result.possible].filter((clue) => !(clue.kind === "unrecorded" && ledgerCouldSay));
@@ -5765,7 +5699,8 @@ export function AskPanel({
      * difference (owner, 9 November 2026: "sometimes its bad at helping fix
      * it"). It was dropped, and "add it" then had nothing to add.
      */
-    const guessClue = adds.length === 0 ? [...result.possible].find((c) => (c.kind === "unrecorded" || c.kind === "cash") && !shown(c)) : undefined;
+    const guessClue =
+      adds.length === 0 ? (result.possible.find((c) => c.kind === "usual") ?? result.possible.find((c) => (c.kind === "unrecorded" || c.kind === "cash") && !shown(c))) : undefined;
     const guess = guessClue ? draftForClue(guessClue, account, readOn, interestItem) : null;
     /*
      * Asked for in the same breath: "fix it ... just make it unknown
@@ -5777,6 +5712,7 @@ export function AskPanel({
 
     const reply = [
       bold(words.headline),
+      ...(way ? [way] : []),
       ...(statement.length > 0
         ? [`Checked ${statement.length} ${statement.length === 1 ? "movement" : "movements"} from ${fromPicture ? "the picture you sent before" : "what you sent"} against the ledger.`]
         : []),
@@ -5834,7 +5770,13 @@ export function AskPanel({
                 ? [{ row: c.row, score: 60, why: [`Filed on ${c.other}. Check it was not this account.`] }]
                 : c.kind === "fee-inside"
                   ? c.rows.map((row) => ({ row, score: 85, why: ["The machine's fee is inside this withdrawal's figure. Edit it: the cash in Amount and the rest in Fee."] }))
-                  : c.kind === "ahead"
+                  : c.kind === "mistyped"
+                    ? [{ row: c.row, score: 82, why: [`If it was ${formatMoney(c.amount)}, that is the whole difference.`] }]
+                    : c.kind === "backwards"
+                    ? [{ row: c.row, score: 82, why: [`Saved as money ${c.explains > 0 ? "in" : "out"}. If it ${c.explains > 0 ? "went out" : "came in"}, that is the whole difference. Edit it.`] }]
+                    : c.kind === "fee-missing"
+                    ? c.rows.map((row) => ({ row, score: 80, why: [`Saved with no fee, and that usually costs ${formatMoney(c.fee)}. Edit it if one was charged.`] }))
+                    : c.kind === "ahead"
                     ? c.rows.map((row) => ({ row, score: 70, why: ["Dated after today. If it has already happened, edit its date."] }))
                     : [],
       )
@@ -5846,9 +5788,12 @@ export function AskPanel({
      * pressed, and every one can be put back (owner, 9 November 2026). A row
      * with one is not listed again to open and check by hand.
      */
+    // Each possibility is the whole of what is left, so applying one sets the others aside.
+    const oneOf = `difference-${Date.now()}`;
     const fixes = [...result.found, ...result.possible].flatMap((c) => {
       const one = fixForClue(c, account);
-      return one ? [{ rows: [{ before: one.before, after: one.after }], note: one.why }] : feeFixes(c, account).length > 0 ? [{ rows: feeFixes(c, account), note: "The cash in Amount and the machine's fee in Fee: the account moves the same, and Cash gets only the cash." }] : [];
+      const group = result.possible.includes(c) ? { group: oneOf } : {};
+      return one ? [{ rows: [{ before: one.before, after: one.after }], note: one.why, ...group }] : feeFixes(c, account).length > 0 ? [{ rows: feeFixes(c, account), note: "The cash in Amount and the machine's fee in Fee: the account moves the same, and Cash gets only the cash.", ...group }] : [];
     });
     const withFix = new Set(fixes.flatMap((f) => f.rows.map((r) => r.before.id)));
     const byHand = toCheck.filter((c) => !withFix.has(c.row.id));
@@ -5858,7 +5803,7 @@ export function AskPanel({
       const fresh = f.rows.filter((r) => !fixed.has(r.before.id));
       if (fresh.length === 0) continue;
       for (const r of fresh) fixed.add(r.before.id);
-      say({ kind: "change", plan: { rows: fresh, refused: [] }, state: "open", title: `Edit ${numbersInWords(fresh.map((r) => r.before))}`, note: f.note });
+      say({ kind: "change", plan: { rows: fresh, refused: [] }, state: "open", title: `Edit ${numbersInWords(fresh.map((r) => r.before))}`, note: f.note, ...(f.group ? { group: f.group } : {}) });
     }
   };
 
@@ -6104,9 +6049,9 @@ export function AskPanel({
   };
 
   /** A chart said in the conversation, and kept in the record with its figures. */
-  const drawChart = (chart: Chart): void => {
+  const drawChart = (chart: Chart, /** The words about it are being written. */ opens = false): void => {
     lastDrawnAt.current = Date.now();
-    say({ kind: "chart", chart });
+    say({ kind: "chart", chart, ...(opens ? { opens: true as const } : {}) });
     log(aiEvent("answered", "add", { text: `Drew ${chart.title}. ${chartInWords(chart)}`, entry: chart.title }));
   };
 
@@ -6118,8 +6063,9 @@ export function AskPanel({
   const decisionFor = (question: string): DecisionRead | null => {
     const before = turns.filter(isSaid).filter((t) => t.kind === "you").map((t) => t.text);
     const talk = decisionTalk(before[before.length - 1] === question ? before.slice(0, -1) : before, question);
-    if (!talk || aheadMonthIn(talk.opened, asOf) !== null) return null;
-    if ([talk.opened, ...talk.since].some((t) => readIncomeIf(t) !== null || expectedIncomeIn(t) !== null)) return null;
+    // "January's bill money tonight" names January to let it go, and is still about today.
+    if (!talk || (aheadMonthIn(talk.opened, asOf) !== null && !leavesOut(talk.opened))) return null;
+    if ([talk.opened, ...talk.since].some((t) => readDropped(t, before) === null && (readIncomeIf(t) !== null || expectedIncomeIn(t) !== null))) return null;
     const coming = expectedState(
       expectedSaid(
         [...savedChat.current.filter((m) => m.role === "you").map((m) => ({ text: m.text, day: localDay(m.at) })), ...before.map((text) => ({ text, day: asOf }))],
@@ -6132,7 +6078,22 @@ export function AskPanel({
     return readDecision(talk, { transactions: reportRows, reference, budgets, debts, asOf, expected: soonest?.on ? { amount: soonest.amount, on: soonest.on } : null });
   };
 
-  const askQuestion = async (
+  /**
+   * Ask, and say so while it runs. Every path that asks goes through here:
+   * the ones that forgot to mark the panel busy had no "Thinking" line, no
+   * Stop, and drew their charts as cards that changed into part of the
+   * answer when the words came (owner, 23 December 2026).
+   */
+  const askQuestion: typeof askModel = async (...args) => {
+    const already = busyNow.current;
+    if (!already && !ai.disabled) setBusy(true);
+    try {
+      await askModel(...args);
+    } finally {
+      if (!already) setBusy(false);
+    }
+  };
+  const askModel = async (
     question: string,
     echo = true,
     /** `go` is the screen that shows the same figures: its button stays under the answer, whoever words it. */
@@ -6149,7 +6110,7 @@ export function AskPanel({
   ): Promise<void> => {
     if (echo) say({ kind: "you", text: question });
     const opens = worked?.go ? { go: worked.go } : {};
-    for (const chart of drawn) drawChart(chart);
+    for (const chart of drawn) drawChart(chart, true);
     /*
      * "Maybe 1000 or 3000", "whats your verdict?", "if we exclude January?"
      * after "should I treat them?": each reached the model with nothing
@@ -6229,14 +6190,14 @@ export function AskPanel({
      * cannot see the card" (13 October 2026), because only spoken turns went.
      */
     const history = chatHistory(
-      turns.flatMap((t): { role: "you" | "assistant"; text: string }[] => {
+      historyWithoutDropped(turns.flatMap((t): { role: "you" | "assistant"; text: string }[] => {
         // A failed answer says nothing about the question, so the model is not shown it.
         if (isSaid(t)) return t.retry ? [] : [{ role: t.kind, text: t.text }];
         if (isChart(t)) return [{ role: "assistant", text: `(Chart drawn: ${t.chart.title}. ${chartInWords(t.chart)})` }];
         const state = (t as { state?: string }).state;
         const words = state ? cardWords(t, state as StoredCard["state"]) : "";
         return words ? [{ role: "assistant", text: `(Card on screen, ${state}: ${words})` }] : [];
-      }),
+      }), question),
     );
     /*
      * A budget recommended a few messages ago stays in front of the model,
@@ -6251,11 +6212,21 @@ export function AskPanel({
         ? `The budget recommended earlier in this conversation, as the app worked it out:\n${advised.text}`
         : "";
     // What the owner said before this, newest last, for depth and the running scenario.
-    const ownBefore = turns.filter(isSaid).filter((t) => t.kind === "you" && !t.text.trim().startsWith("//")).map((t) => t.text).slice(-6);
+    const allBefore = turns.filter(isSaid).filter((t) => t.kind === "you" && !t.text.trim().startsWith("//")).map((t) => t.text);
+    const lean = leaning.current;
+    leaning.current = null;
+    // Money imagined and since taken back is no scenario to go on with, and neither is anything said of it (`topic.ts`).
+    const ownBefore = withoutDropped(allBefore).slice(-6);
     const scenarioOn = isWhatIf(question) || (ownBefore.slice(-3).some((t) => isWhatIf(t)) && question.trim().length < 160 && !/\b(?:real(?:ly)?|actual(?:ly)?|now|today|forget (?:it|that|the scenario)|back to)\b/i.test(question));
     // A pasted list of questions: every line answered, in order (`questionList.ts`).
     const listed = questionLines(question);
-    const figures = [listed.length > 0 ? listWorked(listed) : "", worked?.text ?? standing].filter(Boolean).join("\n\n");
+    const stands = topicNote({
+      said: allBefore,
+      answers: [...turns].reverse().filter((t): t is Said => t.kind === "assistant" && "text" in t && !t.ephemeral && !t.retry).map((t) => t.text),
+      now: lean ?? question,
+      money: formatMoney,
+    });
+    const figures = [listed.length > 0 ? listWorked(listed) : "", worked?.text ?? standing, stands].filter(Boolean).join("\n\n");
     const earlier = earlierSessions(savedChat.current, [...history.map((h) => h.text.replace(/\.\.\.$/, "")), question]);
 
     // The part of a chart they tapped, when the question points at it (domain/chartPick.ts).
@@ -6380,7 +6351,9 @@ export function AskPanel({
      * under it says why the model is not the one answering.
      */
     // Dates the model is given to be exact ("2026-08-01 to 2026-08-29") are not for reading.
-    const fallback = (worked?.fallback ?? (picked ? pickAnswer(picked) : undefined))?.replace(/ \((20\d{2}-\d{2}-\d{2}) to (20\d{2}-\d{2}-\d{2})\)/g, "");
+    const plain = (worked?.fallback ?? (picked ? pickAnswer(picked) : undefined))?.replace(/ \((20\d{2}-\d{2}-\d{2}) to (20\d{2}-\d{2}-\d{2})\)/g, "");
+    // Doubted ("are you sure", "its not 0"): worked out again, and said so, rather than the same words a second time.
+    const fallback = plain && lean && leansOn(lean) === "check" ? `Worked out again from your entries:\n\n${plain}` : plain;
     if (answer.source !== "model" && fallback) {
       say({ kind: "assistant", text: fallback, from: `this device, because ${why.replace(/\.$/, "").replace(/^([A-Z])(?![A-Z])/, (c) => c.toLowerCase())}`, ...opens, ...(failed ? { retry: question } : {}) });
       log(aiEvent("answered", "add", { text: fallback, model: "this device" }));
@@ -6400,6 +6373,13 @@ export function AskPanel({
      * answer: the app's own working is said instead, as when no model
      * answers. Any model, however small, then leaves a reply worth reading.
      */
+    // A plain yes where the figures say no, or the other way round, is not said: the app's own answer is (`answerSense.ts`).
+    const wrongCall = answer.source === "model" && contradicts(weighing ? decisionWords(weighing, formatMoney) : (worked?.fallback ?? ""), answerText);
+    if (wrongCall && worked?.fallback) {
+      say({ kind: "assistant", text: worked.fallback, from: "this device, because the AI's answer went against the figures", ...opens });
+      log(aiEvent("answered", "add", { text: `The AI said the opposite of the figures: ${answerText.slice(0, 200)}`, model: "this device" }));
+      return;
+    }
     if (answer.source === "model" && !answerText.trim()) {
       const own = worked?.fallback;
       say({ kind: "assistant", text: own ?? `${NOT_ANSWERED} the AI sent an empty answer. Your question is kept; press Try again.`, from: own ? "this device, because the AI sent an empty answer" : model, ...(own ? {} : { retry: question }) });
@@ -6611,14 +6591,34 @@ export function AskPanel({
           { label: "Safe to spend", value: countedWords(plan) },
         ];
 
+  /**
+   * A new plan whose name is on the Planner already at another price: said on
+   * its card, with changing that one beside adding another ("check if I
+   * allready have it ... then ask if to ignore or i can add", 23 December
+   * 2026). Every route that offers a plan says it.
+   */
+  const thereAlready = (plan: Plan): { readonly note: string; readonly other: { readonly label: string; readonly words: string } } | null => {
+    const there = plansAsNow(settings.plans ?? [], transactions).find((x) => x.status === "open" && x.id !== plan.id && x.amount !== plan.amount && isSave(x) === isSave(plan) && paysDebt(x) === paysDebt(plan) && namesIt(x.title, plan.title) && namesIt(plan.title, x.title));
+    if (!there) return null;
+    const anotherDay = plan.due !== NO_DATE && (plan.due !== there.due || (plan.dueKind ?? "day") !== (there.dueKind ?? "day"));
+    const to = `${(plan.dueKind ?? "day") === "day" ? "on" : "in"} ${whenOf(plan).replace(/^Sometime in\s+/i, "")}`;
+    return {
+      note: `"${there.title}" is on the Planner already: ${formatMoney(there.amount)} ${byWhen(there)}.`,
+      other: { label: "Change that one", words: `change the ${there.title.toLowerCase()} plan to ${plainPesos(plan.amount)}${anotherDay ? ` ${to}` : ""}` },
+    };
+  };
+
   /** A Planner card for a new plan (docs/16-PLANNER.md, P4.23). Nothing is saved until it is pressed. */
-  const offerPlan = (plan: Plan, words: string): void => {
+  const offerPlan = (plan: Plan, said: string): void => {
     lastWish.current = { input: plan, at: Date.now() };
+    const there = thereAlready(plan);
+    const words = there ? `${there.note} ${/^A new plan\b/.test(said) ? said.replace(/^A new plan\b/, "This adds another") : `This adds another. ${said}`}` : said;
     say({
       kind: "settle",
       debtId: "",
       words,
       action: "Add to the planner",
+      ...(there ? { other: there.other } : {}),
       state: "open",
       planner: { rows: planRows(plan), save: { plan, action: "plan.create", summary: `Planned "${plan.title}", ${formatMoney(plan.amount)} ${byWhen(plan)}, from the chat.` } },
     });
@@ -6840,7 +6840,15 @@ export function AskPanel({
       say({ kind: "assistant", text: "Still reading that one: its cards come as soon as it is read, so it is not sent twice.", from: "this device", ephemeral: true });
       return;
     }
+    // The button at the top, said in words (`clearView`).
+    if (files.length === 0 && !as && turns.length > 0 && wantsChatCleared(typed ?? draft)) {
+      if (typed === undefined) setDraftState("");
+      await clearView();
+      return;
+    }
     if (words) reading.current.add(words);
+    const pressed = saysFor.current && typed === saysFor.current.label ? saysFor.current : null;
+    saysFor.current = null;
     sending.current += 1;
     setAnswering((n) => n + 1);
     // Counted for the page too: this chat may be thrown away by a screen change while it answers.
@@ -6855,27 +6863,41 @@ export function AskPanel({
     const wanted = kindWanted.current;
     kindWanted.current = null;
     const kindNamed = wanted && files.length === 0 && !as && Date.now() - wanted.at < 900_000 ? addsIt(typed ?? draft, wanted.name) ?? kindNameIn(typed ?? draft) : null;
-    const onCard = files.length === 0 && !as && !kindNamed ? cardReply((typed ?? draft).trim()) : null;
+    const onCard = files.length === 0 && !as && !kindNamed && !pressed ? cardReply((typed ?? draft).trim()) : null;
     // About one saved entry, by its number or as "that": read first, whatever chart is on screen (domain/entryAbout.ts).
     const free = freeOfQuestion(typed ?? draft);
     const saidSoFar = turns.filter(isSaid).filter((t) => t.kind === "you").map((t) => t.text);
     // "What if I earn 40k" after "can I buy a 45k laptop if I earn 30k a month" is about the pay, never a thing bought.
     const payTalk = readPayGoal(typed ?? draft, [...saidSoFar].reverse()) !== null || readHabitCompare(typed ?? draft, [...saidSoFar].reverse()) !== null || readDayColour(typed ?? draft, [...saidSoFar].reverse(), calendarShown(), asOf) !== null;
-    const about = files.length === 0 && !as && free && !onCard && !readActivityAsk(typed ?? draft, clockDay(new Date()), trailNames) ? aboutEntry(typed ?? draft) : null;
+    const entry = files.length === 0 && !as && free && !onCard && !readActivityAsk(typed ?? draft, clockDay(new Date()), trailNames) ? aboutEntry(typed ?? draft) : null;
+    // "What do you think about it?" after "what did I spend on last month": the month, not the one entry its answer named.
+    const about = entry?.kind === "explain" && !/#\s*\d/.test(typed ?? draft) && asksPeriodSpent(onTheTable(saidSoFar)) && leanedOn(typed ?? draft, saidSoFar) !== null ? null : entry;
     const parts = files.length === 0 && !as && pending === null && !onCard && !about ? messageParts(typed ?? draft, { accounts: [...reference.wallets, ...reference.savings], open: turns.some((t) => isOffer(t) && t.state === "open"), kinds: reference.spendingTypes.map((k) => k.name), together: budgetTogether(typed ?? draft) }) : null;
     // "Delete the first one", "how much in all?": about what was just shown (domain/followUps.ts).
     const trail = files.length === 0 && !as && free && !onCard && !parts && !about ? trailAsked(typed ?? draft) : null;
-    const follows = !payTalk && files.length === 0 && !as && free && !onCard && !parts && !about && !trail ? readFollowUp(typed ?? draft, justShown()) : null;
+    /*
+     * "Whats your say about this?" after "break down my food": the breakdown,
+     * never the one entry it named in passing (23 December 2026). It is that
+     * entry only when an entry is all that was asked for.
+     */
+    const lean = !payTalk && files.length === 0 && !as && pending === null && free && !onCard && !parts && !about && !trail ? leansOn(typed ?? draft) : null;
+    const next = lean ? leanedOn(typed ?? draft, saidSoFar) : null;
+    const leansFirst = next !== null && (lean === "missed" || next !== onTheTable(saidSoFar));
+    const follows = !leansFirst && !payTalk && files.length === 0 && !as && free && !onCard && !parts && !about && !trail ? readFollowUp(typed ?? draft, justShown()) : null;
     // "And june?", "which was higher", "pay him 100": read with the question before it (domain/carryOn.ts).
-    const carried = !payTalk && files.length === 0 && !as && free && !onCard && !parts && !about && !trail && !follows ? carriedOn(typed ?? draft) : null;
+    const carried = !leansFirst && !payTalk && files.length === 0 && !as && free && !onCard && !parts && !about && !trail && !follows ? carriedOn(typed ?? draft) : null;
     // "How much was last month's food": the same as "food last month", which every reader knows (domain/periodPhrase.ts).
-    const plainly = files.length === 0 && !as && free && !onCard && !parts && !about && !trail && !follows && !carried ? periodLast(typed ?? draft) : null;
+    // Never one of a decision: "January's bill money tonight" is January's money used now, not a look at January.
+    const plainly = !leansFirst && files.length === 0 && !as && free && !onCard && !parts && !about && !trail && !follows && !carried && !opensDecision(typed ?? draft) ? periodLast(typed ?? draft) : null;
+    // "I want a full breakdown", "whats your say?", "thats not the question": the question before, asked again for it (domain/topic.ts).
+    const leaned = !follows && !carried && !plainly ? next : null;
     // "Ok I bought it, 700 cash" after "should I buy a new bag?": the bag (domain/decision.ts).
         const didIt = !payTalk && files.length === 0 && !as && pending === null && !onCard && !parts && !about && !trail && !follows && !carried && !plainly
       ? withTheThing(saidSoFar, typed ?? draft)
       : null;
     try {
-      if (wanted && kindNamed) await sendFollowUp((typed ?? draft).trim(), { text: `${wanted.then} to a new category called ${kindNamed}` });
+      if (pressed) await sendFollowUp(pressed.label, pressed.words ? { text: pressed.words } : { say: "Left as it is. Nothing was changed." });
+      else if (wanted && kindNamed) await sendFollowUp((typed ?? draft).trim(), { text: `${wanted.then} to a new category called ${kindNamed}` });
       else if (onCard) await onCard();
       else if (about?.kind === "rewrite") await sendFollowUp((typed ?? draft).trim(), { text: about.text });
       else if (about) await sendAbout((typed ?? draft).trim(), about.rows, about.question, about.missing);
@@ -6883,6 +6905,10 @@ export function AskPanel({
       else if (follows) await sendFollowUp((typed ?? draft).trim(), follows);
       else if (carried) await sendFollowUp((typed ?? draft).trim(), carried);
       else if (plainly) await sendFollowUp((typed ?? draft).trim(), { text: plainly });
+      else if (leaned) {
+        leaning.current = (typed ?? draft).trim();
+        await sendFollowUp((typed ?? draft).trim(), { text: leaned });
+      }
       else if (didIt) await sendFollowUp((typed ?? draft).trim(), { text: didIt });
       else await sendNow(typed, as);
       // A Planner card waiting on an answer that took a route of its own still comes.
@@ -6901,6 +6927,7 @@ export function AskPanel({
       log(aiEvent("answered", "add", { text: `Fault: ${what}`.slice(0, 400), model: "this device" }));
     } finally {
       quietYou.current = false;
+      leaning.current = null;
       if (words) reading.current.delete(words);
       sending.current = Math.max(0, sending.current - 1);
       setAnswering((n) => Math.max(0, n - 1));
@@ -7058,8 +7085,50 @@ export function AskPanel({
 
   /** What a short message was read as, by what was typed: the list "and june?" asked for is June's transport, not those two words. */
   const readAs = useRef(new Map<string, string>());
+  /** The words a pressed button stands for, while its label is sent (`tapSay`). */
+  const saysFor = useRef<{ readonly label: string; readonly words: string } | null>(null);
+  /** What they typed when it leaned on the question before, while that question is asked again for it (`topic.ts`). */
+  const leaning = useRef<string | null>(null);
   /** Every entry an answer listed some of, by the answer's own words. */
   const wholeOf = useRef(new Map<string, readonly string[]>());
+
+  /**
+   * The question before, for a message that only leans on it. Null for a
+   * decision being weighed, which answers its own (`decision.ts`), after a
+   * chart, which "this" then means, and after anything that is not a question.
+   */
+  const leanedOn = (text: string, said: readonly string[]): string | null => {
+    const how = leansOn(text);
+    if (how === null || how === "why") return null;
+    if (weighsFirst(said, text) && decisionFor(text)) return null;
+    // A chart on its own is what "this" means; one drawn with an answer belongs to the answer.
+    const reply = turns.slice(turns.reduce((at, t, i) => (t.kind === "you" ? i : at), -1) + 1).filter((t) => !(isSaid(t) && t.ephemeral));
+    if (reply.length === 0 || reply.every(isChart)) return null;
+    const table = onTheTable(said);
+    if (!table || plainlyDone(table) || isPlan(table) || /^\s*(?:please\s+)?(?:add|allocate|set|log|record|delete|remove|move|change|edit|put|make\s+it)\b/i.test(table)) return null;
+    /*
+     * Asked for more, or for a view, after a figure: the next thing to say
+     * about it, never the same figure again ("the answer just keep repeating
+     * ... its just circles", 23 December 2026).
+     */
+    if (!asksBudgetAdvice(table) && !isWhatIf(table)) {
+      const day = (d: IsoDate): string => `${MONTH_NAMES[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}`;
+      const w = namesWindow(table) ? windowOf(table, asOf) : null;
+      const month = w && w.from.slice(0, 7) !== w.to.slice(0, 7) ? null : w ? day(w.from) : day(asOf);
+      const item = itemNamed(table, [...new Set(reportRows.filter((t) => t.type === "Spending" && t.category === "Spending" && t.item.trim()).map((t) => t.item.trim()))]);
+      const seen = readHabitsAsk(table, reportRows, asOf);
+      if (item && month && (seen === null || seen.item)) {
+        const next = how === "more" ? `full breakdown of my ${item} in ${month}` : how === "opinion" ? `should I cut down on ${item} in ${month}?` : table;
+        if (next !== table && readHabitsAsk(next, reportRows, asOf)) return next;
+      }
+      // "What did I spend on last month" is a month too, however it was asked.
+      const aMonth = seen ? !seen.item && (seen.kind === "month" || seen.kind === "where") : !item && w !== null && /\b(?:spen[dt]|spending|gast\w*|expenses?)\b/i.test(table);
+      if (aMonth && month) return how === "more" ? `review my spending habits in ${month}` : how === "opinion" ? (month === day(asOf) ? "should I slow down?" : `review my spending habits in ${month}`) : table;
+    }
+    if (how !== "more" || !asksBudgetAdvice(table)) return table;
+    const at = aheadMonthIn(table, asOf) ?? { year: Number(asOf.slice(0, 4)), month: Number(asOf.slice(5, 7)) };
+    return `full breakdown of my budget for ${MONTH_NAMES[at.month - 1]} ${at.year}`;
+  };
 
   const sendFollowUp = async (note: string, follow: FollowUp): Promise<void> => {
     // `setDraft` is ignored while a message is on its way, so the box is emptied directly, unless something else is typed by now.
@@ -7870,19 +7939,26 @@ export function AskPanel({
    * the keyboard opens or closes: a tap in that moment is not taken (A1).
    */
   /**
-   * Ask a question again that got no answer. The failed answer and the
-   * question leave the view, and the question is sent as if just typed, so
-   * the conversation reads as one question and its answer.
+   * Ask a question again that got no answer. The failed answer, the charts
+   * it was to go under and the question leave the view, and the question is
+   * sent as if just typed, so the conversation reads as one question and its
+   * answer, with each chart once.
    */
   const tryAgain = (index: number, question: string): void => {
     if (busy) return;
+    // Only what they typed: a note the app added for the model ("(They say ...)") is never sent as theirs.
+    const typed = question.split("\n(")[0] ?? question;
     setTurns((prev) => {
       const drop = new Set<number>([index]);
       if (prev[index]?.kind === "assistant") {
         for (let k = index - 1; k >= 0; k -= 1) {
           const t = prev[k];
+          if (t && isChart(t)) {
+            drop.add(k);
+            continue;
+          }
           if (t?.kind === "you") {
-            if ((t as Said).text === question) drop.add(k);
+            if ((t as Said).text === question || (t as Said).text === typed) drop.add(k);
             break;
           }
         }
@@ -7890,13 +7966,22 @@ export function AskPanel({
       return prev.filter((_, k) => !drop.has(k));
     });
     log(aiEvent("asked", "add", { text: `Try again: ${question}`.slice(0, 400) }));
-    // Only what they typed: a note the app added for the model ("(They say ...)") is never sent as theirs.
-    void send(question.split("\n(")[0] ?? question);
+    void send(typed);
   };
 
   const tapSend = (text: string, as?: Intent): void => {
     if (touch && Date.now() - settledAt.current < 350) return;
     void send(text, as);
+  };
+  /** A button under an answer that stands for longer words, or for leaving things as they are. */
+  const tapSay = (b: SayButton): void => {
+    if (typeof b === "string") {
+      tapSend(b);
+      return;
+    }
+    if (touch && Date.now() - settledAt.current < 350) return;
+    saysFor.current = b;
+    void send(b.label);
   };
   /*
    * An answer chosen from the buttons under a question. Not held back after
@@ -8068,6 +8153,14 @@ export function AskPanel({
       await askQuestion(note, true, colourAsk);
       return;
     }
+    // Letting next month's bills go, "whats your say", "forget the 500k": the decision being weighed, before any reader takes a word of it for a card (`decision.ts`).
+    if (files.length === 0 && !as && !essay && !plainlyDone(note) && weighsFirst([...theirsBefore].reverse(), note) && decisionFor(note)) {
+      setDraft("");
+      if (typed === undefined) setDraftState("");
+      log(aiEvent("asked", "add", { text: note }));
+      await askQuestion(note);
+      return;
+    }
     // "Show me a visualization this month with explanation": the words and the pictures in one review (`visualReview.ts`).
     const reviewOf = files.length === 0 && !as && !essay ? readVisualReview(note, theirsBefore, reportRows, asOf) : null;
     if (reviewOf) {
@@ -8080,6 +8173,61 @@ export function AskPanel({
         setDraft("");
         if (typed === undefined) setDraftState("");
         await askQuestion(note, true, { text: visualReviewWorked(review), fallback: review.words }, review.charts);
+        return;
+      }
+    }
+    /*
+     * "What do you think about my spending habits", "what should I cut", "is
+     * my spending getting worse", "how am I doing": worked out first, then
+     * worded by the model, and said as they are when none answers
+     * (`habitsAsk.ts`).
+     */
+    const habits = files.length === 0 && !as && !essay ? readHabitsAsk(note, reportRows, asOf) : null;
+    if (habits) {
+      const running = habits.span.to === asOf && habits.span.from === `${asOf.slice(0, 8)}01`;
+      const named = (necessity: string): string[] => reference.spendingTypes.filter((t) => t.necessity === necessity).map((t) => t.name);
+      const kinds = { wants: named("discretionary"), needs: named("essential") };
+      const brief = running ? monthBrief({ transactions: reportRows, reference, budgets, debts, year: Number(asOf.slice(0, 4)), month: Number(asOf.slice(5, 7)), asOf }) : null;
+      const reviewed = (only: ReviewExtra["only"]): VisualReview | null =>
+        visualReview(reportRows, habits.span, asOf, formatMoney, {
+          safe: brief?.safe ? { perDay: brief.safe.perDay, held: Math.max(0, brief.safe.wallets - brief.safe.free) } : null,
+          wants: kinds.wants,
+          only,
+        });
+      const pace = running ? paceAnswer({ item: null }, reportRows, asOf, null)
+            // Not asked "is it", so not answered with a yes or a no.
+            .replace(/^(?:Yes|No), (.)/, (_, c: string) => c.toUpperCase())
+            .replace(/^([^:.]+):/, "**$1:**")
+        : "";
+      const held = running && (habits.kind === "month" || habits.kind === "worry") ? budgetLookedAt() : null;
+      const seen =
+        habits.kind === "review" ? reviewed(running ? ["where", "side", "flow"] : undefined) : habits.kind === "month" || habits.kind === "worry" ? reviewed(["side"]) : habits.kind === "where" ? reviewed(["where", "side"]) : null;
+      const words =
+        habits.item
+          ? habits.kind === "cut"
+            ? cutOneWords(reportRows, habits.item, habits.span, asOf, formatMoney, habits.should)
+            : habits.kind === "kind"
+            ? kindWords(reportRows, habits.item, habits.span, asOf, formatMoney, habits.span.from.slice(0, 7) === habits.span.to.slice(0, 7) ? (categoryLimits(budgets[habits.span.from.slice(0, 4)], Number(habits.span.from.slice(5, 7))).get(habits.item) ?? 0) : 0)
+            : trendOneWords(reportRows, habits.item, asOf, formatMoney)
+          : habits.kind === "cut"
+          ? cutWords(reportRows, habits.span, asOf, kinds, formatMoney)
+          : habits.kind === "trend"
+            ? trendWords(reportRows, asOf, formatMoney)
+            : seen
+              ? [
+                  habits.kind === "worry" && running ? worryLead({ transactions: reportRows, asOf, past: held ? Math.max(0, held.r.spent - held.r.was.spending) : 0, set: held?.r.was.spending ?? 0, pace }, formatMoney) : "",
+                  habits.kind === "where" ? "" : pace, held ? budgetLine(held.r.was.spending, held.r.spent, held.r.daysLeft, formatMoney) : "", seen.words,
+                ]
+                  .filter(Boolean)
+                  .join("\n\n")
+              : null;
+      if (words) {
+        const drawn = habits.item ? buildChart(`${habits.item} by month in the last 7 months`, reportRows, asOf, "spending") : habits.kind === "cut" ? cutChart(reportRows, habits.span, asOf, kinds) : habits.kind === "trend" ? buildChart("spending by month in the last 7 months", reportRows, asOf, "spending") : null;
+        setDraft("");
+        if (typed === undefined) setDraftState("");
+        // One kind in full: its days in the time asked for, then its months.
+        const itsDays = habits.kind === "kind" && habits.item && habits.span.from.slice(0, 7) === habits.span.to.slice(0, 7) ? buildChart(`${habits.item} by day in ${habits.span.name}`, reportRows, asOf, "spending") : null;
+        await askQuestion(note, true, { text: habitsWorked(habits.kind, words), fallback: words, go: { screen: "insights", label: "Insights" } }, seen ? seen.charts : [...(itsDays && itsDays.rows.length > 2 ? [itsDays] : []), ...(drawn ? [drawn] : [])]);
         return;
       }
     }
@@ -8968,7 +9116,10 @@ export function AskPanel({
       sentAt.current = now;
       // Emptied now, so what is typed while this is answered is the next message.
       setDraftState("");
-      if (note) setInFlight({ text: note, from: turns.length });
+      if (note) {
+        view.sent();
+        setInFlight({ text: note, from: turns.length });
+      }
     }
     setStage("");
 
@@ -10405,7 +10556,7 @@ export function AskPanel({
      */
     const lastModelAnswer = [...turns].reverse().find((t): t is Said => isSaid(t) && t.kind === "assistant" && !/^this device/i.test(t.from ?? ""));
     const completed = files.length === 0 && !as && lastModelAnswer ? completedCommand(note, lastModelAnswer.text) : null;
-    const mended = withCommandWordsFixed(completed ?? note);
+    const mended = asideMeant(withCommandWordsFixed(completed ?? note));
     const allocationTalk =
       liveLines.length > 0 &&
       (/\ballocat/i.test(mended) ||
@@ -10413,7 +10564,9 @@ export function AskPanel({
     // Read with its typos mended ("alloaction"): what is shown and stored is still `note`.
     const allocNote = files.length === 0 && !as ? allocationMeant(mended, liveLines, allocationTalk ? talkedLine : null) : note;
     if (files.length === 0 && !as && free && !isEssay(note)) {
-      const read = readAllocationChange(allocNote, { lines: settings.allocations ?? [], reference, transactions, asOf, ...(/\ballocat/i.test(allocNote) ? { safe: safeNow() } : {}) });
+      // "Add 800 in gas" while allocations are the subject and Gas has one: more for it, or spent already? Asked with buttons (owner, 23 December 2026).
+      const there = allocationTalk && !/\ballocat/i.test(mended) ? addsToThere(mended, { lines: settings.allocations ?? [], reference, transactions, asOf }) : null;
+      const read = there ?? readAllocationChange(allocNote, { lines: settings.allocations ?? [], reference, transactions, asOf, ...(/\ballocat/i.test(allocNote) ? { safe: safeNow() } : {}) });
       /*
        * "can you make it until the months end? like the gym allocation" asks
        * what it takes to last the month, and was answered "What should change
@@ -10426,7 +10579,7 @@ export function AskPanel({
        * and the week still covered") is about that line: answered below,
        * week by week, rather than asked "for which kind of spending?".
        */
-      const unfinished = read?.kind === "ask";
+      const unfinished = read?.kind === "ask" && !read.choices;
       /*
        * Asking for help with where the money goes ("Help me make a
        * allocation to the money I have now, where it will go ... Like gas,
@@ -10436,7 +10589,7 @@ export function AskPanel({
        */
       const wantsAdvice = unfinished && /\b(?:help\s+me|can\s+you\s+help|where\s+(?:it|they|the\s+money)\s+(?:will|should|would|can)\s+go|suggest|propos\w*|recommend|what\s*so\s*ever|whatever|so\s+i\s+can)\b/i.test(note);
       const said =
-        wantsAdvice ? null : unfinished && (/\b(?:until|till|to|by)\s+(?:the\s+)?(?:months?'?s?|end\s+of\s+(?:the\s+)?month)\s*(?:end)?\b|\bend\s+of\s+(?:the\s+)?month\b|\blast\b|\bcover\b|\benough\b/i.test(note) || (allocationTalk && talkedLine !== null && /\b(?:weeks?|weekly|per|how|can you|could you)\b/i.test(note)))
+        there ? there : wantsAdvice ? null : unfinished && (/\b(?:until|till|to|by)\s+(?:the\s+)?(?:months?'?s?|end\s+of\s+(?:the\s+)?month)\s*(?:end)?\b|\bend\s+of\s+(?:the\s+)?month\b|\blast\b|\bcover\b|\benough\b/i.test(note) || (allocationTalk && talkedLine !== null && /\b(?:weeks?|weekly|per|how|can you|could you)\b/i.test(note)))
           ? null
           : read;
       if (said) {
@@ -10444,7 +10597,7 @@ export function AskPanel({
         say({ kind: "you", text: note });
         log(aiEvent("asked", "budget", { text: note }));
         if (said.kind === "ask") {
-          say({ kind: "assistant", text: said.text, from: "this device", go: { screen: "budget", label: "Budget" } });
+          say({ kind: "assistant", text: said.text, from: "this device", go: { screen: "budget", label: "Budget" }, ...(said.choices ? { says: said.choices } : {}) });
           log(aiEvent("answered", "budget", { text: said.text, model: "this device" }));
           return;
         }
@@ -11147,7 +11300,7 @@ export function AskPanel({
           // What paying it now would do, from the same figures the Pay card checks; nothing is saved.
           const p = planAsk.plan;
           const v = views.find((x) => x.plan.id === p.id) ?? viewOf(p, { transactions, accounts: settings.accounts, asOf });
-          const item = p.item || kindFromHistory(p.title, transactions, planKinds(reference).options) || "";
+          const item = p.item || kindFromHistory(p.title, transactions, planKinds(reference).options, p.amount) || "";
           const goalName = p.goalId ? settings.accounts.find((a) => a.id === p.goalId)?.name : undefined;
           const from = planAsk.wallet || goalName || walletToPayFrom({ wallet: p.wallet, item }, v.left, transactions, reference.wallets);
           const holds = walletBalance(transactions, from);
@@ -11239,11 +11392,11 @@ export function AskPanel({
           answer("The Planner cannot be changed from this view. Open it to make the change.", "budget", planner);
           return;
         }
-        const card = (words: string, action: string, rows: { label: string; value: string }[], op: Settling["planner"]): void => {
+        const card = (words: string, action: string, rows: { label: string; value: string }[], op: Settling["planner"], other?: Settling["other"]): void => {
           setDraft("");
           say({ kind: "you", text: note });
           log(aiEvent("asked", "budget", { text: note }));
-          say({ kind: "settle", debtId: "", words, action, state: "open", planner: { ...(op ?? {}), rows } });
+          say({ kind: "settle", debtId: "", words, action, state: "open", planner: { ...(op ?? {}), rows }, ...(other ? { other } : {}) });
           log(aiEvent("proposed", "budget", { entry: words, text: note }));
         };
         const money = formatMoney;
@@ -11267,13 +11420,15 @@ export function AskPanel({
             return;
           }
           const plan = makePlan(addInput, asOf, "ai");
+          const there = thereAlready(plan);
           card(
             isSave(plan)
-              ? `A plan to move ${money(plan.amount)} into ${plan.into}${plan.due === NO_DATE ? ", with no date yet" : ""}. No money moves until you do it; then it is saved as a transfer. ${countsSentence(plan, asOf)}`
-              : `A new plan${plan.due === NO_DATE ? " with no date yet" : ""}. No money moves until you pay. ${countsSentence(plan, asOf)}${pastLooksPaid(plan)}`,
+              ? `${there ? `${there.note} ` : ""}A plan to move ${money(plan.amount)} into ${plan.into}${plan.due === NO_DATE ? ", with no date yet" : ""}. No money moves until you do it; then it is saved as a transfer. ${countsSentence(plan, asOf)}`
+              : `${there ? `${there.note} This adds another` : "A new plan"}${plan.due === NO_DATE ? " with no date yet" : ""}. No money moves until you pay. ${countsSentence(plan, asOf)}${pastLooksPaid(plan)}`,
             "Add to the planner",
             planRows(plan),
             { rows: [], save: { plan, action: "plan.create", summary: `Planned "${plan.title}", ${money(plan.amount)} ${byWhen(plan)}, from the chat.` } },
+            there?.other,
           );
           return;
         }
@@ -11643,7 +11798,7 @@ export function AskPanel({
           if (!okMove.ok) say({ kind: "assistant", text: `${okMove.problems.join(" ")} Open the Planner to move it with a wallet picked.`, from: "this device", go: planner });
           return;
         }
-        const item = p.item || kindFromHistory(p.title, transactions, planKinds(reference).options) || "";
+        const item = p.item || kindFromHistory(p.title, transactions, planKinds(reference).options, p.amount) || "";
         const goalName = p.goalId ? settings.accounts.find((a) => a.id === p.goalId)?.name : undefined;
         const from = planAsk.wallet || goalName || walletToPayFrom({ wallet: p.wallet, item }, amount, transactions, reference.wallets);
         const draft: Draft = {
@@ -12415,7 +12570,7 @@ export function AskPanel({
     }
     /*
      * Asked to read a picture again when none is held: a picture is read and
-     * let go, never stored, so after a reload or Clear this view there is
+     * let go, never stored, so after a reload or Clear the chat there is
      * nothing to read. "Rescan the other one", half an hour after a list whose
      * first part could not be read, got no answer at all (6 October 2026).
      */
@@ -13157,7 +13312,7 @@ export function AskPanel({
                 verdict: /\b(?:afford|enough|kaya|kakayanin|can\s+i|will\s+i\s+(?:have|make|survive))\b/i.test(ruled),
               })
             : "";
-          const text = `${verdict}${needText ? `${needText}\n\n` : ""}${adviceWords(advice, { plannedSaid: needText !== "" })}`;
+          const text = `${verdict}${needText ? `${needText}\n\n` : ""}${adviceWords(advice, { plannedSaid: needText !== "", detail: /\b(?:full|detailed|complete|whole)\s+(?:breakdown|details?|picture)\b/i.test(ruled) })}`;
           lastAdvice.current = { advice, text, asked: note };
           incomeAnswered.current = null;
           await answerWithModel(
@@ -14835,7 +14990,7 @@ export function AskPanel({
     // Recent here, or a review list or fix card still in the conversation after a reload.
     const reviewRecent =
       (reviewAsked.current !== null && Date.now() - reviewAsked.current < 30 * 60_000) ||
-      turns.slice(-20).some((t) => (isFound(t) && t.review === true) || (isChanging(t) && t.group !== undefined)) ||
+      turns.slice(-20).some((t) => (isFound(t) && t.review === true) || (isChanging(t) && t.group !== undefined && !t.group.startsWith("difference-"))) ||
       // "FIX THIS" straight after an answer about the flagged rows, the model's included.
       turns.slice(-4).some((t) => t.kind === "assistant" && "text" in t && /\bneeds review\b|\bflagged\b/i.test((t as Said).text));
     const reviewFollow =
@@ -15385,13 +15540,18 @@ export function AskPanel({
          * no chart, the rows are the answer and are listed.
          */
         const drawnHere = drawNow ? picturesFor(ruled, writtenHint, asked, both).filter((c) => !oneBar(c)) : [];
+        /*
+         * Two months named are drawn as one bar each, which says how much and
+         * never what moved: the items that did are in the words.
+         */
+        const sideBySide = both || table.by !== "month" ? null : comparedPeriods(ruled, asOf);
         const how =
           drawnHere.length > 0
             ? "The charts in your answer show these rows: do not list them again. Explain what they show, as the note about the charts says."
             : `Answer in words with them: lead with what matters most, then the rows they asked for, with each one's share.${rests ? ` ${rests}` : ""}`;
         await answerWithModel(
-          `The figures the message asks about, worked out by the app from the ledger, every row. ${how} Do no arithmetic of your own.\n${words}`,
-          words,
+          `The figures the message asks about, worked out by the app from the ledger, every row. ${how} Do no arithmetic of your own.\n${words}${sideBySide ? `\n\nWhat moved between the two, item by item:\n${comparisonWorked(ruled, reportRows, sideBySide)}` : ""}`,
+          sideBySide ? comparisonWords(ruled, reportRows, sideBySide, [table.direction === "revenue" ? "revenue" : "spending"]) : drawnHere.length > 0 ? drawnHere.map(chartInBrief).join("\n\n") : words,
           drawnHere,
         );
         return;
@@ -15502,8 +15662,10 @@ export function AskPanel({
        * "only gas" after a chart of food is gas in food's place, never both:
        * it drew "Food and Gas by month" (10 November 2026 sweep).
        */
-      const replacesItem = itemNamed(ruled, knownItems) !== null && /\b(?:only|just|lang|instead)\b/i.test(ruled) && !/^(?:spending|income)\b/i.test(regrouped);
-      const unItemed = ownSubject || replacesItem ? regrouped.replace(/^[^,]*?(?=\s+by\s+)/i, "Spending") : regrouped;
+      // "Food by month", and "Spending on Food by item" when two periods are set side by side: both are about Food.
+      const aboutOne = !/^(?:spending|income)\b(?!\s+(?:on|from)\s)/i.test(regrouped);
+      const replacesItem = itemNamed(ruled, knownItems) !== null && /\b(?:only|just|lang|instead|(?:what|how)\s+about|compare)\b/i.test(ruled) && aboutOne;
+      const unItemed = ownSubject || replacesItem ? regrouped.replace(/^[^,]*?(?=\s+by\s+)/i, /^income\b/i.test(regrouped) ? "Income" : "Spending") : regrouped;
       const title = !shown ? "" : namesDirection ? unItemed.replace(/^(?:spending|income)\s+/i, "") : unItemed;
       /*
        * A snapshot hands on nothing. "Balance by account, today" carried its
@@ -15554,7 +15716,7 @@ export function AskPanel({
        * day (18 December 2026 sweep). Its direction and item still come
        * from the words.
        */
-      const ownComparison = namesPeriod && comparedPeriods(ruled, asOf) !== null && !shown?.against;
+      const ownComparison = namesPeriod && bothPeriods(ruled, asOf) !== null && !shown?.against;
       const carriedTitle = !shown || snapshot || measureToFlow || ownComparison
         ? ruled
         : monthsOfOne
@@ -15721,7 +15883,14 @@ export function AskPanel({
       setDraft("");
       say({ kind: "you", text: note });
       if (widened || overYear) say({ kind: "assistant", text: widened || overYear, from: "this device" });
-      for (const chart of drawn) drawChart(chart);
+      /*
+       * The chart, and the question as well when the message asks one:
+       * "How much did I spend on my trip to Abra? show me a chart" wants the
+       * figure said, not only drawn. The model answers from the chart's own
+       * figures, so the two agree.
+       */
+      const asksMore = /\b(?:how much|how many|how is|how does|how did|why|explain|tell me|which|what (?:did|was|is|are|were|caused)|did i|am i|is it|was it|will|list|magkano|bakit|ilan)\b/i.test(note) || (sentences.length >= 2 && /\?/.test(note));
+      for (const chart of drawn) drawChart(chart, asksMore && !ai.disabled);
 
       const measure = measureOf(hint);
       const both = !measure && wantsBothDirections(inWords(asked, hint));
@@ -15753,13 +15922,6 @@ export function AskPanel({
         log(aiEvent("answered", "add", { text: `No chart drawn: nothing in that period. Asked: ${note}` }));
       }
 
-      /*
-       * The chart, and the question as well when the message asks one:
-       * "How much did I spend on my trip to Abra? show me a chart" wants the
-       * figure said, not only drawn. The model answers from the chart's own
-       * figures, so the two agree.
-       */
-      const asksMore = /\b(?:how much|how many|how is|how does|how did|why|explain|tell me|which|what (?:did|was|is|are|were|caused)|did i|am i|is it|was it|will|list|magkano|bakit|ilan)\b/i.test(note) || (sentences.length >= 2 && /\?/.test(note));
       if (drawn.length > 0 && asksMore && !ai.disabled) {
         setBusy(true);
         try {
@@ -17200,18 +17362,36 @@ export function AskPanel({
    * the moment it is worked out.
    */
   const answerCharts = new Map<number, readonly Chart[]>();
+  /** Turns drawn as part of another one: an answer's charts after the first, and the answer itself, drawn where its first chart is. */
   const inAnswer = new Set<number>();
+  /** An answer with charts, by the place of its first one: the frame on screen while it was being written is the frame it is read in. */
+  const answerAt = new Map<number, number>();
+  /** Answers whose first chart was on screen before their words: it stays at the top, and the words are under it. */
+  const chartFirst = new Set<number>();
+  const chartsBefore = (end: number): number => {
+    let from = end;
+    while (from > 0 && isChart(turns[from - 1] as Turn)) from -= 1;
+    return from;
+  };
   turns.forEach((t, i) => {
-    if (!isSaid(t) || t.kind !== "assistant" || t.retry) return;
-    const mine: Chart[] = [];
-    for (let j = i - 1; j >= 0; j -= 1) {
-      const c = turns[j];
-      if (!c || !isChart(c)) break;
-      mine.unshift(c.chart);
-      inAnswer.add(j);
-    }
-    if (mine.length > 0) answerCharts.set(i, mine);
+    if (!isSaid(t) || t.kind !== "assistant") return;
+    const from = chartsBefore(i);
+    if (from === i) return;
+    answerCharts.set(i, turns.slice(from, i).filter(isChart).map((c) => c.chart));
+    answerAt.set(from, i);
+    for (let j = from + 1; j <= i; j += 1) inAnswer.add(j);
+    if ((turns[from] as Drawn).opens || (t.from !== undefined && t.from !== "this device")) chartFirst.add(i);
   });
+  /** Where the answer being written has its first chart, or -1. */
+  const writingAt = ((): number => {
+    const from = busy ? chartsBefore(turns.length) : turns.length;
+    return from < turns.length && (turns[from] as Drawn).opens ? from : -1;
+  })();
+  if (writingAt >= 0) {
+    answerCharts.set(writingAt, [(turns[writingAt] as Drawn).chart]);
+    chartFirst.add(writingAt);
+    for (let j = writingAt + 1; j < turns.length; j += 1) inAnswer.add(j);
+  }
   const chartsOf = (i: number): readonly Chart[] => answerCharts.get(i) ?? NO_CHARTS;
   const groups = STANDING_ORDER.map((key) => ({ key, cards: openIndexes.filter((i) => standing.get(i) === key) })).filter((g) => g.cards.length > 0);
   const readyCount = groups.find((g) => g.key === "ready")?.cards.length ?? 0;
@@ -17234,10 +17414,9 @@ export function AskPanel({
 
   /** Bring a card into view and put the focus on it, so the bar's "card 4" is one tap from card 4. */
   const jumpTo = (index: number): void => {
-    const thread = threadRef.current;
     const el = cardElements.current.get(index);
-    if (!thread || !el) return;
-    thread.scrollTop = Math.max(0, thread.scrollTop + topWithin(el, thread) - 8);
+    if (!el) return;
+    view.show(el);
     el.focus({ preventScroll: true });
     // On a phone the bar folds again, so the card it went to has the room.
     if (!wide) setBarOpen(false);
@@ -17357,7 +17536,21 @@ export function AskPanel({
    * Clears the screen, not the record. The collection is append only at the
    * database, so there is no gesture here that could delete what was said.
    */
-  const clearView = (): void => {
+  const clearView = async (): Promise<void> => {
+    // One tap beside the bell: asked first when a card would go with it, and there is a way back after.
+    const open = turns.filter((t) => closedCard(t) !== null).length;
+    if (
+      open > 0 &&
+      !(await confirm({
+        title: "Clear the chat?",
+        body: open === 1 ? "One card is still open. It is discarded, and nothing on it is saved." : `${open} cards are still open. They are discarded, and nothing on them is saved.`,
+        confirmLabel: "Clear the chat",
+        cancelLabel: "Keep the chat",
+      }))
+    )
+      return;
+    const before = turns.map((t) => closedCard(t) ?? t);
+    const mark = clearedAt();
     log(aiEvent("cleared", "add"));
     /**
      * Cleared here, kept there.
@@ -17378,18 +17571,64 @@ export function AskPanel({
      * the phone after being cleared on the laptop, and after a
      * refresh wherever the mark was lost (26 September 2026).
      */
-    discardEveryOpen("Clear this view");
+    discardEveryOpen("Clear the chat");
     forgetConversation();
-    markCleared();
+    markCleared(new Date().toISOString());
     setTurns([]);
+    sink.tell?.("Chat cleared. Settings keeps the record.", {
+      label: "Undo",
+      // What was said since stays under it.
+      run: () => {
+        markCleared(mark);
+        setTurns((since) => [...before, ...since]);
+      },
+    });
   };
   /** At the top of the assistant, never under the box: in the top bar where it is the whole screen, else beside its name. */
   const clearButton =
     turns.length > 0 ? (
-      <button type="button" className="t-caption fms-askclear" aria-label="Clear this view" onClick={clearView}>
-        Clear
+      <button type="button" className="fms-askclear" aria-label="Clear the chat" title="Clear the chat" onClick={() => void clearView()}>
+        <Icon name="eraser" size={22} />
       </button>
     ) : null;
+
+  /** What is being waited on: at the end of the thread, or under the chart of the answer being written. */
+  const working = busy ? (
+    <div className="fms-working" role="status" aria-live="polite">
+      {/*
+        Three dots rather than a word that sits still.
+
+        "Thinking" with nothing moving reads as a message, not as work
+        in progress, and a receipt can take fifteen seconds. Motion is
+        minimal and stops entirely under reduced motion (rule D9),
+        where the words alone still say what is happening.
+      */}
+      <span className="fms-dots" aria-hidden>
+        <i />
+        <i />
+        <i />
+      </span>
+      <span className="t-caption fms-working-words">
+        {stage || (attached ? "Reading the picture" : intent === "log" ? "Reading" : "Thinking")}
+      </span>
+      <Waited since={wait.current.from} />
+      {/*
+        A way out of the queue, on the line that says what is being
+        waited on, well away from Send.
+
+        A free model can sit there for the better part of a minute, and
+        three dots with no way to stop is the app holding you to a
+        provider's queue. Stopping abandons the request; nothing was
+        going to be saved by it either way. In Send's place, the second
+        tap of a thumb that pressed Send stopped what it had just sent
+        (5 October 2026); beside it, Stop and a greyed "Working" were two
+        pills in the box ("its ugly", 6 October 2026).
+      */}
+      <button type="button" className="t-caption fms-askstop" onClick={stop}>
+        Stop
+      </button>
+    </div>
+  ) : null;
 
   return (
     /**
@@ -17442,6 +17681,7 @@ export function AskPanel({
         {!barSlot && clearButton}
       </div>
       {barSlot && createPortal(clearButton, barSlot)}
+      {clearing}
 
       {/*
         A batch gets one bar rather than eight decisions.
@@ -17557,7 +17797,7 @@ export function AskPanel({
         </div>
       )}
 
-      <div className="fms-thread" ref={threadRef} onScroll={noteScroll}>
+      <div className="fms-thread" ref={view.thread} onScroll={view.onScroll}>
         {turns.length === 0 && !busy && (
           <div className="fms-askempty">
             <p className={`t-caption${ai.disabled ? "" : " fms-askhello"}`} style={{ margin: 0, color: "var(--ink-3)" }}>
@@ -17573,10 +17813,10 @@ export function AskPanel({
           </div>
         )}
 
-        {turns.map((raw, i) => {
-          const turn = current(raw);
-          // Drawn inside the answer under it, not as a card above it.
-          if (inAnswer.has(i)) return null;
+        {turns.map((_, at) => {
+          if (inAnswer.has(at)) return null;
+          const i = answerAt.get(at) ?? at;
+          const turn = i === writingAt ? BEING_WRITTEN : current(turns[i] as Turn);
           return isChanging(turn) ? (
             <ChangeCard
               key={i}
@@ -17686,6 +17926,14 @@ export function AskPanel({
             <SettleCard
               key={i}
               turn={turn}
+              onOther={
+                turn.other && !busy
+                  ? () => {
+                      decide(i, "discarded");
+                      tapSay(turn.other!);
+                    }
+                  : undefined
+              }
               onEdit={
                 turn.cardId && sink.canPlan && turn.planner?.save && !turn.planner.save.more && (turn.planner.save.action === "plan.create" || turn.planner.save.action === "plan.update")
                   ? () => {
@@ -17985,11 +18233,12 @@ export function AskPanel({
               }}
             />
           ) : (
-            <div key={i} className={turn.kind === "you" ? "fms-turn fms-turn--you" : chartsOf(i).length > 0 ? "fms-turn fms-turn--wide" : "fms-turn"}>
+            <div key={at} className={turn.kind === "you" ? "fms-turn fms-turn--you" : chartsOf(i).length > 0 ? "fms-turn fms-turn--wide" : "fms-turn"}>
               {turn.kind === "assistant" ? (
                 <>
                   <AnswerWords
                     charts={chartsOf(i)}
+                    chartFirst={chartFirst.has(i)}
                     names={barNames}
                     loose={turn.checked?.loose ?? NO_FIGURES}
                     doubted={Boolean(turn.checked?.slip)}
@@ -18035,9 +18284,9 @@ export function AskPanel({
                   )}
                   {turn.says && turn.says.length > 0 && i === turns.length - 1 && (
                     <div className="fms-proposalactions">
-                      {turn.says.map((words) => (
-                        <Button key={words} size="sm" disabled={busy} onClick={() => tapSend(words)}>
-                          {words}
+                      {turn.says.map((b) => (
+                        <Button key={typeof b === "string" ? b : b.label} size="sm" disabled={busy} onClick={() => tapSay(b)}>
+                          {typeof b === "string" ? b : b.label}
                         </Button>
                       ))}
                     </div>
@@ -18134,7 +18383,9 @@ export function AskPanel({
                 answer's source goes, with the same dots, until it settles
                 and the line names who answered.
               */}
-              {isSaid(turn) && turn.held ? (
+              {turn === BEING_WRITTEN ? (
+                working
+              ) : isSaid(turn) && turn.held ? (
                 <p className="t-micro fms-checking" role="status">
                   <span className="fms-dots" aria-hidden>
                     <i />
@@ -18201,43 +18452,24 @@ export function AskPanel({
             <span className="t-caption fms-working-words">Still answering your last question. The answer shows here when it comes.</span>
           </div>
         )}
-        {busy && (
-          <div className="fms-working" role="status" aria-live="polite">
-            {/*
-              Three dots rather than a word that sits still.
-
-              "Thinking" with nothing moving reads as a message, not as work
-              in progress, and a receipt can take fifteen seconds. Motion is
-              minimal and stops entirely under reduced motion (rule D9),
-              where the words alone still say what is happening.
-            */}
-            <span className="fms-dots" aria-hidden>
-              <i />
-              <i />
-              <i />
-            </span>
-            <span className="t-caption fms-working-words">
-              {stage || (attached ? "Reading the picture" : intent === "log" ? "Reading" : "Thinking")}
-            </span>
-            <Waited since={wait.current.from} />
-            {/*
-              A way out of the queue, on the line that says what is being
-              waited on, well away from Send.
-
-              A free model can sit there for the better part of a minute, and
-              three dots with no way to stop is the app holding you to a
-              provider's queue. Stopping abandons the request; nothing was
-              going to be saved by it either way. In Send's place, the second
-              tap of a thumb that pressed Send stopped what it had just sent
-              (5 October 2026); beside it, Stop and a greyed "Working" were two
-              pills in the box ("its ugly", 6 October 2026).
-            */}
-            <button type="button" className="t-caption fms-askstop" onClick={stop}>
-              Stop
-            </button>
-          </div>
-        )}
+        {writingAt < 0 && working}
+        <div className="fms-threadroom" ref={view.room} aria-hidden />
       </div>
+      {view.under !== "none" && (
+        <div className="fms-tolatest">
+          <button
+            type="button"
+            className="fms-tolatest-btn t-caption"
+            aria-label={view.under === "new" ? "Go to the new message" : "Go to the latest"}
+            // The keyboard stays as it is: this only moves the page.
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={view.toLatest}
+          >
+            {view.under === "new" && <span>New message</span>}
+            <Icon name="arrowDown" size={20} />
+          </button>
+        </div>
+      )}
 
       {attached && (
         <div className="fms-askfiles">
@@ -18516,16 +18748,17 @@ export function AskPanel({
           not drawn and the pieces sit in a row as before (layout.css).
         */}
         {/*
-          One rounded box, the way the phone's own chat apps draw one: the
-          words across the whole width on top, so "Ask, or type an entry"
-          fits on one line, and under them attach, the camera and Send. The
+          One rounded box, the way the phone's own chat apps draw one. The
           owner, 4 October 2026, beside the Claude app: "Fix the chat area
           ui ... I dont want that paste icon thats just clutter". A copied
           screenshot is pasted from the keyboard's own Paste, which the box
-          is built to take (`PlainBox`).
+          is built to take (`PlainBox`). One slim line while the words fit it,
+          and once they do not, the words across the whole width with attach,
+          the camera and Send under them (`useSlimBox`, 23 December 2026).
         */}
         <div
-          className="fms-askfield"
+          ref={askBox.field}
+          className={askBox.slim ? "fms-askfield fms-askfield--slim" : "fms-askfield"}
           onPointerDown={(e) => {
             // Touching the words, even with the keyboard already up, settles before Send can be taken (A1).
             if (!(e.target as HTMLElement).closest("button")) settledAt.current = Date.now();
@@ -18704,20 +18937,15 @@ const NONE_PRESSED: ReadonlySet<string> = new Set();
 const NO_FIGURES: readonly number[] = [];
 const NO_CHARTS: readonly Chart[] = [];
 
-function AnswerWords({ text, from, held, busy, done, onCommand, charts, names, loose, doubted }: { readonly charts: readonly Chart[]; readonly names: BarNames; readonly loose: readonly number[]; readonly doubted: boolean; readonly text: string; readonly from: string | undefined; readonly held: boolean; readonly busy: boolean; readonly done: ReadonlySet<string>; readonly onCommand: (command: string) => void }) {
-  // Its charts are right already, so they stay while the words are checked.
-  if (held && !text)
-    return charts.length > 0 ? (
-      <div className="fms-rich">
-        {charts.map((c, k) => (
-          <ChartView key={k} chart={c} within />
-        ))}
-      </div>
-    ) : null;
+function AnswerWords({ text, from, held, busy, done, onCommand, charts, chartFirst, names, loose, doubted }: { readonly charts: readonly Chart[]; /** Its first chart was on screen before its words: it stays where it is, at the top. */ readonly chartFirst: boolean; readonly names: BarNames; readonly loose: readonly number[]; readonly doubted: boolean; readonly text: string; readonly from: string | undefined; readonly held: boolean; readonly busy: boolean; readonly done: ReadonlySet<string>; readonly onCommand: (command: string) => void }) {
+  const top = chartFirst ? charts[0] : undefined;
   const commands = from && !/^this device/i.test(from) ? suggestedCommands(text) : [];
+  // No words yet: they are being written, or checked. The rest of the charts come with them, each under its own part.
+  const words = held && !text ? null : <Rich text={commands.length > 0 ? withoutCommandLines(text, commands) : text} picture={{ names, loose, doubted, charts, top, draw: (c) => <ChartView chart={c} within /> }} />;
   return (
     <>
-      <Rich text={commands.length > 0 ? withoutCommandLines(text, commands) : text} picture={{ names, loose, doubted, charts, draw: (c) => <ChartView chart={c} within /> }} />
+      {top && <ChartView chart={top} within />}
+      {words}
       {commands.length > 0 && (
         <div className="fms-answeractions">
           {commands.map((c) => {
@@ -19693,12 +19921,15 @@ function SettleCard({
   canSettle,
   onSettle,
   onDiscard,
+  onOther,
   onEdit,
 }: {
   turn: Settling;
   canSettle: boolean;
   onSettle: () => void;
   onDiscard: () => void;
+  /** The other way to do it (`Settling.other`). */
+  onOther?: (() => void) | undefined;
   /** A Planner card filled in by hand in the plan form. */
   onEdit?: (() => void) | undefined;
 }) {
@@ -19774,6 +20005,11 @@ function SettleCard({
           {canSettle && (
             <Button size="sm" variant="primary" onClick={onSettle}>
               {turn.action}
+            </Button>
+          )}
+          {onOther && turn.other && (
+            <Button size="sm" onClick={onOther}>
+              {turn.other.label}
             </Button>
           )}
           {onEdit && (
@@ -20629,6 +20865,14 @@ function ChartView({ chart, within = false }: { chart: Chart; /** Part of an ans
   const leave = (): void => {
     if (!pinned) setAt(null);
   };
+  /*
+   * In an answer, the rows that matter first: the largest of a ranking, the
+   * newest of a run of months. Twelve bars took a phone's whole screen, and
+   * the words the question was asked for started under it.
+   */
+  const [all, setAll] = useState(false);
+  const fold = within && chart.kind === "bars" ? foldOf(chart) : null;
+  const folded = (i: number): boolean => fold !== null && !all && (i < fold.from || i >= fold.to);
 
   return (
     <div className={within ? "fms-answerchart" : "fms-proposal"}>
@@ -20668,6 +20912,7 @@ function ChartView({ chart, within = false }: { chart: Chart; /** Part of an ans
       ) : (
         <div className="fms-chartrows" onMouseLeave={leave}>
           {chart.rows.map((r, i) => {
+            if (folded(i)) return null;
             /*
              * Months are a series, so their order is the calendar's and rank
              * means nothing. A month above the average is drawn at full
@@ -20748,6 +20993,12 @@ function ChartView({ chart, within = false }: { chart: Chart; /** Part of an ans
         </div>
       )}
 
+      {fold && (
+        <button type="button" className="t-caption fms-chartmore" aria-expanded={all} onClick={() => setAll((now) => !now)}>
+          {all ? "Show fewer" : withPeso(fold.words)}
+        </button>
+      )}
+
       {(!within || at !== null) && <ChartRead chart={chart} at={at} />}
 
       {chart.scope ? <p className="t-micro fms-proposalfrom">{withPeso(chart.scope)}</p> : null}
@@ -20789,7 +21040,7 @@ function ChartView({ chart, within = false }: { chart: Chart; /** Part of an ans
  * Where the conversation was last cleared, on this device.
  *
  * The record itself is append only and nothing in the app can remove it, so
- * "Clear this view" marks a point rather than deleting anything: the panel
+ * "Clear the chat" marks a point rather than deleting anything: the panel
  * shows what was said after the mark, and Settings still shows all of it.
  *
  * Per device, and in the browser rather than the database, because it is a
@@ -20807,9 +21058,11 @@ function clearedAt(): string | null {
   }
 }
 
-function markCleared(): void {
+/** Null takes the mark away: Undo, on a view that had never been cleared before. */
+function markCleared(at: string | null): void {
   try {
-    window.localStorage.setItem(CLEARED_KEY, new Date().toISOString());
+    if (at) window.localStorage.setItem(CLEARED_KEY, at);
+    else window.localStorage.removeItem(CLEARED_KEY);
   } catch {
     // A view preference is not worth a broken screen.
   }

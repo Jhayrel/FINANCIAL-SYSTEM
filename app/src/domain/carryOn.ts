@@ -451,11 +451,13 @@ function changed(topic: Topic, s: Short, lists: CarryLists): string | null {
     case "pair":
       // The same two in another month; a third kind is its own figure.
       return s.item ? redo({ ...topic, shape: "spend", of: { ...NOTHING, item: s.item }, when }) : s.when && !s.wallet && !word ? redo({ ...topic, when }) : null;
+    // A chart of two periods set side by side, and then another kind: the same two periods. Any other chart is the chart's own to change.
+    case "chart":
     case "periods": {
       const periods = comparedPeriods(topic.text, asOf);
-      if (!periods) return null;
+      if (!periods || (topic.shape === "chart" && s.when)) return null;
       if (s.when) return redo({ ...topic, shape: "spend", of: swap(), when: s.when });
-      return s.item && !s.wallet ? same(`compare ${s.item} ${bareWhen(periods.now, asOf)} and ${bareWhen(periods.before, asOf).replace(/^in /, "")}`, "periods", lists) : null;
+      return s.item && !s.wallet ? same(`compare ${s.item} ${bareWhen(byMonth(periods.now), asOf)} and ${bareWhen(byMonth(periods.before), asOf).replace(/^in /, "")}`, "periods", lists) : null;
     }
     case "day":
     case "dearest":
@@ -466,6 +468,9 @@ function changed(topic: Topic, s: Short, lists: CarryLists): string | null {
   }
 }
 
+/** A month so far is said by its name: the reader of two months sets the same days of each beside the other again. */
+const byMonth = (w: Pick<Stretch, "from" | "to">): Stretch =>
+  w.from.endsWith("-01") && w.from.slice(0, 7) === w.to.slice(0, 7) ? { from: w.from, to: lastOfMonth(getYear(w.from), Number(w.from.slice(5, 7))), name: "" } : { from: w.from, to: w.to, name: "" };
 const bareWhen = (w: Pick<Stretch, "from" | "to">, asOf: IsoDate): string => whenWords({ ...w, name: "" }, asOf);
 
 /** "What about 5000", "and next month?", "a bag for 3000" after "can I buy shoes for 2000". */
@@ -507,6 +512,9 @@ const LOWER = /^(?:(?:and|so|ok|but)\s+)?(?:which|what|alin)\s+(?:one\s+|month\s
 const GAP = /^(?:(?:and|so|ok)\s+)?(?:what(?:'?s|\s+is|\s+was)?\s+(?:the\s+)?(?:difference|gap)|by\s+how\s+much|how\s+much\s+(?:more|less|higher|lower|is\s+the\s+difference)|(?:the\s+)?difference|magkano\s+(?:ang\s+)?(?:difference|diperensya|pagkakaiba))(?:\s+(?:between\s+)?(?:them|the\s+two|both|it|in\s+all|was\s+it|is\s+it))?$/i;
 const BOTH = /^(?:(?:and|so|ok)\s+)?(?:(?:what|how\s+much)\s+(?:is|are|was|were|about)\s+)?(?:both|(?:the\s+)?(?:two|both)(?:\s+of\s+them)?\s+(?:together|combined|in\s+all|added\s+up)|together|combined|altogether|(?:add|sum)\s+(?:them|the\s+two|both)(?:\s+up)?|(?:the\s+)?total\s+of\s+(?:both|the\s+two|them))(?:\s+(?:together|combined))?$/i;
 const COMPARE = /^(?:(?:and|so|ok|now|then|please)\s+)?(?:compare|contrast)\s+(?:them|the\s+two|both|those|these|the\s+two\s+of\s+them|the\s+\w+\s+two)(?:\s+(?:please|side\s+by\s+side))?$/i;
+/** "Compare it with may", "vs july", "compared to last month": the period just asked about, set beside another. */
+const BESIDE =
+  /^(?:(?:and|so|ok(?:ay)?|now|then|please|can\s+you|what\s+about|how\s+about|how\s+(?:is|does|did)\s+(?:it|that)(?:\s+look)?)\s+)*(?:(?:compared?|set|put|check|stack(?:\s+up)?)\s+(?:(?:it|that|this|them|those|these)\s+)?(?:up\s+)?(?:with|to|against|beside|vs\.?|versus)|vs\.?|versus|against)\s+(?:(?:in|that\s+of|what\s+(?:it\s+)?(?:was|i\s+spent)\s+in)\s+)?(.+)$/i;
 const WHY = /^(?:(?:and|but|so|ok|then|wait)\s+)?(?:why|bakit|how\s+come|what\s+happened)(?:\s+(?:is|was)\s+(?:it|that|this)(?:\s+(?:so|too|that)?\s*(?:high|much|big|expensive|low))?|\s+(?:so|that|ganon|ganun)(?:\s+(?:much|high|big|low))?|\s+then|\s+though|\s+kaya)?$/i;
 const ROWS = /^(?:(?:and|ok|so|now|please|can\s+you)\s+)?(?:(?:show|list|give|let\s+me\s+see|see|view)\s+(?:me\s+)?(?:(?:all\s+)?(?:of\s+)?(?:the\s+|those\s+|these\s+|its\s+)?(?:entries|transactions|records|rows|purchases|list)|them(?:\s+all)?|those|these|all\s+of\s+(?:them|it))|(?:what|which)\s+(?:were|are)\s+(?:they|those|these|the\s+entries)|(?:which|what)\s+(?:entries|ones|purchases)|what\s+did\s+i\s+(?:buy|get|spend\s+it\s+on)|on\s+what|what\s+(?:exactly|on)|(?:the\s+)?entries)(?:\s+(?:one\s+by\s+one|then|please))?$/i;
 const COUNT = /^(?:(?:and|ok|so)\s+)?(?:how\s+many\s+(?:times|entries|purchases|was\s+that|is\s+that|were\s+(?:there|they))|how\s+often(?:\s+(?:is\s+that|do\s+i|was\s+(?:that|it)))?|ilang\s+beses)$/i;
@@ -533,6 +541,29 @@ function weighed(t: Topic | null, lists: CarryLists): { readonly value: number; 
 }
 /** A stretch with a name to say it by, for the ones worked out here. */
 const nameOf = (w: Stretch, asOf: IsoDate): Stretch => (w.name ? w : { ...w, name: whenWords(w, asOf).replace(/^(?:in|on|from) /, "") });
+
+/**
+ * "Compare it with may" after June's figure is June against May. A month named
+ * alone in a comparison is set beside this month when nothing came before it,
+ * which is the wrong month here (`comparedPeriods`, 23 December 2026).
+ */
+function setBeside(said: string, topic: Topic, lists: CarryLists): Carried | null {
+  const { asOf } = lists;
+  if (!["spend", "list", "earn", "periods", "figure"].includes(topic.shape) || topic.person) return null;
+  const rest = BESIDE.exec(said.trim().replace(/[?!.\s]+$/, "").replace(/\s+/g, " "))?.[1];
+  if (!rest) return null;
+  const other = stretchSaid(rest, topic, asOf);
+  if (!other || withoutStretch(rest.replace(RELATIVE, " ")).replace(/\b(?:the|in|of|my|too|please|instead)\b/gi, " ").trim() !== "") return null;
+  const now = topic.shape === "periods" ? (comparedPeriods(topic.text, asOf)?.now ?? null) : topic.when;
+  const first = now && byMonth(now);
+  if (!first || first.from === other.from) return null;
+  const [later, earlier] = first.from > other.from ? [first, other] : [other, first];
+  const income = topic.shape === "earn" || (topic.shape !== "figure" && topic.list?.set.type === "Revenue") || (topic.shape === "periods" && /\b(?:income|earn\w*|revenue|came\s+in)\b/i.test(topic.text));
+  if (topic.shape === "list" && topic.list?.set.type && topic.list.set.type !== "Spending" && !income) return null;
+  const what = thing(topic.of);
+  const text = tidy(`compare ${income ? `my income${what ? ` from ${what}` : ""}` : what || "my spending"}${fromWallet(topic.of)} ${bareWhen(later, asOf)} and ${bareWhen(earlier, asOf).replace(/^in /, "")}`);
+  return comparedPeriods(text, asOf) ? { text } : null;
+}
 
 function aside(said: string, state: State, lists: CarryLists): Carried | null {
   const { topic, sums } = state;
@@ -727,6 +758,9 @@ function resolve(said: string, state: State, lists: CarryLists): Carried | null 
   // "Him" and "it" are someone and something named before, even in a question that is otherwise whole.
   const person = withPerson(said, state, lists);
   if (person) return { text: person };
+  // "Vs july" is a whole comparison by itself, and about the month before it when there is one.
+  const set = state.topic ? setBeside(said, state.topic, lists) : null;
+  if (set) return set;
   const own = topicOf(said, lists);
   if (own && !POINTS.test(said)) return null;
   const { topic } = state;
@@ -768,7 +802,9 @@ function next(state: State, said: string, lists: CarryLists): State {
   }
   // Something asked of the answer leaves what it was about as it was.
   if (read) return { ...state, person, weighed: true };
-  const own = topicOf(said, lists);
+  // After a chart the drawing itself is set beside the other month, by what draws it; what follows is about those two.
+  const drawn = state.topic?.shape === "chart" ? setBeside(said, { ...state.topic, shape: "spend", of: { ...(thingIn(withoutStretch(state.topic.text), lists.reference) ?? NOTHING), word: null } }, lists) : null;
+  const own = topicOf(drawn && "text" in drawn ? drawn.text : said, lists);
   if (own) return onto(own, false);
   if (plainlyDone(said) || (/\d/.test(withoutPeriods(said)) && !/\?\s*$/.test(said))) return { ...state, person, stale: true, weighed: false };
   return { ...state, person, weighed: false };

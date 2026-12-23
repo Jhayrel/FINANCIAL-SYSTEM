@@ -16,7 +16,7 @@
  * and a PHP 600 lunch after a PHP 100 one is not what this is about.
  */
 
-import { addDays } from "./dates";
+import { addDays, daysBetween } from "./dates";
 import type { Centavos } from "./money";
 import type { IsoDate, Transaction } from "./types";
 
@@ -88,5 +88,79 @@ export function unusualRows(
     seen.set(key, { count: prior.count + 1, largest: Math.max(prior.largest, t.total) });
   }
 
+  return out;
+}
+
+/** Entries of one kind to judge by, how much past its largest, and the least worth a line. */
+const SLIP_PEERS = 8;
+const SLIP_TIMES = 3;
+/** A bill comes back at about the same amount, so fewer of them say more. */
+const BILL_PEERS = 3;
+const BILL_TIMES = 4;
+const SLIP_FLOOR: Centavos = 50_000;
+
+export interface KindSlip extends UnusualRow {
+  /** The amount with one zero less, when that is an ordinary one for the kind. */
+  readonly tenth: Centavos | null;
+}
+
+/**
+ * Spending from the last `days` far past anything its own kind took before.
+ *
+ * `unusualRows` measures against all spending and starts at PHP 10,000.00, so
+ * a PHP 247.00 meal saved as PHP 2,470.00 passed: a rent or a phone was
+ * larger. Measured against its own kind it stands out. This is a line in the
+ * alerts and never a question while saving, which keeps its higher floor.
+ * Tried on a whole real ledger of 4,155 entries it spoke once.
+ */
+export function slipsInKind(transactions: readonly Transaction[], asOf: IsoDate, days = 60): KindSlip[] {
+  const from = addDays(asOf, -days);
+  const sorted = transactions
+    .filter((t) => t.type === "Spending" && t.item.trim() !== "" && t.total > 0 && t.date <= asOf)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.recordNumber - b.recordNumber);
+  const seen = new Map<string, Centavos[]>();
+  const out: KindSlip[] = [];
+  for (const t of sorted) {
+    const key = t.item.trim().toLowerCase();
+    const prior = seen.get(key) ?? [];
+    const bill = t.category === "Bills" || t.category === "Subscriptions";
+    const largest = Math.max(0, ...prior);
+    if (t.date > from && t.total >= SLIP_FLOOR && prior.length >= (bill ? BILL_PEERS : SLIP_PEERS) && t.total >= largest * (bill ? BILL_TIMES : SLIP_TIMES)) {
+      const low = Math.min(...prior);
+      const tenth = t.total % 10 === 0 ? t.total / 10 : null;
+      out.push({ row: t, largest, times: Math.floor(t.total / largest), tenth: tenth !== null && tenth >= low && tenth <= largest ? tenth : null });
+    }
+    seen.set(key, [...prior, t.total]);
+  }
+  return out;
+}
+
+/** Entries saved just before and just after, on each side. */
+const NEIGHBOURS = 4;
+/** Days from the entries saved beside it: most of a year, so a late entry is not one. */
+const YEAR_OFF = 300;
+
+export interface WrongYear {
+  readonly row: Transaction;
+  /** The middle date of the entries saved beside it. */
+  readonly beside: IsoDate;
+}
+
+/**
+ * An entry dated most of a year before the ones saved beside it: a year typed
+ * wrong. It falls in a month that is over, where nobody looks. Only entries
+ * saved in the last `days` are asked about.
+ */
+export function wrongYears(transactions: readonly Transaction[], asOf: IsoDate, days = 60): WrongYear[] {
+  const from = addDays(asOf, -days);
+  const rows = transactions.filter((t) => t.category !== "Opening" && t.recordNumber > 0).sort((a, b) => a.recordNumber - b.recordNumber);
+  const out: WrongYear[] = [];
+  rows.forEach((t, i) => {
+    if (t.date >= from) return;
+    const near = [...rows.slice(Math.max(0, i - NEIGHBOURS), i), ...rows.slice(i + 1, i + 1 + NEIGHBOURS)].map((x) => x.date).sort();
+    const beside = near[Math.floor(near.length / 2)];
+    if (near.length < NEIGHBOURS || !beside || beside < from || beside > asOf) return;
+    if (daysBetween(t.date, beside) >= YEAR_OFF) out.push({ row: t, beside });
+  });
   return out;
 }

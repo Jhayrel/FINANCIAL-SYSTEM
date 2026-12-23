@@ -5694,6 +5694,107 @@ From the same backup, and from a sweep of the open findings.
   "Why is it that low?" after a budget names the kinds past a usual month and
   the biggest entries.
 
+### 2026-12-23, the morning: opinions with figures behind them, and a difference that is really looked for
+
+**Opinions about spending** (`domain/habitsAsk.ts`). "What should I cut", "is my
+spending getting worse", "where does my money go", "should I slow down", "what
+can I save on food" and "is my food getting more expensive" each have their own
+answer, worked out from the entries and handed to the model; the same words are
+the answer when no model answers.
+
+- A cut starts with what is past its usual by the most, then what comes back
+  often. A need is never told to go: it is told against its usual.
+- One kind named keeps the answer to it: what it goes on, the biggest ones by
+  number, what one fewer a week gives back.
+- A price that went up is told apart from a habit that grew: how often, and
+  what one costs, now and before.
+- "Should I slow down" starts with yes or no, from the budget, what came in
+  against what went out, and the pace.
+- One month named after "with", "than" or "against" is compared with this
+  month, the same days of each. "Compare my spending with July" drew July alone.
+- A chart drawn with no model to word it says two sentences, its biggest moves,
+  and no longer the whole list again (`chartInBrief`).
+
+**Find a difference** (`domain/investigate.ts`). It only ever found copies. It
+now also looks for: two digits typed the wrong way round, a zero too many or too
+few, money in saved as money out (and a transfer turned round), a fee left out,
+and a usual bill or an often bought thing missing. These are "could be", never
+counted as found.
+
+- The fix opens the entry's form with the change filled in. Nothing is saved
+  until Save is pressed.
+- The bin is offered only for a copy. For a wrong wallet or a wrong amount it
+  would leave the account exactly as far out.
+- "Off by 15", "short by 20", "kulang ng 50" and "180 extra in Wallet B" are a
+  difference and never the balance. When neither the words nor the ledger say
+  which way, it asks, with two buttons.
+- In the chat, the fixes for one difference exclude each other, and the same
+  edit asked for twice moves the one card down instead of making a second.
+
+**Two more alerts** (`domain/unusual.ts`), report only: spending far past
+anything its own kind took before (three times the largest of eight or more, a
+bill four times the largest of three or more), with the amount one zero less
+when that is an ordinary one; and an entry dated most of a year before the ones
+saved beside it. The question asked while saving keeps its PHP 10,000.00 floor.
+"Keep #0915 as it is" quiets each of them.
+
+### 2026-12-23, noon: the chat's view, one topic at a time, and nothing asked twice
+
+From the owner's Coder view of that morning, and a screenshot of a chat they
+like.
+
+**The view** (`domain/chatView.ts`, `features/useChatView.ts`; rules in the
+style guide 3.14e). A message goes to the top and its answer is read from its
+first word. It used to jump to the end of every answer. Checked by playing
+twenty scenarios in a browser at 320, 360, 390, 820, 1440 and 1912 wide, with
+the chat floating and beside the Add form, and with reduced motion: long
+answers, charts, cards, the keyboard, a turned tablet, Stop, a failed answer,
+a long paste, a second message sent at once.
+
+**A chart and its words are one answer.** The device drew the chart, and when
+the model's words came the chart was moved into the answer and changed shape.
+It is now drawn once, at the top of the answer, and the words come in under it.
+Every question marks the panel busy, so none is left without "Thinking" and
+Stop.
+
+**The message box** is one line (`features/useSlimBox.ts`). What is typed is
+kept (`data/askDraft.ts`) when the screen changes, a tablet is turned, or a new
+version reloads the page. Turned to a wide window, the chat floats over the
+screen it was opened from.
+
+**Clear the chat** (`wantsChatCleared` in `domain/recall.ts`, `clearView`): the
+button and the words do the same. With cards open it asks; after, Undo brings
+the chat back.
+
+**The topic** (`domain/topic.ts`).
+
+- "Forget the 500k, that was just a scenario" takes the scenario out of what
+  the model is sent. It had been read as a purchase of that amount.
+- "Whats your say about this", "I want a full breakdown", "thats not the
+  question" and "it should be higher, check again" are about the question
+  before, asked again for what they want. After a month's spending they are
+  about the month, never the one entry its answer named.
+- The model is told what it has said already and which headings it used, so an
+  answer does not go round in circles.
+- An answer that repeats the question, or whose first word goes against the
+  figures handed to it, is not shown (`domain/answerSense.ts`): the device's
+  own answer is.
+
+**It is there already.** An allocation or a plan asked for that is there gives
+the choice: add to it, make it that amount, change that one, or leave it. A
+plan said to change its price and its day changes both. "Add 3000 to the new
+phone plan" was an entry for the phone bill. "New phone 15000 in january add to
+planner" was an entry asked for its wallet.
+
+**After a chart**, "add gas", "include pets too" and "compare it with gas" draw
+them together for the same window (`domain/followUps.ts`).
+
+**Find a difference** and the opinions are in the section before this one.
+
+**Learned names.** Two lessons the app no longer uses were still listed in the
+Coder view. The ones that say an old category name means a new one come from
+renames made in Settings, and are right.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

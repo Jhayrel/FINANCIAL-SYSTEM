@@ -71,3 +71,29 @@ describe("\"my savings\" names the savings account (8 December 2026)", () => {
     expect(got).toMatchObject({ account: "Bank (Personal savings)", actual: 150_340 });
   });
 });
+
+/** 23 December 2026: "wallet a is off by 15" was answered with an account holding ₱15.00, and pay told for a wallet with a balance. */
+describe("how far out it is, and which way", () => {
+  it("is a difference, never what the account holds", () => {
+    expect(read("maya is off by 15")).toEqual({ account: "Maya", actual: null, gap: 1_500, either: true });
+    for (const q of ["why is my maya short by 15", "maya kulang ng 15", "maya is lacking 15 pesos", "im missing 15 in maya", "15 is missing in maya"]) expect(read(q), q).toEqual({ account: "Maya", actual: null, gap: 1_500 });
+    for (const q of ["there is 180 extra in gcash", "why do i have 180 more in gcash", "sobra ng 180 ang gcash ko", "gcash is 180 more than the app"]) expect(read(q), q).toEqual({ account: "Gcash", actual: null, gap: -18_000 });
+  });
+  it("is not money short for something, money to move, or one time set against another", () => {
+    for (const q of ["maya is short by 200 for the rent", "add 500 more to maya", "why did i spend 200 more in cash", "why is my food 200 more than last month in maya", "what if maya has 5000 more"]) expect(read(q)?.gap ?? null, q).toBeNull();
+  });
+});
+
+describe("a balance told in few words", () => {
+  it("is read with the account, one figure and only words that tell a balance", () => {
+    for (const q of ["gcash really holds 4300, where is the difference", "gcash 4300 in the app", "the gcash app shows 4300", "gcash should be 4300", "gcash is 4300 only", "my gcash doesnt add up, i have 4300"]) expect(read(q), q).toMatchObject({ account: "Gcash", actual: 430_000 });
+  });
+  it("takes the figure the ledger does not have when one is said to be wrong", () => {
+    expect(read("cash on hand is 4800 not 5000")).toMatchObject({ account: "Cash", actual: 480_000 });
+    expect(read("my cash is not 5000 but 4800")).toMatchObject({ account: "Cash", actual: 480_000 });
+    expect(read("actual cash 4800, system 5000")).toMatchObject({ account: "Cash", actual: 480_000 });
+  });
+  it("is not an entry, pay, a price or a question that names the account", () => {
+    for (const q of ["my salary is 14500 in maya", "gcash 4300", "food 500 gcash in the app", "is gcash 4300?", "my dinner is 250 cash", "netflix is 549 from gcash now", "gcash has 50 cashback today", "cash 480 load"]) expect(read(q), q).toBeNull();
+  });
+});

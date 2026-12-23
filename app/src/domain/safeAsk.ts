@@ -109,6 +109,20 @@ export function asksBeforePlans(text: string): boolean {
   return /\b(?:usable|available|actual|real|spend(?:able|ing)?|use|left|balance|money|safe|budget)\b[^.?!]{0,40}\b(?:without|before|excluding|exclude|not\s+counting|ignoring|ignore|apart\s+from|w\/o)\b[^.?!]{0,20}?\b(?:plans?|planned|allocations?|allocated)\b/i.test(text);
 }
 
+/** A time and nothing else after the question: "this month", "until payday", "today". */
+const JUST_WHEN = String.raw`(?:\s+(?:for\s+me|of\s+my\s+money|sa\s+akin|ko|lang))?(?:\s+(?:today|now|tonight|ngayon|na\s+lang|(?:for\s+|in\s+)?(?:this|the|ngayong)\s+(?:month|week|weekend|buwan|linggo)|(?:until|till|til|before|hanggang)\s+(?:my\s+|the\s+|sa\s+)?(?:pay\s*day|payday|sweldo|sahod|end(?:\s+of\s+(?:the\s+)?month)?|month\s+end|next\s+(?:month|week)|katapusan)|for\s+the\s+rest\s+of\s+(?:the\s+)?(?:month|week)))?`;
+/**
+ * What is left, asked in full with nothing named: "how much is left this
+ * month", "can I still spend", "magkano pa natitira ko". With no model it had
+ * no answer, and "can I still spend" was a search for the word "still"
+ * (23 December 2026 sweep). "How much is left of my food budget" is another
+ * question, so the whole message has to be this one.
+ */
+const WHATS_LEFT = new RegExp(
+  String.raw`^\s*(?:(?:so|and|ok(?:ay)?|but|then|hi|hey|pero|eh|tapos)[\s,]+)*(?:how\s+much(?:\s+(?:money|cash|more))?\s+(?:is|'?s|do\s+i(?:\s+still)?\s+have)\s+(?:still\s+)?(?:left|remaining|available)|how\s+much(?:\s+(?:money|cash|more))?\s+(?:can|could|may)\s+i\s+still\s+(?:spend|use)|(?:can|could|may)\s+i\s+still\s+(?:spend|buy\s+(?:things|stuff|something))|what\s*(?:'?s|is)\s+(?:still\s+)?left|magkano\s+(?:pa|na\s+lang)?\s*(?:ang\s+)?(?:natitira|natira|matitira)|kaya\s+(?:ko\s+)?pa\s+ba)${JUST_WHEN}\s*(?:po|ba)?\s*[?.!]*\s*$`,
+  "i",
+);
+
 export function asksSafeToSpend(text: string): boolean {
   const t = text.trim();
   if (!t) return false;
@@ -122,7 +136,7 @@ export function asksSafeToSpend(text: string): boolean {
    * with nothing worked out (9 November 2026 sweep).
    */
   if (/\bmay\s+(?:pera|natitira|natira)\s+pa\b|\bmagkano\s+(?:pa\s+)?(?:ang\s+)?(?:pwede|puwede|pede)\b|\bkaya\s+ko\s+pa\s+(?:ba\s+)?(?:gumastos|bumili)\b|\b(?:ilan|magkano)\s+(?:pa\s+)?(?:ang\s+)?(?:natitira|natira)\s+(?:sa\s+)?(?:pera|wallet)\b/i.test(t)) return true;
-  if (AFTER_BILLS.test(t)) return true;
+  if (AFTER_BILLS.test(t) || WHATS_LEFT.test(t)) return true;
   // "what if I didn't spend yesterday", "if I don't spend today": what carries over (12 October 2026 audit, A9).
   if (/\b(?:what\s+if|if)\s+i\s+(?:didn'?t|did\s+not|hadn'?t|had\s+not|don'?t|do\s+not|won'?t|will\s+not|never)\s+spen[dt]\b/i.test(t)) return true;
   return TAKES_OUT_BILLS.test(t) && (ABOUT_A_SUM.test(t) || ARITHMETIC.test(t) || BOTH_KINDS.test(t));

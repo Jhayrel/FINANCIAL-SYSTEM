@@ -110,3 +110,26 @@ describe("what is not a follow-up is left as it was typed", () => {
     expect(carryOn("and june?", [], lists)).toBeNull();
   });
 });
+
+describe("the month just asked about, set beside another", () => {
+  it("is that month and the one named, never this month", () => {
+    expect(talk("how much did I spend on food in june", "compare it with may", "and july?")[0]).toBe("compare Food in June 2026 and May 2026");
+    expect(talk("how much did I spend on food in june", "vs july")).toEqual(["compare Food in July 2026 and June 2026"]);
+    expect(talk("how much did I earn in june", "compared to may")).toEqual(["compare my income in June 2026 and May 2026"]);
+    expect(talk("how much did I spend in june", "compare with last month")).toEqual(["compare my spending in July 2026 and June 2026"]);
+    expect(talk("how much did I spend this month", "vs july")).toEqual(["compare my spending in August 2026 and July 2026"]);
+    expect(talk("compare my spending with july", "vs june")).toEqual(["compare my spending in August 2026 and June 2026"]);
+  });
+  it("leaves a chart to what draws it, and what follows is about the same two", () => {
+    expect(talk("chart my spending in june", "compare it with may", "and food only")).toEqual([null, "compare Food in June 2026 and May 2026"]);
+  });
+  it("keeps the two periods of a chart for the next kind, and leaves a chart of one period alone", () => {
+    expect(talk("chart my food this month against last month", "what about gas")).toEqual(["compare Gas in August 2026 and July 2026"]);
+    expect(talk("chart my food this month against last month", "gas")).toEqual(["compare Gas in August 2026 and July 2026"]);
+    expect(talk("chart my food this year", "what about gas")).toEqual([null]);
+  });
+  it("is not a balance, nor a comparison of its own", () => {
+    expect(talk("what is my balance", "vs june")).toEqual([null]);
+    expect(talk("how much did I spend on food in june", "compare gas in june and may")).toEqual([null]);
+  });
+});

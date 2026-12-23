@@ -34,11 +34,14 @@ import { formatMedium, getYear } from "../domain/dates";
 import {
   choicesForClue,
   clueWords,
+  fixForClue,
   investigate,
+  investigationForModel,
   investigationWords,
   readHistory,
+  turnedRound,
   type Clue,
-  investigationForModel,
+  type ClueFix,
 } from "../domain/investigate";
 import { formatMoney, type Centavos } from "../domain/money";
 import type { IsoDate, ReferenceLists, Transaction } from "../domain/types";
@@ -64,6 +67,7 @@ export function Investigate({
   asOf,
   onAdd,
   onEditRow,
+  onEditRowAs,
   onBin,
   onAsk,
 }: {
@@ -76,6 +80,8 @@ export function Investigate({
   onAdd: (draft: Draft) => void;
   /** A saved row into the Add form, to correct it. */
   onEditRow: (row: Transaction) => void;
+  /** The same form, opened with a change already filled in, to look at and save. */
+  onEditRowAs?: ((row: Transaction, as: Transaction) => void) | undefined;
   /** A row to the bin, which can be restored. */
   onBin: (id: string) => void;
   /**
@@ -181,11 +187,26 @@ export function Investigate({
     </span>
   );
 
+  /** Opens the entry with the change filled in, to look at and save. Nothing is changed from here. */
+  const fixButton = (fix: ClueFix | null) =>
+    fix && onEditRowAs ? (
+      <Button size="sm" onClick={() => onEditRowAs(fix.before, fix.after)}>
+        {fix.label}
+      </Button>
+    ) : null;
+
+  const editButton = (row: Transaction) => (
+    <Button key={row.id} size="sm" onClick={() => onEditRow(row)}>
+      Edit {number(row)}
+    </Button>
+  );
+
   const actionFor = (clue: Clue) => {
     const choices = result ? choicesForClue(clue, result.account, result.asOf, interestItem) : [];
     switch (clue.kind) {
       case "missing":
       case "cash":
+      case "usual":
       case "unrecorded":
         return choices.length > 0 ? (
           <span className="fms-findrow-actions">
@@ -196,19 +217,25 @@ export function Investigate({
             ))}
           </span>
         ) : null;
-      case "wrong-account":
       case "duplicate":
       case "inside":
-      case "amount-differs":
       case "not-on-statement":
         return rowActions(clue.row);
+      case "wrong-account":
+      case "amount-differs":
+      case "mistyped":
+      case "backwards":
       case "estimate":
-        // A guess the owner made: corrected, never binned from here.
+        /*
+         * A real entry with one thing wrong, or a guess the owner made: the
+         * fix worked out, or the entry as it is. Never the bin, which was
+         * offered here: binning an entry filed on another account leaves this
+         * account exactly as far out as it was.
+         */
         return (
           <span className="fms-findrow-actions">
-            <Button size="sm" onClick={() => onEditRow(clue.row)}>
-              Edit {number(clue.row)}
-            </Button>
+            {fixButton(result ? (fixForClue(clue, result.account) ?? turnedRound(clue, result.account)) : null)}
+            {editButton(clue.row)}
           </span>
         );
       case "together": {
@@ -218,30 +245,19 @@ export function Investigate({
          * to look at, never binned together from here.
          */
         const only = clue.rows.length === 1 ? clue.rows[0] : undefined;
-        return only ? (
-          rowActions(only)
-        ) : (
+        return only ? rowActions(only) : <span className="fms-findrow-actions">{clue.rows.map(editButton)}</span>;
+      }
+      case "fee-missing":
+        return (
           <span className="fms-findrow-actions">
-            {clue.rows.map((r) => (
-              <Button key={r.id} size="sm" onClick={() => onEditRow(r)}>
-                Edit {number(r)}
-              </Button>
-            ))}
+            {fixButton(result ? fixForClue(clue, result.account) : null)}
+            {clue.rows.map(editButton)}
           </span>
         );
-      }
       case "fee-inside":
       case "ahead":
         // The owner's entries: opened to edit, never changed from here.
-        return (
-          <span className="fms-findrow-actions">
-            {clue.rows.map((r) => (
-              <Button key={r.id} size="sm" onClick={() => onEditRow(r)}>
-                Edit {number(r)}
-              </Button>
-            ))}
-          </span>
-        );
+        return <span className="fms-findrow-actions">{clue.rows.map(editButton)}</span>;
     }
   };
 
@@ -441,14 +457,8 @@ export function Investigate({
                 {result.possible.length > 0 && (
                   <ul className="fms-findlist">
                     {result.possible.map((clue, i) => (
-                      <li
-                      key={`p${i}`}
-                      className={
-                        clue.kind === "unrecorded" || clue.kind === "together" || clue.kind === "estimate" || clue.kind === "fee-inside" || clue.kind === "ahead"
-                          ? "fms-findrow fms-findrow--maybe fms-findrow--stack"
-                          : "fms-findrow fms-findrow--maybe"
-                      }
-                    >
+                      // Every one with its buttons under its words: beside some and under others read as two lists.
+                      <li key={`p${i}`} className="fms-findrow fms-findrow--maybe fms-findrow--stack">
                         <span className="t-body"><RefText text={clueWords(clue)} /></span>
                         <span className="fms-findrow-end">{actionFor(clue)}</span>
                       </li>

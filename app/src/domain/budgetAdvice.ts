@@ -73,6 +73,9 @@ export interface AdviceLine {
   readonly amount: Centavos;
   /** In how many of the months read it happened at all. */
   readonly months?: number;
+  /** The least and the most it came to in one of the months read. */
+  readonly low?: Centavos;
+  readonly high?: Centavos;
 }
 
 export interface OneOff {
@@ -252,7 +255,7 @@ export function budgetAdvice(input: AdviceInput): BudgetAdvice {
   for (const [name, values] of perItem) {
     const months = values.filter((v) => v > 0).length;
     const usual = up(median(values));
-    if (usual > 0) items.push({ name, amount: usual, months });
+    if (usual > 0) items.push({ name, amount: usual, months, low: Math.min(...values), high: Math.max(...values) });
     else if (months > 0) sometimes.push({ name, amount: up(median(values.filter((v) => v > 0))), months });
   }
   items.sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name));
@@ -550,8 +553,10 @@ const money = (c: Centavos): string => formatMoney(c).replace(/^₱/, "PHP ").re
  * budget of PHP 14,450.00 for October 2026"), so "set it" after it becomes
  * a card, as it does after a model's recommendation.
  */
-export function adviceWords(a: BudgetAdvice, options: { readonly split?: boolean; readonly plannedSaid?: boolean } = {}): string {
+export function adviceWords(a: BudgetAdvice, options: { readonly split?: boolean; readonly plannedSaid?: boolean; readonly detail?: boolean } = {}): string {
   const split = options.split ?? true;
+  // Asked for in full: how steady each item is, which says which of the figures can be trusted.
+  const detail = options.detail === true && a.read.length > 1;
   if (a.read.length === 0) {
     return `There is nothing recorded before ${a.name} to work a budget out from. Add a month of entries, or tell me a figure: "set ${monthName(a.month)} to 9000".`;
   }
@@ -597,10 +602,19 @@ export function adviceWords(a: BudgetAdvice, options: { readonly split?: boolean
     out.push(`**Spending, ${money(spendingAt)}**, each item's usual month${plannedTotal > 0 ? ", and what is coming" : ""}:`);
     for (const l of a.planned ?? []) out.push(`- ${l.name}: ${money(l.amount)} (coming)`);
     const cutTo = new Map((a.fit?.cuts ?? []).map((c) => [c.name, c.to]));
-    for (const l of a.items) {
-      const to = cutTo.get(l.name);
-      out.push(`- ${l.name}: ${to === undefined ? money(l.amount) : `${money(to)} (usually ${money(l.amount)})`}`);
-    }
+    if (detail) {
+      out.push("");
+      out.push("| Item | Usual month | Lowest | Highest |", "|---|---:|---:|---:|");
+      for (const l of a.items) out.push(`| ${l.name} | ${money(l.amount)} | ${money(l.low ?? l.amount)} | ${money(l.high ?? l.amount)} |`);
+      out.push("");
+      const moves = [...a.items].sort((x, y) => (y.high ?? y.amount) - (y.low ?? y.amount) - ((x.high ?? x.amount) - (x.low ?? x.amount)))[0];
+      if (moves && (moves.high ?? 0) - (moves.low ?? 0) > moves.amount / 2) out.push(`${moves.name} moves the most from month to month, so it is the figure to watch.`);
+      for (const l of a.items) if (cutTo.has(l.name)) out.push(`- ${l.name}: ${money(cutTo.get(l.name)!)} (usually ${money(l.amount)})`);
+    } else
+      for (const l of a.items) {
+        const to = cutTo.get(l.name);
+        out.push(`- ${l.name}: ${to === undefined ? money(l.amount) : `${money(to)} (usually ${money(l.amount)})`}`);
+      }
     if (a.fees > 0) out.push(`- Transfer fees: ${money(a.fees)}`);
     if (a.interest > 0) out.push(`- Debt interest and charges: ${money(a.interest)}`);
     out.push("");
@@ -649,6 +663,9 @@ export function asksBudgetAdvice(said: string): boolean {
     /\b(what|how much|magkano|ilan)\b[^.?!]{0,40}\bbudget\b[^.?!]{0,20}\b(be|should|dapat|set|for|next|need)\b/.test(text) ||
     /\bwhat\s+(?:should|would|could)\b[^.?!]{0,30}\bbudget\b/.test(text) ||
     /\b(give|make|plan|work out|build|create)\s+(?:me\s+)?(?:a\s+|my\s+)?(?:new\s+|realistic\s+)?budget\b/.test(text) ||
+    // "Can you help me budget on January": asked of the app, with no figure of theirs (23 December 2026, sent to a model with nothing worked out).
+    (/\bhelp\b[^.?!]{0,16}\b(?:me|us)\b[^.?!]{0,20}\bbudget\b/.test(text) && !/\bunder(?:stand)?\b|\bexplain\b/.test(text)) ||
+    /\b(?:full|detailed|complete|whole)\s+(?:breakdown|details?|picture|plan)\s+(?:of|for|on)\s+(?:my\s+|the\s+|a\s+)?(?:\w+\s+){0,2}budget\b/.test(text) ||
     /*
      * A plan to be worked out, with no figure of the owner's: "I plan to
      * adjusted my budget this month, can you set a plan? Like based on my

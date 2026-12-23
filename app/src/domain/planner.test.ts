@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import type { Account } from "./accounts";
 import { spreadCovered } from "./covers";
 import { monthBrief, nextMonthStart } from "./monthPlan";
-import {
+import { onlySharesAWord,
   checkPlan,
   coverage,
   groupOpen,
@@ -590,5 +590,23 @@ describe("a plan is named by its own words, not the small ones (4 November 2026)
     const gas = makePlan(input({ title: "Gas for the trip", amount: 50_000, due: "2026-11-07", item: "Gas", wallet: "" }), "2026-10-26", "owner");
     expect(likelyPayments(gas, [...ledger, tx({ id: "g", date: "2026-11-06", item: "Fun", description: "gasoline", amount: 40_000 })], [gas]).map((t) => t.id)).toContain("g");
     expect(likelyPayments(gas, [...ledger, tx({ id: "v", date: "2026-11-06", item: "Fun", description: "Vegas show", amount: 40_000 })], [gas]).map((t) => t.id)).not.toContain("v");
+  });
+});
+
+/** 23 December 2026 sweep: "i will buy a new phone in september for 15000" was "Phone Plan is one of your bills ... it needs no plan". */
+describe("a thing that only shares a word with a bill", () => {
+  const paid = (item: string, amount: number, i: number) => ({ id: `${item}${i}`, recordNumber: i, date: "2026-08-05", type: "Spending", category: "Bills", item, description: "", amount, fee: 0, total: amount, fromWallet: "Cash", toWallet: "", notes: "", status: "Paid" }) as Parameters<typeof kindFromHistory>[1][number];
+  const rows = [paid("Phone Plan", 59_900, 1), paid("Phone Plan", 59_900, 2), paid("Water", 31_500, 3)];
+  const kinds = ["Phone Plan", "Water", "School"];
+  it("is not that bill", () => {
+    expect(kindFromHistory("new phone", rows, kinds, 1_500_000)).toBeNull();
+    expect(kindFromHistory("phone", rows, kinds, 1_500_000)).toBeNull();
+    expect(onlySharesAWord("Water", "new water pump", 450_000, rows)).toBe(true);
+  });
+  it("is that bill by its name, or at about its price", () => {
+    expect(kindFromHistory("phone plan", rows, kinds, 59_900)).toBe("Phone Plan");
+    expect(kindFromHistory("phone", rows, kinds, 60_000)).toBe("Phone Plan");
+    expect(onlySharesAWord("Water", "water bill", 200_000, rows)).toBe(false);
+    expect(onlySharesAWord("Water", "pay water", 31_500, rows)).toBe(false);
   });
 });

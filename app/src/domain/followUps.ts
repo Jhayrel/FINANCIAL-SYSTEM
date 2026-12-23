@@ -137,6 +137,10 @@ function sorted(t: string, whole: readonly Transaction[]): FollowUp | null {
 /** An answer given here about a list, as `readFollowUp` and the line under `listedChart` word it. */
 export const ABOUT_LISTED = /^The \d+ entries listed\b|^(?:Spending|Money in) in the (?:entry|\d+ entries) listed\b/;
 
+/** Kinds added to the chart on screen, or set beside it: "add gas", "include pets too", "compare it with gas". */
+const WITH_IT =
+  /^(?:(?:ok(?:ay)?|and|now|then|please|pls|can\s+you|could\s+you|also)\b[\s,]*)*(?:(?:add|include|plus|put)\s+(?:in\s+|also\s+)?(?:my\s+|the\s+)?(.+?)|compare\s+(?:it|that|this|them)\s+(?:with|to|and|vs\.?|versus|against)\s+(?:my\s+|the\s+)?(.+?))(?:\s+(?:to|in|on|into)\s+(?:it|that|this|them|the\s+(?:chart|graph|picture)))?(?:\s+(?:too|also|as\s+well|naman|rin|din))?\s*[?.!]*$/i;
+
 /** The entries listed, as a chart: by kind, or by day when they are all of one kind. */
 export function listedChart(rows: readonly Transaction[], pie: boolean): Chart | null {
   const out = rows.filter((t) => t.type === "Spending");
@@ -187,6 +191,31 @@ export function readFollowUp(said: string, shown: JustShown): FollowUp | null {
     const alone = card.kind === "edit" ? new RegExp(`^(?:to\\s+|amount\\s+(?:to\\s+)?)?${FIG}\\s*[.!]*$`, "i").exec(t) : null;
     if (alone?.[1]) return { text: `change ${no(card.records[0]!)} to ${alone[1]}` };
     if (fig?.[1]) return { text: `change ${no(card.records[0]!)} to ${fig[1]}`, replaces: true };
+  }
+
+  /*
+   * "Add gas", "include pets too", "compare it with gas" after a chart of
+   * their own kinds: those together, for the same window. With no amount it
+   * was an entry asked "How much was it?", and the comparison drew the first
+   * kind alone again.
+   */
+  if (shown.chart) {
+    const more = WITH_IT.exec(t);
+    const title = /^(.*?)(?:\s+by\s+\w+)?,\s*([^,]+)$/i.exec(shown.chart);
+    const named = (w: string): string | undefined => shown.names.find((n) => n.trim().toLowerCase() === w.trim().toLowerCase());
+    const asked = (more?.[1] ?? more?.[2] ?? "").split(/\s*(?:,|&|\band\b)\s*/i).filter(Boolean);
+    const kinds = asked.map(named).filter((n): n is string => n !== undefined);
+    if (more && title?.[1] && title[2] && kinds.length > 0 && kinds.length === asked.length && PERIOD.test(title[2].trim())) {
+      const head = title[1];
+      const own = shown.names.filter((n, i, all) => n.trim().length > 1 && all.indexOf(n) === i && new RegExp(String.raw`(?<![a-z0-9])${escaped(n)}(?![a-z0-9])`, "i").test(head));
+      const all = [...own, ...kinds.filter((k) => !own.includes(k))];
+      if (own.length > 0) {
+        if (all.length === own.length) return { say: `${kinds.join(" and ")} ${kinds.length === 1 ? "is" : "are"} in that chart already.` };
+        const when = title[2].trim();
+        const at = /^(?:this|last|the)\b/i.test(when) ? when : `in ${when}`;
+        return { text: more[2] && all.length === 2 ? `compare my ${all[0]} with ${all[1]} ${at}` : `chart my ${all.slice(0, -1).join(", ")} and ${all[all.length - 1]} ${at}` };
+      }
+    }
   }
 
   // "Now transport" after a chart: the same window, that kind.

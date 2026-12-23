@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decisionTalk, decisionWords, decisionWorked, opensDecision, readDecision, withTheThing, type DecisionInput } from "./decision";
+import { decisionTalk, decisionWords, decisionWorked, opensDecision, readDecision, weighsFirst, withTheThing, type DecisionInput } from "./decision";
 import { LISTS } from "./smallLedger.testkit";
 import { formatMoney } from "./money";
 import type { Transaction } from "./types";
@@ -130,8 +130,11 @@ describe("what the decision comes to", () => {
     ]);
     const words = decisionWords(d, formatMoney);
     expect(words).toContain("**Yes, ₱1,000.00 works, but not ₱1,500.00 or ₱3,000.00.**");
-    expect(words).toContain("₱1,000.00: leaves ₱600.00, ₱66.66 a day until September 1; your food usually takes ₱26.67.");
-    expect(words).toContain("₱3,000.00: ₱1,400.00 more than there is until September 1.");
+    // Side by side since 23 December 2026: spending nothing, then each sum.
+    expect(words).toContain("| Nothing | ₱1,600.00 | ₱177.77 |");
+    expect(words).toContain("| ₱1,000.00 | ₱600.00 | ₱66.66 |");
+    expect(words).toContain("Your food usually takes ₱26.67 a day.");
+    expect(words).toContain("| ₱3,000.00 | ₱1,400.00 short | |");
   });
 
   it("gives the reason, and what a late pay would mean, and never counts the pay", () => {
@@ -205,7 +208,38 @@ describe("what the decision comes to", () => {
   it("answers why with the reason, and a plain nudge with the call", () => {
     expect(decisionWords(read([VISIT], "why?"), formatMoney)).toContain("Safe to spend says ₱0.00 because");
     expect(decisionWords(read([VISIT, "maybe 1000"], "whats your verdict?"), formatMoney)).toBe(
-      "**Yes, ₱1,000.00 works.** ₱1,000.00: leaves ₱600.00, ₱66.66 a day until September 1; your food usually takes ₱26.67. The sea and the park cost only the ride there: the food is the part to keep small.",
+      "**My view: yes, ₱1,000.00 works.** ₱1,000.00: leaves ₱600.00, ₱66.66 a day until September 1; your food usually takes ₱26.67. The sea and the park cost only the ride there: the food is the part to keep small.\n\nIf that money comes late, September's first bills are ₱1,100.00 short.",
     );
+  });
+});
+
+/** 23 December 2026: letting next month's bills go was an allocation card, "whats your say about this" lost the question, and "forget the 500k" was a purchase. */
+describe("letting next month go, and staying on the question", () => {
+  const LET_GO = "If I set aside next months bills and spend the money today would it be great?";
+  it.each([
+    [[], LET_GO],
+    [[], "I'm hungry and I want to spend 300 to 500 on food today at the night market. Whats your say about letting go of next months bills"],
+    [[], "can I use September's bill money tonight for food?"],
+    [[LET_GO], "But whats your say about this?"],
+    [[LET_GO], "Thats not the question"],
+    [[LET_GO], "what if I only spend 200?"],
+  ] as [string[], string][])("%j then %s", (said, now) => {
+    expect(weighsFirst(said, now)).toBe(true);
+    expect(decisionTalk(said, now)).not.toBeNull();
+  });
+  it.each([[[], "what will I spend for september bills"], [[], "move 500 of the food budget to gas"], [[], "allocate 800 for gas"], [[], "how much are next months bills?"]] as [string[], string][])("not: %j then %s", (said, now) => expect(weighsFirst(said, now)).toBe(false));
+
+  it("an opinion opens with one, and a missed question is said back", () => {
+    expect(decisionWords(read([LET_GO], "But whats your say about this?"), formatMoney)).toMatch(/^\*\*My view: /);
+    expect(decisionWords(read([LET_GO], "Thats not the question"), formatMoney)).toContain(`You asked: "${LET_GO}"`);
+  });
+  it("sums imagined and taken back are not weighed", () => {
+    const words = decisionWords(read(["what if I have 500k salary", LET_GO], "forget the 500k thats just a scenario"), formatMoney);
+    expect(words).toContain("₱500,000.00 is left out from here on.");
+    expect(words).not.toMatch(/₱500,000\.00:/);
+  });
+  it("two sums are set side by side with spending nothing", () => {
+    const words = decisionWords(read([], "I want to spend 300 to 500 on food today. Whats your say about letting go of next months bills"), formatMoney);
+    expect(words).toMatch(/\| Nothing \|[^\n]+\n\| ₱300\.00 \|[^\n]+\n\| ₱500\.00 \|/);
   });
 });

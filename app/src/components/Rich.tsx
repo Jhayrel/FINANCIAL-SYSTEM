@@ -19,7 +19,7 @@
 
 import { Fragment, useContext, type ReactNode } from "react";
 
-import { barsOf, figureCell, figureColumn, placeCharts, shownByChart, tableItems, type AnswerBars, type BarNames } from "../domain/answerPicture";
+import { barsOf, figureCell, figureColumn, placeCharts, shownByChart, tableItems, underTop, type AnswerBars, type BarNames } from "../domain/answerPicture";
 import type { Chart } from "../domain/charts";
 import { formatAmount, withPesoSigns } from "../domain/money";
 import { readRich, type Segment } from "../domain/richText";
@@ -159,6 +159,8 @@ export interface RichPicture {
   /** Something said about its figures does not fit the ledger: a list stays words, since a picture of it would look more certain than it is. */
   readonly doubted?: boolean | undefined;
   readonly charts: readonly Chart[];
+  /** One of them already drawn above the words. */
+  readonly top?: Chart | undefined;
   readonly draw: (chart: Chart) => ReactNode;
 }
 
@@ -211,8 +213,10 @@ function RichTable({ head, rows, size }: { head: readonly (readonly Segment[])[]
 
 export function Rich({ text: given, size = "t-caption", picture }: { text: string; size?: "t-caption" | "t-body"; picture?: RichPicture | undefined }) {
   const text = withPeso(given);
-  const blocks = readRich(text);
-  const placed = picture && picture.charts.length > 0 ? placeCharts(blocks, picture.charts) : null;
+  const read = readRich(text);
+  const blocks = picture?.top ? underTop(read, picture.top) : read;
+  const inside = picture ? picture.charts.filter((c) => c !== picture.top) : [];
+  const placed = inside.length > 0 ? placeCharts(blocks, inside) : null;
 
   const barsFor = (items: readonly (readonly Segment[])[]): AnswerBars | null => {
     if (!picture || picture.doubted) return null;

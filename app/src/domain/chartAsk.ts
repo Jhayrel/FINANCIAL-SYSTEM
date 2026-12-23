@@ -56,6 +56,7 @@ import { costOf, monthTotals } from "./totals";
 import type { Budgets, IsoDate, ReferenceLists, Transaction } from "./types";
 import { walletDelta } from "./balances";
 import { formatMedium } from "./dates";
+import { formatMoney } from "./money";
 
 // ── What the message wants drawn ────────────────────────────────────────────
 
@@ -1299,15 +1300,19 @@ export function chartReading(chart: Chart): string {
  * On 22 December 2026 they asked for the two mixed: the words, then the
  * picture they speak of, then the next. So with more than one chart each has
  * a section under a heading the app knows (`chartHeading`), and is put there.
+ *
+ * The first is drawn at once, while the words are being written, and stays
+ * at the top: moved into the words when they came, it changed its layout in
+ * front of the owner (23 December 2026).
  */
 export function chartNote(charts: readonly Chart[]): string {
   const many = charts.length > 1;
   const it = many ? "these charts" : "this chart";
   const them = many ? "them" : "it";
   return [
-    `The app puts ${it} inside your answer, drawn from the ledger. ${many ? "Their" : "Its"} figures are correct and are exactly what the owner is looking at.`,
+    `The app draws ${it} from the ledger: ${many ? "the first at the top of your answer, above your words, and the others inside it. Their" : "at the top of your answer, above your words. Its"} figures are correct and are exactly what the owner is looking at.`,
     many
-      ? `Write it in sections. Open with one or two sentences that answer the question. Then one section for each chart, in this order, each starting with its heading alone on its own line, written exactly so: ${charts.map((c) => `"## ${chartHeading(c)}"`).join(", ")}. Under each heading, one to three sentences on what that chart shows: the app draws the chart right after them. You may end with "## What to do", at most three short steps that follow from the figures.`
+      ? `Write it in sections. Open, with no heading, with one to three sentences that answer the question and say what the first chart shows. Then one section for each of the other charts, in this order, each starting with its heading alone on its own line, written exactly so: ${charts.slice(1).map((c) => `"## ${chartHeading(c)}"`).join(", ")}. Under each heading, one to three sentences on what that chart shows: the app draws the chart right after them. You may end with "## What to do", at most three short steps that follow from the figures.`
       : "",
     `The owner can already see every row, so never list the rows again: explain ${them} instead${many ? "" : ", in two to four sentences"}.`,
     "Say what it counts (which entries are in it, and what is not: transfers between their own accounts, borrowing, money held for someone else), what stands out and why (how many entries make up the largest rows, and whether each is a bill, a subscription, a debt payment or everyday spending, going by Their settings), and what it means for them now, against the budget or what is left this month when those figures are given.",
@@ -1315,6 +1320,30 @@ export function chartNote(charts: readonly Chart[]): string {
   ]
     .filter(Boolean)
     .join(" ");
+}
+
+/** Which rows of a chart inside an answer show first, and what the line under them says of the rest. */
+export interface ChartFold {
+  /** The first row shown, and the one after the last. */
+  readonly from: number;
+  readonly to: number;
+  readonly words: string;
+}
+
+/**
+ * A long chart inside an answer, folded: the largest rows of a ranking, the
+ * newest of a run of days, weeks, months or years. Null when all of it fits:
+ * folding two rows away saves nothing. What is folded is said with its
+ * money, so the rows on screen and the line under them still make the total.
+ */
+export function foldOf(chart: Chart): ChartFold | null {
+  const shown = chart.against ? 5 : 6;
+  const count = chart.rows.length;
+  if (count <= shown + 1) return null;
+  const more = count - shown;
+  if (chart.by === "month" || chart.by === "week" || chart.by === "day" || chart.by === "year") return { from: more, to: count, words: `Show the ${more} ${chart.by}s before` };
+  const rest = chart.rows.slice(shown).reduce((sum, r) => sum + r.value, 0);
+  return { from: 0, to: shown, words: chart.against || chart.measure !== undefined ? `Show ${more} more` : `Show ${more} more, ${formatMoney(rest)} together` };
 }
 
 /**

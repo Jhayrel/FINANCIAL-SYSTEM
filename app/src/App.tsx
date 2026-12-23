@@ -142,7 +142,7 @@ import { backupCost, backupCostWords } from "./domain/backupCost";
 import { useUsage } from "./features/useUsage";
 import { useConfirm } from "./components/Confirm";
 import { aiLogStore } from "./data/aiLogStore";
-import { aiEvent, manualCorrections } from "./domain/aiLog";
+import { aiEvent, itemsKnown, manualCorrections } from "./domain/aiLog";
 import {
   binned as binnedEvent,
   budgetChanged,
@@ -290,6 +290,8 @@ export default function App() {
   const [editing, setEditing] = useState<Transaction | null>(null);
   /** The debt payment opened with its fee counted in the payment, from a finding that says so (`feeFixesFor`). */
   const [feeCountedFor, setFeeCountedFor] = useState<string | null>(null);
+  /** The entry being edited, as a finding suggests it: what the form opens with, saved only when Save is pressed. */
+  const [openedAs, setOpenedAs] = useState<Transaction | null>(null);
   /**
    * Short confirmations, each with at most one thing to do next (style guide §3.7).
    *
@@ -1510,6 +1512,7 @@ export default function App() {
     }
     const from = screen;
     setFeeCountedFor(null);
+    setOpenedAs(null);
     setEditing(row);
     go("add");
     if (from !== "add" && from !== "ai") setReturnTo(from);
@@ -1524,6 +1527,14 @@ export default function App() {
   const startEditingFeeCounted = (row: Transaction): void => {
     startEditing(row);
     if (!notEditable(row)) setFeeCountedFor(row.id);
+  };
+
+  /** An entry opened with the change a finding worked out already in the form ("Change it to PHP 247.00"). Nothing is saved. */
+  const startEditingAs = (row: Transaction, as: Transaction): void => {
+    // A day's part of an entry over several days stands for the entry itself, whose figure is not the part's.
+    const whole = transactions.find((t) => t.id === row.coveredBy);
+    startEditing(whole ?? row);
+    if (!whole && !notEditable(row)) setOpenedAs(as);
   };
 
   /**
@@ -2588,21 +2599,33 @@ export default function App() {
    * removes the AI tab everywhere. Resizing a window, or switching AI off,
    * could otherwise leave the app on a screen with no way back to it. The
    * computer's version of the AI tab is the floating chat, so arriving there
-   * opens it. Above the sign-in return, like every hook here.
+   * opens it over the screen they were on before, and a tablet turned back
+   * upright is on the AI tab again. Above the sign-in return, like every
+   * hook here.
    */
+  const underChat = useRef<Screen>("dashboard");
+  const wasCompact = useRef(compact);
   useEffect(() => {
+    const narrowed = compact && !wasCompact.current;
+    wasCompact.current = compact;
+    if (screen !== "ai") underChat.current = screen;
     // Not before the settings say whether AI is on: the defaults say it is off.
     if (!settingsKnown) return;
     if (screen === "ai" && (!chatOn || !compact)) {
-      setScreen("dashboard");
-      if (chatOn) {
+      setScreen(underChat.current);
+      // The Add screen has the chat beside the form.
+      if (chatOn && underChat.current !== "add") {
         setChatMounted(true);
         setChatOpen(true);
       }
       return;
     }
+    if (narrowed && chatOn && chatOpen && screen !== "add") {
+      setChatOpen(false);
+      setScreen("ai");
+    }
     // Every other screen works at every width, so there is nowhere else to send it.
-  }, [screen, compact, chatOn, settingsKnown]);
+  }, [screen, compact, chatOn, chatOpen, settingsKnown]);
 
   /** Escape closes the floating chat, unless a picture or a dialog is open over it. */
   useEffect(() => {
@@ -2827,6 +2850,7 @@ export default function App() {
     },
     onUpdateDebt: (next) => changeSettingsFrom("from the chat", (s) => ({ ...s, credits: s.credits.map((c) => (c.id === next.id ? next : c)) }), { actor: "ai", via: "ai_chat" }),
     onGo: (place) => goRef.current(place.screen as Screen, place),
+    onTell: flash,
     // The Planner from the chat: recorded as the assistant's, which it was (docs/16-PLANNER.md, P4.23).
     onSavePlan: (plan, action, summary) => changePlan(plan, action, summary, { actor: "ai", via: "ai_chat" }),
     onPayPlan: (plan, draft, settles) => payPlan(plan, draft, settles, { actor: "ai", via: "ai_chat" }),
@@ -2997,6 +3021,7 @@ export default function App() {
       <CoderView
         uid={cloud.uid ?? null}
         local={{ transactions, deleted, budgets, settings }}
+        known={itemsKnown(reference)}
       />
     );
   }
@@ -3512,6 +3537,7 @@ export default function App() {
               assist={assist}
               editing={editing}
               countFeeOnOpen={editing !== null && editing.id === feeCountedFor}
+              openAs={editing !== null && openedAs?.id === editing.id ? openedAs : null}
               onCancelEdit={() => {
                 setEditing(null);
                 if (returnTo) go(returnTo);
@@ -3591,6 +3617,7 @@ export default function App() {
               onOpenPlan={openPlan}
               // A day's part of an entry over several days stands for the entry itself.
               onEditRow={(row) => startEditing(transactions.find((t) => t.id === row.coveredBy) ?? row)}
+              onEditRowAs={startEditingAs}
               onBin={(id) => handleDelete(reportRows.find((r) => r.id === id)?.coveredBy ?? id)}
               onAdd={(draft) => {
                 setIncoming({ draft, at: Date.now() });

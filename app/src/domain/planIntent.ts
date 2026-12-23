@@ -33,7 +33,7 @@ import { addDays, formatMedium, lastOfMonth, MONTH_NAMES } from "./dates";
 import { formatMoney, withoutYears, type Centavos } from "./money";
 import { aheadMonthIn, plannedSpendIn } from "./plannedSpend";
 import type { PlanDebtLine } from "./planDebt";
-import { dueFor, isRecurringKind, kindFromHistory, NO_DATE, planKinds, savesOutOfSpending, type DueKind, type PlanInput } from "./planner";
+import { dueFor, isRecurringKind, kindFromHistory, onlySharesAWord, NO_DATE, planKinds, savesOutOfSpending, type DueKind, type PlanInput } from "./planner";
 import { capitalised, NO_DAY, sumIn, titleWords, whenFor } from "./plannerAsk";
 import { protectModels } from "./modelNumbers";
 import type { IsoDate, ReferenceLists, Transaction } from "./types";
@@ -237,13 +237,15 @@ const KIND_WORDS: readonly (readonly [RegExp, string])[] = [
 ];
 
 /** The kind it would be filed under: one the words name ("food"), else what its entries were, else what the words usually mean. */
-function kindOf(thing: string, ctx: PlanContext): string {
+function kindOf(thing: string, ctx: PlanContext, amount: Centavos | null = null): string {
   const options = planKinds(ctx.reference).options;
   const usual = (): string => {
     const hit = KIND_WORDS.find(([words]) => words.test(thing));
     return hit ? (options.find((k) => k.toLowerCase() === hit[1]) ?? "") : "";
   };
-  return kindNamed(thing, ctx) || (kindFromHistory(thing, ctx.transactions, options) ?? "") || usual();
+  const named = kindNamed(thing, ctx);
+  if (named && !(isRecurringKind(named, ctx.reference) && onlySharesAWord(named, thing, amount, ctx.transactions))) return named;
+  return (kindFromHistory(thing, ctx.transactions, options, amount) ?? "") || usual();
 }
 
 /**
@@ -297,7 +299,7 @@ export function costHint(thing: string, kind: string, ctx: PlanContext): string 
 
 /** The plan for one thing, filled in as the Planner's form would be. */
 export function planInputFor(title: string, amount: Centavos | null, due: IsoDate, ctx: PlanContext, said = "", dueKind: DueKind = "day"): PlanInput {
-  const kind = kindOf(title, ctx);
+  const kind = kindOf(title, ctx, amount);
   const esc = (w: string): string => w.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   // "from gcash", or the short form's own "lunch 150 cash tomorrow": a wallet right after the amount.
   const wallet =
@@ -419,7 +421,7 @@ export function readPlanIntent(text: string, ctx: PlanContext): PlanIntent | nul
   if (should && (whenFor(t, ctx.asOf)?.due ?? "") <= ctx.asOf && aheadMonthIn(t, ctx.asOf) === null) return null;
 
   const thing = thingIn(t, [...ctx.reference.wallets, ...ctx.reference.savings]);
-  const kind = kindOf(thing || t, ctx);
+  const kind = kindOf(thing || t, ctx, plannedSpendIn(t)[0]?.amount ?? sumIn(t));
   // A bill or subscription is set aside every month already: said back as one, never a plan or an entry.
   if (kind && isRecurringKind(kind, ctx.reference)) {
     const when = whenFor(t, ctx.asOf);

@@ -157,3 +157,32 @@ describe("a view worked for the time asked about", () => {
     expect(words).toMatch(/To have it ready by December 2027, set aside/);
   });
 });
+
+/** 23 December 2026 sweep: the date was dropped without a word, and "add 3000 to the new phone plan" was an entry for the phone bill. */
+describe("a plan changed in one breath", () => {
+  const phone = P({ id: "p", title: "New phone", amount: 1_200_000, due: "2026-12-31", dueKind: "month" });
+  const c = { plans: [...plans, phone], reference, transactions: [], asOf };
+  it("a new price and a new day together", () => {
+    expect(readPlannerAsk("change the blazer plan to 1800 on november 20", c)).toMatchObject({ kind: "edit", input: { amount: 180_000, due: "2026-11-20" }, changes: [{ label: "Amount" }, { label: "Pay by" }] });
+    expect(readPlannerAsk("change the blazer plan to 1800", c)).toMatchObject({ kind: "amount", amount: 180_000 });
+    expect(readPlannerAsk("move the blazer plan to november 20", c)).toMatchObject({ kind: "move", to: "2026-11-20" });
+  });
+  it.each([
+    ["add 3000 to the new phone plan", 1_500_000],
+    ["raise the new phone plan by 500", 1_250_000],
+    ["lower the new phone plan by 2000", 1_000_000],
+    ["reduce the new phone plan by 2k", 1_000_000],
+  ])("%s", (q, amount) => expect(readPlannerAsk(q, c)).toMatchObject({ kind: "amount", plan: { id: "p" }, amount }));
+  it("never below nothing, and a new plan is not a change", () => {
+    expect(readPlannerAsk("lower the new phone plan by 20000", c)?.kind).not.toBe("amount");
+    expect(readPlannerAsk("raise the new phone plan to 15000", c)).toMatchObject({ kind: "amount", amount: 1_500_000 });
+  });
+});
+
+/** 23 December 2026 sweep: it said the Planner and was asked "Which one did it come out of?", as an entry. */
+describe("a plan said to the planner, with or without 'my'", () => {
+  const c = { plans, reference, transactions: [], asOf };
+  it.each(["new helmet 1499 in january add to planner", "add new helmet 1499 in january to planner", "add to planner: new helmet 1499 in january", "put new helmet 1499 in january in my planner"])("%s", (q) => {
+    expect(readPlannerAsk(q, c)).toMatchObject({ kind: "add", input: { title: "New helmet", amount: 149_900, due: "2027-01-31", dueKind: "month" } });
+  });
+});

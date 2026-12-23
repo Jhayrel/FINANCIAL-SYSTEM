@@ -473,6 +473,16 @@ export function lineTalkedAbout(said: readonly string[], live: readonly Allocati
 const MONTH_SAID = /\b(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec|this month|next month|last month|month'?s)\b/i;
 
 /**
+ * "I want 800 for gas set aside this month": the sum first and the asking
+ * last. It was read as a savings goal, "at that pace ... is not reached"
+ * (23 December 2026 sweep). Put the way the readers know it.
+ */
+export function asideMeant(text: string): string {
+  const m = /^\s*(?:(?:please|pls|also|and|ok(?:ay)?)\s+)*(?:i\s+(?:want|need|would\s+like|'?d\s+like)\s+(?:to\s+have\s+)?|can\s+(?:i|you)\s+(?:have|get)\s+)?((?:₱|php\s*)?\d[\d,]*(?:\.\d{1,2})?\s*k?)\s*(?:pesos?|php)?\s+(?:for|on|sa)\s+(?:my\s+|the\s+)?([a-z][a-z &]{1,30}?)\s+(?:to\s+be\s+)?(?:set|put|kept)\s+aside\b(.*)$/i.exec(text);
+  return m ? `set aside ${m[1]!.trim()} for ${m[2]!.trim()}${m[3] ?? ""}` : text;
+}
+
+/**
  * "Budget" said of an allocation, read as the allocation.
  *
  * The owner, 10 November 2026, talking about the gym allocation: "make the

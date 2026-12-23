@@ -1786,7 +1786,7 @@ function PaySheet(props: {
   const goal = plan.goalId ? props.accounts.find((a) => a.id === plan.goalId)?.name : undefined;
   const kindChoices = planKinds(reference, plan.item);
   const kinds = kindChoices.options;
-  const guessed = plan.item ? "" : (kindFromHistory(plan.title, transactions, kinds) ?? "");
+  const guessed = plan.item ? "" : (kindFromHistory(plan.title, transactions, kinds, plan.amount) ?? "");
   const [item, setItem] = useState(plan.item || guessed);
   // The goal it is saved in, else the plan's wallet, else the one this kind usually comes from or that holds enough.
   const [from, setFrom] = useState(goal ?? (debt && !plan.wallet && debt.wallet ? debt.wallet : walletToPayFrom({ wallet: plan.wallet, item: plan.item || item }, view.left || plan.amount, transactions, reference.wallets)));

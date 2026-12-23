@@ -39,8 +39,9 @@ describe("one answer, said once it is final", () => {
   const source = readFileSync(new URL("../features/AskPanel.tsx", import.meta.url), "utf8");
   it("a held answer shows nothing but the check until it settles, and never waits long", () => {
     expect(source).toContain('text: holding ? "" : answerText');
-    // Its charts are the app's own figures, so they stay on screen while the words are checked.
-    expect(source).toContain("if (held && !text)\n    return charts.length > 0 ? (");
+    // Its chart is the app's own figures, so it stays where it is while the words are checked, and none of the words show until they are.
+    expect(source).toContain("const words = held && !text ? null : <Rich ");
+    expect(source).toContain("{top && <ChartView chart={top} within />}\n      {words}");
     expect(source).toContain("setTimeout(() => settleHeld(heldKey, null), SECOND_LOOK_WAIT_MS)");
     expect(source).toContain("if (settledHeld.current.has(key)) return;");
   });

@@ -16,6 +16,7 @@
 import { chartHeading } from "./answerPicture";
 import { buildChart, flowChart, namesWindow, narrowsToOne, windowOf, type Chart } from "./charts";
 import { addDays, daysBetween, daysInMonth, formatMedium, makeDate, MONTH_NAMES } from "./dates";
+import { noteFor } from "./habitsAsk";
 import { figuresIn, withoutYears, type Centavos } from "./money";
 import type { Span } from "./periodIn";
 import { costOf, incomeOf } from "./totals";
@@ -56,6 +57,8 @@ export interface ReviewExtra {
   readonly safe?: { readonly perDay: Centavos; readonly held: Centavos } | null;
   /** The kinds the owner calls wants, for where a cut would start. */
   readonly wants?: readonly string[];
+  /** Only these sections: "where is my money going" needs no income chart. All of them when it is left out. */
+  readonly only?: readonly ("where" | "days" | "side" | "flow")[] | undefined;
 }
 
 export interface VisualReview {
@@ -96,6 +99,7 @@ export function visualReview(transactions: readonly Transaction[], span: Span, a
   const inWords = month ? `in ${name}` : year ? `in ${year}` : `from ${formatMedium(span.from)} to ${formatMedium(span.to)}`;
   const parts: string[] = [];
   const charts: Chart[] = [];
+  const has = (section: "where" | "days" | "side" | "flow"): boolean => !extra.only || extra.only.includes(section);
   const add = (chart: Chart, first: string, rest = ""): void => {
     charts.push(chart);
     parts.push([`## ${chartHeading(chart)}`, first, rest].filter(Boolean).join("\n\n"));
@@ -111,9 +115,9 @@ export function visualReview(transactions: readonly Transaction[], span: Span, a
     const plain = named(biggest).toLowerCase() === k.name.toLowerCase();
     return k.rows.length === 1
       ? `${k.name} is one entry${plain ? "" : `: ${named(biggest)}`}, ${money(costOf(biggest))} (${numbered(biggest)}).`
-      : `${k.name} is ${k.rows.length} entries, the biggest ${plain ? "" : `${named(biggest)} at `}${money(costOf(biggest))} (${numbered(biggest)}).`;
+      : `${k.name} is ${k.rows.length} entries, the biggest ${money(costOf(biggest))}${plain ? "" : noteFor(named(biggest))} (${numbered(biggest)}).`;
   };
-  if (byItem && ranked.length > 1) {
+  if (has("where") && byItem && ranked.length > 1) {
     const three = ranked.slice(0, 3);
     add(
       byItem,
@@ -126,7 +130,7 @@ export function visualReview(transactions: readonly Transaction[], span: Span, a
   const days = daysBetween(span.from, span.to) + 1;
   const daily = new Map<IsoDate, Centavos>();
   for (const t of out) daily.set(t.date, (daily.get(t.date) ?? 0) + costOf(t));
-  if (days <= 62 && days >= 5) {
+  if (has("days") && days <= 62 && days >= 5) {
     const byDay = agrees(buildChart(`spending by day ${inWords}`, transactions, asOf, "spending"), total);
     const top = [...daily].sort((a, b) => b[1] - a[1])[0]!;
     const onTop = out.filter((t) => t.date === top[0]).sort((a, b) => costOf(b) - costOf(a))[0]!;
@@ -168,7 +172,7 @@ export function visualReview(transactions: readonly Transaction[], span: Span, a
         .map((m) => ({ ...m, by: m.now - m.was }));
       const drop = [...moves].sort((a, b) => a.by - b.by)[0];
       const rise = [...moves].sort((a, b) => b.by - a.by)[0];
-      if (pair?.against) {
+      if (has("side") && pair?.against) {
         add(
           pair,
           `${month.running ? `The same days of ${wasName}` : wasName} came to ${money(before)}.${drop && drop.by < 0 ? ` The biggest drop is **${drop.name}**, from ${money(drop.was)} to ${money(drop.now)}.` : ""}`,
@@ -179,7 +183,7 @@ export function visualReview(transactions: readonly Transaction[], span: Span, a
   }
 
   // ── Money in and out, by month ──
-  if (month || year || days > 62) {
+  if (has("flow") && (month || year || days > 62)) {
     const when = month ? `from ${formatMedium(monthsBack(month.year, month.month, 5))} to ${formatMedium(span.to)}` : inWords;
     const incomes = buildChart(`income by month ${when}`, transactions, asOf, "revenue");
     const spends = buildChart(`spending by month ${when}`, transactions, asOf, "spending");
@@ -203,7 +207,7 @@ export function visualReview(transactions: readonly Transaction[], span: Span, a
       );
     }
   }
-  if (charts.length < 2) return null;
+  if (charts.length < (extra.only ? 1 : 2)) return null;
 
   // ── What it means ──
   const wants = ranked.filter((k) => (extra.wants ?? []).includes(k.name));

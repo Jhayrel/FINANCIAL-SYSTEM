@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { aiEvent, byNewest, correctionsFrom, type AiEvent } from "./aiLog";
+import { itemsKnown, lessonSource, aiEvent, byNewest, correctionsFrom, type AiEvent } from "./aiLog";
 
 describe("aiEvent", () => {
   it("records what happened and where", () => {
@@ -150,5 +150,26 @@ describe("forgetting a lesson", () => {
     expect(correctionsFrom([taught, forgot], "item").has("jollibee")).toBe(false);
     const again = at(aiEvent("edited", "add", { field: "item", proposed: "jollibee", corrected: "Snacks" }), "2026-01-03T00:00:00Z");
     expect(correctionsFrom([taught, forgot, again], "item").get("jollibee")).toBe("Snacks");
+  });
+});
+
+/** 23 December 2026: the Coder view listed two lessons the chat never uses, and one keyed on a debt's name. */
+describe("the names that already mean something", () => {
+  const lists = { wallets: ["Cash"], savings: ["Savings Bank"], bills: ["Water"], subscriptions: ["Disney"], revenueCategories: ["Salary"], spendingTypes: [{ name: "Food", remark: "" }], credits: ["Card One"] };
+  const taught = (proposed: string, corrected: string, text?: string, at = "2026-10-04T08:00:00.000Z") =>
+    ({ id: `${proposed}${at}`, at, action: "edited" as const, where: "add" as const, field: "item", proposed, corrected, ...(text ? { text } : {}) });
+  const events = [taught("card one", "Food"), taught("cash", "Food"), taught("disney", "Food"), taught("kiosk", "Food"), taught("Snacks", "Food", "Renamed in Settings"), taught("Bites", "Food", "Merged in Settings")];
+
+  it("a kind, an account or a debt is never a lesson", () => {
+    expect([...correctionsFrom(events, "item", itemsKnown(lists)).keys()]).toEqual(["kiosk", "snacks", "bites"]);
+    expect(itemsKnown({ ...lists, credits: undefined } as never)).toContain("Savings Bank");
+  });
+
+  it("each says where it came from, by the last time it was taught", () => {
+    expect(lessonSource(events, "item", "kiosk")).toBe("from an entry you changed");
+    expect(lessonSource(events, "item", "snacks")).toBe("renamed in Settings");
+    expect(lessonSource(events, "item", "bites")).toBe("merged in Settings");
+    expect(lessonSource(events, "item", "boats")).toBe("");
+    expect(lessonSource([...events, taught("snacks", "Water", undefined, "2026-11-01T08:00:00.000Z")], "item", "snacks")).toBe("from an entry you changed");
   });
 });

@@ -1371,8 +1371,13 @@ export function planLine(plan: Plan): string {
  * The kind of spending a plan's name usually is, from the owner's own
  * entries: "Tuition" is School when the entries that mention tuition are
  * School. Null when the entries say nothing about it.
+ *
+ * Never a bill for a thing that only shares a word with it: "a new phone",
+ * PHP 15,000.00, was answered "Phone Plan is one of your bills ... it needs
+ * no plan" (23 December 2026 sweep). A bill or a subscription is that kind
+ * by its whole name, or at about what it costs.
  */
-export function kindFromHistory(title: string, transactions: readonly Transaction[], kinds: readonly string[]): string | null {
+export function kindFromHistory(title: string, transactions: readonly Transaction[], kinds: readonly string[], amount: Centavos | null = null): string | null {
   const words = namingWords(title, 4);
   const exact = kinds.find((k) => k.trim().toLowerCase() === title.trim().toLowerCase());
   if (exact) return exact;
@@ -1383,8 +1388,27 @@ export function kindFromHistory(title: string, transactions: readonly Transactio
     const text = `${t.item} ${t.description}`.toLowerCase();
     if (saysWord(text, words)) count.set(t.item, (count.get(t.item) ?? 0) + 1);
   }
-  const best = [...count].sort((a, b) => b[1] - a[1])[0];
+  const best = [...count].sort((a, b) => b[1] - a[1]).find(([name]) => !onlySharesAWord(name, title, amount, transactions));
   return best && best[1] >= 1 && kinds.includes(best[0]) ? best[0] : null;
+}
+
+/** Words that say nothing about what a thing is, beside a bill's own name. */
+const BILL_WORDS = new Set(["bill", "bills", "pay", "payment", "payments", "paying", "monthly", "month", "my", "the", "a", "an", "for", "of", "on", "to", "and", "our", "due", "next", "this", "last", "ng", "sa", "yung", "ang"]);
+
+/**
+ * A thing that only shares a word with a bill or subscription: named in
+ * part and new ("a new phone" beside Phone Plan), or with words of its own
+ * and three times the price ("a new water pump" beside Water).
+ */
+export function onlySharesAWord(kind: string, title: string, amount: Centavos | null, transactions: readonly Transaction[]): boolean {
+  const own = (t: string): string[] => t.toLowerCase().split(/[^a-z0-9ñ]+/).filter(Boolean);
+  const said = new Set(own(title));
+  const whole = own(kind).every((w) => said.has(w));
+  if (whole && ![...said].some((w) => !own(kind).includes(w) && !BILL_WORDS.has(w) && !/^\d/.test(w))) return false;
+  const paid = transactions.filter((t) => t.type === "Spending" && t.item === kind && (t.category === "Bills" || t.category === "Subscriptions")).map((t) => t.amount).sort((a, b) => a - b);
+  if (paid.length === 0) return false;
+  const usual = paid[Math.floor(paid.length / 2)] ?? 0;
+  return (amount !== null && usual > 0 && amount >= usual * 3) || (!whole && /\b(?:new|second\s*hand|brand\s*new|bagong|another)\b/i.test(title));
 }
 
 /**

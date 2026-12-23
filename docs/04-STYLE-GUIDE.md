@@ -184,7 +184,7 @@ One face. Self-hosted via `@fontsource` so the PWA keeps its type offline.
 | The bell's list | Dims the page behind it, like a sheet. |
 | Touch | Every button, pill, tab and period step is 44px tall at phone width as well as on a coarse pointer; a name that opens something reaches 44px with padding the margin gives back. |
 | Add | The five flows are one row, a symbol over each name, so Amount is on screen from the first frame. Save is the larger button, on the right. |
-| AI tab | The whole screen is the conversation: no card, no "Ask" heading. It starts at the bottom by the composer, which sits on the surface above the navigation: one rounded field holding the text with attach and the camera inside it at the right, and Send beside it. Three separate round buttons left the text so narrow that its placeholder wrapped and the composer read as zoomed in (owner, 2026-09-26). The camera opens straight to a picture (`capture="environment"`) and is drawn on phones and touch tablets only. Clear this view is at the top right. |
+| AI tab | The whole screen is the conversation: no card, no "Ask" heading. It opens at the newest exchange (3.14e). The message box sits above the navigation: one rounded line with + and the camera at its left, the words in the middle and Send at its right, which opens to two lines or more when the words need them. Three separate round buttons left the text so narrow that its placeholder wrapped and the composer read as zoomed in (owner, 2026-09-26). The camera opens straight to a picture (`capture="environment"`) and is drawn on phones and touch tablets only. Clear the chat is a quiet eraser beside the bell. |
 | Pictures | Any size can be attached. A photo is shrunk on the device until it fits its share of what one message may carry (the endpoint takes about 4.5 MB of pictures a request), first by quality and then by size, and nothing is stored. Settings' "Largest picture sent" caps what is sent, not what is picked. A text file is read only as far as it is used. |
 | Bin | **Everything removed is in one place** (owner, 22 December 2026: "can you put all things removed or deleted here like sections like planner etc so all bin is here"): tabs All, Entries, Planner and Budget, each with its count, and an empty section says what comes to it and opens that screen. A row is the thing itself: its name and kind, what it was, when it was removed, the amount in one right-aligned column. All shows the newest five of each section with "Show all N" under them. A row opens its sheet; on a computer it also has a quiet Restore, lined up down the list. Picking a row or Select all puts Restore N and Unselect in one bar. **One question before anything comes back**, the same for one thing or a hundred: what comes back, each balance before and after, safe to spend, what to look at first, and what has to stay and why; Undo afterwards. Planner and Budget say at the foot of their list how many of theirs are in the bin, and open it at their section. The word on every screen is Restore. Settings' own archives stay in Settings ("dont touch the settings"). Delete forever exists only for a ledger kept on the device alone, as a dialog wanting the record number typed (27 October 2026: "Fix the bin ui more cleaner"). |
 | Planner | Rows as the Bin's. Month groups are a quiet uppercase label with the count and the total, no rule under them (owner, 27 October 2026: "I dont like the line"). A pill only when the state needs one. A sheet has one button at its foot, the thing most often done next (Record payment, Put it back, Plan it again); on a phone every other action is a row in a list above it, an icon and a word, 48px, on hairlines, Remove last and red (owner, 27 October 2026: "The buttons are so ugly ang messy even in pc"). On a computer the dialog keeps them on its footer line instead: the two most used as buttons, the rest under More (a short menu opening upward; one alone is its own button), the main action on the right ("good in phone but messy in pc"). Two rows of outlined buttons of every width, labels wrapping, were tried and replaced. On a computer (1024 and up) the list is one screen tall, as Database and Activity are: its card keeps its height with no plans, one or many, and only the rows scroll (owner, 27 October 2026). |
@@ -218,6 +218,8 @@ Borders are `1px solid var(--hairline)`. Every card has one.
 | Sheet / modal | 220ms | `cubic-bezier(.32,.72,0,1)` |
 | Tab / accordion | 160ms | `ease-out` |
 | Chart draw | 400ms | `ease-out`, once on mount |
+| An answer in the chat | 200ms a part, 40ms apart, ten at most | `ease-out`, opacity only: its place is final from the first moment |
+| The chat moving to a new message | 220ms | the sheet's own |
 
 `prefers-reduced-motion: reduce` → everything 0.01ms, charts render final state immediately.
 
@@ -719,6 +721,10 @@ The Debt screen has to read as well with five lenders as with one. The owner,
 | A budget looked at again | The verdict first in strong words ("Do not raise it. Keep ..."), then what is spent, held and left as a short list, then why. A card only when it was asked for. |
 | A change to an entry | The entry first: number and name with its amount at the right, then day, account and note in small type, then what changes. |
 | A name on no list | One sentence that nothing is changed, and one quiet button that adds it. |
+| An opinion ("what should I cut") | The verdict in bold first, one chart, then short facts with the entries by number, and one quiet "Open Insights". |
+| A finding and its fix | The words first, the buttons under them from the left. The button says what it changes ("Change it to ₱247.00") and opens the form filled in. The bin is offered only for a copy. |
+| The same change asked for twice | The one open card moves down to the newest place. Never two cards for one change. |
+| Something that is there already | Said on the card before it can be added: what is there and what it comes to. The choices are buttons, the likely one first: "Add ₱500.00, ₱1,300.00 in all", "Make it ₱500.00", "Not now"; for a plan at another price, "Change that one". |
 | A table in an answer | Names at the left, amounts at the right with the peso muted. Words wrap at a space, amounts never do, and a column stays at the right when one cell says "Never". Four columns fit a 390px phone; a wider one scrolls in its own box. Bars in the chat are the same bar as everywhere: 8 to 10px, `radius-full`. |
 | A file | Export is one button in the card's heading. It opens a sheet that says what the file will hold, counted as it is set, with Spreadsheet and Save as PDF. Statements and Activity work the same way; Activity's has When, Who did it, What kind of change, words, and how much of each, and starts from the filters on the screen or from what was asked for in the chat (`domain/trailFilter.ts`). |
 | Room before scrolling | A dropdown shows about nine rows before it scrolls, never more than the room it has. |
@@ -735,6 +741,39 @@ and a pasted history only narrow the search, so they are folded under one
 link until wanted, and open by themselves when either holds something. The
 answer goes under the question, full width, not beside it in a third of the
 card (owner, 2026-09-27: "clean the UI of the Find a difference").
+
+### 3.14e The chat: its view, its answers, its box
+
+The owner, 23 December 2026, with a chat app they like: "do i need to see the
+last part of every response or something etc fix the logic like human behavior
+in ai chat box". The rules are arithmetic in `domain/chatView.ts` and are the
+same on a phone, a tablet and a computer.
+
+| Moment | What the view does |
+|---|---|
+| A message sent | It goes to the top of the view and its answer starts under it. The answer is read from its first word; what does not fit runs on below, and nothing pulls the view to its end. |
+| The answer comes | Nothing on screen moves. |
+| A card under the message | Its buttons are in view. A card taller than the view starts at its first line. |
+| Scrolled up while an answer comes | The view stays. A round arrow says there is something new under it. |
+| A card pressed | It stays where it is on the screen, folded to its one line, with the next card under it, even when the list of cards above gets shorter. |
+| Opened again, or turned on its side | The newest exchange: its end when it fits, its question when it does not. What was typed is still in the box. |
+| The arrow | Round, over the thread, only when more than a line or two is under the view. |
+
+- **An answer is words on the page**, the whole width, with no frame or fill.
+  Yours keep the tinted bubble at the right. A card, with its frame, is
+  something to act on. Sections have a thin line above their heading.
+- **A chart with an answer is drawn once**, at the top of the answer, at once.
+  "Thinking" and Stop show under it, then the words come in there. It never
+  changes size or place. Past seven rows it shows six and one line, "Show 4
+  more, ₱1,240.00 together"; a run of months keeps the newest.
+- **An answer comes whole**, after its figures are checked, never letter by
+  letter: a figure half written would be read before it is checked. It fades in
+  from the top down in about half a second.
+- **The message box** is one line high until the words wrap. The keyboard is
+  never dropped by the app.
+- **Clear the chat** asks first only when a card is still open, and offers Undo
+  for a moment after.
+- **The list of cards to check** takes a third of the floating chat at most.
 
 ### 3.15 A printed statement
 

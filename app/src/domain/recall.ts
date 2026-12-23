@@ -287,6 +287,20 @@ export function sweepRows(
  * were never money.
  */
 /**
+ * Whether a message is the button that clears the chat, said in words:
+ * "clear the chat", "delete this conversation", "new chat". The whole message
+ * has to be that, so "clear Ana's 50 in the chat" and "delete the message
+ * about food" are not.
+ */
+export function wantsChatCleared(text: string): boolean {
+  const said = text.trim().replace(/\s+/g, " ");
+  return (
+    /^(?:(?:please|pls|can you|could you|can u|ok|okay) )*(?:clear|reset|empty|wipe|erase|delete|remove|clean)(?: up)? (?:(?:all|of|the|this|our|my|whole|entire|old) )*(?:chat|chats|conversation|convo|messages|chat (?:history|box|area|screen|view|messages))(?: (?:please|pls|now))?[.!?]*$/i.test(said) ||
+    /^(?:(?:please|pls|can we|can you|let'?s|ok|okay) )*(?:start |open |begin |have )?(?:a )?(?:new|fresh|another) (?:chat|conversation|convo)(?: (?:please|pls|now))?[.!?]*$/i.test(said)
+  );
+}
+
+/**
  * "discard", meaning the card in front of you.
  *
  * ── The dangerous one ─────────────────────────────────────────────────────

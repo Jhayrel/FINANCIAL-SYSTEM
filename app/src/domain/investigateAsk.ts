@@ -23,8 +23,10 @@ export interface InvestigateAsk {
   readonly account: string;
   /** What the account really holds, when the sentence said. */
   readonly actual: Centavos | null;
-  /** How much is missing, when that is what the sentence said instead. */
+  /** How much is missing, when that is what the sentence said instead. Below zero when it said there is more than recorded. */
   readonly gap: Centavos | null;
+  /** "Off by 15" says how far and not which way: `gap` is then only the size. */
+  readonly either?: boolean | undefined;
   /** The last day it matched, when the sentence said: "yesterday it matched". */
   readonly matchedOn?: IsoDate | null | undefined;
 }
@@ -56,7 +58,7 @@ export function matchedOnIn(text: string, asOf: IsoDate): IsoDate | null {
 
 /** Words that say the figures do not agree, or ask to check them. */
 const MISMATCH =
-  /\b(extra money|more money than|have extra|has extra|got extra|more than (?:the |my )?(?:system|app|ledger|tracker)|less than (?:the |my )?(?:system|app|ledger|tracker)|where('?s| is| are| did| does| do)? (the )?(rest|remaining|difference|missing|balance|it go|they go|my money)|where did (my|the|it)|where('?s| is) my|missing|nawawala|nasaan|doesn'?t match|don'?t match|not match(ing)?|hindi (match|tugma)|mismatch|discrepanc\w*|reconcile|reconciliation|investigate|investigation|find (the|my) (difference|missing)|balance is (off|wrong|different)|does(?:n'?t| not) balance|not balanced|off by|wrong balance|unaccounted|lost money|check my balance|different (from|than) (the )?(app|bank|system)|(fix|correct|adjust|update|ayusin|itama)\s+(my |the |ang )?([a-z]+ ){0,2}?(balance|balances)|balance (fix|correction)|my balance is (now )?(wrong|off|incorrect)|why (?:is |are )?(?:it'?s |its |it |my |the )?(?:\w+ )?(?:different|not the same|off)|not the same (?:as|with) (?:the )?(?:app|system|ledger|here)|bakit (?:iba|hindi|kulang|sobra)|di tugma|kulang (?:ng|ang)|sobra (?:ng|ang))\b/i;
+  /\b(extra money|more money than|have extra|has extra|got extra|more than (?:the |my )?(?:system|app|ledger|tracker)|less than (?:the |my )?(?:system|app|ledger|tracker)|where('?s| is| are| did| does| do)? (the )?(rest|remaining|difference|missing|balance|it go|they go|my money)|where did (my|the|it)|where('?s| is) my|missing|nawawala|nasaan|doesn'?t match|don'?t match|not match(ing)?|hindi (match|tugma)|mismatch|discrepanc\w*|reconcile|reconciliation|investigate|investigation|find (the|my) (difference|missing)|balance is (off|wrong|different)|does(?:n'?t| not) balance|not balanced|off by|wrong balance|do(?:es)?(?:n'?t| not) (?:add up|tally)|(?:is|are)(?:n'?t| not) (?:adding up|tallying)|unaccounted|lost money|check my balance|different (from|than) (the )?(app|bank|system)|(fix|correct|adjust|update|ayusin|itama)\s+(my |the |ang )?([a-z]+ ){0,2}?(balance|balances)|balance (fix|correction)|my balance is (now )?(wrong|off|incorrect)|why (?:is |are )?(?:it'?s |its |it |my |the )?(?:\w+ )?(?:different|not the same|off)|not the same (?:as|with) (?:the )?(?:app|system|ledger|here)|bakit (?:iba|hindi|kulang|sobra)|di tugma|kulang (?:ng|ang)|sobra (?:ng|ang))\b/i;
 
 /**
  * A balance said for an account: "my balance is", "the balance now", "check
@@ -72,14 +74,14 @@ const REAL = /\b(balance|really|actual|actually|only have|i have|counted|count|i
 
 /** Words saying a figure is what this app shows. */
 const HERE =
-  /\b(here|this app|the system|my system|tracking|tracker|ledger|database|in the system|it says here|you say|you show|app shows here)\b/i;
+  /\b(here|this app|the system|my system|system(?=\s*(?:says?|shows?|is|has|:|=)?\s*(?:₱|php\s*)?\d)|tracking|tracker|ledger|database|in the system|it says here|you say|you show|app shows here)\b/i;
 
 const MONTH = /\b(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\b/i;
 
 const FIGURE = /(?:₱|php\s*)?(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)\s*(k|m)?\b/gi;
 
-function figuresIn(text: string): { value: Centavos; index: number }[] {
-  const out: { value: Centavos; index: number }[] = [];
+function figuresIn(text: string): { value: Centavos; index: number; end: number }[] {
+  const out: { value: Centavos; index: number; end: number }[] = [];
   for (const m of text.matchAll(FIGURE)) {
     const raw = m[1];
     if (!raw) continue;
@@ -91,9 +93,54 @@ function figuresIn(text: string): { value: Centavos; index: number }[] {
     let value = Number(pesos) * 100 + Number((cents + "00").slice(0, 2));
     if (m[2]?.toLowerCase() === "k") value *= 1_000;
     if (m[2]?.toLowerCase() === "m") value *= 1_000_000;
-    if (value > 0) out.push({ value, index: m.index ?? 0 });
+    if (value > 0) out.push({ value, index: m.index ?? 0, end: (m.index ?? 0) + m[0].length });
   }
   return out;
+}
+
+/**
+ * A figure that is how far out the account is, and which way: "short by 15",
+ * "kulang ng 15", "there is 180 extra in gcash". Read as what the account
+ * holds, "wallet a is off by 15" was answered with an account holding
+ * ₱15.00 (23 December 2026).
+ *
+ * Money short for something ("short by 200 for the rent"), money to be moved
+ * ("add 500 more to maya") and one time set against another ("200 more than
+ * july") are other subjects.
+ */
+function outBy(text: string, figure: { value: Centavos; index: number; end: number }): { gap: Centavos; either: boolean } | null {
+  if (/^\s*(?:please\s+|pls\s+|can\s+you\s+)?(?:add|put|move|transfer|send|save|pay|spend|set|make|give|lend|borrow|withdraw|deposit|plan|remind)\b/i.test(text)) return null;
+  if (/\bthan\s+(?:last|the\s+(?:last|previous|usual|month)|usual|normal|before|yesterday|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)\b/i.test(text) || /\b(?:if|what\s+if)\b/i.test(text)) return null;
+  const before = text.slice(Math.max(0, figure.index - 28), figure.index).replace(/(?:₱|php)\s*$/i, "");
+  const after = text.slice(figure.end, figure.end + 40);
+  if (/^\s*(?:pesos?|php)?\s*(?:short|more|less|extra|missing)?\s*(?:for|para|to\s+(?:pay|buy|cover|reach))\b/i.test(after)) return null;
+  const by = String.raw`(?:\s+(?:by|of|ng|ang|na))?\s*$`;
+  const than = String.raw`^\s*(?:pesos?|php)?\s*(?:ang\s+|na\s+)?`;
+  const less = String.raw`(?:short|lacks?|lacking|kulang|missing|less|nawawala)`;
+  const more = String.raw`(?:more|extra|over|excess|sobra|labis)`;
+  const read = (pattern: string, where: string): boolean => new RegExp(pattern, "i").test(where);
+  if (/\b(?:off|out|wrong|different|differs?|mali)\s+(?:by|ng)\s*$/i.test(before)) return { gap: figure.value, either: true };
+  if (read(String.raw`\b${less}${by}`, before) || read(String.raw`${than}${less}\b`, after)) return { gap: figure.value, either: false };
+  if (read(String.raw`\b${more}${by}`, before) || read(String.raw`${than}${more}\b`, after)) {
+    const why = /\b(?:why|bakit|there(?:'?s|\s+is|\s+are)|may|extra|excess|sobra|labis)\b|\bthan\s+(?:the\s+|my\s+|it\s+)?(?:system|app|ledger|recorded|here|says)\b/i;
+    // "Why did I spend 200 more in cash" is about the spending.
+    if (/\b(?:spen[dt]|spending|paid|pay(?:ing)?|b[ou]y|bought|earn(?:ed)?|gumastos|nagastos)\b/i.test(text)) return null;
+    return why.test(text) || MISMATCH.test(text) ? { gap: -figure.value, either: false } : null;
+  }
+  return null;
+}
+
+/** Words that only carry a balance told: nothing bought, nobody paid, nothing asked. */
+const ONLY_TELLING =
+  /^(?:my|the|ang|ng|sa|yung|is|are|it'?s|its|now|really|actually|only|just|has|have|holds?|got|should|supposed|dapat|to|be|in|on|at|of|for|app|bank|says?|shows?|showing|left|natira|lang|na|pa|ngayon|today|currently|current|actual|real|true|balance|pesos?|php|there|amount|hand|account|wallet|money|and|right)$/i;
+const TELLS = /\b(?:is|has|holds?|says?|shows?|should|supposed|dapat|app|actual|actually|real|really|left|natira|only|lang|balance|on\s+hand)\b/i;
+
+/** "gcash 145 in the app", "wallet a should be 1190": the account, one figure, and only words that tell a balance. */
+function onlyTells(text: string, account: string, figure: { index: number; end: number }): boolean {
+  if (/\?/.test(text) || !TELLS.test(text)) return false;
+  const name = new Set(account.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));
+  const rest = `${text.slice(0, figure.index)} ${text.slice(figure.end)}`.toLowerCase().split(/[^a-z0-9']+/).filter(Boolean);
+  return rest.every((w) => name.has(w) || ONLY_TELLING.test(w));
 }
 
 /** "my savings", "savings account", "ipon": the one account named for savings, when there is exactly one. */
@@ -210,6 +257,22 @@ export function readInvestigateAsk(
     const told = figures.find((f) => f !== appSays && (!appSays || f.value !== appSays.value));
     if (appSays && told) return { account: "", actual: told.value, gap: null, ...(matchedOn ? { matchedOn } : {}) };
   }
+  const when = matchedOn ? { matchedOn } : {};
+  if (account !== "" && figures.length === 1) {
+    const out = outBy(text, figures[0]!);
+    if (out) return { account, actual: null, gap: out.gap, ...(out.either ? { either: true } : {}), ...when };
+  }
+  /*
+   * "Cash on hand is 480 not 500", "it is not 500 but 480": the figure that
+   * is not the ledger's own is what the account holds.
+   */
+  if (account !== "" && figures.length === 2) {
+    const [one, two] = [figures[0]!, figures[1]!];
+    const between = text.slice(one.end, two.index);
+    const own = (f: { value: Centavos }): boolean => Math.abs(f.value - recorded(account)) <= 100;
+    if (/^\s*(?:pesos?\s*)?,?\s*(?:and\s+|but\s+)?(?:not|hindi|instead\s+of|rather\s+than)\s*$/i.test(between) && own(two)) return { account, actual: one.value, gap: null, ...when };
+    if (/\bnot\s*$/i.test(text.slice(0, one.index)) && /^\s*(?:pesos?\s*)?,?\s*(?:but|kundi|it'?s)\s*(?:only\s*)?$/i.test(between) && own(one)) return { account, actual: two.value, gap: null, ...when };
+  }
   const counted = /\b(counted|count|bilang|binilang)\b/i.test(text) && account !== "";
   /*
    * "maya app says 30,000 but here it says 50,000": two figures set against
@@ -218,7 +281,7 @@ export function readInvestigateAsk(
    */
   const cashLike = /(^|[^a-z])cash([^a-z]|$)/i.test(account);
   const hereSaid = HERE.test(text) || (cashLike && /\b(?:the\s+)?app\s+(?:says|shows|has)\b/i.test(text));
-  const contrasted = account !== "" && figures.length >= 2 && hereSaid && /\b(app|bank|says|shows|balance|only|but|hand)\b/i.test(text);
+  const contrasted = account !== "" && figures.length >= 2 && hereSaid && /\b(app|bank|says|shows|balance|only|but|hand|actual|actually|real|really)\b/i.test(text);
 
   /*
    * "My new balance in maya bank is 1533.83 can you look because there's
@@ -231,8 +294,10 @@ export function readInvestigateAsk(
    * December 2026): an account said to hold a figure, with no word for a
    * balance, went to the model, which said Cash matched the ledger.
    */
-  const heldSaid = /\b(?:my|the|ang)\s+[a-z][a-z ()]{1,30}?\s+(?:is|are|has|holds?|=)\s+(?:now\s+|only\s+|just\s+|really\s+|actually\s+)?(?:₱|php\s*)?\d/i.test(text);
-  const claimed = account !== "" && figures.length === 1 && (BALANCE_SAID.test(text) || heldSaid);
+  const held = /\b(?:my|the|ang)\s+([a-z][a-z ()]{1,30}?)\s+(?:is|are|has|holds?|=)\s+(?:now\s+|only\s+|just\s+|really\s+|actually\s+)?(?:₱|php\s*)?\d/i.exec(text);
+  // And it is the account that holds it: "my salary is 14500 in wallet b" is pay, not a balance (23 December 2026).
+  const heldSaid = held !== null && (accountIn(held[1]!, accounts) !== "" || /\b(?:wallet|account|bank|balance|money|pera|savings?|ipon)\b/i.test(held[1]!));
+  const claimed = account !== "" && figures.length === 1 && (BALANCE_SAID.test(text) || heldSaid || onlyTells(text, account, figures[0]!));
 
   // "my wallet is 1500 only": a balance told for an account not named; which one is asked next.
   const unnamed = account === "" && figures.length === 1 && /\b(?:my|the|ang)\s+(?:wallet|e-?wallet|account|bank|pera)\b/i.test(text) && BALANCE_SAID.test(text);

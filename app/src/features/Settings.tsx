@@ -95,7 +95,7 @@ import { chatStore } from "../data/chatStore";
 import { keepInMind } from "../domain/memory";
 import { aiLogHealth, aiLogStore } from "../data/aiLogStore";
 import { activityStore } from "../data/activityStore";
-import { correctionsFrom, forgetLesson, FORGOTTEN, type AiEvent } from "../domain/aiLog";
+import { correctionsFrom, forgetLesson, FORGOTTEN, itemsKnown, type AiEvent } from "../domain/aiLog";
 import type { ChatMessage } from "../domain/chat";
 import { setPreference as setThemePreference } from "../theme";
 import { canUndo, loadUndo, saveUndo, undoRecord, undoWords, type KindChange, type KindUndo, type UndoResult } from "../domain/kindUndo";
@@ -5641,12 +5641,7 @@ function AiLearningGroup({
   const [showAll, setShowAll] = useState(false);
   const all = events ?? [];
   const taughtEvents = [...(lessons ?? all.filter((e) => e.action === "edited")), ...forgot];
-  const everyItem = [
-    ...reference.spendingTypes.map((s) => s.name),
-    ...reference.bills,
-    ...reference.subscriptions,
-    ...reference.revenueCategories,
-  ];
+  const everyItem = itemsKnown(reference);
   const everyWallet = [...reference.wallets, ...reference.savings];
 
   const learned = correctionsFrom(taughtEvents, "item", everyItem);

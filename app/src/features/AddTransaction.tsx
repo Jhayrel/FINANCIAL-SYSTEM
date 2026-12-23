@@ -139,6 +139,7 @@ export function AddTransaction({
   reserved,
   editing: editingProp,
   countFeeOnOpen = false,
+  openAs = null,
   onCancelEdit,
   ai,
   uid,
@@ -182,6 +183,8 @@ export function AddTransaction({
    * was paid. Nothing is saved until Save.
    */
   countFeeOnOpen?: boolean | undefined;
+  /** The entry being edited with a finding's change in it: what the form opens with. Never saved by itself. */
+  openAs?: Transaction | null | undefined;
   onCancelEdit: () => void;
   ai: AiSettings;
   /** Signed in, so the conversation has somewhere to live. */
@@ -366,14 +369,14 @@ export function AddTransaction({
     if (!editingProp) return;
     // `transactionToDraft` reads a blank destination back as Money Send, so
     // there is nothing to set separately any more.
-    const loaded = withBehalf(draftForEditing(editingProp, transactions), debts);
+    const loaded = withBehalf(draftForEditing(openAs ?? editingProp, transactions), debts);
     const owedFee = countFeeOnOpen ? feeWasOwed(loaded, transactions) : null;
     setDraft(owedFee ? withFeeCounted(loaded, owedFee) : loaded);
     setFeeCountedOnOpen(owedFee);
     setSuggested(new Set());
     setSubmitted(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editingProp?.id, countFeeOnOpen]);
+  }, [editingProp?.id, countFeeOnOpen, openAs]);
 
   const set = <K extends keyof Draft>(key: K, value: Draft[K]): void =>
     setDraft((d) => ({ ...d, [key]: value }));
@@ -2657,6 +2660,12 @@ export function AddTransaction({
           <p className="t-caption fms-proposalnote" role="status" style={{ margin: 0 }}>
             Opened with the {formatMoney(feeCountedOnOpen.fee)} fee counted in the payment: it was the interest and fees already owed, not a fee for sending it. Nothing is
             saved yet. Press Save to keep it, or Stop editing to leave #{String(editingNumber).padStart(4, "0")} as it was.
+          </p>
+        )}
+
+        {openAs && editingProp && (
+          <p className="t-caption fms-proposalnote" role="status" style={{ margin: 0 }}>
+            The suggested change is filled in. Nothing is saved until you press Save.
           </p>
         )}
 

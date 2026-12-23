@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 
 import { applyAllocationChange } from "./allocationApply";
-import { daysSaid, figuresIn, readAllocationChange, type AllocationRead, type ChangeContext } from "./allocationChange";
+import { daysSaid, figuresIn, addsToThere, readAllocationChange, type AllocationRead, type ChangeContext } from "./allocationChange";
 import { linesIn, makeAllocation, monthAllocations, type AllocationLine } from "./monthAllocation";
 import type { ReferenceLists, Transaction } from "./types";
 
@@ -111,7 +111,7 @@ describe("add", () => {
     expect(asks("add an allocation for fun")).toContain("How much for Fun?");
     expect(asks("allocate 50 a time for fun")).toContain("How many times in November 2026?");
     expect(asks("allocate 50 a day for fun")).toContain("Which days of the week?");
-    expect(asks("allocate 300 a week for gas")).toContain("has an allocation for Gas already");
+    expect(asks("allocate 300 a week for gas")).toContain("Gas has an allocation for November 2026 already");
     expect(asks("allocate 300 for globe")).toContain("For which kind of spending?");
   });
 });
@@ -294,5 +294,38 @@ describe("what the allocation is called, and what it is", () => {
   it("School Lunch is still found by its name", () => {
     const r = readAllocationChange("remove the school lunch allocation", c);
     expect(r?.kind).toBe("change");
+  });
+});
+
+/** The owner, 23 December 2026: "it will return say i allready have that allocation and then ask if to ignore or i can add". */
+describe("one the month has already", () => {
+  const choices = (text: string) => {
+    const r = read(text);
+    if (!r || r.kind !== "ask") throw new Error(`not asked: ${text}`);
+    return r.choices ?? [];
+  };
+  it("says what it holds, with adding, changing and leaving it as buttons that work", () => {
+    const got = choices("allocate 500 for gas");
+    expect(got.map((c) => c.label)).toEqual(["Add ₱500.00, ₱1,700.00 in all", "Make it ₱500.00", "Leave it as it is"]);
+    const gas = (words: string) => after(words).find((l) => l.id === "a-gas")?.amount;
+    expect(gas(got[0]!.words)).toBe(170_000);
+    expect(gas(got[1]!.words)).toBe(50_000);
+    expect(got[2]!.words).toBe("");
+  });
+  it("the same amount again: left as it is comes first", () => {
+    expect(asks("allocate 1200 for gas")).toContain("That is the amount you said.");
+    expect(choices("allocate 1200 for gas")[0]!.label).toBe("Leave it as it is");
+  });
+  it("a pace said is a change to that pace", () => {
+    const got = choices("allocate 300 a week for gas");
+    expect(got.map((c) => c.label)).toEqual(["Change it to 300 a week", "Leave it as it is"]);
+    expect(change(got[0]!.words).change).toMatchObject({ kind: "edit", input: { each: 30_000, per: "week" } });
+  });
+  it('"add 800 in gas" could be either, so it is asked', () => {
+    const got = addsToThere("add 800 in gas", ctx);
+    expect(got).toMatchObject({ kind: "ask" });
+    expect(got?.kind === "ask" ? got.choices?.map((c) => c.words) : []).toEqual(["add 800 to the Gas allocation", "spent 800 on Gas", ""]);
+    expect(addsToThere("add 800 in boats", ctx)).toBeNull();
+    expect(addsToThere("gas 800 cash", ctx)).toBeNull();
   });
 });

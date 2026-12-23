@@ -27,6 +27,7 @@ import { mealPrice, readEatOutAsk } from "./eatOutAsk";
 import { figuresIn, withoutYears, type Centavos } from "./money";
 import { monthBrief, onDayWords } from "./monthPlan";
 import { regularPay, type RegularPay } from "./regularPay";
+import { leansOn, readDropped } from "./topic";
 import { totalWalletBalance, walletBalance } from "./balances";
 import type { Budgets, IsoDate, ReferenceLists, Transaction } from "./types";
 
@@ -34,7 +35,7 @@ import type { Budgets, IsoDate, ReferenceLists, Transaction } from "./types";
 
 /** Asking leave: whether to, or whether it is all right to. */
 const ASKS_LEAVE =
-  /\b(?:should|shall|can|could|may|do|must)\s+(?:i|we)\b|\b(?:is|would)\s+(?:it|that)\s+(?:be\s+)?(?:ok|okay|fine|wise|good|bad|worth|smart|alright|all\s+right|possible)\b|\b(?:ok|okay)\s+(?:lang\s+)?ba\b|\b(?:pwede|puwede|pede)\s+(?:ba|bang|ko|kong|ako|akong|kami|kaming|naman)\b|\bkaya\s+(?:ko|ba|bang|pa|kong)\b|\bdapat\s+ba\b|\bworth\s+it\b/i;
+  /\b(?:should|shall|can|could|may|do|must)\s+(?:i|we)\b|\b(?:is|would)\s+(?:it|that)\s+(?:be\s+)?(?:a\s+)?(?:ok|okay|fine|wise|good|great|better|bad|risky|safe|worth|smart|reasonable|practical|alright|all\s+right|possible)\b|\b(?:ok|okay)\s+(?:lang\s+)?ba\b|\b(?:pwede|puwede|pede)\s+(?:ba|bang|ko|kong|ako|akong|kami|kaming|naman)\b|\bkaya\s+(?:ko|ba|bang|pa|kong)\b|\bdapat\s+ba\b|\bworth\s+it\b/i;
 /** Something done with the app itself, or about the money's own upkeep: never whether to spend on something. */
 const SYSTEM_ACT =
   /\b(?:should|shall|can|could|may|do|must|pwede|puwede|kaya)\s+(?:i|we|ba|ko|ako|akong|ba\s+akong)\s+(?:still\s+|also\s+|just\s+|now\s+)?(?:add|record|log|enter|type|edit|change|delete|remove|export|download|save|see|view|check|find|search|set|make|create|rename|move|transfer|restore|undo|ask|trust|open|turn|use\s+(?:the|this|my)\s+(?:app|system|ai)|lend|invest|pay\s+(?:off|back|my\s+(?:debt|loan)))\b/i;
@@ -45,6 +46,10 @@ const OWN_SUBJECT =
 /** Something done that costs money, so leave asked for a list or a look is not one. */
 const COSTS =
   /\b(?:buy|get|order|purchase|spend|pay|treat|go(?:ing)?|eat(?:ing)?|dine|drink|join|attend|give|donate|travel|visit|watch|play|upgrade|subscribe|rent|hire|splurge|celebrate|party|date|have|use|borrow|loan|hiram\w*|humiram|bili\w*|bumili|bilhin|mag\s*-?(?:shopping|gala|travel|grab|kain|lakad|date)|gastos\w*|gumastos|kain|kumain|punta|pumunta|sumama|gumala|libre|ilibre|manlibre)\b/i;
+/** Asked for the call itself, about something they say they want: "I want to spend 300 on food tonight. Whats your say?" */
+const ASKS_CALL =
+  /\b(?:your|ur)\s+(?:say|verdict|take|opinion|thoughts?|call|view|advi[cs]e|decision)\b|\bwhat\s+(?:do|would)\s+(?:you|u)\s+(?:think|say|suggest|recommend|advise)\b|\bwhat\s+say\s+you\b/i;
+const SOON = /\b(?:today|tonight|now|later|tomorrow|this\s+(?:morning|afternoon|evening|week(?:end)?)|mamaya|ngayon|bukas)\b/i;
 /** The records themselves, which cost nothing to look at. */
 const RECORDS = /\b(?:totals?|lists?|summar(?:y|ies)|reports?|breakdown|details?|entr(?:y|ies)|records?|transactions?|figures?|overview|copy|history|screen|page|tab)\b/i;
 
@@ -54,6 +59,9 @@ export function opensDecision(text: string): boolean {
   if (!t || t.startsWith("//") || SYSTEM_ACT.test(t)) return false;
   if (/\bhow\s+(?:much|many)\b|\bwhat\s+can\s+i\b/i.test(t) && !readEatOutAsk(t)) return false;
   if (/\bafford\b/i.test(t) || readEatOutAsk(t) !== null) return true;
+  // Money held for later, to be let go of and used now: it names allocations or bills, and is still a decision.
+  if (leavesOut(t) && COSTS.test(t) && (ASKS_LEAVE.test(t) || ASKS_CALL.test(t) || /\?\s*$|\bwhat\s+(?:if|happens?|will|would)\b/i.test(t))) return true;
+  if (ASKS_CALL.test(t) && COSTS.test(t) && (sums(t).length > 0 || SOON.test(t)) && !OWN_SUBJECT.test(t) && !RECORDS.test(t)) return true;
   return (isAffordQuestion(t) || (ASKS_LEAVE.test(t) && COSTS.test(t))) && !OWN_SUBJECT.test(t) && !RECORDS.test(t);
 }
 
@@ -69,7 +77,7 @@ const STAYS = 12;
 
 /** Asking for the call itself: "whats your verdict?", "what can you recommend?", "yes or no". */
 const CALLS_FOR_IT =
-  /\b(?:verdict|decisions?|decide|your\s+(?:call|answer|take|opinion|thoughts?)|final\s+answer|rec+om+end\w*|suggest\w*|advi[cs]e|what\s+(?:should|can|do|would|could)\s+(?:i|you|yo[a-z]|we)|yes\s+or\s+no|or\s+not|options?|alternatives?|choices?|situation|ano\s+(?:ba\s+)?(?:dapat|gagawin|maganda\w*|mas))\b/i;
+  /\b(?:verdict|decisions?|decide|(?:your|ur)\s+(?:say|view|call|answer|take|opinion|thoughts?)|final\s+answer|rec+om+end\w*|suggest\w*|advi[cs]e|what\s+(?:should|can|do|would|could)\s+(?:i|you|yo[a-z]|we)|yes\s+or\s+no|or\s+not|options?|alternatives?|choices?|situation|ano\s+(?:ba\s+)?(?:dapat|gagawin|maganda\w*|mas))\b/i;
 /** The whole message leans on what was said: "why?", "thats a question", "just do something". */
 const CARRIES_ON =
   /^\s*(?:(?:but|and|so|then|ok(?:ay)?|well|hmm+|no|yes|wait|pero|eh|edi|please)[\s,]+)*(?:why(?:\s+(?:not|so|though|is\s+that|no|yes))?|how(?:\s+(?:so|come))?|bakit|really|(?:are\s+you\s+)?sure|explain(?:\s+(?:it|that|more|why))?|(?:that|it|this)\s*'?i?s\s+a\s+question|i'?\s?a?m\s+(?:just\s+)?asking|just\s+(?:asking|do\s+(?:something|it)|answer(?:\s+(?:it|me))?|tell\s+me|decide)|do\s+something|help(?:\s+me)?|tell\s+me(?:\s+more)?|what\s+(?:now|then|else)|even\s+(?:a\s+)?(?:little|small|bit))[^a-z]*$/i;
@@ -92,13 +100,16 @@ const GOING = /\b(?:go|goes|going|out|outside|gala|lakad|outing|trip|date|party|
  */
 function belongs(reply: string, opened: string): boolean {
   const t = reply.trim();
+  // "Forget the 500k, that was just a scenario", "thats not the question": still this decision, whatever words they use.
+  if (readDropped(t, [opened]) || /\b(?:just|only)\s+(?:a\s+)?(?:scenario|example)\b/i.test(t) || leansOn(t)) return true;
+  if (leavesOut(t) && !sums(t).some((c) => c > 5_000_000)) return true;
   if (OWN_SUBJECT.test(t) || SYSTEM_ACT.test(t) || DOES.test(t) || t.split(/\s+/).length > 14) return false;
   const shares = [GOING, MEAL_OUT, TREAT].some((re) => re.test(t) && re.test(opened));
   const words = (s: string): string[] => (s.toLowerCase().match(/[a-z]{4,}/g) ?? []).filter((w) => !COMMON.has(w));
   const about = new Set(words(opened));
   // "Should I buy shoes for 800?" after one about a visitor is another decision; "can I afford 1000 then?" is the same.
   if (opensDecision(t) && !shares) return HOW_TO_PAY.test(t) || words(t).every((w) => about.has(w));
-  if (sums(t).length > 0 || CALLS_FOR_IT.test(t) || CARRIES_ON.test(t) || ALTERNATIVE.test(t) || LEAVE_OUT.test(t) || ON_CREDIT.test(t) || FROM_SAVINGS.test(t) || ANOTHER_DAY.test(t)) return true;
+  if (sums(t).length > 0 || CALLS_FOR_IT.test(t) || CARRIES_ON.test(t) || ALTERNATIVE.test(t) || leavesOut(t) || ON_CREDIT.test(t) || FROM_SAVINGS.test(t) || ANOTHER_DAY.test(t)) return true;
   return shares || words(t).some((w) => about.has(w));
 }
 const COMMON = new Set("this that these those with from what when where which would could should shall will have been them they were want need like just also into then than today tonight tomorrow later really possible about please money here there someone something planning province other because after before afford spend spending still even okay good fine".split(" "));
@@ -121,6 +132,22 @@ export function decisionTalk(said: readonly string[], now: string): DecisionTalk
   }
   if (at >= 0) return { opened: before[at]!, since: [...before.slice(at + 1), now] };
   return opensDecision(now) ? { opened: now, since: [] } : null;
+}
+
+/**
+ * Weighed before any other reader gets the message: money held for later let
+ * go of, a view asked for on something they want now, and what follows
+ * either. "I want to spend 300 to 500 on food today ... whats your say about
+ * letting go the next years allocations" became a card to allocate PHP 300.00
+ * for Food, and "forget the 500k" a purchase (23 December 2026).
+ */
+export function weighsFirst(said: readonly string[], now: string): boolean {
+  const talk = decisionTalk(said, now);
+  if (!talk) return false;
+  if (readDropped(now, said)) return talk.since.length > 0;
+  if (leavesOut(now)) return true;
+  if (talk.since.length === 0) return ASKS_CALL.test(now) && !/\bafford\b/i.test(now);
+  return leansOn(now) !== null || ASKS_CALL.test(now) || (ALTERNATIVE.test(now) && sums(now).length > 0);
 }
 
 const DID_IT = /\b(bought|got|ordered|purchased|paid(?:\s+for)?|watched|rented|booked)\s+(?:it|that|one|them|those)\b/i;
@@ -209,8 +236,25 @@ export interface DecisionRead {
   readonly asOf: IsoDate;
 }
 
+const LATER = String.raw`(?:next\s+(?:month|year)|${MONTH_NAMES.join("|")}|(?:the\s+)?(?:future|upcoming|coming)(?:\s+(?:month|year))?)(?:'?s)?`;
+const HELD = String.raw`(?:allocat\w*|bills?|subscriptions?|money|budget|funds?|payments?|dues?|obligations?)`;
+/**
+ * Money held for later, let go of so it can be used now: "letting go of next
+ * year's allocations", "use January's bill money tonight", "set aside next
+ * years allocation and spend the money today" (23 December 2026, answered
+ * "Yes ... would be great, but your safe to spend is PHP 0.00"). Keeping
+ * money for later is the other way round, and is not this.
+ */
+const LETS_GO = new RegExp(
+  String.raw`\b(?:let(?:ting)?\s+go|giv(?:e|ing)\s+up|drop(?:ping)?|releas\w*|free(?:ing)?\s+up|not\s+(?:keep|hold|set)\w*|stop\s+(?:keeping|holding|setting)|borrow(?:ing)?\s+from)\b[^.?!]{0,30}\b${LATER}\b[^.?!]{0,24}\b${HELD}\b|\b(?:set(?:ting)?|put(?:ting)?|leav(?:e|ing))\s+(?:aside\b[^.?!]{0,20}\b${LATER}|(?:the\s+)?${LATER}\b[^.?!]{0,30}\baside)\b[^.?!]{0,60}\b(?:and|then|so|to)\b[^.?!]{0,16}\b(?:spend|use|buy|eat)\b`,
+  "i",
+);
+/** "Use January's bill money tonight": used now, or it is only next month's spending asked about. */
+const USES_NOW = new RegExp(String.raw`\b(?:us(?:e|ing)|spend(?:ing)?|tak(?:e|ing))\b[^.?!]{0,30}\b${LATER}\b[^.?!]{0,24}\b(?:allocat\w*|money|budget|funds?)\b`, "i");
+export const leavesOut = (text: string): boolean => LEAVE_OUT.test(text) || LETS_GO.test(text) || (USES_NOW.test(text) && (SOON.test(text) || /\binstead\b/i.test(text)));
+
 const LEAVE_OUT = new RegExp(
-  String.raw`\b(?:exclud\w*|without|ignor\w*|not\s+count\w*|don'?t\s+count|leav\w*\s+out|forget|except|skip|aside\s+from|huwag\s+isama|wag\s+isama|hindi\s+kasama)\b[^.?!]{0,30}\b(?:next\s+month\w*|bills?|${MONTH_NAMES.join("|")})\b`,
+  String.raw`\b(?:exclud\w*|without|ignor\w*|not\s+count\w*|don'?t\s+count|leav\w*\s+out|forget|except|skip|aside\s+from|huwag\s+isama|wag\s+isama|hindi\s+kasama)\b[^.?!]{0,30}\b(?:next\s+(?:month|year)\w*|bills?|${MONTH_NAMES.join("|")})\b`,
   "i",
 );
 const ON_CREDIT = /\b(?:credit|utangin|uutangin|paylater|pay\s+later|spay\w*|gcredit|gloan|loan|borrow\w*)\b/i;
@@ -224,8 +268,9 @@ const TREAT = /\b(?:treat\w*|libre|ilibre|manlibre|nilibre|blowout)\b/i;
 const MEAL_OUT = /\b(?:eat\w*|dine|dining|dinner|lunch|breakfast|snacks?|merienda|restaurant|resto|fast\s*food|food|kain|kumain|hungry|gutom)\b/i;
 const WITH_SOMEONE = /\b(?:them|cousins?|friends?|family|girlfriend|boyfriend|brother|sister|mom|mama|dad|papa|classmates?|visitors?|guests?|we|us|pinsan|kaibigan|kapatid)\b/i;
 
-/** What the figures in a message are, money only: never a day, a year or a time. */
+/** What the figures in a message are, money only: never a day, a year or a time, nor a scenario being taken back. */
 function sums(text: string): Centavos[] {
+  if (/\b(?:forget|ignore|never\s*mind|disregard)\b[^.?!]{0,24}\d|\b(?:just|only)\s+(?:a\s+)?(?:scenario|example)\b/i.test(text)) return [];
   return figuresIn(
     withoutYears(text)
       .replace(/(\d+(?:\.\d+)?)\s*k\b/gi, (_, n: string) => String(Math.round(Number(n) * 1000)))
@@ -267,7 +312,7 @@ export function readDecision(talk: DecisionTalk, input: DecisionInput): Decision
   const pay = usualPay && !usualPay.late ? usualPay : null;
   const expected = input.expected && input.expected.on > asOf && input.expected.on <= addDays(asOf, 45) ? input.expected : null;
   const comes = [pay?.next, expected?.on].filter((d): d is IsoDate => !!d && d > asOf).sort()[0] ?? null;
-  const leftOut = LEAVE_OUT.test(all);
+  const leftOut = leavesOut(all);
   const monthEnd = addDays(asOf, safe.monthDaysLeft - 1);
 
   /*
@@ -390,6 +435,7 @@ function callOn(d: DecisionRead, money: Money): { readonly words: string; readon
     return { words: `No, not ${list(no, "or")}.`, spend: 0 };
   }
   if (d.usual && d.usual.amount <= d.most) return { words: `Yes${go ? ", go" : ""}: ${d.usual.name} usually comes to ${money(d.usual.amount)}, and that fits.`, spend: d.usual.amount };
+  if (d.leftOut && worthwhile(d)) return { words: `Yes, if you keep it to about ${money(d.most)}.`, spend: d.most };
   // Nothing says what it costs, so the figure is the limit and not a yes.
   if (worthwhile(d)) return { words: go ? `Yes, go, and keep it to about ${money(d.most)}.` : `It depends on the price: up to about ${money(d.most)} works.`, spend: d.most };
   return { words: d.places.length > 0 ? `Go to ${list(d.places)}, but not for a paid meal today.` : "Not today.", spend: 0 };
@@ -450,6 +496,27 @@ function creditLines(d: DecisionRead, spend: Centavos, money: Money): string[] {
   return [...owed, ...d.credit.map((c) => `On ${c.name}: ${c.owed > 0 ? `it already owes ${money(c.owed)}` : "it owes nothing now"}${c.room !== null ? `, with ${money(c.room)} of room` : ""}. ${spend > 0 ? money(spend) : "Whatever you put"} on it is paid back out of next month's money, with its interest: only for something that cannot wait.`)];
 }
 
+/** The plan, said once when what is spent goes past it. */
+const budgetLine = (d: DecisionRead, spend: Centavos, money: Money): string =>
+  d.budgetLeft !== null && spend > Math.max(0, d.budgetLeft) ? `${monthOf(d.asOf)}'s spending budget has ${money(Math.max(0, d.budgetLeft))} left, so ${money(spend)} goes ${money(spend - Math.max(0, d.budgetLeft))} past it.` : "";
+
+/** What is let go of for now, bill by bill, so it is chosen and not forgotten. */
+const letGoLine = (d: DecisionRead, money: Money): string =>
+  d.leftOut && d.ahead.length > 0 ? `Left for later: ${list(d.ahead.slice(0, 6).map((a) => `${a.name} ${money(a.amount)} on ${onDayWords(a.on)}`))}${d.ahead.length > 6 ? ` and ${d.ahead.length - 6} more` : ""}.` : "";
+
+/** Two or more figures side by side, as a table: what each leaves, in all and a day. */
+function choicesTable(d: DecisionRead, money: Money): string {
+  if (d.room <= 0 || d.amounts.length < 2) return "";
+  const row = (amount: Centavos): string => {
+    const left = d.room - amount;
+    const a = amount === 0 ? "Nothing" : money(amount);
+    if (left < 0) return `| ${a} | ${money(-left)} short | |`;
+    return `| ${a} | ${money(left)} | ${d.daysAfter > 0 ? money(Math.floor(left / d.daysAfter)) : money(left)} |`;
+  };
+  const rows = [0, ...[...d.amounts].map((a) => a.amount).sort((a, b) => a - b)];
+  return [`| You spend | Leaves | A day until ${onDayWords(d.until)} |`, "|---|---|---|", ...rows.map(row)].join("\n");
+}
+
 const placeLine = (d: DecisionRead, money: Money): string => {
   if (d.places.length === 0) return "";
   const ride = d.allocations.find((a) => /\b(?:gas|fuel|transport\w*|fare|commute|pamasahe)\b/i.test(a.name));
@@ -460,26 +527,40 @@ const placeLine = (d: DecisionRead, money: Money): string => {
 /** The app's own answer, said when no model does. A reply that adds nothing new gets the call again, briefly. */
 export function decisionWords(d: DecisionRead, money: Money): string {
   const last = d.talk.since[d.talk.since.length - 1] ?? "";
-  const adds = sums(last).length > 0 || ON_CREDIT.test(last) || LEAVE_OUT.test(last) || FROM_SAVINGS.test(last);
-  const { words, spend } = theCall(d, money);
+  const adds = sums(last).length > 0 || ON_CREDIT.test(last) || leavesOut(last) || FROM_SAVINGS.test(last);
+  const { words: call, spend } = theCall(d, money);
+  const lean = last ? leansOn(last) : null;
+  const dropped = last ? readDropped(last, [d.talk.opened, ...d.talk.since.slice(0, -1)]) : null;
+  const words = lean === "opinion" ? `My view: ${call.charAt(0).toLowerCase()}${call.slice(1)}` : call;
+  // Asked again because the answer missed it, or with a scenario taken back: the question said back, then the whole answer.
+  if (dropped || lean === "missed") {
+    const asked = d.talk.opened.replace(/\s+/g, " ").trim();
+    const back = dropped ? `${dropped.figures.length > 0 ? `${list(dropped.figures.map(money))} is` : "That scenario is"} left out from here on.` : "";
+    return [[back, `You asked: "${asked.length > 160 ? `${asked.slice(0, 157)}...` : asked}"`].filter(Boolean).join(" "), `**${call}** ${why(d, money)}`, budgetLine(d, spend, money), ifLate(d, spend, money)].filter(Boolean).join("\n\n");
+  }
   if (last && !adds) {
     // "Why?" is asking for the reason, not the call again.
     if (spend === 0 || /\b(?:why|how|explain|bakit|paano)\b/i.test(last)) return [`**${words}** ${why(d, money)}`, spend > 0 ? leavesLine(spend, d, money) : "", ifLate(d, spend, money)].filter(Boolean).join("\n\n");
+    if (lean === "opinion") return [`**${words}** ${[leavesLine(spend, d, money), placeLine(d, money)].filter(Boolean).join(" ")}`, budgetLine(d, spend, money), ifLate(d, spend, money)].filter(Boolean).join("\n\n");
     return `**${words}** ${leavesLine(spend, d, money)}${d.places.length > 0 ? ` ${placeLine(d, money)}` : ""}`;
   }
+  const table = choicesTable(d, money);
   const lines = [
-    ...(d.room > 0 ? d.amounts.map((a) => leavesLine(a.amount, d, money)) : []),
+    ...(d.room > 0 && !table ? d.amounts.map((a) => leavesLine(a.amount, d, money)) : []),
+    ...(table && d.food && d.daysAfter > 0 ? [`Your ${d.food.name.toLowerCase()} usually takes ${money(d.food.perDay)} a day.`] : []),
     ...(spend > 0 && !d.amounts.some((a) => a.amount === spend) ? [leavesLine(spend, d, money)] : []),
     ...(d.usual && spend > 0 && d.usual.amount > spend ? [`${d.usual.name} usually comes to ${money(d.usual.amount)}, so this is a smaller one than usual.`] : []),
     placeLine(d, money),
     ...creditLines(d, spend, money),
+    budgetLine(d, spend, money),
+    letGoLine(d, money),
     ...(d.savings !== null ? [`From savings: they hold ${money(d.savings)} in all, and what is taken for this has to be put back.`] : []),
     lateLine(d, money),
   ].filter(Boolean);
   const late = ifLate(d, spend, money);
   // The whole reason once; after that, what there is until when.
-  const told = d.talk.since.length > 0 && !LEAVE_OUT.test(last);
-  return [`**${words}** ${told ? stands(d, money) : why(d, money)}`, lines.map((l) => `- ${l}`).join("\n"), late].filter(Boolean).join("\n\n");
+  const told = d.talk.since.length > 0 && !leavesOut(last);
+  return [`**${words}** ${told ? stands(d, money) : why(d, money)}`, table, lines.map((l) => `- ${l}`).join("\n"), late].filter(Boolean).join("\n\n");
 }
 
 /** What the model is handed: the decision, all its figures, and how to answer it. */
@@ -493,6 +574,7 @@ export function decisionWorked(d: DecisionRead, money: Money): string {
     ...(d.room > 0 ? [`The most it can be with the days after it still fed: ${leavesLine(d.most, d, money)}`, ...d.amounts.map((a) => `They named ${leavesLine(a.amount, d, money)}`)] : []),
     d.usual ? `${d.usual.name} usually comes to ${money(d.usual.amount)}, going by their own entries.` : "",
     placeLine(d, money),
+    letGoLine(d, money),
     ...creditLines(d, spend, money),
     d.savings !== null ? `Their savings hold ${money(d.savings)} in all.` : "",
     d.budgetLeft !== null ? `The spending budget has ${money(d.budgetLeft)} left this month${spend > d.budgetLeft ? `, so ${money(spend)} goes ${money(spend - Math.max(0, d.budgetLeft))} past it` : ""}. The budget is the plan, not the money: say it once, after the call.` : "",

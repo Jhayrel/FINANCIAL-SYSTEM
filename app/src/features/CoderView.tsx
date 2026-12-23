@@ -58,7 +58,7 @@ import { firestore } from "../data/firebase";
 import { activityStore } from "../data/activityStore";
 import { chatStore } from "../data/chatStore";
 import { aiLogStore } from "../data/aiLogStore";
-import { correctionsFrom, type AiEvent } from "../domain/aiLog";
+import { correctionsFrom, lessonSource, type AiEvent } from "../domain/aiLog";
 import { Alert, Button } from "../components/primitives";
 
 /**
@@ -226,7 +226,7 @@ const idOf = (v: unknown): string => {
  * fault already being fixed; a rejection and a silence are faults still
  * running.
  */
-function scoreAi(docs: readonly { readonly data: Record<string, unknown> }[]): string[] {
+function scoreAi(docs: readonly { readonly data: Record<string, unknown> }[], known: readonly string[] = []): string[] {
   const str = (v: unknown): string => (typeof v === "string" ? v : "");
   const events = [...docs.map((d) => d.data)].sort((a, b) =>
     str(a["at"]) < str(b["at"]) ? -1 : 1,
@@ -248,7 +248,8 @@ function scoreAi(docs: readonly { readonly data: Record<string, unknown> }[]): s
    * "//fix this" notes as lessons after the reader had learned to skip them
    * (28 September 2026), so the file showed lessons the app no longer used.
    */
-  const learned = correctionsFrom(events as unknown as AiEvent[], "item");
+  // With the names the app holds already, as the chat reads it: without them two lessons it never uses were listed (23 December 2026).
+  const learned = correctionsFrom(events as unknown as AiEvent[], "item", known);
   const pairs: string[] = [];
   const byField = new Map<string, number>();
 
@@ -359,7 +360,10 @@ function scoreAi(docs: readonly { readonly data: Record<string, unknown> }[]): s
     "",
     ...(learned.size === 0
       ? ["    nothing yet"]
-      : [...learned.entries()].map(([from, to]) => `    "${from}" means ${to}`)),
+      : [...learned.entries()].map(([from, to]) => {
+          const source = lessonSource(events as unknown as AiEvent[], "item", from);
+          return `    "${from}" means ${to}${source ? ` (${source})` : ""}`;
+        })),
     "",
     "  Corrections by field, worst first:",
     ...(byField.size === 0
@@ -449,7 +453,7 @@ const buildCommit = (): string =>
 const buildAt = (): string => (typeof __BUILD_AT__ === "string" ? __BUILD_AT__ : "unknown");
 
 /** The whole thing as one text file. */
-function render(uid: string, dumps: readonly Dumped[]): string {
+function render(uid: string, dumps: readonly Dumped[], known: readonly string[]): string {
   const nl = String.fromCharCode(10);
   const ai = dumps.find((d) => d.name === "ai");
 
@@ -493,7 +497,7 @@ function render(uid: string, dumps: readonly Dumped[]): string {
           "",
         ]
       : ai
-        ? scoreAi(ai.docs)
+        ? scoreAi(ai.docs, known)
         : []),
   ];
 
@@ -576,7 +580,7 @@ export interface LocalData {
   readonly settings: unknown;
 }
 
-export function CoderView({ uid, local }: { uid: string | null; local: LocalData }) {
+export function CoderView({ uid, local, known }: { uid: string | null; local: LocalData; known: readonly string[] }) {
   const [text, setText] = useState("");
   /** Each collection as it arrives, so a slow read shows where it is instead of one word. */
   const [progress, setProgress] = useState<Readonly<Record<string, string>>>({});
@@ -618,7 +622,7 @@ export function CoderView({ uid, local }: { uid: string | null; local: LocalData
             "without a session Firestore returns nothing to anybody. That is the only",
             "reason your financial history is not public.",
             "",
-            render("this browser, no database", dumps),
+            render("this browser, no database", dumps, known),
           ].join(String.fromCharCode(10)),
         );
         setWrongBuild(true);
@@ -665,7 +669,7 @@ export function CoderView({ uid, local }: { uid: string | null; local: LocalData
 
       try {
         if (!alive) return;
-        const body = render(uid, dumps);
+        const body = render(uid, dumps, known);
         setText(
           [
             body,

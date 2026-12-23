@@ -594,7 +594,8 @@ export function readPlannerAsk(
     (/^\s*(?:please\s+|pls\s+)?plan\s+to\s+(?:buy|pay(?:\s+for)?|get|purchase|book|order|renew)\s+\S/i.test(t) && !/\b(?:credit|loan|debt|utang|paylater|later)\b/i.test(t)) ||
     // "add christmas party contribution 300 dec 18 as a plan": the whole thing, not just "Christmas".
     /^\s*(?:please\s+|pls\s+)?(?:add|put|save)\s+(?!it\b|that\b|this\b|them\b).+\b(?:as\s+a\s+plan|to\s+(?:my|the)\s+plans)\b/i.test(t) ||
-    /\b(?:to|in|into|on)\s+(?:my|the)\s+planner\b|\badd\s+(?:a\s+)?(?:new\s+)?plan\b|\bnew\s+plan\b|^\s*remind\s+me\s+to\s+pay\b/i.test(t);
+    // "New phone 15000 in january add to planner": with or without "my" (it was an entry asked for its wallet).
+    /\b(?:to|in|into|on)\s+(?:(?:my|the)\s+)?planner\b|\badd\s+(?:a\s+)?(?:new\s+)?plan\b|\bnew\s+plan\b|^\s*remind\s+me\s+to\s+pay\b/i.test(t);
   if (adds && !QUESTIONISH.test(t)) {
     const amount = sumIn(t);
     // The day, month or year said; with none, no date (counted nowhere until it has one). "Today" is today.
@@ -609,7 +610,7 @@ export function readPlannerAsk(
       .replace(/^\s*(?:please\s+|pls\s+)?(?:plan\s+to\s+(?:buy|pay(?:\s+for)?|get|purchase|book|order|renew)|plan|schedule|add|put|remind\s+me\s+to\s+pay)\s+/i, "")
       // The account it comes from, whole: "from wallet b" left "b" in the name.
       .replace(wallet ? new RegExp(String.raw`\b(?:from|using|with|via)\s+${wallet.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+")}\b`, "gi") : /$^/, " ")
-      .replace(/\b(?:to|in|into|on)\s+(?:my|the)\s+planner\b/gi, " ")
+      .replace(/\b(?:(?:add|put|save)\s+(?:(?:it|this|that)\s+)?)?(?:to|in|into|on)\s+(?:(?:my|the)\s+)?planner\b/gi, " ")
       .replace(/\b(?:a\s+)?(?:new\s+)?plan\s+(?:for\s+)?/gi, " ")
       // "add a plan to buy shoes" is Shoes, not "To buy shoes" (22 December 2026 sweep).
       .replace(/^\s*to\s+(?:(?:buy|pay(?:\s+for)?|get|purchase|book|order|renew)\s+)?/i, " ")
@@ -638,10 +639,10 @@ export function readPlannerAsk(
     if (monthly) return { kind: "recurring", title: capitalised(title), amount };
     const kinds = planKinds(reference).options;
     const name = capitalised(title);
-    const recurring = [...reference.bills, ...reference.subscriptions].some((b) => b.toLowerCase() === (kindFromHistory(name, transactions, kinds) ?? "").toLowerCase());
+    const recurring = [...reference.bills, ...reference.subscriptions].some((b) => b.toLowerCase() === (kindFromHistory(name, transactions, kinds, amount) ?? "").toLowerCase());
     return {
       kind: "add",
-      input: { title: name, amount, due, dueKind: when?.kind ?? "none", item: kindFromHistory(name, transactions, kinds) ?? "", wallet, need: !/\b(?:want|treat|gadget|trip|vacation|concert)\b/i.test(t), setAside: !recurring, notes: "" },
+      input: { title: name, amount, due, dueKind: when?.kind ?? "none", item: kindFromHistory(name, transactions, kinds, amount) ?? "", wallet, need: !/\b(?:want|treat|gadget|trip|vacation|concert)\b/i.test(t), setAside: !recurring, notes: "" },
     };
   }
 
@@ -732,6 +733,46 @@ export function readPlannerAsk(
   if (OPINION.test(t)) {
     const plan = named(open, ["open"]);
     if (plan) return { kind: "opinion", plan };
+  }
+
+  /*
+   * More or less on a plan that is there: "add 3000 to the new phone plan",
+   * "raise the trip plan by 500", "bawasan ng 1000 yung trip plan". The first
+   * was an entry for the phone bill (23 December 2026 sweep).
+   */
+  const more = /\b(?:add|plus|raise|increase|bump|dagdag\w*)\b/i.test(t);
+  const less = /\b(?:lower|reduce|cut|decrease|minus|less|take\s+(?:off|out)|bawas\w*)\b/i.test(t);
+  const by = /\bby\s+(?:₱|php\s*)?\d|^\s*(?:please\s+|pls\s+)?(?:add|plus|dagdag\w*|bawas\w*|take)\b[^.?!]{0,12}?\d[^.?!]*\b(?:to|on|sa|for|off|from|yung|ang)\b/i.test(t);
+  if (more !== less && by && !/\b(?:entry|paid|spent|bought)\b/i.test(t)) {
+    const plan = named(open, ["open"]);
+    const step = sumIn(t);
+    const amount = plan && step !== null ? (more ? plan.amount + step : plan.amount - step) : null;
+    if (plan && amount !== null && amount > 0) return { kind: "amount", plan, amount };
+    // More taken off than there is: never read as a price of its own ("lower it by 20000" made it PHP 20,000.00).
+    if (plan && step !== null) return { kind: "edit", plan, input: inputOf(plan), changes: [], ask: `"${plan.title}" is ${formatMoney(plan.amount)}, so taking ${formatMoney(step)} off leaves nothing. Say "skip the ${plan.title.toLowerCase()} plan" to leave it, or say what it should be.` };
+  }
+
+  /*
+   * A new price and a new day in one breath: "change the trip plan to 3000
+   * on september 20" kept the old day without a word (23 December 2026
+   * sweep). Both are one edit, and the card shows both.
+   */
+  if (/\b(?:change|make|set|update|move|push|resched\w*)\b/i.test(t) && !/\b(?:paid|pay|spent|bought|skip|remove|delete)\b/i.test(t)) {
+    const plan = named(open, ["open"]);
+    const amount = plan ? sumIn(t) : null;
+    const said = plan && amount !== null ? whenFor(t, asOf) : null;
+    const moved = said && plan && said.due >= asOf && (said.due !== plan.due || said.kind !== (plan.dueKind ?? "day"));
+    if (plan && amount !== null && amount !== plan.amount && said && moved) {
+      return {
+        kind: "edit",
+        plan,
+        input: { ...inputOf(plan), amount, due: said.due, dueKind: said.kind },
+        changes: [
+          { label: "Amount", before: formatMoney(plan.amount), after: formatMoney(amount) },
+          { label: "Pay by", before: whenOf(plan), after: whenOf({ ...plan, due: said.due, dueKind: said.kind }) },
+        ],
+      };
+    }
   }
 
   // "Make a goal for it": before the edits, which read "save for the phone plan in Phone fund" as an existing goal.

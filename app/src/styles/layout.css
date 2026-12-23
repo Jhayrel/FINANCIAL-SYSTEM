@@ -375,11 +375,17 @@
   display: none;
 }
 
-/* Clear, at the top of the assistant on every device: words, since a bin would say delete. */
+/*
+ * Clear the chat, at the top of the assistant on every device: the same quiet
+ * button as the bell and the menu beside it (owner, 23 December 2026: "the
+ * clear button make sure clean ui"). An eraser, since a bin would say delete.
+ */
 .fms-askclear {
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0 var(--space-3);
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 44px;
+  height: 44px;
   border: 0;
   border-radius: var(--radius-md);
   background: transparent;
@@ -4189,10 +4195,18 @@
   padding-right: 32px;
 }
 
-/* The chat floats at a computer: its name and Clear on one line with the close button. */
-.fms-chatpop .fms-askclear {
-  min-height: 32px;
-  margin-block: -4px;
+/* At a computer, its name and Clear on one line, and with the close button where the chat floats. */
+@media (min-width: 1024px) {
+  .fms-askhead .fms-askclear {
+    width: 40px;
+    height: 40px;
+    margin-block: -6px;
+  }
+
+  /* Level with the close button beside it. */
+  .fms-chatpop .fms-askhead .fms-askclear {
+    margin-block: -9px -3px;
+  }
 }
 
 .fms-chatpop-close {
@@ -4279,6 +4293,66 @@
   scroll-padding-block: var(--space-2) var(--space-3);
   scrollbar-gutter: stable;
   container: thread / inline-size;
+  /* The view is kept by the app (`features/useChatView.ts`), by the same rules in every browser. */
+  overflow-anchor: none;
+}
+
+/* The room kept under the last answer, so its question can sit at the top of the view. */
+.fms-threadroom {
+  margin-top: calc(-1 * var(--space-2));
+}
+
+/*
+ * The way down to the newest part, over the end of the thread. It takes no
+ * room of its own, so what is being read does not move when it comes or goes.
+ */
+.fms-tolatest {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  align-self: center;
+  height: 0;
+}
+
+.fms-tolatest-btn {
+  position: absolute;
+  bottom: var(--space-2);
+  left: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-width: 36px;
+  height: 36px;
+  padding: 0 7px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  box-shadow: var(--shadow-raised);
+  color: var(--ink);
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.fms-tolatest-btn > span {
+  padding-left: var(--space-2);
+}
+
+.fms-tolatest-btn:hover {
+  background: var(--surface-hover);
+}
+
+.fms-tolatest-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse), (max-width: 639px) {
+  .fms-tolatest-btn {
+    min-width: 44px;
+    height: 44px;
+    padding: 0 11px;
+  }
 }
 
 .fms-askempty {
@@ -4332,24 +4406,31 @@
   color: var(--ink);
 }
 
+/*
+ * An answer is words on the page: no frame, no fill, the whole width (owner,
+ * 23 December 2026, with a picture of an assistant that reads like that:
+ * "make sure it work like example in this screenshot"). A frame is for what
+ * can be acted on, a card, so an answer and a card no longer look alike, and
+ * a chart or a table on a phone has the room the frame took.
+ */
 .fms-turn:not(.fms-turn--you) {
-  justify-self: start;
-  max-width: 92%;
+  justify-self: stretch;
+  padding: var(--space-1) 0;
+  background: none;
+  border-radius: 0;
+}
+
+/* One exchange apart from the next. */
+.fms-thread > .fms-turn--you:not(:first-child) {
+  margin-top: var(--space-3);
 }
 
 /*
  * On the phone's AI screen the thread sits on the page, not in a panel, and
- * the page is paper: the assistant's sunk grey (#f2f4f2 on #f4f6f4) and your
- * palest green vanished into it. "I cant even see the chats", 26 September
- * 2026. There each side takes a surface that stands off the paper in both
- * themes: the assistant white (the dark surface in dark), you the brand tint,
- * each with a visible edge.
+ * the page is paper: your palest green vanished into it. "I cant even see the
+ * chats", 26 September 2026. There it takes the brand tint with a visible
+ * edge.
  */
-.fms-aiscreen .fms-turn:not(.fms-turn--you) {
-  background: var(--surface);
-  border: 1px solid var(--hairline-strong);
-}
-
 .fms-aiscreen .fms-turn--you {
   background: var(--brand-100);
   border-color: var(--brand-300);
@@ -4756,10 +4837,11 @@
 }
 
 /*
- * The composer: one box, the words across its whole width on top and the
- * tools in a row under them, Send at the right (owner, 4 October 2026,
- * beside the Claude app). The words are a rich box kept plain
- * (`PlainBox.tsx`), so it is drawn as text, not as a field inside a field.
+ * The composer: one box. Once the words need more than a line they are across
+ * its whole width with the tools in a row under them, Send at the right
+ * (owner, 4 October 2026, beside the Claude app). The words are a rich box
+ * kept plain (`PlainBox.tsx`), so it is drawn as text, not as a field inside
+ * a field.
  */
 .fms-askfield {
   position: relative;
@@ -4881,6 +4963,47 @@
 /* The words stand apart from the row of buttons, so a tap meant for the text does not land on Send. */
 .fms-asktools {
   padding-top: var(--space-3);
+}
+
+/*
+ * One line until then (`useSlimBox.ts`; owner, 23 December 2026): +, the
+ * camera on a phone, the words, Send. The same parts in the same order for a
+ * keyboard, only placed side by side, so nothing loses the focus when the box
+ * opens.
+ */
+.fms-askfield--slim {
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--space-1);
+  padding: var(--space-1);
+  border-radius: 26px;
+}
+
+.fms-askfield--slim > .fms-asktools {
+  display: contents;
+}
+
+.fms-askfield--slim > .fms-askinput {
+  grid-area: 1 / 3;
+}
+
+.fms-askfield--slim > .fms-asktools > .fms-attach {
+  grid-area: 1 / 1;
+}
+
+.fms-askfield--slim > .fms-asktools > .fms-askcamera {
+  grid-area: 1 / 2;
+}
+
+.fms-askfield--slim > .fms-asktools > .fms-btn {
+  grid-area: 1 / 4;
+}
+
+.fms-askfield--slim > .fms-askinput:empty::before {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .fms-linkish {
@@ -6930,6 +7053,22 @@ button.fms-recent-row:disabled {
   overscroll-behavior: contain;
 }
 
+/*
+ * In the chat that floats, a third of its height: ten cards left 105px of the
+ * 640 to read them in. A row cut in half says there are more.
+ */
+.fms-chatpop .fms-batchbar--wide .fms-batchgroups {
+  max-height: 146px;
+}
+
+/* A group's name and its button stay while its rows go by. */
+.fms-batchbar--wide .fms-batchgroup {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface-sunk);
+}
+
 .fms-batchgroups {
   display: grid;
   gap: var(--space-1);
@@ -7235,14 +7374,19 @@ button.fms-recent-row:disabled {
   color: var(--ink);
 }
 
-/* A part of a long answer, named: room above it, none under. */
+/* A part of a long answer, named: a thin line and room above it, none under. A chart has its own line under it. */
 .fms-richhead {
-  margin-top: var(--space-2) !important;
+  margin-top: var(--space-1) !important;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--hairline);
   color: var(--ink);
 }
 
-.fms-richhead:first-child {
+.fms-richhead:first-child,
+.fms-answerchart + .fms-richhead {
   margin-top: 0 !important;
+  padding-top: 0;
+  border-top: 0;
 }
 
 /*
@@ -7466,10 +7610,38 @@ button.fms-recent-row:disabled {
   grid-row: 2 / span 2;
 }
 
-.fms-turn.fms-turn--wide {
-  justify-self: stretch;
-  max-width: 100%;
+/* The rest of a long chart: a quiet line under its rows, 44px to hit on a touch screen. */
+.fms-chartmore {
+  justify-self: start;
+  min-height: 32px;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--ink-2);
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--hairline-strong);
+  text-underline-offset: 3px;
+  cursor: pointer;
 }
+
+.fms-chartmore:hover {
+  color: var(--ink);
+}
+
+@media (pointer: coarse), (max-width: 639px) {
+  .fms-chartmore {
+    min-height: 44px;
+  }
+}
+
+/* A chart that was on screen before the words about it: the top of its answer. */
+.fms-turn--wide > .fms-answerchart:first-child {
+  margin-bottom: var(--space-3);
+  padding-top: 0;
+  border-top: 0;
+}
+
 
 /* One row a sentence turned up, with its own button. Hairline separated,
    because a card per row would read as a stack of things to deal with. */
@@ -7563,12 +7735,6 @@ button.fms-recent-row:disabled {
 
 .fms-richlist--ordered > .fms-richentry {
   margin-left: 0;
-}
-
-/* An answer that lists entries takes the width it may, so every amount lines up. */
-.fms-turn:not(.fms-turn--you):has(.fms-richentry) {
-  justify-self: stretch;
-  max-width: 100%;
 }
 
 /* On a card, the row carries the card's own spacing. */
@@ -8193,11 +8359,8 @@ button.fms-recent-row:disabled {
   align-items: center;
   gap: var(--space-2);
   min-height: 44px;
-  padding-left: var(--space-3);
-}
-/* The answer's own edge on the phone's AI screen, so the dots line up with its text. */
-.fms-aiscreen .fms-working {
-  padding-left: calc(var(--space-3) + 1px);
+  /* Not for what takes a tenth of a second: an answer from this device is there before it shows. */
+  animation: fms-draw 160ms ease-out 140ms backwards;
 }
 .fms-working-words {
   color: var(--ink-2);
@@ -10749,10 +10912,6 @@ button.fms-recent-row:disabled {
   grid-template-columns: minmax(0, 1fr);
 }
 
-.fms-findrow--stack > .fms-findrow-end {
-  justify-content: flex-start;
-}
-
 .fms-findrow-end,
 .fms-findrow-actions {
   display: flex;
@@ -10760,6 +10919,12 @@ button.fms-recent-row:disabled {
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-2);
+}
+
+/* Under the words, so they start where the words do, on one line or two. */
+.fms-findrow--stack > .fms-findrow-end,
+.fms-findrow--stack .fms-findrow-actions {
+  justify-content: flex-start;
 }
 
 @container (max-width: 560px) {
@@ -13047,7 +13212,16 @@ button.fms-recent-row:disabled {
 
   .fms-askfield {
     padding-inline-start: var(--space-4);
-    border-radius: 22px;
+    border-radius: 26px;
+  }
+
+  .fms-askfield--slim {
+    padding-inline-start: var(--space-1);
+  }
+
+  /* The words level with the buttons beside them. */
+  .fms-askfield--slim > .fms-askinput {
+    padding-block: 11px;
   }
 
   .fms-asktools > .fms-btn {
@@ -13086,10 +13260,12 @@ button.fms-recent-row:disabled {
     display: none;
   }
 
-  /* A conversation starts at the bottom, by the composer and the thumb, like every chat. */
   .fms-aiscreen .fms-thread {
     padding: var(--space-3) var(--ask-gutter);
-    align-content: start;
+  }
+
+  /* Nothing said yet: the two questions to start with sit by the message box and the thumb. */
+  .fms-aiscreen .fms-thread:has(> .fms-askempty) {
     align-content: safe end;
   }
 

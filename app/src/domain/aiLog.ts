@@ -36,6 +36,7 @@
  */
 
 import { redact } from "./aiRedact";
+import type { ReferenceLists } from "./types";
 
 /** What happened. */
 export type AiAction =
@@ -171,6 +172,36 @@ export const FORGOTTEN = "(forgotten)";
 /** The event that forgets one lesson: from then on the words are read afresh. */
 export function forgetLesson(field: string, words: string): AiEvent {
   return aiEvent("edited", "settings", { field, proposed: words.slice(0, 80), corrected: FORGOTTEN, text: "Forgotten in Settings" });
+}
+
+/**
+ * Every name that already means something for an item: the owner's own
+ * kinds, and the names of accounts and debts. A row about a debt re-filed
+ * once is about that row; kept as a lesson, the debt's name would file every
+ * sentence that names it as that kind of spending (23 December 2026). One
+ * list for the chat, Settings and the Coder view, so all three show the same
+ * lessons.
+ */
+export function itemsKnown(reference: ReferenceLists): readonly string[] {
+  return [
+    ...reference.spendingTypes.map((s) => s.name),
+    ...reference.bills,
+    ...reference.subscriptions,
+    ...reference.revenueCategories,
+    ...reference.wallets,
+    ...reference.savings,
+    ...(reference.credits ?? []),
+  ];
+}
+
+/** Where a lesson came from, in a few words: a rename or a merge made in Settings, or an entry put right. */
+export function lessonSource(events: readonly AiEvent[], field: string, words: string): string {
+  const last = [...events]
+    .filter((e) => e.action === "edited" && e.field === field && e.proposed?.trim().toLowerCase() === words.trim().toLowerCase())
+    .sort((a, b) => (a.at < b.at ? -1 : 1))
+    .pop();
+  if (!last) return "";
+  return last.text === "Renamed in Settings" ? "renamed in Settings" : last.text === "Merged in Settings" ? "merged in Settings" : "from an entry you changed";
 }
 
 export function correctionsFrom(

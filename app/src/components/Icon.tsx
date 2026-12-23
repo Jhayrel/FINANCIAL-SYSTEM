@@ -34,10 +34,12 @@ export type IconName =
   | "more"
   | "edit"
   | "close"
+  | "eraser"
   | "check"
   | "camera"
   | "image"
   | "send"
+  | "arrowDown"
   | "search"
   | "ai"
   | "chevronLeft"
@@ -122,8 +124,16 @@ const SHAPES: Record<IconName, ReactNode> = {
     </>
   ),
   close: <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />,
+  // An eraser on its line: clears the chat from the screen. Not a bin, since nothing is deleted.
+  eraser: (
+    <>
+      <path d="M8.9 19.5l-4.4-4.4a1.6 1.6 0 0 1 0-2.3l8.3-8.3a1.6 1.6 0 0 1 2.3 0l4.4 4.4a1.6 1.6 0 0 1 0 2.3l-8.3 8.3z" />
+      <path d="M8.6 8.7l6.7 6.7M8.9 19.5h11.1" />
+    </>
+  ),
   // An arrow up, as a phone's messaging apps draw Send.
   send: <path d="M12 19V5.5M6 11.5l6-6 6 6" />,
+  arrowDown: <path d="M12 5v13.5M6 12.5l6 6 6-6" />,
   check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
   camera: (
     <>

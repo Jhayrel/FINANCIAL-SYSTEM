@@ -28,6 +28,7 @@ import {
   lineSummary,
   monthAfter,
   monthBefore,
+  monthAllocations,
   monthOfDay,
   monthWords,
   copyPlan,
@@ -50,7 +51,76 @@ export interface AllocationCardRow {
 
 export type AllocationRead =
   | { readonly kind: "change"; readonly change: AllocationChange; readonly words: string; readonly rows: readonly AllocationCardRow[]; readonly action: string }
-  | { readonly kind: "ask"; readonly text: string };
+  | {
+      readonly kind: "ask";
+      readonly text: string;
+      /** What can be done about it, each a button: the label pressed and the words it stands for. No words leaves things as they are. */
+      readonly choices?: readonly AllocationChoice[];
+    };
+
+export interface AllocationChoice {
+  readonly label: string;
+  readonly words: string;
+}
+
+/** The month's own allocation for a kind, when the month has one: what "add 800 in gas" would add to. */
+export function allocationThere(kind: string, ctx: ChangeContext, ym: string = monthOfDay(ctx.asOf)): AllocationLine | null {
+  return ctx.lines.find((l) => !l.removedOn && l.kind.toLowerCase() === kind.toLowerCase() && !l.words.trim() && covers(l, ym)) ?? null;
+}
+
+/**
+ * Asked for one the month has already: said with its figures, and what the
+ * new amount could do as buttons. It ended "To change it, say change the Gas
+ * allocation to ..." (owner, 23 December 2026: "return say i already have
+ * that allocation and then ask if to ignore or i can add").
+ */
+export function alreadyThere(twin: AllocationLine, said: string, ym: string, ctx: ChangeContext): AllocationRead {
+  const status = monthAllocations([twin], ctx.transactions, ym, ctx.asOf).lines[0];
+  const name = lineName(twin);
+  const holds = twin.amount;
+  const used = status?.spent ?? 0;
+  const lead = `${name} has an allocation for ${monthWords(ym)} already: **${formatMoney(holds)}**${used > 0 ? `, with ${formatMoney(used)} spent${used > holds ? `, ${formatMoney(used - holds)} past it` : ""}` : ", none of it spent yet"}.`;
+  const sum = figuresIn(said)[0]?.cents ?? 0;
+  const paced = /\b(?:a|per|every|each)\s+(?:week|day|time|visit|month|mon|tue|wed|thu|fri|sat|sun)\w*|\btimes\b|\b(?:weekly|daily|monthly)\b/i.test(said);
+  const leave = { label: "Leave it as it is", words: "" };
+  if (sum <= 0) return { kind: "ask", text: `${lead} What should it be?`, choices: [leave] };
+  const plain = (c: Centavos): string => formatMoney(c).replace(/^(?:PHP|₱)\s*/, "").replace(/\.00$/, "");
+  if (paced) {
+    const shape = /(?:₱|php\s*)?\d[\d,.]*\s*k?\b.*$/i.exec(said)?.[0]?.replace(/\s+(?:for|on|in|to)\s+(?:my\s+|the\s+)?[a-z][a-z &]*$/i, "").trim() ?? plain(sum);
+    return { kind: "ask", text: `${lead} Change it to what you said, or leave it?`, choices: [{ label: `Change it to ${shape}`, words: `change the ${name} allocation to ${shape}` }, leave] };
+  }
+  const more = { label: `Add ${formatMoney(sum)}, ${formatMoney(holds + sum)} in all`, words: `add ${plain(sum)} to the ${name} allocation` };
+  if (sum === holds) return { kind: "ask", text: `${lead} That is the amount you said. Add as much again, or leave it?`, choices: [leave, more] };
+  return { kind: "ask", text: `${lead} Add ${formatMoney(sum)} to it, make it ${formatMoney(sum)}, or leave it?`, choices: [more, { label: `Make it ${formatMoney(sum)}`, words: `change the ${name} allocation to ${plain(sum)}` }, leave] };
+}
+
+/**
+ * "Add 800 in gas", said while allocations are the subject and Gas has one:
+ * more for it, or money already spent? Asked, never guessed: the first was
+ * answered with how the allocation stands (23 December 2026 sweep).
+ */
+export function addsToThere(text: string, ctx: ChangeContext): AllocationRead | null {
+  const m = /^\s*(?:(?:please|pls|also|and|then|ok(?:ay)?|can\s+you)\s+)*(?:add|put|give|top\s*up|dagdag\w*)\s+(?:₱|php\s*)?(\d[\d,]*(?:\.\d{1,2})?\s*k?)\s*(?:pesos?|php)?\s*(?:more\s+)?(?:in(?:to)?|to|for|on|sa)\s+(?:my\s+|the\s+)?([a-z][a-z &]{1,30}?)\s*(?:please|pls)?\s*[.!?]*\s*$/i.exec(text);
+  if (!m?.[1] || !m[2]) return null;
+  const kind = allocatableKinds(ctx.reference).find((k) => k.toLowerCase() === m[2]!.trim().toLowerCase());
+  const twin = kind ? allocationThere(kind, ctx) : null;
+  if (!twin || !kind) return null;
+  const sum = figuresIn(m[1].replace(/\s+/g, ""))[0]?.cents ?? 0;
+  if (sum <= 0) return null;
+  const got = alreadyThere(twin, `allocate ${m[1]} for ${kind}`, monthOfDay(ctx.asOf), ctx);
+  if (got.kind !== "ask") return got;
+  const name = lineName(twin);
+  const plain = formatMoney(sum).replace(/^(?:PHP|₱)\s*/, "").replace(/\.00$/, "");
+  return {
+    kind: "ask",
+    text: `${got.text.split(" Add ")[0]!.split(" That is the amount")[0]} Is the ${formatMoney(sum)} more for it, or already spent on ${kind}?`,
+    choices: [
+      { label: `Add it to the allocation`, words: `add ${plain} to the ${name} allocation` },
+      { label: "It is already spent", words: `spent ${plain} on ${kind}` },
+      { label: "Leave it as it is", words: "" },
+    ],
+  };
+}
 
 export interface ChangeContext {
   /** Every allocation, removed ones too. */
@@ -707,7 +777,7 @@ export function readAllocationChange(text: string, ctx: ChangeContext): Allocati
     }
     // Already there for the month: said as a change of it, never a second one.
     const twin = live(ym).find((l) => l.kind.toLowerCase() === what.kind.toLowerCase() && l.words.trim().toLowerCase() === what.words.toLowerCase());
-    if (twin) return { kind: "ask", text: `${monthWords(ym)} has an allocation for ${lineName(twin)} already: ${lineSummary(twin)}. To change it, say "change the ${lineName(twin)} allocation to ..." with the new amount.` };
+    if (twin) return alreadyThere(twin, t, ym, ctx);
     const read = shaped(t, { name: what.name, kind: what.kind, words: what.words, amount: null }, ym, ctx, null);
     if ("ask" in read) return { kind: "ask", text: read.ask };
     if (read.input.amount === null && !read.input.each) return { kind: "ask", text: `How much for ${what.name || what.kind}? Say "1200 for the month", "300 a week", "50 a time, 8 times", or "50 every Tuesday and Thursday".` };

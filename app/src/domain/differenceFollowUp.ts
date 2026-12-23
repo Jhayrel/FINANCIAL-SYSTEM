@@ -154,6 +154,13 @@ export function spreadForTheDifference(
 /** The line that ends the answer: nothing was added, and how to add it. */
 export function differenceNextStep(guess: Draft, account: string): string {
   const amount = formatMoney(guess.amount ?? 0);
-  const as = guess.flow === "Revenue" ? "money that came in" : "spending not written down";
+  const as =
+    guess.flow === "Transfer" && guess.toWallet
+      ? `a transfer from ${guess.fromWallet} to ${guess.toWallet}`
+      : guess.item && !/^unknown$/i.test(guess.item)
+        ? guess.item
+        : guess.flow === "Revenue"
+          ? "money that came in"
+          : "spending not written down";
   return `Nothing is added. Say what the ${amount} was ("it was food"), send ${account}'s history to find it, or say "add it" to record it as ${as}.`;
 }

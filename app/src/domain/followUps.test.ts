@@ -147,6 +147,24 @@ describe("a list just shown, taken further", () => {
     return "say" in got! ? got!.say : `=> ${got!.text}`;
   };
 
+  it("after a chart of one kind, another is added to it or set beside it, for the same window", () => {
+    const names = ["Food", "Transport", "Pets", "Internet"];
+    const chart = { rows: [], whole: [], chart: "Food by month, 2026", names };
+    expect(readFollowUp("add transport", shown(chart))).toEqual({ text: "chart my Food and Transport in 2026" });
+    expect(readFollowUp("include pets too", shown(chart))).toEqual({ text: "chart my Food and Pets in 2026" });
+    expect(readFollowUp("ok add transport and pets to the chart", shown(chart))).toEqual({ text: "chart my Food, Transport and Pets in 2026" });
+    expect(readFollowUp("compare it with transport", shown(chart))).toEqual({ text: "compare my Food with Transport in 2026" });
+    expect(readFollowUp("add pets", shown({ ...chart, chart: "Food and Transport by item, July 2026" }))).toEqual({ text: "chart my Food, Transport and Pets in July 2026" });
+    expect(readFollowUp("add food", shown(chart))).toEqual({ say: "Food is in that chart already." });
+  });
+
+  it("an amount makes it an entry, and a chart of everything has nothing to add to", () => {
+    const names = ["Food", "Transport", "Pets", "Internet"];
+    expect(readFollowUp("add transport 50 cash", shown({ rows: [], whole: [], chart: "Food by month, 2026", names }))).toBeNull();
+    expect(readFollowUp("add transport", shown({ rows: [], whole: [], chart: "Spending by category, July 2026", names }))).toBeNull();
+    expect(readFollowUp("add transport", shown({ rows: [], whole: [], chart: null, names }))).toBeNull();
+  });
+
   it("narrowed: by amount, by kind, by account, or by leaving some out", () => {
     // The list's own words can take the change, so the question is asked in full.
     expect(readFollowUp("only the ones over 250", shown())).toEqual({ text: "show my july spending over 250" });

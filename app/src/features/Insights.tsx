@@ -194,6 +194,7 @@ export function Insights({
   onRecordBill,
   onOpenBudget,
   onEditRow,
+  onEditRowAs,
   onAdd,
   onBin,
   onOpenPlan,
@@ -213,6 +214,8 @@ export function Insights({
   onOpenBudget?: (() => void) | undefined;
   /** A saved row into the Add form, to correct it. */
   onEditRow?: ((row: Transaction) => void) | undefined;
+  /** The Add form opened on a saved entry with a change already filled in. */
+  onEditRowAs?: ((row: Transaction, as: Transaction) => void) | undefined;
   /** The Add form with an entry filled in, to check and save. */
   onAdd?: ((draft: Draft) => void) | undefined;
   /** A row to the bin. */
@@ -1867,6 +1870,7 @@ export function Insights({
           asOf={asOf}
           onAdd={onAdd}
           onEditRow={onEditRow}
+          onEditRowAs={onEditRowAs}
           onBin={onBin}
           {...(ai.disabled
             ? {}
