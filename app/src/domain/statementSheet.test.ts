@@ -376,5 +376,10 @@ describe("which way the money on a statement goes, for its colours", () => {
     expect([sheetMode("revenue"), sheetMode("expense"), sheetMode("bills")]).toEqual(["income", "cost", "bills"]);
     // A plan is money that has not moved.
     expect(sheetMode("plans")).toBe("plans");
+    // A custom one by what was chosen: only moves between accounts are grey, only debts amber.
+    const chosen = (...what: string[]) => sheetMode("custom", { what, accounts: [], debts: [] });
+    expect([chosen(), chosen("kind:Food"), chosen("in:Salary", "spending"), chosen("sent")]).toEqual(["held", "held", "held", "held"]);
+    expect([chosen("between"), chosen("withdrawals"), chosen("between", "withdrawals")]).toEqual(["transfers", "transfers", "transfers"]);
+    expect([chosen("draw", "repay"), chosen("lend"), sheetMode("custom", { what: [], accounts: [], debts: ["card"] })]).toEqual(["owed", "owed", "owed"]);
   });
 });

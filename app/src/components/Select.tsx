@@ -58,6 +58,15 @@ const EDGE = 8;
 /** Past this many options the list opens with a search box. */
 const SEARCH_FROM = 8;
 
+/** The arrow at the end of a closed dropdown, the one that takes several answers (`PickChip`) included. */
+export const SelectChevron = () => (
+  <span aria-hidden className="fms-select-chevron">
+    <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
+      <path d="M3 4.5 6 7.5 9 4.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  </span>
+);
+
 /** Whether any of it still shows inside whatever scrolls around it. */
 function inSight(el: HTMLElement): boolean {
   let top = 0;
@@ -332,17 +341,7 @@ export function Select({
             {closedDetail}
           </span>
         )}
-        <span aria-hidden className="fms-select-chevron">
-          <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-            <path
-              d="M3 4.5 6 7.5 9 4.5"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-        </span>
+        <SelectChevron />
       </button>
 
       {open &&

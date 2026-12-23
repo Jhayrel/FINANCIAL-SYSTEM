@@ -24,7 +24,7 @@
 
 import type { Debt } from "./debt";
 import type { Centavos } from "./money";
-import { costOf, inRange, spendingAttribution, UNCATEGORISED, writtenOffAsSpending } from "./totals";
+import { costOf, inRange, retainedAsIncome, spendingAttribution, UNCATEGORISED, writtenOffAsSpending } from "./totals";
 import { transferBucket } from "./transfers";
 import type { DateRange, RankedAmount, Transaction } from "./types";
 
@@ -45,6 +45,8 @@ export function kindOf(t: Transaction, debts: readonly Debt[] = []): string {
      * money sent to someone already goes by (`entry.ts`, 3 October 2026).
      */
     if (writtenOffAsSpending(t)) return t.item.trim() || "Money Send";
+    // Money held for someone that they let the owner keep is income of the kind picked, never a fee.
+    if (retainedAsIncome(t)) return t.item.trim() || "Kept as yours";
     if (t.debtEffect === "interest" || t.debtEffect === "fee" || t.debtEffect === "charge") {
       return `Interest and fees, ${debts.find((d) => d.id === t.debtId)?.name ?? "a debt"}`;
     }

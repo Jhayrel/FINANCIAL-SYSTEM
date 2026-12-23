@@ -118,6 +118,9 @@ describe("what it does to the money", () => {
     const kept = ledger[ledger.length - 1] as Transaction;
     expect(kept.category).toBe("Revenue");
     expect(incomeOf(kept)).toBe(50000);
+    // Filed under the kind picked, as every other income is; it was filed under Transaction Fee.
+    expect(kindOf(kept, [boss])).toBe("Random");
+    expect(kindOf({ ...kept, item: " " }, [boss])).toBe("Kept as yours");
     expect(totalsFor(ledger).revenue).toBe(150000);
     expect(walletBalance(ledger, "Cash")).toBe(150000);
   });

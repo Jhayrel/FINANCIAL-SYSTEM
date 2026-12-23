@@ -74,6 +74,35 @@ export function debtLabel(kind: Debt["kind"], form: DebtForm): string {
   return "Money I lent";
 }
 
+/**
+ * What each debt is called where a list of names has to tell them apart.
+ *
+ * The same person can owe the owner and be owed by them ("On behalf" goes
+ * both ways), and a list that said "Dan" twice opened the first whichever was
+ * pressed. A name used once stays as it is.
+ */
+export function debtNamesApart(debts: readonly Pick<Debt, "id" | "name" | "kind" | "form">[]): ReadonlyMap<string, string> {
+  const same = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
+  const side = (d: Pick<Debt, "kind">): string => (d.kind === "payable" ? "you owe" : "owed to you");
+  const form = (d: Pick<Debt, "form">): string => DEBT_FORM_LABEL[d.form ?? "credit-line"].toLowerCase();
+  const out = new Map<string, string>();
+  for (const d of debts) {
+    const twins = debts.filter((o) => same(o.name, d.name));
+    if (twins.length === 1) {
+      out.set(d.id, d.name);
+      continue;
+    }
+    const said = [
+      ...(twins.some((o) => form(o) !== form(d)) ? [form(d)] : []),
+      ...(twins.some((o) => o.kind !== d.kind) ? [side(d)] : []),
+    ].join(", ");
+    const alike = twins.filter((o) => o.kind === d.kind && form(o) === form(d));
+    const words = [said, alike.length > 1 ? String(alike.indexOf(d) + 1) : ""].filter(Boolean).join(", ");
+    out.set(d.id, words ? `${d.name} (${words})` : d.name);
+  }
+  return out;
+}
+
 /** One line explaining what the combination means. */
 export function debtExplanation(kind: Debt["kind"], form: DebtForm): string {
   if (form === "pass-through") {

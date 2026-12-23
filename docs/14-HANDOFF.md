@@ -5553,6 +5553,20 @@ message goes to the next one and at the end to the model. Tests:
 `periodPhrase`, and the "beside something else" parts of `mixedMessages`.
 `smallLedger.testkit.ts` is the invented ledger they share.
 
+### 2026-12-23, night: a statement of exactly what is chosen
+
+The owner: "allow also to choose custom / example / Food in cash only in may / Interest in maya only / Interest in savings / Transaction fees only / Chrages in debt / etc overthink everyhting make it clean and sync it to the system to all even in ai ui system etc and makesure its adaptive and overthink the process make it smooth". Released in two parts: the screen, the PDF and the spreadsheet first; the chat next.
+
+- **Custom statement** is second in the list of statements. Three pickers with boxes: What goes in (whole parts, fees and interest, each kind, bill, subscription and income, money moved, debt), Which accounts (with All savings accounts), and Which debts once something of a debt is chosen. A whole part can have something taken out of it: All spending except Food.
+- **One definition**, `domain/customStatement.ts`: what a row answers to (`claimsOf`), how much of it counts (all of it, only its fee, or all but its fee), which columns it gives (`lensOf`) and what it is called (`customName`). The screen, the PDF, the spreadsheet and the counts beside each box read it, so they cannot disagree. The choice that names a row most exactly decides: All spending without bills can still have Water ticked.
+- **"Transaction fees" is every fee there was**: on a transfer, a withdrawal, a delivery, money sent, a debt payment. The expense sheet files the fee of a delivery under Food, so its own Transaction Fee line is smaller; the note under the total says what each part came to.
+- **Interest is three things**: earned (income), paid on a debt, and charged to a debt. Each is its own box.
+- **It starts from what is on the screen** (`domain/customFrom.ts`): from the expense sheet cut to Food it opens with Food ticked, from a wallet's statement with that wallet. From everything it opens the last one made on that device.
+- **Every month is one pick** in the Months list (`eachMonth`), under the year, on every statement.
+- **Someone on both sides** (owes the owner and is owed by them) is two debts with one name: lists said "Dan" twice and either press opened the first. They are told apart by side and by kind (`debtNamesApart`), on the Debt statement, On behalf and Custom.
+- Money held for someone that they let the owner keep is filed under the kind picked for it; it read "Transaction Fee" (`kindOf`).
+- Checked against the owner's backup, counts only: 56 months, 5,610 comparisons with the existing sheets (balances after every row, spending, income, bills, each account, each debt, every cut the Show picker offers). The one difference is by design: Money Send typed as spending on the oldest rows is on "Money sent to others", and was never on the Transfers sheet.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

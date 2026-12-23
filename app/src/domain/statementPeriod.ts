@@ -85,6 +85,20 @@ export function periodChoices(kept: MonthsKept, asOf: IsoDate): PeriodChoice[] {
   return out;
 }
 
+/**
+ * Every month there is, one at a time, under its year and the newest first
+ * ("Food in cash only in may", 23 December 2026: one press, not a first month
+ * and a last one). A month the list has already, such as this one, is not
+ * said twice.
+ */
+export function eachMonth(kept: MonthsKept, listed: readonly PeriodChoice[]): (PeriodChoice & { readonly group: string })[] {
+  const have = new Set(listed.map((c) => c.id));
+  return [...kept.keys()]
+    .sort((a, b) => b - a)
+    .flatMap((y) => [...monthsIn(kept, y)].reverse().map((m) => ({ id: spanId(oneMonth(y, m)), label: `${nameOf(m)} ${y}`, span: oneMonth(y, m), group: `Months of ${y}` })))
+    .filter((c) => !have.has(c.id));
+}
+
 /** A stretch in words: its own name in the list, or its months. */
 export const spanWords = (span: MonthSpan, choices: readonly PeriodChoice[]): string => choices.find((c) => c.id === spanId(span))?.label ?? periodLabel(span.year, span.from, span.to, span.toYear);
 

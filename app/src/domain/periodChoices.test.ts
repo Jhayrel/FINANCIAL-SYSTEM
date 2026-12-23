@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { lastMonths, periodChoices, spanId, spanWords, withFirstMonth, withFirstYear, withLastYear, yearSpan, type MonthSpan, type MonthsKept } from "./statementPeriod";
+import { eachMonth, lastMonths, periodChoices, spanId, spanWords, withFirstMonth, withFirstYear, withLastYear, yearSpan, type MonthSpan, type MonthsKept } from "./statementPeriod";
 
 const kept = (years: Record<number, readonly number[]>): MonthsKept => new Map(Object.entries(years).map(([y, months]) => [Number(y), new Set(months)]));
 const labels = (years: Record<number, readonly number[]>, asOf: string): string[] => periodChoices(kept(years), asOf).map((c) => c.label);
@@ -49,6 +49,33 @@ describe("the periods a statement offers", () => {
         expect(span.year * 12 + span.from).toBeLessThanOrEqual(span.toYear * 12 + span.to);
       }
     }
+  });
+});
+
+describe("each month by its name", () => {
+  /* "Food in cash only in May" is one pick (owner, 23 December 2026), not a first month and a last one. */
+  it("newest first, a heading a year, only those with something in them", () => {
+    const months = kept({ 2025: [3, 11, 12], 2026: [1, 5, 7, 8] });
+    const listed = periodChoices(months, "2026-08-29");
+    expect(eachMonth(months, listed).map((c) => `${c.group}: ${c.label}`)).toEqual([
+      "Months of 2026: May 2026",
+      "Months of 2026: January 2026",
+      "Months of 2025: December 2025",
+      "Months of 2025: November 2025",
+      "Months of 2025: March 2025",
+    ]);
+    // August and July are there already, as this month and last month.
+    expect(listed.slice(0, 2).map((c) => c.label)).toEqual(["This month, August", "Last month, July"]);
+    const may = eachMonth(months, listed)[0]!;
+    expect(may.span).toEqual({ year: 2026, from: 5, toYear: 2026, to: 5 });
+  });
+
+  it("never one twice, whatever the ledger has", () => {
+    const months = kept({ 2024: [2], 2025: [1, 2, 3], 2026: [8] });
+    const listed = periodChoices(months, "2026-08-29");
+    const all = [...listed, ...eachMonth(months, listed)];
+    expect(new Set(all.map((c) => c.id)).size).toBe(all.length);
+    expect(eachMonth(kept({}), [])).toEqual([]);
   });
 });
 

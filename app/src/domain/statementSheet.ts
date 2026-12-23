@@ -30,11 +30,14 @@
 import { isClearing } from "./settleLine";
 import { coverWords } from "./covers";
 import { canFilter, filterName, matchesFilter } from "./statementFilter";
+import { customContext, customHeadings, customName, customParts, customReader, endsOnNet, EVERYTHING, lensOf, type Counted, type CustomPick } from "./customStatement";
+import { kindOf as nameOfKind } from "./kinds";
 import { formatMoney, type Centavos } from "./money";
 import { allWalletBalances } from "./balances";
 import { addDays, MONTH_NAMES } from "./dates";
 import { describeRange } from "./dayRange";
 import { owedChange, type Debt, type DebtEffect } from "./debt";
+import { debtNamesApart } from "./debtForms";
 import { effectLabel } from "./debtWords";
 import { costOf, incomeOf } from "./totals";
 import { cashWallet, feeInside, isWithdrawal } from "./withdrawal";
@@ -89,6 +92,10 @@ export interface StatementSheet {
   readonly totalOut: Centavos;
   /** The running column after the last row. */
   readonly closing: Centavos;
+  /** The running column is one side less the other, so where it ended is worth saying beside the totals. */
+  readonly net?: boolean | undefined;
+  /** Custom statements: what was chosen. */
+  readonly custom?: CustomPick | undefined;
   /** Said under the totals, when a figure needs a sentence to be read right. */
   readonly notes: readonly string[];
   /** How the period was fitted to what is recorded, when today was given (`fitPeriod`). */
@@ -111,6 +118,8 @@ export interface SheetRequest {
   readonly debtId?: string | undefined;
   /** Part of the statement only, from its Show picker (`statementFilter.ts`). */
   readonly only?: string | undefined;
+  /** Custom statements: what goes in, and from which accounts and debts (`customStatement.ts`). */
+  readonly custom?: CustomPick | undefined;
   /**
    * Days rather than whole months: "september 1 to 19". When both are set
    * they are the period, and the months above only name its first year.
@@ -176,13 +185,20 @@ export function fitPeriod(
   return { from: start, to: endsToday ? asOf : (ahead ?? to), startsLater, endsToday };
 }
 
-type Mode = "held" | "income" | "cost" | "bills" | "transfers" | "owed";
+type Mode = "held" | "income" | "cost" | "bills" | "transfers" | "owed" | "chosen";
 
 /** What a statement's figures are, for a screen that colours them by the direction of the money (rule D3). */
-export type SheetMode = Mode | "plans";
-export const sheetMode = (type: StatementType): SheetMode => (type === "plans" ? "plans" : MODE[type]);
+export type SheetMode = Exclude<Mode, "chosen"> | "plans";
+export function sheetMode(type: StatementType, custom: CustomPick = EVERYTHING): SheetMode {
+  if (type === "plans") return "plans";
+  if (type !== "custom") return MODE[type];
+  const lens = lensOf(custom);
+  if (lens === "moved") return "transfers";
+  if (lens === "owed" || lens === "debts") return "owed";
+  return "held";
+}
 
-const MODE: Record<StatementType, Mode> = {
+const MODE: Record<Exclude<StatementType, "custom">, Exclude<Mode, "chosen">> = {
   account: "held",
   wallet: "held",
   savings: "held",
@@ -323,7 +339,8 @@ export function buildSheet(
   const { type, year, fromMonth, toMonth } = request;
   const toYear = request.toYear ?? year;
   const only = canFilter(type) && request.only ? request.only : undefined;
-  const scope: StatementScope = { wallet: request.wallet, debts, only };
+  const custom = type === "custom" ? (request.custom ?? EVERYTHING) : undefined;
+  const scope: StatementScope = { wallet: request.wallet, debts, only, custom };
   const byDays = request.fromDate && request.toDate ? { from: request.fromDate, to: request.toDate } : null;
   const asked = byDays ?? rangeOf({ year, month: fromMonth }, { year: toYear, month: toMonth });
   const fitted = request.asOf ? fitPeriod(transactions, type, asked.from, asked.to, reference, request.asOf, request.debtId, scope) : null;
@@ -331,13 +348,17 @@ export function buildSheet(
   // Said to the day whenever it is not whole months as asked: "May 1, 2022 to October 4, 2026".
   const toTheDay = byDays !== null || fitted?.startsLater === true || fitted?.endsToday === true;
   const statement = buildStatementBetween(transactions, type, range.from, range.to, reference, request.debtId, scope);
-  const mode = MODE[type];
+  const ctx = customContext(reference, debts);
+  const lens = custom ? lensOf(custom) : null;
+  const mode: Mode = type === "custom" ? (lens === "held" || lens === "owed" ? lens : "chosen") : MODE[type];
+  const read = custom ? customReader(custom, ctx) : null;
   const savings = new Set(reference.savings);
 
   // Which wallets the held column adds up.
   const counts = (wallet: string): boolean => {
     if (!wallet) return false;
     if (type === "wallet") return wallet === request.wallet;
+    if (custom) return custom.accounts.length === 0 || custom.accounts.includes(wallet);
     // One savings account picked: what that account held.
     if (type === "savings") return only?.startsWith("wallet:") ? wallet === only.slice(7) : savings.has(wallet);
     return true;
@@ -350,7 +371,9 @@ export function buildSheet(
 
   const debtName = new Map(debts.map((d) => [d.id, d.name]));
   const inScope = (t: Transaction): boolean =>
-    type === "debt"
+    custom
+      ? t.debtId !== undefined && custom.debts.includes(t.debtId)
+      : type === "debt"
       ? request.debtId
         ? t.debtId === request.debtId
         : t.debtId !== undefined
@@ -385,11 +408,13 @@ export function buildSheet(
   const folded: { readonly date: IsoDate; readonly amount: Centavos; readonly cash: Centavos; readonly fee: Centavos }[] = [];
   const lines: SheetLine[] = [];
 
+  const counted: { readonly t: Transaction; readonly c: Counted }[] = [];
   for (const { transaction: t } of statement.rows) {
     if ((mode === "held" || mode === "owed") && foldedIn(t)) continue;
 
     let moneyIn = 0;
     let moneyOut = 0;
+    const c = mode === "chosen" ? (read?.(t) ?? null) : null;
     switch (mode) {
       case "held": {
         const d = heldChange(t);
@@ -431,18 +456,32 @@ export function buildSheet(
         running += d;
         break;
       }
+      case "chosen":
+        if (!c) continue;
+        moneyIn = c.in;
+        moneyOut = c.out;
+        running += c.run;
+        if (lens === "debts" && owedChange(t) === 0) interest += moneyOut;
+        counted.push({ t, c });
+        break;
     }
     totalIn += moneyIn;
     totalOut += moneyOut;
 
     const onlyFee =
-      t.type === "Transfer" && !!t.toWallet.trim() && (mode === "cost" || (mode === "held" && moneyIn === 0 && moneyOut > 0 && moneyOut === t.fee));
-    const kind = kindOf(t, debts, onlyFee);
+      c?.onlyFee ??
+      (t.type === "Transfer" && !!t.toWallet.trim() && (mode === "cost" || (mode === "held" && moneyIn === 0 && moneyOut > 0 && moneyOut === t.fee)));
+    let kind = kindOf(t, debts, onlyFee);
     const owner = debtName.get(t.debtId ?? "");
-    const named = mode === "owed" && type !== "debt" ? owner : undefined;
+    const named = (mode === "owed" && type !== "debt" && custom?.debts.length !== 1) || (mode === "chosen" && custom?.debts.length !== 1) ? owner : undefined;
     let text = t.description.trim() || t.item.trim() || owner || kind;
+    // Several kinds can be on one custom statement, so its Type column names the kind: Food, not Spending. Where the description says it already, it says what it is.
+    if (mode === "chosen" && (t.type === "Spending" || t.type === "Revenue")) {
+      const own = onlyFee ? "Transaction Fee" : nameOfKind(t, debts);
+      if (own && own.toLowerCase() !== text.toLowerCase()) kind = own;
+    }
     // On a sheet of money held, a lender's fee or a waiver moves what is owed and no money: said, since its columns are blank.
-    if (mode === "held" && t.type === "Debt" && moneyIn === 0 && moneyOut === 0 && owedChange(t) !== 0) {
+    if ((mode === "held" || lens === "flow") && t.type === "Debt" && moneyIn === 0 && moneyOut === 0 && owedChange(t) !== 0) {
       const d = owedChange(t);
       const whose = debts.find((x) => x.id === t.debtId)?.kind === "receivable" ? "what is owed to you" : "what you owe";
       text = `${text} (${formatMoney(Math.abs(d))} ${d > 0 ? "added to" : "taken off"} ${whose})`;
@@ -459,11 +498,18 @@ export function buildSheet(
     const withdrawal = isWithdrawal(t, cash);
     const inside = feeInside(t, cash);
     let detail = "";
-    if (t.type === "Transfer" && !isOpening(t) && mode !== "transfers") {
+    if (c?.onlyFee) {
+      // There for its fee: what it was charged on, which the column does not count.
+      if (t.amount > 0) detail = `Fee on ${formatMoney(t.amount)} ${t.type === "Debt" ? "paid" : t.type !== "Transfer" ? "spent" : out ? "sent" : withdrawal ? "withdrawn" : "moved"}`;
+    } else if (lens === "moved") {
+      // What moved and its fee are the columns.
+    } else if (c?.noFee) {
+      detail = `${t.type === "Transfer" ? `${out ? "Sent" : withdrawal ? "Withdrew" : "Moved"} ${formatMoney(t.amount)}, fee` : "Fee"} of ${formatMoney(t.fee)} not counted`;
+    } else if (t.type === "Transfer" && !isOpening(t) && mode !== "transfers") {
       const verb = out ? "Sent" : withdrawal ? "Withdrew" : "Moved";
       detail = `${verb} ${formatMoney(t.amount)}, ${t.fee > 0 ? `fee ${formatMoney(t.fee)}` : "no fee"}`;
       if (mode === "cost" && !out) detail = `Fee on ${formatMoney(t.amount)} ${withdrawal ? "withdrawn" : "moved"}`;
-    } else if (t.fee > 0 && t.type !== "Transfer" && mode !== "transfers") {
+    } else if (t.fee > 0 && t.amount > 0 && t.type !== "Transfer" && mode !== "transfers") {
       detail = `${formatMoney(t.amount)} plus a fee of ${formatMoney(t.fee)}`;
     }
     if (inside) {
@@ -505,6 +551,8 @@ export function buildSheet(
   }
 
   const notes: string[] = [];
+  const parts = custom ? customParts(counted, custom, ctx) : "";
+  if (parts) notes.push(parts);
   if (sentOut > 0) {
     notes.push(
       `Money Send: ${formatMoney(sentOut)} (${sentCount}), spending in full, not only the fee.`,
@@ -523,7 +571,7 @@ export function buildSheet(
       `No fee saved on ${folded.length} ${folded.length === 1 ? "withdrawal" : "withdrawals"} (${folded.map((f) => day(f.date)).join(", ")}). Edit ${folded.length === 1 ? "it" : "each"}: cash in Amount, the rest in Fee.`,
     );
   }
-  if (interest > 0) {
+  if (interest > 0 && (mode === "owed" || (custom && endsOnNet(custom)))) {
     notes.push(
       `Interest and fees paid: ${formatMoney(interest)}, not part of what is owed.`,
     );
@@ -536,8 +584,9 @@ export function buildSheet(
     return { moneyIn: "Borrowed", moneyOut: "Paid", balance: "You owe" };
   };
 
-  const headings =
-    mode === "held"
+  const headings = custom
+    ? customHeadings(custom, ctx)
+    : mode === "held"
       ? { moneyIn: "Money in", moneyOut: "Money out", balance: type === "savings" ? "Savings" : "Balance" }
       : mode === "income"
         ? { moneyIn: "Income", moneyOut: "", balance: "Total so far" }
@@ -547,11 +596,12 @@ export function buildSheet(
             ? { moneyIn: "Moved", moneyOut: "Fees", balance: "Fees so far" }
             : owedWords();
 
-  const subject =
-    type === "wallet"
+  const subject = custom
+    ? customName(custom, ctx)
+    : type === "wallet"
       ? (request.wallet ?? "")
       : type === "debt"
-        ? (debts.find((d) => d.id === request.debtId)?.name ?? "")
+        ? (debtNamesApart(debts).get(request.debtId ?? "") ?? "")
         : only
           ? filterName(only, debts)
           : "";
@@ -570,6 +620,7 @@ export function buildSheet(
     totalOut,
     closing: running,
     notes,
+    ...(custom ? { custom, net: endsOnNet(custom) } : {}),
     ...(fitted ? { fitted } : {}),
     ...(budgets ? { budget: statementBudget(type, transactions, budgets, statement.from, statement.to, reference.allocations ?? [], request.asOf ?? statement.to) } : {}),
   };

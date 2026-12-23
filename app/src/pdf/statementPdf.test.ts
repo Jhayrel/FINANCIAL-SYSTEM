@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { formatMoney } from "../domain/money";
 import { buildSheet } from "../domain/statementSheet";
 import type { ReferenceLists, Transaction } from "../domain/types";
 import { INTER_REGULAR } from "./fonts";
@@ -43,6 +44,27 @@ describe("the embedded font", () => {
     expect(font.cmap.has(0x20b1)).toBe(true);
     const widths = new Set([..."0123456789"].map((d) => font.advances[font.cmap.get(d.codePointAt(0)!)!]));
     expect(widths.size).toBe(1);
+  });
+});
+
+describe("a custom statement's PDF", () => {
+  const custom = async (what: string[]) => {
+    const sheet = buildSheet(rows(12), { type: "custom", year: 2026, fromMonth: 1, toMonth: 12, custom: { what, accounts: [], debts: [] } }, reference);
+    return { sheet, text: latin1.decode(await statementPdf({ sheet, issuedTo: "", issuedBy: "", issuedAt: new Date(2026, 8, 26, 14, 38), compress: false })) };
+  };
+
+  it("says what was chosen under its name", async () => {
+    const { text } = await custom(["kind:Food"]);
+    expect(text).toContain(hexOf("CUSTOM STATEMENT", bold));
+    expect(text).toContain(hexOf("Food", bold));
+  });
+
+  it("ends on what is left when it has both sides and no balance, as the screen does", async () => {
+    const { sheet, text } = await custom(["income", "spending"]);
+    expect(sheet.net).toBe(true);
+    expect(text).toContain(hexOf("Net"));
+    expect(text).toContain(hexOf(formatMoney(sheet.closing), bold));
+    expect((await custom(["kind:Food"])).sheet.net).toBe(false);
   });
 });
 

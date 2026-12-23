@@ -38,13 +38,17 @@ import { formatShort, MONTH_NAMES, today } from "../domain/dates";
 import { formatMoney } from "../domain/money";
 import { accountGroups, type Account } from "../domain/accounts";
 import type { Debt } from "../domain/debt";
+import { debtNamesApart } from "../domain/debtForms";
 import { buildSheet, periodLabel, sheetMode, type SheetLine, type SheetMode } from "../domain/statementSheet";
 import { buildPlanSheet, planSheetCsv, planSheetFilename } from "../domain/planSheet";
 import { sheetSavedNote } from "../domain/savedNote";
 import { NO_DATE, type Plan } from "../domain/planner";
 import { canFilter, filterChoices } from "../domain/statementFilter";
+import { customContext, customRows, EVERYTHING, picksNothing, readPick, stillThere, type CustomPick } from "../domain/customStatement";
+import { pickFrom } from "../domain/customFrom";
 import {
   CHOOSE_MONTHS,
+  eachMonth,
   lastMonths,
   monthsIn,
   periodChoices,
@@ -72,11 +76,11 @@ import {
 } from "../domain/statements";
 import type { Budgets, IsoDate, ReferenceLists, Transaction } from "../domain/types";
 import { screenNotes } from "../domain/statementBudget";
+import { CustomPickers } from "./CustomPickers";
 import { useReportScreen } from "./screenReport";
 import { StatementBudget } from "./StatementBudget";
 import { useMediaQuery } from "./useMediaQuery";
 
-/** Remembered on this device, so the name is typed once. */
 /*
  * Colour says which way the money went (rule D3), and nothing else does: a move
  * between your own wallets is grey, what is borrowed amber, and a plan has not
@@ -92,6 +96,18 @@ const FLOW: Record<SheetMode, { inTone: string; outTone: string }> = {
   plans: { inTone: "var(--ink)", outTone: "var(--ink)" },
 };
 
+/** The last custom statement on this device: "Interest in savings" is asked for again next month. */
+const CUSTOM_KEY = "fms.statement.custom";
+
+function readCustom(): CustomPick {
+  try {
+    return readPick(JSON.parse(localStorage.getItem(CUSTOM_KEY) ?? "null")) ?? EVERYTHING;
+  } catch {
+    return EVERYTHING;
+  }
+}
+
+/** Remembered on this device, so the name is typed once. */
 const ISSUED_KEY = "fms.statement.issued";
 
 export function readIssued(): { to: string; by: string } {
@@ -183,6 +199,7 @@ export function Statements({
   /** Month by month, once "Choose the months" is picked. */
   const [choosing, setChoosing] = useState(false);
   const choicesOfMonths = useMemo(() => periodChoices(kept, now), [kept, now]);
+  const months = useMemo(() => eachMonth(kept, choicesOfMonths), [kept, choicesOfMonths]);
   const { year, from, toYear, to } = span;
 
   /** Newest first. An imported year appears here as soon as its rows do. */
@@ -195,6 +212,12 @@ export function Statements({
    * planned; the ledger as it opens, this year's months.
    */
   const setType = (next: StatementType): void => {
+    // Custom starts from what is on the screen, or, from everything, from the last one made here.
+    // Only what is ticked is remembered: a wallet carried over does not replace the one made last month.
+    if (next === "custom" && type !== "custom") {
+      const carried = pickFrom(type, { wallet, debtId, only: shown }, periodRows, ctx);
+      setCustomState(carried ?? stillThere(readCustom(), transactions, wallets.options, ctx));
+    }
     setTypeState(next);
     if ((next === "plans") === (type === "plans")) return;
     setChoosing(false);
@@ -262,12 +285,29 @@ export function Statements({
   const [failed, setFailed] = useState("");
   const [exporting, setExporting] = useState(false);
 
+  /** What a custom statement is made of, and the rows of the period it is chosen from. */
+  const [custom, setCustomState] = useState<CustomPick>(EVERYTHING);
+  const setCustom = (next: CustomPick): void => {
+    setCustomState(next);
+    try {
+      if (!picksNothing(next)) localStorage.setItem(CUSTOM_KEY, JSON.stringify(next));
+    } catch {
+      /* Private browsing: it is simply not remembered. */
+    }
+  };
+  const ctx = useMemo(() => customContext(reference, debts), [reference, debts]);
+  const debtNames = useMemo(() => debtNamesApart(debts), [debts]);
+  const periodRows = useMemo(() => {
+    const asked = rangeOf({ year, month: from }, { year: toYear, month: to });
+    return customRows(transactions, { ...EVERYTHING, what: ["spending"] }, asked.from, asked.to);
+  }, [transactions, year, from, toYear, to]);
+
   const whole = useMemo(
     () =>
       type === "plans"
         ? buildPlanSheet(plans, { transactions, accounts, asOf: asOf ?? today() }, rangeOf({ year, month: from }, { year: toYear, month: to }), periodLabel(year, from, to, toYear))
-        : buildSheet(transactions, { type, year, fromMonth: from, toMonth: to, toYear, wallet, debtId: debtId || undefined, asOf }, reference, debts, budgets),
-    [transactions, type, year, from, to, toYear, wallet, debtId, reference, debts, asOf, plans, accounts, budgets],
+        : buildSheet(transactions, { type, year, fromMonth: from, toMonth: to, toYear, wallet, debtId: debtId || undefined, custom, asOf }, reference, debts, budgets),
+    [transactions, type, year, from, to, toYear, wallet, debtId, custom, reference, debts, asOf, plans, accounts, budgets],
   );
   /*
    * The Show picker: part of the statement only (owner, 12 October 2026:
@@ -312,7 +352,7 @@ export function Statements({
   /** Something to put in a file: rows, or a budget on its own. */
   const canExport = sheet.lines.length > 0 || hasBudgetView;
   const statementNow = () =>
-    buildStatementBetween(transactions, type, sheet.from, sheet.to, reference, debtId || undefined, { wallet, debts, only: shown || undefined });
+    buildStatementBetween(transactions, type, sheet.from, sheet.to, reference, debtId || undefined, { wallet, debts, only: shown || undefined, custom });
 
   // Statements that cover a kind of debt say so when there is none of that kind.
   const noDebtsOfKind =
@@ -353,7 +393,7 @@ export function Statements({
     }
   };
 
-  const mode = sheetMode(type);
+  const mode = sheetMode(type, custom);
   const { inTone, outTone } = FLOW[mode];
   const signedCell = (value: number, tone: string) =>
     value === 0 ? <span className="t-num-s" style={{ color: "var(--ink-3)" }}>-</span> : <Money value={value} size="s" tone={tone} />;
@@ -457,8 +497,8 @@ export function Statements({
     ...(sheet.broughtForward !== null ? [{ label: "Brought forward", value: sheet.broughtForward }] : []),
     ...(sheet.headings.moneyIn ? [{ label: sheet.headings.moneyIn, value: sheet.totalIn, tone: inTone }] : []),
     ...(sheet.headings.moneyOut ? [{ label: sheet.headings.moneyOut, value: sheet.totalOut, tone: outTone }] : []),
-    // "Total so far" ends on the total beside it: only what is held, owed or left to pay says more.
-    ...(mode === "held" || mode === "owed" || mode === "plans" ? [{ label: sheet.headings.balance, value: sheet.closing }] : []),
+    // "Total so far" ends on the total beside it: only what is held, owed, left to pay or left after both sides says more.
+    ...(sheet.broughtForward !== null || mode === "plans" ? [{ label: sheet.headings.balance, value: sheet.closing }] : sheet.net ? [{ label: "Net", value: sheet.closing }] : []),
   ];
   const rowsWords = `${sheet.lines.length.toLocaleString("en-US")} ${sheet.lines.length === 1 ? "row" : "rows"}`;
 
@@ -476,7 +516,7 @@ export function Statements({
       screen: "Statements",
       range: { from: sheet.from, to: sheet.to },
       lines: [
-        `${typeLabel}${sheet.subject ? ` for ${sheet.subject}` : ""}, ${sheet.period}: ${rowsWords}. ${STATEMENT_HINT[type]}.`,
+        `${typeLabel}${sheet.subject ? ` for ${sheet.subject}` : ""}, ${sheet.period}: ${rowsWords}. ${type === "custom" && sheet.subject ? "Only what was chosen under What goes in, Which accounts and Which debts" : STATEMENT_HINT[type]}.`,
         figures.map((f) => `${f.label} ${formatMoney(f.value)}`).join(", ") + ".",
         ...sheet.notes,
         ...(sheet.budget?.totals ?? []).map((p) => `${p.label}: ${formatMoney(p.spent)} spent${p.budget > 0 ? ` of a ${formatMoney(p.budget)} budget` : ", no budget set"}.`),
@@ -523,20 +563,44 @@ export function Statements({
             {type === "wallet" && wallets.options.length > 0 && (
               <FilterChip label="Which wallet" value={wallet} on options={wallets.options.map((w) => ({ id: w, label: w, group: wallets.groups?.[w] }))} onChange={setWallet} />
             )}
+            {type === "custom" && (
+              <CustomPickers
+                pick={custom}
+                onPick={setCustom}
+                rows={periodRows}
+                reference={reference}
+                accounts={accounts}
+                debts={debts}
+                said={
+                  <>
+                    <span>{rowsWords}</span>
+                    {figures
+                      .filter((f) => f.label !== "Brought forward")
+                      .slice(-1)
+                      .map((f) => (
+                        <span key={f.label} className="fms-picksaid-figure">
+                          {f.label} <Money value={f.value} size="s" tone={f.tone} />
+                        </span>
+                      ))}
+                  </>
+                }
+              />
+            )}
             {type === "debt" && debts.length > 0 && (
-              <FilterChip label="Which debt" value={debtId} on options={debts.map((d) => ({ id: d.id, label: d.name }))} onChange={setDebtId} />
+              <FilterChip label="Which debt" value={debtId} on options={debts.map((d) => ({ id: d.id, label: debtNames.get(d.id) ?? d.name }))} onChange={setDebtId} />
             )}
             <FilterChip
               label="Months"
               value={spanId(span)}
               on={spanId(span) !== spanId(opening(kept))}
               options={[
-                ...(choicesOfMonths.some((c) => c.id === spanId(span)) ? [] : [{ id: spanId(span), label: spanWords(span, choicesOfMonths) }]),
+                ...(choicesOfMonths.some((c) => c.id === spanId(span)) || months.some((c) => c.id === spanId(span)) ? [] : [{ id: spanId(span), label: spanWords(span, choicesOfMonths) }]),
                 ...choicesOfMonths.map((c) => ({ id: c.id, label: c.label })),
                 ...(years.length > 0 ? [{ id: CHOOSE_MONTHS, label: "Choose the months" }] : []),
+                ...months.map((c) => ({ id: c.id, label: c.label, group: c.group })),
               ]}
               onChange={(id) => {
-                const found = choicesOfMonths.find((c) => c.id === id);
+                const found = choicesOfMonths.find((c) => c.id === id) ?? months.find((c) => c.id === id);
                 setChoosing(id === CHOOSE_MONTHS);
                 if (found) setSpan(found.span);
               }}
@@ -600,7 +664,10 @@ export function Statements({
               {sheet.period}
               {sheet.subject ? ` · ${sheet.subject}` : ""}
             </span>
-            <span className="t-caption fms-stmthint">{showBudget ? "What was budgeted, and what was spent against it" : STATEMENT_HINT[type]}</span>
+            {/* Once something is chosen, its name says what is on it. */}
+            {!(type === "custom" && sheet.subject) && (
+              <span className="t-caption fms-stmthint">{showBudget ? "What was budgeted, and what was spent against it" : STATEMENT_HINT[type]}</span>
+            )}
             {/* What the PDF says under its totals: what was withdrawn, and any fee folded into a figure. */}
             {(showBudget && sheet.budget ? screenNotes(sheet.budget) : sheet.notes).map((n) => (
               <span key={n} className="t-caption">
@@ -627,8 +694,11 @@ export function Statements({
             message={
               noDebtsOfKind
                 ? `No debt of this kind is set up. Add one on the Debt screen and its rows will show here.`
-                : `Nothing in the ${typeLabel.toLowerCase()} for ${sheet.period}. Pick a wider range of months or another year.`
+                : type === "custom" && sheet.subject
+                  ? `${sheet.subject}: nothing for ${sheet.period}. ${custom.accounts.length > 0 ? "Look in every account, or choose other months." : "Choose other months, or something else that goes in."}`
+                  : `Nothing in the ${typeLabel.toLowerCase()} for ${sheet.period}. Pick a wider range of months or another year.`
             }
+            action={type === "custom" && custom.accounts.length > 0 ? <Button onClick={() => setCustom({ ...custom, accounts: [] })}>Every account</Button> : undefined}
           />
         ) : (
           <>
@@ -670,7 +740,7 @@ export function Statements({
                         </>
                       )}
                       {/* What is held or owed after the row. A running total is in the band above. */}
-                      {l.balance !== null && (mode === "held" || mode === "owed") && (
+                      {l.balance !== null && sheet.broughtForward !== null && (
                         <span className="t-micro" style={{ color: "var(--ink-3)" }}>
                           <Money value={l.balance} size="s" tone="var(--ink-3)" />
                         </span>

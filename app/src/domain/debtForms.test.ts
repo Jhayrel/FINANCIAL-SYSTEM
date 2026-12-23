@@ -13,6 +13,7 @@ import {
   creditLineState,
   debtExplanation,
   debtLabel,
+  debtNamesApart,
   defaultsFor,
   headline,
   loanSchedule,
@@ -246,5 +247,39 @@ describe("an old row with no form", () => {
     const legacy: Debt = { ...base, creditLimit: 5_000_00 };
     const text = headline(positionOf(legacy, [move("draw", 1_000_00, 1)], TODAY), TODAY, formatMoney);
     expect(text).toContain("left to draw");
+  });
+});
+
+describe("two debts with one name", () => {
+  const said = (debts: readonly Partial<Debt>[]): string[] => [...debtNamesApart(debts.map((d, i) => ({ ...base, id: `t${i}`, ...d }))).values()];
+
+  it("a name used once stays as it is", () => {
+    expect(said([{ name: "Bank Loan" }, { name: "Dan" }])).toEqual(["Bank Loan", "Dan"]);
+  });
+
+  it("says which way it goes for someone on both sides", () => {
+    expect(said([{ name: "Dan", kind: "receivable", form: "pass-through" }, { name: "dan ", kind: "payable", form: "pass-through" }, { name: "Card" }])).toEqual([
+      "Dan (owed to you)",
+      "dan  (you owe)",
+      "Card",
+    ]);
+  });
+
+  it("says what each is when both go the same way, and numbers two that are alike", () => {
+    expect(said([{ name: "Ana", form: "informal" }, { name: "Ana", form: "pass-through" }])).toEqual(["Ana (personal loan)", "Ana (on behalf)"]);
+    // Saved before a debt had a form: a credit line, as everywhere else.
+    expect(said([{ name: "Card" }, { name: "Card", form: "credit-line" }])).toEqual(["Card (1)", "Card (2)"]);
+    expect(said([{ name: "Ben", kind: "receivable", form: "informal" }, { name: "Ben", form: "informal" }, { name: "Ben", form: "pass-through" }])).toEqual([
+      "Ben (personal loan, owed to you)",
+      "Ben (personal loan, you owe)",
+      "Ben (on behalf, you owe)",
+    ]);
+  });
+
+  it("never the same words twice", () => {
+    const kinds = ["payable", "receivable"] as const;
+    const forms = ["credit-line", "term-loan", "informal", "pass-through"] as const;
+    const many = Array.from({ length: 40 }, (_, i) => ({ name: ["Ana", "ANA", "Dan"][i % 3]!, kind: kinds[i % 2]!, form: forms[(i * 7) % 4]! }));
+    expect(new Set(said(many).map((n) => n.toLowerCase())).size).toBe(many.length);
   });
 });

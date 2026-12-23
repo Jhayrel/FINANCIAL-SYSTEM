@@ -33,11 +33,14 @@ import { costOf, incomeOf } from "./totals";
 import { walletDelta } from "./balances";
 import type { IsoDate, ReferenceLists, Transaction } from "./types";
 import { canFilter, matchesFilter } from "./statementFilter";
+import { customContext, customHeadings, customReader, customRows, EVERYTHING, startsFrom, type CustomHeadings, type CustomPick } from "./customStatement";
 import { spreadCovered, wholeRows } from "./covers";
 import { cashWallet } from "./withdrawal";
 
 export type StatementType =
   | "account"
+  /** What the owner chooses, from the accounts and debts they choose (`customStatement.ts`). */
+  | "custom"
   | "wallet"
   | "revenue"
   | "expense"
@@ -55,6 +58,7 @@ export type StatementType =
 /** In the order a picker offers them: money first, then what is owed. */
 export const STATEMENT_TYPES: readonly StatementType[] = [
   "account",
+  "custom",
   "wallet",
   "revenue",
   "expense",
@@ -71,6 +75,7 @@ export const STATEMENT_TYPES: readonly StatementType[] = [
 
 export const STATEMENT_LABEL: Record<StatementType, string> = {
   account: "Account statement",
+  custom: "Custom statement",
   wallet: "Wallet statement",
   revenue: "Revenue sheet",
   expense: "Expense sheet",
@@ -87,6 +92,7 @@ export const STATEMENT_LABEL: Record<StatementType, string> = {
 
 export const STATEMENT_HINT: Record<StatementType, string> = {
   account: "Everything in the period, with what you held after each row",
+  custom: "Only what you choose: what goes in, and from which accounts",
   wallet: "One wallet, with its balance after each row",
   revenue: "Income only: not opening balances, not borrowing",
   expense: "What counts as spending, including transfer fees and debt interest",
@@ -129,6 +135,8 @@ export interface StatementScope {
   readonly debts?: readonly Debt[] | undefined;
   /** Part of the statement only: "cat:Bills", "kind:Spotify" (`statementFilter.ts`). */
   readonly only?: string | undefined;
+  /** Custom statements: what was chosen (`customStatement.ts`). */
+  readonly custom?: CustomPick | undefined;
 }
 
 /**
@@ -180,16 +188,19 @@ export function belongsIn(
       return !!debt && debtInScope(debt, type);
     }
 
-    // Plans are not entries: their sheet is built from the Planner (`planSheet.ts`).
+    // Plans are not entries: their sheet is built from the Planner (`planSheet.ts`). A custom statement chooses row by row (`customReader`).
     case "plans":
+    case "custom":
       return false;
   }
 }
 
 export interface StatementRow {
   readonly transaction: Transaction;
-  /** Running outstanding, on the debt statement only. */
+  /** Running outstanding, on the debt statement; the running column of a custom one. */
   readonly runningBalance?: Centavos | undefined;
+  /** What a custom statement counts of the row, which can be only its fee. */
+  readonly counted?: { readonly in: Centavos; readonly out: Centavos } | undefined;
 }
 
 export interface Statement {
@@ -200,6 +211,8 @@ export interface Statement {
   readonly totalIn: Centavos;
   readonly totalOut: Centavos;
   readonly net: Centavos;
+  /** What the columns of a custom statement are called, for its spreadsheet. */
+  readonly headings?: CustomHeadings | undefined;
 }
 
 /**
@@ -248,6 +261,31 @@ export function rangeOf(from: MonthOfYear, to: MonthOfYear): { from: IsoDate; to
   return { from: firstOfMonth(a.year, a.month), to: lastOfMonth(b.year, b.month) };
 }
 
+const byDay = (a: Transaction, b: Transaction): number => (a.date === b.date ? a.recordNumber - b.recordNumber : a.date.localeCompare(b.date));
+
+/** The chosen rows, each with what it counts, by the one reader every part shares (`customStatement.ts`). */
+function customBetween(transactions: readonly Transaction[], from: IsoDate, to: IsoDate, reference: ReferenceLists, scope: StatementScope): Statement {
+  const pick = scope.custom ?? EVERYTHING;
+  const ctx = customContext(reference, scope.debts ?? []);
+  const read = customReader(pick, ctx);
+  const chosen = customRows(transactions, pick, from, to)
+    .flatMap((t) => {
+      const c = read(t);
+      return c ? [{ t, c }] : [];
+    })
+    .sort((a, b) => byDay(a.t, b.t));
+  let running = startsFrom(pick) ? transactions.reduce((sum, t) => (t.date < from ? sum + (read(t)?.run ?? 0) : sum), 0) : 0;
+  let totalIn = 0;
+  let totalOut = 0;
+  const rows: StatementRow[] = chosen.map(({ t, c }) => {
+    running += c.run;
+    totalIn += c.in;
+    totalOut += c.out;
+    return { transaction: t, runningBalance: running, counted: { in: c.in, out: c.out } };
+  });
+  return { type: "custom", rows, from, to, totalIn, totalOut, net: totalIn - totalOut, headings: customHeadings(pick, ctx) };
+}
+
 export function buildStatementBetween(
   transactions: readonly Transaction[],
   type: StatementType,
@@ -257,6 +295,7 @@ export function buildStatementBetween(
   debtId?: string,
   scope: StatementScope = {},
 ): Statement {
+  if (type === "custom") return customBetween(transactions, from, to, reference, scope);
   const savings = new Set(reference.savings);
   const cash = cashWallet(reference.wallets);
   const only = canFilter(type) ? scope.only : undefined;
@@ -277,9 +316,7 @@ export function buildStatementBetween(
       if (type === "debt" && debtId && t.debtId !== debtId) return false;
       return belongsIn(t, type, savings, scope) && matchesFilter(t, only, cash, scope.debts);
     })
-    .sort((a, b) =>
-      a.date === b.date ? a.recordNumber - b.recordNumber : a.date.localeCompare(b.date),
-    );
+    .sort(byDay);
 
   /**
    * The debt statement's running column starts from the balance carried into
@@ -350,6 +387,14 @@ const pesos = (c: Centavos): string => csvPesos(c);
  * re-imports into a spreadsheet as a number rather than as text.
  */
 export function statementToCsv(statement: Statement, budget?: SheetBudget | null): string {
+  const custom = statement.headings;
+  const columns: readonly { readonly name: string; readonly of: (r: StatementRow) => Centavos }[] = custom
+    ? [
+        ...(custom.moneyIn ? [{ name: custom.moneyIn, of: (r: StatementRow) => r.counted?.in ?? 0 }] : []),
+        ...(custom.moneyOut ? [{ name: custom.moneyOut, of: (r: StatementRow) => r.counted?.out ?? 0 }] : []),
+        { name: custom.balance, of: (r: StatementRow) => r.runningBalance ?? 0 },
+      ]
+    : [];
   const header = [
     "Record",
     "Date",
@@ -366,11 +411,14 @@ export function statementToCsv(statement: Statement, budget?: SheetBudget | null
     "Notes",
     "Status",
     ...(statement.type === "debt" ? ["Outstanding"] : []),
+    // What each row counts for: the fee alone on a statement of fees, never the whole transfer.
+    ...(custom ? columns.map((c) => c.name) : []),
   ];
 
   const lines = [header.map(csvCell).join(",")];
 
-  for (const { transaction: t, runningBalance } of statement.rows) {
+  for (const r of statement.rows) {
+    const { transaction: t, runningBalance } = r;
     lines.push(
       [
         String(t.recordNumber).padStart(4, "0"),
@@ -389,6 +437,7 @@ export function statementToCsv(statement: Statement, budget?: SheetBudget | null
         t.notes,
         t.status,
         ...(statement.type === "debt" ? [pesos(runningBalance ?? 0)] : []),
+        ...columns.map((c) => pesos(c.of(r))),
       ]
         .map(csvCell)
         .join(","),

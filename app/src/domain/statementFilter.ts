@@ -13,6 +13,7 @@
  * or one of the transfer shapes. The empty key is everything.
  */
 import type { Debt } from "./debt";
+import { debtNamesApart } from "./debtForms";
 import { kindOf } from "./kinds";
 import type { Transaction } from "./types";
 import { isWithdrawal } from "./withdrawal";
@@ -83,7 +84,7 @@ export function filterName(only: string, debts: readonly Debt[] = []): string {
     case "into":
       return `Into ${value}`;
     case "debt":
-      return debts.find((d) => d.id === value)?.name ?? "";
+      return debtNamesApart(debts).get(value) ?? "";
     case "between":
       return "Between your accounts";
     case "out":
@@ -188,7 +189,9 @@ export function filterChoices(
     case "lent":
     case "onbehalf": {
       const ids = new Set(rows.map((t) => t.debtId).filter((id): id is string => !!id));
-      const named = debts.filter((d) => ids.has(d.id)).sort((a, b) => byName(a.name, b.name));
+      // Someone who owes the owner and is owed by them is two debts, each listed as itself.
+      const names = debtNamesApart(debts);
+      const named = debts.filter((d) => ids.has(d.id)).map((d) => ({ id: d.id, name: names.get(d.id) ?? d.name })).sort((a, b) => byName(a.name, b.name));
       for (const d of named) add(d.name, `debt:${d.id}`);
       break;
     }

@@ -466,6 +466,9 @@ function summary(page: PdfPage, sheet: StatementSheet, top: number): number {
   if (sheet.broughtForward !== null) {
     const b = sheet.headings.balance;
     boxes.push([b === "Balance" ? "Closing balance" : `${b} at the end`, sheet.closing]);
+  } else if (sheet.net) {
+    // Both sides and no balance to end on: what is left after them, as on the screen.
+    boxes.push(["Net", sheet.closing]);
   }
 
   const gap = 8;
