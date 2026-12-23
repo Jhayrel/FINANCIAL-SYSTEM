@@ -37,7 +37,8 @@ const BALANCE_ON = /\b(?:balance|outstanding|natitira)\b[^?.!]{0,12}\b(?:on|of|f
 const HAS_LOAN = /\b(?:i\s+have|i've\s+got|i\s+got|i\s+still\s+have|may)\s+(?:a\s+|an\s+|some\s+|pa\s*(?:ng|akong)?\s+|akong\s+)?(?:loans?|debts?|utang|balance|credit)\s+(?:(?:ako|ko|pa)\s+)?(?:in|on|with|from|at|to|sa)\b/i;
 
 export function readDebtAsk(said: string, debts: readonly Debt[]): DebtAsk | null {
-  const t = said.trim();
+  // "And what do I owe" asks it the same way "what do I owe" does.
+  const t = said.trim().replace(/^(?:(?:and|so|but|then|ok(?:ay)?|also)\s*,?\s+)+(?=(?:how|what|who|when|which|magkano|kailan|sino)\b)/i, "");
   const byBalance = !ASKS.test(t) && BALANCE_ON.test(t);
   /*
    * "pay off my maya credit", with no figure and no later day: what is owed

@@ -618,7 +618,9 @@ export function debtCardIntro(
      */
     const lender = debts.find((d) => d.id === draft.debtId)?.counterparty || line;
     parts.push(
-      `**${line}** is owed **${formatMoney(owed.owed)}**: **${formatMoney(owed.borrowed)}** you borrowed and **${formatMoney(owed.fees)}** of interest and fees ${lender} already added.`,
+      owed.borrowed > 0
+        ? `**${line}** is owed **${formatMoney(owed.owed)}**: **${formatMoney(owed.borrowed)}** you borrowed and **${formatMoney(owed.fees)}** of interest and fees ${lender} already added.`
+        : `**${line}** is owed **${formatMoney(owed.owed)}**, all of it interest and fees ${lender} already added.`,
     );
     const paid = draft.amount ?? 0;
     const stated = draft.interest ?? 0;
@@ -630,7 +632,7 @@ export function debtCardIntro(
         }`,
       );
     } else if (paid >= owed.owed) {
-      parts.push(`Paying **${formatMoney(paid)}** clears both. The ${formatMoney(owed.fees)} is already counted as interest and fees, so it is not added again.`);
+      parts.push(`Paying **${formatMoney(paid)}** clears ${owed.borrowed > 0 ? "both" : "it"}. The ${formatMoney(owed.fees)} is already counted as interest and fees, so it is not added again.`);
     } else if (paid === owed.borrowed) {
       parts.push(`The card has ${formatMoney(paid)}, what you borrowed. Put the ${formatMoney(owed.fees)} of interest and fees beside it and it is one payment of **${formatMoney(owed.owed)}**: the card offers it in one tap.`);
     } else if (paid > 0) {

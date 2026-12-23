@@ -35,7 +35,7 @@ describe("fees, interest, charges and withdrawals asked for", () => {
 
   it("say when there is none, and open the statement on their months", () => {
     const a = ask("how much did I pay in fees in january 2020");
-    expect(a && feesAnswer(a, lists).words).toBe("**Nothing in transaction fees in January 2020.**");
+    expect(a && feesAnswer(a, lists).words).toBe("**No transaction fees in January 2020.**");
     expect(feesSpan(ask("total fees last month")!)).toEqual({ year: 2026, from: 7, toYear: 2026, to: 7 });
   });
 });

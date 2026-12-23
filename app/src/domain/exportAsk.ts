@@ -754,6 +754,14 @@ const FILE_FILLER =
 export const asksForFileOnly = (said: string): boolean =>
   said.trim().split(/\s+/).length <= 10 && FILE_SAID.test(said) && said.replace(/[^\w'\s-]/g, " ").replace(FILE_FILLER, " ").replace(/-/g, " ").trim() === "";
 
+/** The same file in the format those words name, or null when they name no other. */
+export function inFormat(ask: ExportAsk, said: string): ExportAsk | null {
+  if (!asksForFileOnly(said)) return null;
+  const was = ask.format ?? "pdf";
+  const format = AS_SPREADSHEET.test(said) ? "csv" : /\bpdfs?\b/i.test(said) ? "pdf" : was;
+  return format === was ? null : { ...ask, format };
+}
+
 /**
  * A file of the answer just given. "Can you give me a break down of expenses
  * ... last month", then "pdf", was offered the whole system as a spreadsheet;

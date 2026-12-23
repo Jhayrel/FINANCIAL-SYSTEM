@@ -67,6 +67,15 @@ const DID: Readonly<Record<string, string>> = {
   withdrawals: "withdrawn as cash",
 };
 
+/** The same when there was none: "no interest was paid", never "nothing of interest". */
+const NONE: Readonly<Record<string, string>> = {
+  fees: "No transaction fees",
+  "interest-in": "No interest was earned",
+  "interest-out": "No interest was paid",
+  charges: "No charges were added to debt",
+  withdrawals: "No cash was withdrawn",
+};
+
 export interface FeesAnswer {
   readonly words: string;
   readonly total: Centavos;
@@ -87,7 +96,11 @@ export function feesAnswer(ask: FeesAsk, lists: ChoiceLists): FeesAnswer {
   const what = ask.pick.what.length === 1 ? DID[ask.pick.what[0] ?? ""] ?? "" : `of ${customName({ ...ask.pick, accounts: [], debts: [] }, ctx).toLowerCase()}`;
   const where = ask.pick.accounts.length > 0 ? ` with ${ask.pick.accounts.join(", ")}` : ask.pick.debts.length > 0 ? ` on ${ask.pick.debts.map((id) => lists.debts.find((d) => d.id === id)?.name ?? id).join(", ")}` : "";
   const when = ask.name ? (/^\d{4}$|^[A-Z][a-z]+ \d{4}/.test(ask.name) ? `in ${ask.name}` : ask.name) : `since your first entry on ${formatMedium(ask.from)}`;
-  if (rows.length === 0) return { words: `**Nothing ${what}${where} ${when}.**`, total: 0, count: 0 };
+  if (rows.length === 0) {
+    // What the lender put on the balance is interest too, only not paid yet: said, or "nothing" reads as free.
+    const added = ask.pick.what.length === 1 && ask.pick.what[0] === "interest-out" ? lists.transactions.filter((t) => t.debtEffect === "charge" && t.date >= ask.from && t.date <= ask.to && (ask.pick.debts.length === 0 || ask.pick.debts.includes(t.debtId ?? ""))).reduce((s, t) => s + t.total, 0) : 0;
+    return { words: `**${(ask.pick.what.length === 1 ? NONE[ask.pick.what[0] ?? ""] : undefined) ?? `Nothing ${what}`}${where} ${when}.**${added > 0 ? ` ${formatMoney(added)} of interest and fees was added to what you owe instead, and counts as spending from the day it was added.` : ""}`, total: 0, count: 0 };
+  }
   const one = ask.pick.what[0] === "withdrawals" ? "withdrawal" : ask.pick.what[0] === "interest-in" ? "credit" : "entry";
   const n = many(rows.length, one, one === "entry" ? "entries" : undefined);
   const lines = [

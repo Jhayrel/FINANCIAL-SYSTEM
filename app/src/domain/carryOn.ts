@@ -21,6 +21,7 @@
 import { asksBiggestDay, asksDearest, eitherAsked } from "./pickAsk";
 import { readBalanceThen, type BalanceThen } from "./balanceThen";
 import { accountsIn } from "./betweenAccounts";
+import { debtNamedIn, debtTalkAgain, firstRanked, debtTalkQuestion, readDebtTalk, type DebtTalk } from "./debtTalk";
 import { ifMovedAgain, ifMovedQuestion, readIfMoved, type IfMoved } from "./ifMoved";
 import { movedAgain, movedQuestion, readMovedAsk, type MovedAsk, type MovedLists } from "./movedAsk";
 import { asksAboutLimit } from "./limitAsk";
@@ -77,6 +78,8 @@ interface Topic {
   readonly held?: BalanceThen["of"];
   /** Money moved between their own accounts: which way, and what of it was asked. */
   readonly moved?: MovedAsk;
+  /** What was asked about a debt beyond what is owed: whether it is late, what was borrowed. */
+  readonly debtTalk?: DebtTalk;
   /** A move only being thought about: "can I transfer 3000 to savings". */
   readonly ifMoved?: IfMoved;
   /** Several accounts asked about at once: "how much is in Cash and Savings Bank". */
@@ -152,6 +155,11 @@ function compose(t: Topic, lists: CarryLists): string {
     case "limit":
       return `what is my ${what} limit`;
     case "owe": {
+      if (t.debtTalk) {
+        const debt = t.person ? debtNamedIn(t.person, lists.debts) : null;
+        const next = t.debtTalk.kind === "ranked" || !debt ? t.debtTalk : t.debtTalk.kind === "so-far" ? { ...t.debtTalk, debt, when: t.when } : { ...t.debtTalk, debt };
+        return debtTalkQuestion(next);
+      }
       const d = lists.debts.find((x) => x.name === t.person);
       const toMe = d ? d.kind === "receivable" : (t.toMe ?? false);
       // On a day gone by it is said in the past, which `balanceThen.ts` reads.
@@ -270,6 +278,8 @@ const topicOf = (raw: string, lists: CarryLists): Topic | null => {
   if (bill?.name) return { ...base, shape: "bill", of: { ...NOTHING, item: bill.name } };
   const last = readLastTimeAsk(text, all);
   if (last && !last.usual) return { ...base, shape: "last", of: { ...NOTHING, item: last.item, word: last.word } };
+  const talk = readDebtTalk(text, debts, asOf);
+  if (talk) return { ...base, shape: "owe", when: talk.kind === "so-far" ? talk.when : null, ...(talk.kind !== "ranked" && talk.debt ? { person: talk.debt.name } : {}), toMe: talk.kind === "ranked" ? talk.toMe : talk.debt?.kind === "receivable", debtTalk: talk };
   const owe = readDebtAsk(text, debts);
   if (owe && !owe.history) return { ...base, shape: "owe", when: null, ...(owe.debt ? { person: owe.debt.name } : {}), toMe: /\bow(?:e|es|ed|ing)\s+(?:to\s+)?me\b/i.test(text) };
   if (/\b(?:plans?|planned|planner|plano)\b/i.test(text) && /^\s*(?:what|which|show|list|any|do\s+i|see|ano|may|meron)\b/i.test(text)) return { ...base, shape: "plans" };
@@ -816,6 +826,12 @@ function resolve(said: string, state: State, lists: CarryLists): Carried | null 
   // "Vs july" is a whole comparison by itself, and about the month before it when there is one.
   const set = state.topic ? setBeside(said, state.topic, lists) : null;
   if (set) return set;
+  // "When is it due", "can I pay it off", "which one is the biggest", after what is owed.
+  if (state.topic?.shape === "owe") {
+    const ranked = state.topic.debtTalk?.kind === "ranked" ? firstRanked(state.topic.debtTalk, lists.debts, lists.transactions, lists.asOf) : null;
+    const again = debtTalkAgain(said, { person: state.topic.person ?? ranked, toMe: state.topic.toMe ?? false }, lists.debts, lists.asOf);
+    if (again && again.toLowerCase() !== said.trim().toLowerCase()) return { text: again };
+  }
   // "From Wallet B?", "and 5000?", after a move they were only thinking about.
   if (state.topic?.ifMoved) {
     const again = ifMovedAgain(said, state.topic.ifMoved, movedLists(lists));

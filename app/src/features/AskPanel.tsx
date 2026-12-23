@@ -180,7 +180,7 @@ import { asksInvented as readsAsInvented } from "../domain/invented";
 import { asksChartIn, bareMeasure, forecastMeant, oneBar, sentencesOf } from "../domain/chartParts";
 import { inferFromHistory } from "../domain/infer";
 import { categoryLimits, monthBills } from "../domain/budgetView";
-import { debtWalletDirection, emptyDraft, itemsFor, withDebtEffect } from "../domain/entry";
+import { checkDraft, draftToTransactions, debtWalletDirection, emptyDraft, itemsFor, withDebtEffect } from "../domain/entry";
 import { allPaidScope, correctsWhatWasSaid, detectIntent, entriesInside, isAdvice, isBudgetCommand, isEssay, isPastedText, isPlan, isQuestion, meantInstead, notMeantIn, plainlyDone, sayInstead, saysItHappened, saysItWasAQuestion, saysItWasAStatement, wantsThoseEntries, type Intent } from "../domain/intent";
 import { isOpenBill, lastsWords, monthBrief, spendable } from "../domain/monthPlan";
 import { expectedSaid, expectedState } from "../domain/expected";
@@ -284,6 +284,7 @@ import {
   amendFile,
   asksAboutAFile,
   asksForFileOnly,
+  inFormat,
   asksWhatGoesIn,
   cannotCut,
   changesAFile,
@@ -462,6 +463,8 @@ import { budgetLine, cutChart, cutOneWords, kindWords, cutWords, habitsWorked, r
 import { monthsAhead, readMonthsAhead, splitAhead, type AheadAsk, type AheadNames, type MonthsAhead } from "../domain/monthsAhead";
 import { aheadChart, aheadNext, aheadWords, aheadWorked, keepsItsLine } from "../domain/monthsAheadSaid";
 import { buttonMeant } from "../domain/buttonMeant";
+import { asksWhatIsLeft, leftAfter } from "../domain/cardsAfter";
+import { debtTalkAnswer, readDebtTalk } from "../domain/debtTalk";
 import { ifMovedWords, readIfMoved } from "../domain/ifMoved";
 import { canMoveWords, movedAnswer, readCanMove, readMovedAsk } from "../domain/movedAsk";
 import { habitCompare, habitCompareChart, habitCompareWords, habitCompareWorked, payGoalWords, readHabitCompare, readPayGoal } from "../domain/habitCompare";
@@ -7783,6 +7786,26 @@ export function AskPanel({
       return async () => answer(skipPlanWords(fresh, month ? { name: month.name, end: month.end } : null, safe ? safe.safe : null, formatMoney));
     }
 
+    // "How much will be left", "what will Wallet A have after this": the ledger with the waiting cards added (`cardsAfter.ts`).
+    if (last && (isOffer(card) || isDebt(card)) && asksWhatIsLeft(note)) {
+      const open = (/\b(?:all|both|everything|lahat)\b/i.test(note) ? turns.map((_, i) => i) : mates).flatMap((i) => {
+        const t = turns[i];
+        return t && isOffer(t) && t.state === "open" && !t.paper?.teach ? [{ draft: t.live ?? t.proposal.draft, who: undefined }] : t && isDebt(t) && t.state === "open" ? [{ draft: t.draft, who: t.newPerson }] : [];
+      });
+      // Someone new on the card is counted as the line it would start.
+      const fresh = open.flatMap(({ draft: d, who }, i) => (who && !d.debtId ? [{ ...personDebt(who, d, debts, reference.wallets[0] ?? ""), id: `after-${i}` }] : []));
+      const lines = [...debts, ...fresh];
+      const rows = open.map(({ draft: d }, i) => {
+        const line = fresh.find((x) => x.id === `after-${i}`);
+        const whole = line ? { ...d, debtId: line.id } : d;
+        const c = checkDraft(whole, transactions, reference, lines, asOf);
+        return c.ok ? draftToTransactions(withFeesPaid(whole, transactions), 0, `after-${i}`, c.repaymentSplit) : [];
+      });
+      const counted = rows.filter((r) => r.length > 0).length;
+      const words = leftAfter(note, { now: transactions, added: rows.flat(), cards: counted, unread: open.length - counted, reference, debts: lines });
+      if (words) return async () => answer(words);
+    }
+
     // "When was that", "is it saved?": what the card says. Further up, only whether it is saved can be about it.
     const fact = readCardAsk(note);
     if (fact && (last || fact === "saved")) {
@@ -8063,9 +8086,11 @@ export function AskPanel({
 
     // "As a spreadsheet", "only june", "expenses only" under a statement's card: that statement, put right.
     if (isExporting(card) && last) {
-      const ask = amendFile(card.ask, note, asOf, { transactions, reference, debts });
+      const ask = amendFile(card.ask, note, asOf, { transactions, reference, debts }) ?? inFormat(card.ask, note);
       const why = ask ? null : cannotCut(card.ask, note, { transactions, reference, debts });
       if (why) return async () => answer(why);
+      // "As pdf" under a card that makes a PDF: it was read with the message before it alone, and made another for the whole year (23 December 2026 sweep).
+      if (!ask && asksForFileOnly(note)) return async () => answer(`It is ${card.ask.format === "csv" ? "a spreadsheet" : "a PDF"} already: press **${fileButton(card.ask)}** on the card above. Nothing is saved until you do.`);
       if (!ask) return null;
       return async () => {
         replaceFile(at, note, ask);
@@ -8095,7 +8120,8 @@ export function AskPanel({
     const end = shown[shown.length - 1];
     const last = end?.kind === "assistant" && end.text.startsWith(FILE_LEFT) ? shown[shown.length - 3] : end;
     if (!last || !isExporting(last) || last.ask.kind !== "statement" || !changesAFile(note)) return null;
-    const ask = amendFile(last.ask, note, asOf, { transactions, reference, debts });
+    // The same one asked for again, "pdf" after its PDF was saved, is that one again.
+    const ask = amendFile(last.ask, note, asOf, { transactions, reference, debts }) ?? inFormat(last.ask, note) ?? (asksForFileOnly(note) ? last.ask : null);
     if (!ask) return null;
     return async () => {
       offerFileFor(note, ask, true);
@@ -9084,6 +9110,25 @@ export function AskPanel({
         where: "dashboard",
         says: told.makes,
         rules: `This message asks what a move between their own accounts would come to. Nothing is moved, and the app worked out the answer below from what each account holds now. Today is ${formatMedium(asOf)}. Give the yes or no first when they asked for one, then the figures, in two or three short sentences, using only the figures below as they are written. Never say it was done.`,
+      });
+      return;
+    }
+    // One debt beyond what is owed on it: late or not, cleared now or not, how long still, what was borrowed (`debtTalk.ts`).
+    const debtTalked = files.length === 0 && !as && free && !isEssay(note) && !plainlyDone(note) && !isQuestionList(note) && (decisionFor(note)?.talk.since.length ?? 0) === 0 ? readDebtTalk(ruled, debts, asOf) : null;
+    if (debtTalked) {
+      const brief = monthBrief({ transactions: reportRows, reference, budgets, debts, year: Number(asOf.slice(0, 4)), month: Number(asOf.slice(5, 7)), asOf }).safe;
+      const until = brief ? setAsideFor({ transactions: reportRows, asOf, stopped: settings.stopped ?? [], debts, spendingTypes: reference.spendingTypes }, brief).until : asOf;
+      const told = debtTalkAnswer(debtTalked, { debts, transactions, asOf, holds: (a) => walletBalance(transactions, a), wallets: movedLists.wallets, safe: brief?.safe ?? 0, until });
+      setDraft("");
+      emptyBox();
+      if (pending) setPending(null);
+      say({ kind: "you", text: note });
+      log(aiEvent("asked", "debt", { text: note }));
+      await aiFirst(note, told.words, {
+        where: "debt",
+        go: { screen: "debt", label: "Debt" },
+        says: told.makes,
+        rules: `This message asks about their debts. The app worked out the answer below from the Debt screen's own figures. Today is ${formatMedium(asOf)}. Give the answer first, in one or two sentences, with these figures only: never add up, estimate a date or a rate, or list other debts they did not ask about.`,
       });
       return;
     }
@@ -22525,12 +22570,12 @@ function DebtCard({
                 ? `One payment of ${formatMoney(check.feesPaid.total)}: ${formatMoney(check.feesPaid.total - check.feesPaid.fees)} off what you borrowed and ${formatMoney(check.feesPaid.fees)} of the interest and fees ${chosen?.counterparty || chosen?.name || "the lender"} already added, counted once. ${check.feesPaid.total >= parts.owed ? `${chosen?.name ?? "It"} is cleared.` : `${formatMoney(parts.owed - check.feesPaid.total)} still owed after it.`}`
                 : check.split && check.split.interest > 0 && check.split.principal > 0
                   ? `${formatMoney(check.split.principal)} off the balance, ${formatMoney(check.split.interest)} interest.`
-                  : parts && parts.fees > 0
+                  : parts && parts.fees > 0 && parts.borrowed > 0
                     ? `${chosen?.counterparty || chosen?.name || "The lender"} added ${formatMoney(parts.fees)} when you borrowed. Put it here, and what you borrowed (${formatMoney(parts.borrowed)}) as the amount.`
                     : "From the bill or the app. Blank if none."}
             </span>
           </div>
-          {parts && parts.fees > 0 && !check.feesPaid && !(draft.interest === parts.fees && draft.amount === parts.borrowed) && (
+          {parts && parts.fees > 0 && parts.borrowed > 0 && !check.feesPaid && !(draft.interest === parts.fees && draft.amount === parts.borrowed) && (
             <button type="button" className="t-micro fms-linkish" onClick={() => onChange({ ...draft, amount: parts.borrowed, interest: parts.fees })}>
               Fill in {formatMoney(parts.borrowed)} + {formatMoney(parts.fees)}
             </button>

@@ -11,7 +11,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { exportWords, readExportAsk } from "./exportAsk";
+import { exportWords, inFormat, readExportAsk } from "./exportAsk";
 
 const ASOF = "2026-09-20";
 const ask = (said: string) => readExportAsk(said, ASOF);
@@ -105,5 +105,17 @@ describe("what the reply says the file will be", () => {
 
   it("says plainly what the spreadsheet holds", () => {
     expect(exportWords(ask("export everything")!, ASOF)).toContain("every entry");
+  });
+});
+
+// 23 December 2026 sweep: "as pdf" under Wallet B's July statement made another for the whole year.
+describe("the same file, in another format", () => {
+  const july = ask("statement for july as pdf")!;
+  it("keeps its months and changes only the format", () => {
+    expect(inFormat(july, "as excel")).toEqual({ ...july, format: "csv" });
+    expect(inFormat({ ...july, format: "csv" }, "pdf")).toEqual({ ...july, format: "pdf" });
+  });
+  it("is null when it is that format already, or when the words ask for something else", () => {
+    for (const said of ["as pdf", "pdf please", "save it", "only food", "for august"]) expect(inFormat(july, said), said).toBeNull();
   });
 });

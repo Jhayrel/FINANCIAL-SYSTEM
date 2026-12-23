@@ -657,11 +657,13 @@ export function withFeesPaid(draft: Draft, transactions: readonly Transaction[])
   if (draft.flow !== "Debt" || draft.debtEffect !== "repay" || !draft.debtId) return draft;
   const stated = draft.interest ?? 0;
   const amount = draft.amount ?? 0;
-  if (stated <= 0 || amount <= 0) return draft;
+  if (stated <= 0 || amount < 0) return draft;
   const others = draft.id ? transactions.filter((t) => t.id !== draft.id) : transactions;
   const owed = outstandingOf(others, draft.debtId);
   const unpaid = unpaidCharges(others, draft.debtId, draft.date || undefined);
   if (unpaid <= 0 || stated > unpaid) return draft;
+  // Nothing beside it: a payment of the interest and fees alone, when they are all that is left.
+  if (amount === 0 && unpaid < owed) return draft;
   return { ...draft, amount: amount + stated <= owed ? amount + stated : amount, interest: null };
 }
 
@@ -676,6 +678,12 @@ export function asAmountAndFees(draft: Draft, transactions: readonly Transaction
   if (draft.flow !== "Debt" || draft.debtEffect !== "repay" || !draft.debtId || (draft.interest ?? 0) > 0) return draft;
   const parts = owedParts(transactions, draft.debtId, draft.date || undefined);
   if (parts.fees <= 0 || (draft.amount !== null && draft.amount !== parts.owed)) return draft;
+  /*
+   * Only interest and fees are left, with nothing borrowed under them: there
+   * are no two parts, and an amount of ₱0.00 could not be saved ("paid 480
+   * to Bank Loan" made a card that refused itself, 23 December 2026 sweep).
+   */
+  if (parts.borrowed <= 0) return { ...draft, amount: parts.owed };
   return { ...draft, amount: parts.borrowed, interest: parts.fees };
 }
 

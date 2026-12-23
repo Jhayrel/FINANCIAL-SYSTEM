@@ -1711,7 +1711,8 @@ export function AddTransaction({
   /** A fee that is the lender's interest and fees already owed (`feeWasOwed`). */
   const feeOwed = paying ? feeWasOwed(draft, transactions) : null;
   const owedSplit =
-    debtAfter && draft.debtEffect === "repay" && debtAfter.fees > 0
+    // With only interest and fees left there are no two parts to type: the payment is the amount.
+    debtAfter && draft.debtEffect === "repay" && debtAfter.fees > 0 && debtAfter.before > debtAfter.fees
       ? { owed: debtAfter.before, fees: debtAfter.fees, borrowed: debtAfter.before - debtAfter.fees }
       : null;
 
