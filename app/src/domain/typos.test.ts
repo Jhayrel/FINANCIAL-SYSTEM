@@ -53,3 +53,13 @@ describe("a short month word the word before explains (27 October 2026)", () => 
     expect(withCommandWordsFixed("a moth in my wallet")).toBe("a moth in my wallet");
   });
 });
+
+describe("an everyday word one keystroke from a command word (23 December 2026)", () => {
+  it("is left as it was typed: pending is not spending", () => {
+    for (const s of ["mark my last food entry as pending", "does it match", "even though it is late", "speeding ticket 1500", "bought merch 500", "how many backups do I have", "delete my chats", "a thorough recovery"]) expect(withCommandWordsFixed(s)).toBe(s);
+  });
+
+  it("and what is mistyped still is not", () => {
+    expect(withCommandWordsFixed("my spendng this mnth")).toBe("my spending this month");
+  });
+});

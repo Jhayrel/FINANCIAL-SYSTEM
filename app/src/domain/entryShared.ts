@@ -110,6 +110,14 @@ function accountAtFront(part: string, named: NamesAccount): string {
 /** The pieces of a message, each with the account that was said once for them all. */
 export function oneAccount(parts: readonly string[], named: NamesAccount, wayOf: WayOf): string[] {
   if (parts.length < 2) return [...parts];
+  /*
+   * "106 in food and 30 in carwash all in cash and 20 in load gcash": said of
+   * the ones before it, and what follows has its own. The food was put on
+   * Gcash, the last account named, and the car wash was called "carwash all"
+   * (from the owner's log, 23 December 2026).
+   */
+  const mid = parts.findIndex((p, i) => i > 0 && i < parts.length - 1 && accountAtEnd(p, named)?.ofAll === true);
+  if (mid > 0) return [...oneAccount(parts.slice(0, mid + 1), named, wayOf), ...oneAccount(parts.slice(mid + 1), named, wayOf)];
   const out = [...parts];
   const end = accountAtEnd(out[out.length - 1] ?? "", named);
   const front = end ? "" : accountAtFront(out[0] ?? "", named);

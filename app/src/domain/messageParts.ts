@@ -72,7 +72,7 @@ const BARE = /^(?!(?:i|we|my|its?|it'?s|the|this|that|there|like|but|actually|ab
 /** A figure that is a measure, a day, a time or a share, never an amount on its own. */
 const MEASURED = /\b(?:20[1-3]\d|\d{1,2}(?:st|nd|rd|th|am|pm)|\d{1,3}\s*(?:%|days?|weeks?|months?|years?|hours?|minutes?|am|pm|times|km|kg|entries|payments?|installments?)|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2})\b/gi;
 /** Asks for a balance to be worked out, or tells of one: read whole by its own reader. */
-const WHOLE = /\b(?:my\s+(?:real|current|new|actual)\s+balance|balance\s+(?:is|was|of|now|in)|in\s+my\s+(?:real\s+)?wallet|whats?\s+left\s+of|interest|summary\s*:|undo|instead\s+of\s+that)\b/i;
+const WHOLE = /\b(?:my\s+(?:real|current|new|actual)\s+balance|balance\s+(?:is|was|of|now|in)|in\s+my\s+(?:real\s+)?wallet|whats?\s+left\s+of|interest|summary\s*:|undo|instead\s+of\s+that|(?:until|till|til|by|before|hanggang)\s+(?:then|it\s+(?:comes?|arrives?|gets?\s+here|is\s+in)))\b/i;
 
 /** "100 food cash": the figure first is an entry only when one of their accounts is named with it. */
 const FIGURE_FIRST = (t: string, accounts: readonly string[]): boolean =>

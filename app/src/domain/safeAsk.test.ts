@@ -4,8 +4,8 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { monthBrief } from "./monthPlan";
-import { asksSafeToSpend, rateIn, safeWords } from "./safeAsk";
+import { monthBrief, type SafeToSpend } from "./monthPlan";
+import { asksSafeToSpend, rateIn, safeWords, untilAsked, untilWords } from "./safeAsk";
 import type { ReferenceLists, Transaction } from "./types";
 
 describe("asking what is safe to spend", () => {
@@ -115,5 +115,51 @@ describe("safe to spend, with borrowed money in the wallets (7 October 2026)", (
     const text = safeWords(brief, null, { own: 50000, borrowed: 500000, from: "Maya Credit" });
     expect(text).toContain("Of what is safe, ₱500.00 is your own money; ₱5,000.00 of it is borrowed, from Maya Credit, so spending past ₱500.00 spends what you borrowed.");
     expect(safeWords(brief, null, null)).not.toContain("your own money");
+  });
+});
+
+/* From the owner's log: money expected on a day, and "how much can I spend until then" answered with the month and no word of that day. */
+describe("safe to spend until a day", () => {
+  const ASOF = "2026-08-26"; // a Wednesday
+  const until = (said: string, waiting: { amount: number; on: string } | null = null) => untilAsked(said, ASOF, waiting);
+
+  it("ends the day before the money comes", () => {
+    const coming = { amount: 500_000, on: "2026-08-30" };
+    expect(until("I expect a 5000 allowance on sunday, how much can I spend until then")).toEqual({ to: "2026-08-29", coming });
+    expect(until("how much can I spend until then", coming)).toEqual({ to: "2026-08-29", coming });
+    expect(until("I will get 3000 tomorrow, how much can I spend before that")).toEqual({ to: ASOF, coming: { amount: 300_000, on: "2026-08-27" } });
+    // How much is not said, and the day is.
+    expect(until("my salary comes on the 30th, how much can I spend until it comes")).toEqual({ to: "2026-08-29", coming: null });
+  });
+
+  it("or on the day named", () => {
+    expect(until("how much can I spend until friday")).toEqual({ to: "2026-08-28", coming: null });
+    expect(until("how much can I spend before the 15th")).toEqual({ to: "2026-09-14", coming: null });
+    expect(until("how much can I spend until september 5")).toEqual({ to: "2026-09-05", coming: null });
+  });
+
+  it("and is no day at all when none is said", () => {
+    for (const s of ["how much can I spend", "how much can I spend until then", "how much can I spend until payday", "how much can I spend this month"]) expect([s, until(s)]).toEqual([s, null]);
+  });
+
+  it("is heard as the question it is", () => {
+    for (const s of ["how much can I spend until friday", "how much can I spend until then", "can I still spend until the 15th"]) expect([s, asksSafeToSpend(s)]).toEqual([s, true]);
+  });
+
+  it("says the sum to that day first, and never counts the money before it is in", () => {
+    // Thirty days ahead: 200.00 today, 300.00 a day after, 8,900.00 in all.
+    const safe = { safe: 890_000, perDay: 20_000, perDayAfter: 30_000, daysLeft: 30, free: 1_000_000, reservedAhead: 110_000 } as unknown as SafeToSpend;
+    const coming = { amount: 520_000, on: "2026-08-30" };
+    // Four days to Saturday: 200 + 3 x 300. And 5,200.00 over the 26 days after them is 200.00 a day.
+    expect(untilWords(safe, ASOF, { to: "2026-08-29", coming })).toBe(
+      "**Until the ₱5,200.00 on Sunday, August 30: ₱1,100.00.** That is ₱200.00 today, then ₱300.00 a day for 3 days. The ₱5,200.00 is not counted until it is in: once it is, about ₱200.00 more a day is safe after that.",
+    );
+    expect(untilWords(safe, ASOF, { to: "2026-08-27", coming: null })).toBe("**Until Thursday, August 27: ₱500.00.** That is ₱200.00 today, then ₱300.00 tomorrow.");
+  });
+
+  it("with nothing safe, says what the money would and would not do", () => {
+    const short = { safe: 0, perDay: 0, perDayAfter: 0, daysLeft: 30, free: -200_000, reservedAhead: 100_000 } as unknown as SafeToSpend;
+    expect(untilWords(short, ASOF, { to: "2026-08-29", coming: { amount: 500_000, on: "2026-08-30" } })).toBe("**Nothing is safe to spend until the ₱5,000.00 on Sunday, August 30.** Once it is in, ₱2,000.00 would be safe.");
+    expect(untilWords(short, ASOF, { to: "2026-08-29", coming: { amount: 100_000, on: "2026-08-30" } })).toContain("Even with it, what falls due needs ₱2,000.00 more than you would hold.");
   });
 });

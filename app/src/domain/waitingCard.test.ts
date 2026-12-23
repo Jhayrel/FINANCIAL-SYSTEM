@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import { emptyDraft, type Draft } from "./entry";
 import { DEBTS, LISTS, TODAY } from "./smallLedger.testkit";
-import { amendDebt, fixesOne, onlyPutsRight, pickCards, readCardAsk, readCardReply, type CardNamed } from "./waitingCard";
+import { amendDebt, fixesOne, onlyPutsRight, pickCards, readCardAsk, readCardReply, saidAgain, type CardNamed } from "./waitingCard";
 
 const names = [...LISTS.spendingTypes.map((k) => k.name), ...LISTS.bills];
 const reply = (said: string, act = "Apply") => readCardReply(said, act, names);
@@ -121,7 +121,7 @@ describe("a question about the card", () => {
 describe("a reply that only puts a card right", () => {
   const lists = { wallets: [...LISTS.wallets, ...LISTS.savings], names, asOf: TODAY };
   it("an amount, a day, a wallet or a kind", () => {
-    for (const s of ["actually 160 and from Wallet B", "yesterday", "from cash", "it was transport", "make it 160", "under transport", "160 yesterday"]) expect(onlyPutsRight(s, lists), s).toBe(true);
+    for (const s of ["actually 160 and from Wallet B", "yesterday", "from cash", "it was transport", "make it 160", "under transport", "160 yesterday", "its food", "no it was cash", "it's for transport"]) expect(onlyPutsRight(s, lists), s).toBe(true);
   });
   it("never a new entry", () => {
     for (const s of ["food 120 cash", "lunch 120 cash", "paid 500 water", "how much is it", "from ana"]) expect(onlyPutsRight(s, lists), s).toBe(false);
@@ -147,6 +147,10 @@ describe("a debt's card", () => {
 
   it("an amount taken below zero is refused", () => {
     expect(amendDebt(lent, "500 less", { value: 50_000, by: -1 }, lists)).toBeNull();
+    // Several at once, and a day said by its month.
+    expect(fix("make it 700 yesterday")?.draft).toMatchObject({ amount: 70_000, date: "2026-08-28", debtId: "ana" });
+    expect(fix("700 from wallet b on august 12")?.draft).toMatchObject({ amount: 70_000, fromWallet: "Wallet B", date: "2026-08-12" });
+    expect(fix("15 fee and from wallet b")?.draft).toMatchObject({ amount: 50_000, fee: 1500, fromWallet: "Wallet B" });
   });
 });
 
@@ -162,5 +166,24 @@ describe("putting an On behalf card right by typing (23 December 2026)", () => {
     expect(amendDebt(card, "it was for data", null, lists)).toMatchObject({ draft: { description: "data" } });
     expect(amendDebt(card, "cash", null, lists)?.draft.fromWallet).toBe("Cash");
     for (const said of ["Yes", "Thanks", "Cancel", "Friday"]) expect(amendDebt(card, said, null, lists)?.newPerson).toBeUndefined();
+  });
+});
+
+/* From the owner's log, 23 December 2026: "replace it with 90 snacks gcash" made a second card called "replace snacks". */
+describe("a card said again whole", () => {
+  it("gives the words of what the entry is to be", () => {
+    for (const [s, rest] of [
+      ["replace it with 90 snacks gcash", "90 snacks gcash"],
+      ["change it to 90 snacks", "90 snacks"],
+      ["make it 90 transport cash", "90 transport cash"],
+      ["no, snacks 90 gcash", "snacks 90 gcash"],
+      ["it was snacks 90", "snacks 90"],
+      ["i meant 90 for snacks", "90 for snacks"],
+      ["oops it should be lunch ₱1,250.50 cash", "lunch ₱1,250.50 cash"],
+    ] as const) expect([s, saidAgain(s)]).toEqual([s, rest]);
+  });
+
+  it("is not a figure alone, an order for something else, a question or two things", () => {
+    for (const s of ["make it 90", "make it ₱90.00 only", "change it to cash", "no", "no thanks", "make it 90 instead of 120", "make it 90 and transport 30", "is it 90 for snacks?", "make the budget 9000", "change #0045 to 90", "snacks 90 gcash", "make it 10 more", "it was half of 90 snacks"]) expect([s, saidAgain(s)]).toEqual([s, null]);
   });
 });

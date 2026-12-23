@@ -91,6 +91,13 @@ const listed = (head: string, rows: readonly Transaction[]): { readonly say: str
   return { say: [`${head}${sums ? ` In all, ${sums}.` : ""}`, "", ...rows.slice(0, MOST).map(entryLine), ...(more > 0 ? [`\nAnd ${more} more.`] : [])].join("\n"), whole: rows };
 };
 
+/** "When was the last one?": the last of what was just asked about. It found "one" inside "Phone Plan" (23 December 2026). */
+const LAST_ONE = new RegExp(String.raw`^${LEAD}when\s+(?:was|is|did\s+i\s+(?:do|have|make|get))\s+(?:the|my)\s+(?:last|latest|most\s+recent|previous)\s*(?:one|time|entry)?\s*[?.!]*$`, "i");
+const SHOWS_IT = new RegExp(
+  String.raw`^${LEAD}(?:(?:can|could|may)\s+(?:i|you)\s+)?(?:let\s+me\s+)?(?:show|see|view|open|check|look\s+at|pakita|patingin)(?:\s+me)?(?:\s+(?:it|that|this|them|those|these|ito|iyan))?(?:\s+(?:one|ones|entry|entries|record|records|first|again|here|please|pls|muna))*\s*[?.!]*$`,
+  "i",
+);
+
 /** The list just shown, narrowed: "only the ones over 350", "just food", "which are from Cash?", "without transport". */
 function narrowed(t: string, whole: readonly Transaction[], shown: JustShown): FollowUp | null {
   const { reference, asOf } = shown;
@@ -192,6 +199,19 @@ export function readFollowUp(said: string, shown: JustShown): FollowUp | null {
     if (alone?.[1]) return { text: `change ${no(card.records[0]!)} to ${alone[1]}` };
     if (fig?.[1]) return { text: `change ${no(card.records[0]!)} to ${fig[1]}`, replaces: true };
   }
+
+  if (LAST_ONE.test(t)) {
+    const about = shown.names.filter((n, i, all) => n.trim().length > 1 && all.indexOf(n) === i && [shown.asked, shown.listAsked].some((s) => new RegExp(String.raw`(?<![a-z0-9])${escaped(n)}(?![a-z0-9])`, "i").test(s)));
+    if (about.length === 1) return { text: `when was the last ${about[0]!.toLowerCase()}` };
+  }
+
+  /*
+   * "Show it", "let me see it first" under a card that would bin or change an
+   * entry: the entry itself, and the card stays as it is. It went to the
+   * model, which has nothing to show (owner, 21 December 2026: "when delete
+   * works, but when I ask it to show not working").
+   */
+  if (card && card.records.length > 0 && card.records.length <= 20 && SHOWS_IT.test(t)) return { text: `show ${joined(card.records.map(no))}` };
 
   /*
    * "Add gas", "include pets too", "compare it with gas" after a chart of

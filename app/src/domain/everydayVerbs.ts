@@ -32,6 +32,7 @@
  * words underneath.
  */
 import { itemHintIn, RIDES, weakHintIn } from "./filipino";
+import { accountPattern, saidAsTransfer } from "./betweenAccounts";
 
 const FIGURE = String.raw`(?:₱|php\s*)?\d[\d,]*(?:\.\d+)?k?`;
 
@@ -86,11 +87,7 @@ export function everydayVerbs(text: string, accounts: readonly string[] = [], is
   // Nothing here is about a sentence with no money in it: "took a jeep today" is a story until a figure is said.
   if (!priced) return text;
 
-  const names = [...accounts]
-    .flatMap((a) => [flat(a).trim(), flat(a.replace(/\([^)]*\)/g, " ")).trim()])
-    .filter((n) => n.length > 1)
-    .sort((a, b) => b.length - a.length);
-  const account = names.length > 0 ? `(?:${names.map((n) => n.replace(/ /g, "[^a-z0-9]+")).join("|")})` : "";
+  const account = accountPattern(accounts);
   const hintOf = (words: string): string => itemHintIn(words) || weakHintIn(words);
   const isThing = (words: string): boolean => words.trim() !== "" && (hintOf(words) !== "" || isTheirs(words));
 
@@ -101,6 +98,10 @@ export function everydayVerbs(text: string, accounts: readonly string[] = [], is
     out = next;
     return true;
   };
+
+  // "500 cash to wallet b": between two of their accounts, with nothing else said, is a transfer.
+  const between = saidAsTransfer(t, accounts);
+  if (between) return between;
 
   /* ── Rides ─────────────────────────────────────────────────────────────
    * Took, got, hailed, rode, booked, caught: a jeep, a grab, the bus. There

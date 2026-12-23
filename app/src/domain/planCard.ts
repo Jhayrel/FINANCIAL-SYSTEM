@@ -477,3 +477,35 @@ export function wishOpinion(plan: PlanInput, f: PlanOpinionFacts, hint = "", opt
   lines.push("If you want it on the Planner, tell me the price and I will check it against the month and give you a card to add. Nothing is added otherwise.");
   return lines.join("\n");
 }
+
+const SO = String.raw`^\s*(?:(?:so|and|but|ok(?:ay)?|then|hmm)[\s,]+)*`;
+const SKIPS = new RegExp(
+  String.raw`${SO}(?:what\s+(?:if|happens\s+(?:if|when)|about\s+if)\s+(?:i|we)\s+(?:just\s+)?(?:(?:skip|drop|leave|ignore|cancel|forget)\s+(?:it|that|this)|(?:don'?t|do\s+not|never|didn'?t|won'?t)\s+(?:buy|get|do|pay|take|push\s+through\s+with)\s+(?:it|that|this))(?:\s+(?:out|for\s+now|this\s+time))?|(?:should|can)\s+i\s+(?:just\s+)?skip\s+(?:it|that|this))\s*[?.!]*$`,
+  "i",
+);
+/** "What if I skip it?", with a plan on the card above. */
+export const asksToSkip = (text: string): boolean => text.length <= 80 && SKIPS.test(text);
+
+const PLANS_IT = new RegExp(String.raw`${SO}(?:(?:please|pls|can\s+you|now)\s+)*(?:(?:set|make|add|create|put|save)\s+(?:up\s+)?(?:a\s+|the\s+)?plan\s+(?:for|of|on)\s+(?:it|that|this)|plan\s+(?:it|that|this))(?:\s+(?:please|pls|then|now))?\s*[.!?]*$`, "i");
+/** "Set a plan for it", with that plan on the card above. */
+export const plansItAgain = (text: string): boolean => text.length <= 60 && PLANS_IT.test(text);
+
+/**
+ * What skipping a plan not saved yet keeps: the month it falls in, with it
+ * and without it. `month` ends where it would with no such plan; `safe` is
+ * what is safe now, for one due this month.
+ */
+export function skipPlanWords(plan: { readonly title: string; readonly amount: Centavos }, month: { readonly name: string; readonly end: Centavos } | null, safe: Centavos | null, money: (c: Centavos) => string): string {
+  const rest = `${plan.title} is not saved yet, so leaving the card alone changes nothing.`;
+  if (month) {
+    const bought = month.end - plan.amount;
+    if (month.end <= 0) return `**${month.name} would end short either way**: about ${money(-month.end)} below zero without it, and ${money(-bought)} with it. ${rest}`;
+    return `**Skip it and ${month.name} ends with about ${money(month.end)}.** Buy it and ${bought < 0 ? `it ends about ${money(-bought)} short` : `it ends with about ${money(bought)}`}. ${rest}`;
+  }
+  if (safe !== null) {
+    return safe >= plan.amount
+      ? `**Skip it and ${money(safe)} stays safe to spend.** Buy it and ${money(safe - plan.amount)} is. ${rest}`
+      : `**Skip it and ${money(safe)} stays safe to spend.** Buying it would take ${money(plan.amount - safe)} more than is safe. ${rest}`;
+  }
+  return `**You keep the ${money(plan.amount)}.** ${rest}`;
+}

@@ -8256,9 +8256,23 @@ button.fms-recent-row:disabled {
 
 /* A card thrown away: what it was, quietly, so the conversation still says what went. */
 .fms-discarded {
-  display: grid;
-  gap: 2px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
   color: var(--ink-3);
+}
+
+.fms-discardedwhat {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* Its button keeps its words on one line; the words beside it wrap. */
+.fms-discarded .fms-btn {
+  flex: none;
+  white-space: nowrap;
 }
 
 .fms-discarded .t-body-strong {

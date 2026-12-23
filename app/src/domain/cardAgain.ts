@@ -100,6 +100,22 @@ export function discardedNamed(text: string, cards: readonly DiscardedCard[]): n
   return new Set(hits.map(key)).size === 1 ? hits[hits.length - 1]! : null;
 }
 
+const SORRY = String.raw`^\s*(?:(?:please|pls|ok(?:ay)?|no|wait|oops|sorry|actually|hindi)[\s,.]+)*`;
+const IT = String.raw`(?:the\s+|that\s+|my\s+|this\s+)?(?:last\s+|same\s+)?(?:it|that|this|entry|card|one|discarded\s+(?:one|card|entry))?`;
+const RETRIES: readonly RegExp[] = [
+  new RegExp(String.raw`${SORRY}(?:re-?\s?(?:try|do|add|enter|log)|un-?\s?discard)\s*${IT}\s*(?:again|please|pls|po)?[\s.!]*$`, "i"),
+  new RegExp(String.raw`${SORRY}(?:try|bring|put|add|do|enter|log|give(?:\s+me)?)\s+${IT}\s*(?:back|again|once\s+more|ulit)[\s.!]*$`, "i"),
+  new RegExp(String.raw`${SORRY}undo(?:\s+(?:the\s+|that\s+|my\s+)?(?:it|that|discard(?:ing)?))?[\s.!]*$`, "i"),
+];
+
+/**
+ * "Retry the entry", "bring it back", "undo that", with nothing said of which
+ * one: the card just put away. The first went to the model, which has no card
+ * to bring back (from the owner's log, 23 December 2026). Only the caller can
+ * tell that a discarded card is the last thing that happened.
+ */
+export const retriesLast = (text: string): boolean => text.trim().length <= 60 && RETRIES.some((re) => re.test(text));
+
 const flat = (t: string): string => t.toLowerCase().replace(/\s+/g, " ").trim();
 
 /**
@@ -160,7 +176,13 @@ export function aboutLast(text: string, last: Pick<Draft, "item" | "description"
     .split(/(\s+)/)
     .map((w) => (item && /^[a-z]+$/i.test(w) && w.length >= 4 && oneOff(w.toLowerCase(), item.toLowerCase()) ? item : w))
     .join("");
-  const description = fixed.charAt(0).toUpperCase() + fixed.slice(1);
+  /*
+   * "Thats for my friends" says who the snacks were for, and wrote "My
+   * friends" in place of "snacks" (23 December 2026 sweep).
+   */
+  const was = last.description.trim();
+  const forWhom = /\bfor\s+$/i.test(ABOUT_IT.exec(t)?.[0] ?? "");
+  const description = forWhom && was && !/\bfor\b/i.test(was) && !fixed.toLowerCase().includes(was.toLowerCase()) ? `${was} for ${fixed}` : fixed.charAt(0).toUpperCase() + fixed.slice(1);
   return description.toLowerCase() === last.description.trim().toLowerCase() ? { description, same: true } : { description };
 }
 

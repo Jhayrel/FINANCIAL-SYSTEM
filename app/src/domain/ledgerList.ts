@@ -196,7 +196,7 @@ export function readLedgerSet(said: string, reference: ReferenceLists, asOf: Iso
   return left === "" ? set : null;
 }
 
-const OPENS = /^\s*(?:(?:can|could)\s+you\s+|please\s+|pls\s+)?(?:show|list|view|see|display|give|pull\s+up|open|what\s+(?:are|is|were|was)|what'?s|which|ano(?:\s+(?:ang|yung))?|pakita|ipakita|patingin(?:\s+ng)?)\b/i;
+const OPENS = /^\s*(?:(?:can|could|may)\s+(?:you|i)\s+(?:please\s+)?|let\s+me\s+|i\s*(?:'?d\s+like|want|wanna|need)\s+(?:to\s+)?|please\s+|pls\s+)?(?:show|list|view|see|display|give|pull\s+up|open|what\s+(?:are|is|were|was)|what'?s|which|ano(?:\s+(?:ang|yung))?|pakita|ipakita|patingin(?:\s+ng)?)\b/i;
 const COUNTS = /^\s*(?:how\s+many|ilan|ilang|count(?:\s+(?:my|the|all))?)\b/i;
 const MAKES = /\b(?:add|adding|make|create|enter|save|log|record|new|another|more|pay|want|need|had|have|has|made|did|no|not|i(?:'m|'ve)?)\b/i;
 const NOT_A_LIST =

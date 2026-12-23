@@ -759,6 +759,12 @@ same on a phone, a tablet and a computer.
 | Opened again, or turned on its side | The newest exchange: its end when it fits, its question when it does not. What was typed is still in the box. |
 | The arrow | Round, over the thread, only when more than a line or two is under the view. |
 
+- **A card thrown away** keeps one line, with what it was, that nothing reached
+  the ledger, and a small "Bring it back" at the right. It opens again in the
+  same place, so a Discard pressed by mistake is one tap to put right.
+- **An entry put up to be edited asks one thing**, with what it is now: "It is
+  dated August 29, 2026. What should the date be?" The next words are read as
+  that, and shown on a card to check before anything changes.
 - **An answer is words on the page**, the whole width, with no frame or fill.
   Yours keep the tinted bubble at the right. A card, with its frame, is
   something to act on. Sections have a thin line above their heading.

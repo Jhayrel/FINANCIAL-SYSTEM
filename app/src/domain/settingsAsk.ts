@@ -135,12 +135,15 @@ export function readSettingsAsk(said: string, { kinds, accounts, entryOpen = fal
   // No name on a list. "Rename a category", or one that is not theirs.
   const act: SettingsAct | null = /\bre-?nam(?:e|ing)\b/i.test(t) || (EDIT.test(t) && naming) ? "rename" : OFF.test(t) ? "remove" : EDIT.test(t) ? "show" : null;
   if (!act || !(saysCat || saysAccount)) return null;
-  const given =
-    new RegExp(String.raw`${LEAD}(?:\w+\s+){0,3}?(?:the\s+(?:name\s+of\s+(?:the\s+)?)?|my\s+|a\s+)?["'\u201c]?([\w&' -]{2,30}?)["'\u201d]?\s+(?:${noun})\b(?!\s+(?:name|called|named))`, "i").exec(t)?.[1]?.trim() ??
-    new RegExp(String.raw`\b(?:${noun})\s+(?:called|named|name)?\s*["'\u201c]?([\w&' -]{2,30}?)["'\u201d]?(?:\s+(?:to|into|as|from|in)\b.*)?\s*[.!?]*$`, "i").exec(t)?.[1]?.trim() ??
-    "";
   const filler = new RegExp(String.raw`^(?:(?:an?|the|my|some|one|any|all|of|name|names|spending|edit|change|rename|remove|delete|fix|update|list|in|on|settings?|please|pls|to|called|its?|this|that)\b\s*)*$`, "i");
-  const unknown = given && !filler.test(given) ? given.replace(/^(?:(?:edit|change|rename|remove|delete|fix|update|the|my|a|name|of)\s+)+/i, "").trim() : "";
+  // Each place a name can stand, and the first that is one: "the snacks category name" was asked "Which category?" with Snacks said.
+  const places = [
+    new RegExp(String.raw`${LEAD}(?:\w+\s+){0,3}?(?:the\s+(?:name\s+of\s+(?:the\s+)?)?|my\s+|a\s+)?["'\u201c]?([\w&' -]{2,30}?)["'\u201d]?\s+(?:${noun})\b(?!\s+(?:called|named))`, "i"),
+    new RegExp(String.raw`\b(?:${noun})\s+(?:called|named|name)?\s*["'\u201c]?([\w&' -]{2,30}?)["'\u201d]?(?:\s+(?:to|into|as|from|in)\b.*)?\s*[.!?]*$`, "i"),
+  ].map((re) => re.exec(t)?.[1]?.trim() ?? "");
+  // What it becomes ("its category to a new one", "to snacks") is not the one meant.
+  const given = places.find((w) => w && !filler.test(w) && !/^(?:to|into|as|from|in|on)\b/i.test(w)) ?? "";
+  const unknown = given.replace(/^(?:(?:edit|change|rename|remove|delete|fix|update|the|my|a|name|of)\s+)+/i, "").trim();
   // "Change the category" with an entry open is that entry's category.
   if (!unknown && entryOpen && act !== "rename") return null;
   return { act, name: "", what: saysAccount && !new RegExp(String.raw`\b${CAT}\b`, "i").test(t) ? "account" : "kind", to: "", ...(unknown ? { unknown } : {}) };

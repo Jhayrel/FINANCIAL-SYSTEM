@@ -3,7 +3,8 @@
  * 2026): "Before adding that what do you think?" and "Its not safe spend".
  */
 import { describe, expect, it } from "vitest";
-import { addsTheCard, asksPlanOpinion, planOpinion, priceSaid, readPlanCardChange, wishOpinion } from "./planCard";
+import { addsTheCard, asksPlanOpinion, asksToSkip, planOpinion, plansItAgain, priceSaid, readPlanCardChange, skipPlanWords, wishOpinion } from "./planCard";
+import { formatMoney } from "./money";
 import type { PlanInput } from "./planner";
 
 const reference = {
@@ -184,5 +185,23 @@ describe("a price guessed, and 'add it'", () => {
     expect(c?.input.dueKind).toBe("month");
     expect(c?.input.due.slice(0, 7)).toBe(`${ctx.asOf.slice(0, 4)}-11`);
     expect(readPlanCardChange("ok thanks", trip, ctx)).toBeNull();
+  });
+});
+
+describe("a plan on the card, not saved yet (23 December 2026)", () => {
+  it("what if I skip it, and set a plan for it, are about that card", () => {
+    for (const s of ["what if I skip it", "what if I don't buy it?", "what happens if I skip that", "so what if i just leave it", "should I skip it?"]) expect([s, asksToSkip(s)]).toEqual([s, true]);
+    for (const s of ["skip it", "what if I skip food this month", "what if I buy it", "don't buy it"]) expect([s, asksToSkip(s)]).toEqual([s, false]);
+    for (const s of ["set a plan for it", "plan it", "can you make a plan for that", "ok plan it now"]) expect([s, plansItAgain(s)]).toEqual([s, true]);
+    for (const s of ["set a plan for rent", "plan it for january", "make it 500"]) expect([s, plansItAgain(s)]).toEqual([s, false]);
+  });
+
+  it("says the month with it and without it", () => {
+    const plan = { title: "New phone", amount: 1_500_000 };
+    expect(skipPlanWords(plan, { name: "January 2027", end: 4_000_000 }, null, formatMoney)).toBe("**Skip it and January 2027 ends with about ₱40,000.00.** Buy it and it ends with about ₱25,000.00. New phone is not saved yet, so leaving the card alone changes nothing.");
+    expect(skipPlanWords(plan, { name: "January 2027", end: 1_000_000 }, null, formatMoney)).toContain("Buy it and it ends about ₱5,000.00 short.");
+    expect(skipPlanWords(plan, { name: "January 2027", end: -100_000 }, null, formatMoney)).toContain("would end short either way**: about ₱1,000.00 below zero without it, and ₱16,000.00 with it.");
+    expect(skipPlanWords(plan, null, 1_000_000, formatMoney)).toContain("Buying it would take ₱5,000.00 more than is safe.");
+    expect(skipPlanWords(plan, null, null, formatMoney)).toMatch(/^\*\*You keep the ₱15,000\.00\.\*\*/);
   });
 });

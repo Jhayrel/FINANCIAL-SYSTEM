@@ -62,6 +62,8 @@ function fieldsIn(said: string, reference: ReferenceLists, asOf: IsoDate): Entry
   // What it is not: said to be sure, and not a value to give it.
   rest = rest.replace(new RegExp(String.raw`,?\s*\b(?:and\s+)?(?:not|instead\s+of|rather\s+than|hindi)\s+(?:from\s+|on\s+|with\s+)?(?:${FIG}|${names.map(esc).join("|") || "\\b\\B"}|today|yesterday)(?![a-z0-9])`, "gi"), " ");
   const told = /\b(?:described\s+as|description\s*(?:is|to|as|:)?|notes?\s*(?:is|to|as|:)|(?:named|called|saying))\s+["“']?(.{2,120}?)["”']?\s*[.!]*\s*$/i.exec(rest);
+  // "Change the description of #0045" says no description: it made one that read "of" (23 December 2026 sweep).
+  if (told?.[1] && /^(?:of|for|on|in|from|to|as|is)$/i.test(told[1].trim())) return null;
   if (told?.[1]) {
     change.description = told[1].trim();
     rest = rest.slice(0, told.index);

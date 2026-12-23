@@ -204,3 +204,34 @@ describe("a list just shown, taken further", () => {
     expect(got).toContain('"change #0010');
   });
 });
+
+/* The owner, 21 December 2026: "when delete works, but when I ask it to show not working". */
+describe("asked to see what a card would change", () => {
+  const under = (said: string, records: readonly number[], kind: "bin" | "edit" | "change" = "bin") =>
+    readFollowUp(said, { rows: [], whole: [], ledger: ROWS, fresh: false, card: { kind, records }, chart: null, drawn: false, listAsked: "", asked: "delete my last food entry", names: ["Food"], reference: LISTS, asOf: TODAY });
+
+  it("shows the entry, or each of them", () => {
+    for (const s of ["show it", "Show me that first", "let me see it", "can I see it?", "ok show it please", "view the entry".replace("the entry", "that entry")]) expect([s, under(s, [45])]).toEqual([s, { text: "show #0045" }]);
+    expect(under("show them", [45, 46, 47])).toEqual({ text: "show #0045, #0046 and #0047" });
+    expect(under("show it", [45], "change")).toEqual({ text: "show #0045" });
+  });
+
+  it("leaves a question of its own alone", () => {
+    for (const s of ["show my food this month", "show the chart", "let me see the budget", "check my balance"]) expect([s, under(s, [45])]).toEqual([s, null]);
+  });
+});
+
+describe("the last of what was just asked about (23 December 2026)", () => {
+  const after = (asked: string, said = "when was the last one?") =>
+    readFollowUp(said, { rows: [], whole: [], ledger: ROWS, fresh: false, card: null, chart: null, drawn: false, listAsked: "", asked, names: ["Food", "Transport"], reference: LISTS, asOf: TODAY });
+
+  it("takes the one kind named before it", () => {
+    expect(after("show my food this month")).toEqual({ text: "when was the last food" });
+    expect(after("how much did I spend on transport", "ok when was the latest?")).toEqual({ text: "when was the last transport" });
+  });
+
+  it("two kinds, or none, are not guessed between", () => {
+    expect(after("compare food with transport")).toBeNull();
+    expect(after("how am I doing")).toBeNull();
+  });
+});

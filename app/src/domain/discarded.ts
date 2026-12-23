@@ -12,11 +12,11 @@ import type { Draft } from "./entry";
 import { MONTH_NAMES } from "./dates";
 import { formatMoney } from "./money";
 
-/** "15 Sep 2026", short enough for the line. */
+/** "Sep 15, 2026", as every other short date in the app. */
 function shortDate(iso: string): string {
   const [y, m, d] = iso.split("-").map(Number);
   if (!y || !m || !d) return iso;
-  return `${d} ${(MONTH_NAMES[m - 1] ?? "").slice(0, 3)} ${y}`;
+  return `${(MONTH_NAMES[m - 1] ?? "").slice(0, 3)} ${d}, ${y}`;
 }
 
 /** Which way the money would have gone, in the card's own words. */

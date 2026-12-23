@@ -15,7 +15,8 @@
  * it. Nothing is ever saved by a reply (`press`): that stays the owner's
  * button.
  */
-import { dayFromWords } from "./dayWords";
+import { takeFee } from "./cardFix";
+import { dayFromWords, monthDayIn, withoutDate } from "./dayWords";
 import { addDays, formatMedium } from "./dates";
 import type { Debt } from "./debt";
 import { debtWalletDirection, type Draft } from "./entry";
@@ -222,6 +223,27 @@ export function fixesOne(said: string, cards: readonly CardNamed[]): { readonly 
   return { at: one, rest: m ? `${m[2]} it ${m[4]}` : `it ${n?.[3] === "'s" ? "is" : n?.[3]} ${n?.[4]}` };
 }
 
+/**
+ * A card said again whole: "replace it with 90 snacks gcash", "change it to
+ * 90 snacks", "no, snacks 90 gcash", "it was snacks 90". The words of what
+ * the entry is to be, or null. The first made a second card called "replace
+ * snacks" with the first still open, and "make it 90 snacks gcash" took the
+ * 90 and dropped the rest without a word (from the owner's log, 23 December
+ * 2026). One figure, and something beside it: a figure alone is the amount.
+ */
+export function saidAgain(said: string): string | null {
+  const t = said.trim().replace(/[’`]/g, "'").replace(/\s+/g, " ").replace(/[.!]+$/, "");
+  if (t.length > 90 || /[?;\n]|#\s*\d|\b(?:instead|rather|not|each|total|entry|entries|record|budgets?|limits?|plans?|allocat\w*|bin|fee|and|also|then|plus|more|less|another|half|double|times)\b/i.test(t)) return null;
+  const sorry = String.raw`(?:(?:no|nope|oops|sorry|wait|actually|hindi|please|pls|i\s+mean)[\s,.]+)`;
+  const m =
+    new RegExp(String.raw`^${sorry}*(?:(?:change|make|replace|swap|edit|update|correct|set|turn)\s+(?:it|that|this)(?:\s+(?:one|card))?\s*(?:to|with|into|by|as|for|be)?|(?:it|that)(?:'s|\s+is|\s+was|\s+should\s+(?:be|have\s+been))|i\s+meant)\s+(.{4,70})$`, "i").exec(t) ??
+    new RegExp(String.raw`^${sorry}+(.{4,70})$`, "i").exec(t);
+  const rest = m?.[1]?.trim() ?? "";
+  if (!rest || (rest.match(/(?:₱|php\s*)?\d[\d,]*(?:\.\d{1,2})?\s*k?\b/gi) ?? []).length !== 1) return null;
+  const beside = rest.replace(/(?:₱|php\s*)?\d[\d,]*(?:\.\d{1,2})?\s*k?\b/gi, " ").replace(/\b(?:pesos?|php|only|lang|just|exactly|about|the|a|an|to|for|from|in|using|via)\b/gi, " ").trim();
+  return /[a-z]{2,}/i.test(beside) ? rest : null;
+}
+
 /** What a question about the waiting card asks for. */
 export type CardFact = "when" | "amount" | "wallet" | "kind" | "saved" | "what";
 
@@ -280,9 +302,9 @@ export function onlyPutsRight(said: string, lists: { readonly wallets: readonly 
   };
   const wallet = find(lists.wallets);
   const kind = find(lists.names);
-  const dated = /\b(?:yesterday|kahapon|today|ngayon)\b/i.test(t) || dayFromWords(t, lists.asOf) !== null;
+  const dated = /\b(?:yesterday|kahapon|today|ngayon)\b|\b20\d{2}-\d{2}-\d{2}\b|\b\d{1,2}\/\d{1,2}\/20\d{2}\b/i.test(t) || dayFromWords(t, lists.asOf) !== null || monthDayIn(t, lists.asOf) !== null || /(?:^|\b(?:to|on|it|is|was|be))\s+may\s+\d{1,2}\s*$/i.test(t);
   if (dated) {
-    t = t
+    t = ` ${withoutDate(t)} `
       .replace(/\b(?:yesterday|kahapon|today|ngayon|ago|last|this|noong|nung)\b/gi, " ")
       .replace(/\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|mon|tue|wed|thu|fri|sat|sun)[a-z]*\b(?:\s+\d{1,2}(?:st|nd|rd|th)?\b)?(?:,?\s+20\d{2}\b)?/gi, " ")
       .replace(/\b(?:\d{1,2}(?:st|nd|rd|th)|20\d{2}-\d{2}-\d{2})\b|\b(?:a|one|two|three|four|five|six|\d)\s+(?:days?|weeks?)\b/gi, " ");
@@ -293,7 +315,7 @@ export function onlyPutsRight(said: string, lists: { readonly wallets: readonly 
   // "Food 120 cash": a kind, a figure and a wallet with nothing said of changing is an entry of its own.
   if (!led && figure && kind) return false;
   const left = t
-    .replace(/\b(?:ok(?:ay)?|no|actually|sorry|oops|wait|please|pls|po|make|set|change|put|move|it|that|this|was|is|be|should|have|been|the|to|on|and|but|then|instead|lang|pala|also|too|dated|account|wallet|from|in|into|using|via|with|under|as|category|filed?|use|amount|date|day|raise|lower|by|entry|card|rather|not)\b|it's|that's/gi, " ")
+    .replace(/\b(?:ok(?:ay)?|no|it's|its|that's|thats|for|actually|sorry|oops|wait|please|pls|po|make|set|change|put|move|it|that|this|was|is|be|should|have|been|the|to|on|and|but|then|instead|lang|pala|also|too|dated|account|wallet|from|in|into|using|via|with|under|as|category|filed?|use|amount|date|day|raise|lower|by|entry|card|rather|not)\b|it's|that's/gi, " ")
     .replace(/[^a-z0-9ñ]+/gi, " ")
     .trim();
   return left === "";
@@ -365,14 +387,27 @@ export function amendDebt(
     next = side === "in" ? { ...next, toWallet: wallet, fromWallet: "" } : { ...next, fromWallet: wallet, toWallet: "" };
     what.push(wallet);
   }
-  const day = /\b(?:yesterday|kahapon)\b/i.test(t) ? addDays(lists.asOf, -1) : /\b(?:today|ngayon)\b/i.test(t) ? lists.asOf : dayFromWords(t, lists.asOf);
+  const day = /\b(?:yesterday|kahapon)\b/i.test(t) ? addDays(lists.asOf, -1) : /\b(?:today|ngayon)\b/i.test(t) ? lists.asOf : (dayFromWords(t, lists.asOf) ?? monthDayIn(t, lists.asOf));
   if (day && day <= lists.asOf) {
     next = { ...next, date: day };
     what.push(formatMedium(day));
-    t = t
-      .replace(/\b(?:yesterday|kahapon|today|ngayon|ago|last|this|the|on|noong|nung)\b/gi, " ")
-      .replace(/\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|mon|tue|wed|thu|fri|sat|sun)[a-z]*\b/gi, " ")
-      .replace(/\b\d{1,2}(?:st|nd|rd|th)?\b|\b20\d{2}\b|\b(?:a|one|two|three|four|five|six)\b|\bdays?\b|\bweeks?\b/gi, " ");
+    t = ` ${withoutDate(t)} `.replace(/\b(?:yesterday|kahapon|today|ngayon|ago|last|noong|nung|on)\b/gi, " ");
+  }
+  // "700 yesterday", "15 fee, from cash": the fee and the figure said beside the rest. "Make it 700 yesterday" was taken for a saved entry (23 December 2026 sweep).
+  const fee = takeFee(t);
+  if (fee) {
+    if (debtWalletDirection(next.debtEffect) !== "out" && fee.fee > 0) return null;
+    next = { ...next, fee: fee.fee };
+    what.push(fee.fee > 0 ? `a fee of ${formatMoney(fee.fee)}` : "no fee");
+    t = fee.rest;
+  }
+  const figures = [...t.matchAll(new RegExp(`(?<![\\w.,])${MONEY}(?![\\w%])`, "gi"))];
+  if (figures.length === 1) {
+    const amount = money(figures[0]![1]!, figures[0]![2]);
+    if (amount === null || amount <= 0) return null;
+    next = { ...next, amount };
+    what.push(formatMoney(amount));
+    t = t.replace(figures[0]![0], " ");
   }
   const left = t.replace(/\b(?:ok(?:ay)?|no|actually|sorry|please|pls|po|make|set|change|put|it|that|this|was|is|the|to|and|but|then|instead|lang|move|dated|account|wallet)\b|it's/gi, " ").replace(/[^a-z0-9]+/gi, " ").trim();
   return left || what.length === 0 ? null : { draft: next, what: what.join(", ") };

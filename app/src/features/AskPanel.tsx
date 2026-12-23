@@ -84,9 +84,9 @@ import {
   type Blank,
 } from "../domain/capture";
 import { didNotHappen, partComesBack, workedEntry } from "../domain/entrySums";
-import { daysIn, pricedFromWallet, readEntry, readParts, splitEntries } from "../domain/readEntry";
+import { dateSaid, daysIn, pricedFromWallet, readEntry, readParts, splitEntries } from "../domain/readEntry";
 import { sameAsBefore, withoutAside, type RecentEntry } from "../domain/entryAside";
-import { aboutLast, correctsSaved, discardedNamed, disputedFigure, pastedDiscarded } from "../domain/cardAgain";
+import { aboutLast, correctsSaved, discardedNamed, disputedFigure, pastedDiscarded, retriesLast } from "../domain/cardAgain";
 import { namedIn, partsTheModelMissed, readTotals, totalWords, withSaidItem, withoutTheTotal, withoutTheWhole } from "../domain/entryTotals";
 import { cashWallet, slipsIn, withdrawalSource } from "../domain/withdrawal";
 import { cardAccount, cardSlipsIn } from "../domain/cardSlip";
@@ -159,7 +159,7 @@ import { oweReply, readOweSaid } from "../domain/oweSaid";
 import { factAsked, figureAnswer, readFigureAsk } from "../domain/figureAsk";
 import { periodLast } from "../domain/periodPhrase";
 import { carryOn, type Carried } from "../domain/carryOn";
-import { amendDebt, fixesOne, onlyPutsRight, pickCards, readCardAsk, readCardReply, type CardFact } from "../domain/waitingCard";
+import { amendDebt, fixesOne, onlyPutsRight, pickCards, readCardAsk, readCardReply, saidAgain, type CardFact } from "../domain/waitingCard";
 import { rampFor } from "../components/charts";
 import { Icon } from "../components/Icon";
 import { AttachMenu } from "../components/AttachMenu";
@@ -190,7 +190,9 @@ import { asksWhyBelowZero, belowZero, belowZeroWords } from "../domain/belowZero
 import { asksWhatCovers, billsOnlyAsked, coverWith, coverWords, dueThings } from "../domain/coverWith";
 import { asksCoverByWallet, lastPaidFrom, walletCover, walletCoverWords } from "../domain/walletCover";
 import { asksMonthNeeds, asksWhereIncomingGoes, incomingWords, leftOutIn, monthNeeds, needsWords, saysAnswerWasWrong, whereIncomingGoes, type NeedKey } from "../domain/monthNeeds";
-import { addsTheCard, asksPlanOpinion, planOpinion, priceSaid, readPlanCardChange, wishOpinion, type PlanOpinionFacts } from "../domain/planCard";
+import { addsTheCard, asksPlanOpinion, asksToSkip, planOpinion, plansItAgain, priceSaid, readPlanCardChange, skipPlanWords, wishOpinion, type PlanOpinionFacts } from "../domain/planCard";
+import { describedReply, editAsks, feeReply, fieldWords, readBareEdit, readCardClear, readCardField, readFieldAsk, type EditField } from "../domain/editReply";
+import { pendingWords, readPendingAsk } from "../domain/pendingAsk";
 import { pictureDay } from "../domain/pictureDay";
 import { asksToUseAi, quickAnswer, readQuickAsk } from "../domain/quickAsk";
 import { financeAlerts } from "../domain/alerts";
@@ -226,7 +228,7 @@ import type { PlanAction } from "./useProposalSink";
 import { PlanForm } from "./Planner";
 import { entryImpact, limitLine } from "../domain/entryImpact";
 import { NO_OWNER, normaliseOwner, OWNER_FIELD_LABEL, ownerAnswer, readOwnerAsk, type OwnerDetails } from "../domain/owner";
-import { asSaving, asSavingWords, misfiledSaving, paysPlan, plansAsNow, checkPlan, inputOf, isSave, kindFromHistory, paysDebt, planPaidBy, makePlan, movePlan, plannedForBudget, plansSetAside, removePlan, reopenPlan, skipPlan, viewOf, walletToPayFrom, editPlan, plannedIn, planKinds, byWhen, countedWords, countsSentence, likelyPayments, linkPayments, unlinkPayment, planAgain, dueFor, whenOf, NO_DATE, type DueKind, type Plan, type PlanInput } from "../domain/planner";
+import { dueKindOf, asSaving, asSavingWords, misfiledSaving, paysPlan, plansAsNow, checkPlan, inputOf, isSave, kindFromHistory, paysDebt, planPaidBy, makePlan, movePlan, plannedForBudget, plansSetAside, removePlan, reopenPlan, skipPlan, viewOf, walletToPayFrom, editPlan, plannedIn, planKinds, byWhen, countedWords, countsSentence, likelyPayments, linkPayments, unlinkPayment, planAgain, dueFor, whenOf, NO_DATE, type DueKind, type Plan, type PlanInput } from "../domain/planner";
 import { alreadyPlannedWords, closedPlanWords, closedPlansWords, moveSaid, nextPlans, nextPlanWords, NO_DAY, plannedMonthWords, planNamed, planStatusWords, plansWords, readPlannerAsk, sumIn } from "../domain/plannerAsk";
 import { splitPlanClause, withoutPlanClause } from "../domain/planClause";
 import { asksForGoal, goalForPlan, type GoalForPlan } from "../domain/planGoal";
@@ -368,7 +370,7 @@ import { figuresIn, parseAmount } from "../domain/money";
 import { notEditable, transactionToDraft } from "../domain/entry";
 import { notArrivedWords, placeSentMoney } from "../domain/destination";
 import { carryWords, dayFigures, nextMonthStart, safeOverDays, yesterdayOf } from "../domain/monthPlan";
-import { daysAskedAbout } from "../domain/safeAsk";
+import { daysAskedAbout, untilAsked, untilWords } from "../domain/safeAsk";
 import { allocationMeant, asideMeant, allocationWords, asksAllocations, asksTimesLeft, followsAllocation, kindAsked, kindLeftWords, lineTalkedAbout, linesNamed, monthAsked, SAFE_RULE } from "../domain/allocationAsk";
 import { amendAllocation, addsToThere, readAllocationChange } from "../domain/allocationChange";
 import type { AllocationChange } from "../domain/monthAllocation";
@@ -394,15 +396,16 @@ import { entryLineIn } from "../domain/intent";
 import { fillDebt, personDebt } from "../domain/debtFill";
 import { foldInterestWith } from "../domain/interestFold";
 import { afterFigureChange } from "../domain/cardEdit";
+import { accountDenied, changesSide, onlyAChange } from "../domain/cardFix";
 import { currentNotes } from "../domain/cardNotes";
-import { accountIn, interestFromBalance } from "../domain/interestAsk";
+import { accountIn, gainedWords, interestFromBalance } from "../domain/interestAsk";
 import { saysWhen } from "../domain/when";
 import { describedAs, lessonsFrom } from "../domain/learning";
 import { AmountInput, Field as FormField } from "../components/forms";
 import type { ActivityEvent, Provenance } from "../domain/activity";
 import { imageLimits, type AppSettings } from "../domain/settings";
 import type { BudgetYear, Budgets, DeletedTransaction, IsoDate, ReferenceLists, Transaction } from "../domain/types";
-import { amendChanges, changeRow, changeWords, onRowNow, otherLastWords, planEdit, readEditAsk, type EditPlan } from "../domain/chatChanges";
+import { amendChanges, changeRow, changeWords, onRowNow, otherLastWords, planEdit, readEditAsk, type EditPlan, type EntryChange } from "../domain/chatChanges";
 import {
   asksRatherThanTells,
   confirmsProposal,
@@ -782,6 +785,8 @@ interface Found {
   readonly review?: boolean;
   /** Asked to be shown, not changed: the entries to press, with no button beside each. */
   readonly view?: boolean;
+  /** What of it was asked to change, with the new value not said: the next words are read as that (`editReply.ts`). */
+  readonly field?: EditField | undefined;
   /** A whole named set, so the card offers one button for all of them. */
   readonly sweep?: boolean;
   /**
@@ -3152,7 +3157,7 @@ export function AskPanel({
    * Its copies follow it, changed the same way (`twinsOf`).
    */
   const reviseCard = (index: number, turn: Offered, draft: Draft, what: string, said: string): void => {
-    const proposal = { ...turn.proposal, draft, adjustments: [...turn.proposal.adjustments.filter((a) => a !== what), what] };
+    const proposal = afterFigureChange({ ...turn.proposal, draft: turn.live ?? turn.proposal.draft }, { ...turn.proposal, draft, adjustments: [...turn.proposal.adjustments.filter((a) => a !== what), what] });
     recordCard({ ...turn, proposal, state: "open", live: undefined });
     const twins = twinsOf(index, turn.proposal.draft).map((t) => carryTo(t, turn.proposal.draft, draft, what));
     const gone = new Set(twins.map((t) => t.cardId));
@@ -5675,6 +5680,8 @@ export function AskPanel({
     const interestItem = reference.revenueCategories.find((c) => /interest/i.test(c)) ?? "";
     const words = investigationWords(result);
     const bold = (text: string): string => text.replace(formatMoney(Math.abs(result.gap)), (m) => `**${m}**`);
+    // "Now see how much interest it gained": that first, then what else the difference could be.
+    const gained = reference.wallets.includes(account) ? "" : gainedWords(note, account, actual - ledgerThen, transactions);
 
     /*
      * What can be put right, as cards. Money nobody wrote down is a card only
@@ -5717,6 +5724,7 @@ export function AskPanel({
 
     const reply = [
       bold(words.headline),
+      ...(gained ? [gained] : []),
       ...(way ? [way] : []),
       ...(statement.length > 0
         ? [`Checked ${statement.length} ${statement.length === 1 ? "movement" : "movements"} from ${fromPicture ? "the picture you sent before" : "what you sent"} against the ledger.`]
@@ -6100,16 +6108,20 @@ export function AskPanel({
     // "January's bill money tonight" names January to let it go, and is still about today.
     if (!talk || (aheadMonthIn(talk.opened, asOf) !== null && !leavesOut(talk.opened))) return null;
     if ([talk.opened, ...talk.since].some((t) => readDropped(t, before) === null && (readIncomeIf(t) !== null || expectedIncomeIn(t) !== null))) return null;
-    const coming = expectedState(
-      expectedSaid(
-        [...savedChat.current.filter((m) => m.role === "you").map((m) => ({ text: m.text, day: localDay(m.at) })), ...before.map((text) => ({ text, day: asOf }))],
-        asOf,
-      ),
+    return readDecision(talk, { transactions: reportRows, reference, budgets, debts, asOf, expected: soonestComing() });
+  };
+
+  /** Money they said is coming, not in yet and on a day still ahead: the soonest of it. */
+  const soonestComing = (): { readonly amount: number; readonly on: IsoDate } | null => {
+    const here = turns.filter(isSaid).filter((t) => t.kind === "you").map((t) => ({ text: t.text, day: asOf }));
+    const soonest = expectedState(
+      expectedSaid([...savedChat.current.filter((m) => m.role === "you").map((m) => ({ text: m.text, day: localDay(m.at) })), ...here], asOf),
       transactions,
       asOf,
-    ).filter((e) => !e.arrived && e.on !== undefined && e.on > asOf);
-    const soonest = coming.sort((a, b) => a.on!.localeCompare(b.on!))[0];
-    return readDecision(talk, { transactions: reportRows, reference, budgets, debts, asOf, expected: soonest?.on ? { amount: soonest.amount, on: soonest.on } : null });
+    )
+      .filter((e) => !e.arrived && e.on !== undefined && e.on > asOf)
+      .sort((a, b) => a.on!.localeCompare(b.on!))[0];
+    return soonest?.on ? { amount: soonest.amount, on: soonest.on } : null;
   };
 
   /**
@@ -7099,7 +7111,15 @@ export function AskPanel({
     if (!name) {
       const names = accounts ? [...reference.wallets, ...reference.savings] : reference.spendingTypes.map((k) => k.name);
       const some = names.length > 12 ? `${names.slice(0, 12).join(", ")} and ${names.length - 12} more` : names.join(", ");
-      const lead = ask.unknown ? `${ask.unknown} is not one of your ${accounts ? "accounts" : "categories"}.` : "";
+      // The word may be what they write on the entries of one of their own: "snacks", under Food.
+      const spoken = ask.unknown ? `${ask.unknown.charAt(0).toUpperCase()}${ask.unknown.slice(1)}` : "";
+      const saying = ask.unknown && !accounts ? transactions.filter((t) => ` ${t.description.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `.includes(` ${ask.unknown!.toLowerCase()} `) && t.item.trim()) : [];
+      const under = new Map<string, number>();
+      for (const t of saying) under.set(t.item.trim(), (under.get(t.item.trim()) ?? 0) + 1);
+      const most = [...under].sort((a, b) => b[1] - a[1])[0];
+      const lead = ask.unknown
+        ? `${spoken} is not one of your ${accounts ? "accounts" : "categories"}.${most ? ` It is written on ${saying.length === 1 ? "1 entry" : `${saying.length.toLocaleString()} entries`}, ${most[1] === saying.length ? (saying.length === 1 ? "" : "all ") : "most of them "}under ${most[0]}.` : ""}`
+        : "";
       if (act !== "rename") return { words: `${lead ? `${lead} ` : ""}Say which ${noun}: ${some}.`, go };
       return { words: `${lead ? `${lead} ` : ""}Which ${noun} should I rename? ${some}.`, go, question: { name: "", what } };
     }
@@ -7122,6 +7142,9 @@ export function AskPanel({
     }
     return { words: `**${name}** becomes **${to}**. ${uses}${rows > 0 ? " Each takes the new name, the ones in the bin too. Amounts and dates stay, so no balance moves." : ""} Press the button, then Save there: nothing changes before that.`, go: at("rename", `Rename to ${to}`) };
   };
+
+  /** What of the open card was asked for ("What should the fee be?"), by the message it was asked under: only the next one answers it. */
+  const wanted = useRef<{ readonly card: string; readonly field: EditField; readonly after: string } | null>(null);
 
   /** What a short message was read as, by what was typed: the list "and june?" asked for is June's transport, not those two words. */
   const readAs = useRef(new Map<string, string>());
@@ -7158,7 +7181,7 @@ export function AskPanel({
       const item = itemNamed(table, [...new Set(reportRows.filter((t) => t.type === "Spending" && t.category === "Spending" && t.item.trim()).map((t) => t.item.trim()))]);
       const seen = readHabitsAsk(table, reportRows, asOf);
       if (item && month && (seen === null || seen.item)) {
-        const next = how === "more" ? `full breakdown of my ${item} in ${month}` : how === "opinion" ? `should I cut down on ${item} in ${month}?` : table;
+        const next = how === "more" ? `full breakdown of my ${item} in ${month}` : how === "opinion" ? `what do you think of my ${item} in ${month}?` : table;
         if (next !== table && readHabitsAsk(next, reportRows, asOf)) return next;
       }
       // "What did I spend on last month" is a month too, however it was asked.
@@ -7436,6 +7459,105 @@ export function AskPanel({
         };
       }
     }
+    // "Add 20", "double it", "the other way around", "not Wallet B, Cash": only ever a change to the entry card (`cardFix.ts`).
+    const spots = [...reference.wallets, ...reference.savings];
+    /** The entry card under what was said, changed by it; what it says when nothing changes; null when it is about something else. */
+    const amendsCard = (): (() => Promise<void>) | null => {
+      const denied = accountDenied(note, spots);
+      const held = denied ? [...entryCards].reverse().find((i) => ((d) => d.fromWallet === denied || d.toWallet === denied)((turns[i] as Offered).live ?? (turns[i] as Offered).proposal.draft)) : undefined;
+      const index = held ?? at;
+      const turn = turns[index] as Offered;
+      const draft = turn.live ?? turn.proposal.draft;
+      const got = amend(draft, note, reference, asOf);
+      if (!got) return null;
+      const next = got.draft;
+      return async () => {
+        if (JSON.stringify(next) === JSON.stringify(draft)) return answer(got.what);
+        cleared();
+        log(aiEvent("asked", "add", { text: typed }));
+        if (draft.amount !== next.amount) log(aiEvent("edited", "add", { field: "amount", proposed: formatMoney(draft.amount ?? 0), corrected: formatMoney(next.amount ?? 0) }));
+        else if (draft.date !== next.date) log(aiEvent("edited", "add", { field: "date", proposed: draft.date, corrected: next.date }));
+        reviseCard(index, turn, next, got.what, typed);
+      };
+    };
+    if (last && isOffer(card) && (onlyAChange(note, spots) || changesSide(card.live ?? card.proposal.draft, note, reference))) {
+      const change = amendsCard();
+      if (change) return change;
+    }
+    /*
+     * "Change the date", "wrong amount", "the fee is wrong" with a card open:
+     * what it is now, and what it should be. "Change the category" opened
+     * Settings' list, and "change the fee" then "15" made the amount
+     * PHP 15.00 (23 December 2026 sweep).
+     */
+    const openCard = last && (isOffer(card) || (isDebt(card) && card.state === "open") || (isChanging(card) && !card.restored && card.plan.rows.length === 1)) ? card : null;
+    const now = !openCard ? null : isOffer(openCard) ? (openCard.live ?? openCard.proposal.draft) : isDebt(openCard) ? openCard.draft : (openCard as Changing).plan.rows[0]!.after;
+    const said = now ? { ...now, type: "flow" in now ? now.flow || "Spending" : now.type, amount: now.amount ?? 0 } : null;
+    const bareField = openCard && said ? readCardField(note) : null;
+    if (openCard && said && bareField && (!isDebt(openCard) || bareField === "date" || bareField === "amount" || bareField === "account")) {
+      return async () => {
+        wanted.current = { card: openCard.cardId ?? "", field: bareField, after: typed };
+        answer(editAsks(bareField, said));
+      };
+    }
+    const lastTyped = [...turns].reverse().find((t) => t.kind === "you");
+    const asked = openCard && wanted.current && wanted.current.card === (openCard.cardId ?? "") && lastTyped?.kind === "you" && lastTyped.text === wanted.current.after ? wanted.current.field : null;
+    const clears = openCard && !isDebt(openCard) ? readCardClear(note) : null;
+    const feeSaid = clears === "fee" ? 0 : asked === "fee" ? feeReply(note) : null;
+    const wordsSaid = clears === "description" ? "" : asked === "description" && !read ? describedReply(note) : null;
+    if (openCard && !isDebt(openCard) && said && (feeSaid !== null || wordsSaid !== null)) {
+      if (feeSaid !== null && said.type !== "Transfer" && said.type !== "Spending") return async () => answer(editAsks("fee", said));
+      if (feeSaid === 0 && said.fee === 0) return async () => answer("It has no fee to take off.");
+      if (wordsSaid === "" && !said.description.trim()) return async () => answer("It has no description to take off.");
+      const putOn = <T extends { readonly fee: number; readonly description: string }>(d: T): T => ({ ...d, ...(feeSaid !== null ? { fee: feeSaid } : {}), ...(wordsSaid !== null ? { description: wordsSaid } : {}) });
+      const what = feeSaid !== null ? (feeSaid > 0 ? `Fee set to ${formatMoney(feeSaid)}.` : "Fee taken off.") : wordsSaid ? `Description set to "${wordsSaid}".` : "Description taken off.";
+      if (isOffer(openCard)) {
+        return async () => {
+          cleared();
+          log(aiEvent("asked", "add", { text: typed }));
+          reviseCard(at, openCard, putOn(openCard.live ?? openCard.proposal.draft), what, typed);
+        };
+      }
+      const plan = amendChanges(openCard.plan, putOn, transactions, reference, debts);
+      if (plan && plan.rows.length > 0) return async () => again({ ...openCard, plan, state: "open" }, plan.rows.map(changeWords).join("; "));
+    }
+
+    // "No it was cash", "it was Water", "150", "yesterday": a value of the card's and nothing else. "It was cash" became its description (23 December 2026 sweep).
+    if (last && isOffer(card) && asked !== "description" && !(entryCards.length > 1 && addressesEveryCard(note)) && onlyPutsRight(note, { wallets: spots, names: itemsKnown(reference), asOf })) {
+      const change = amendsCard();
+      if (change) return change;
+    }
+
+    // "Replace it with 90 snacks gcash", "no, snacks 90 gcash": the open card, said again whole (`saidAgain`).
+    const whole = last && isOffer(card) && entryCards.length === 1 ? saidAgain(note) : null;
+    if (whole && isOffer(card)) {
+      const was = card.live ?? card.proposal.draft;
+      const draftSaid = readEntry(whole, transactions, reference, asOf).draft;
+      const onList = draftSaid.item !== "" && itemsKnown(reference).some((k) => k.toLowerCase() === draftSaid.item.toLowerCase());
+      const account = walletInside(whole, [...reference.wallets, ...reference.savings]) !== "";
+      const flow = onList ? draftSaid.flow : was.flow;
+      if (draftSaid.amount !== null && (onList || account) && (flow === "Spending" || flow === "Revenue") && !was.debtId) {
+        const accounts = account || flow !== was.flow;
+        const source = accounts ? draftSaid.fromWallet || draftSaid.toWallet : was.fromWallet || was.toWallet;
+        const next: Draft = {
+          ...was,
+          flow,
+          amount: draftSaid.amount,
+          fromWallet: flow === "Spending" ? source : "",
+          toWallet: flow === "Revenue" ? source : "",
+          ...(onList ? { category: draftSaid.category, item: draftSaid.item, description: draftSaid.description.trim() || describedAs(whole, reference) || (draftSaid.item === was.item ? was.description : ""), status: draftSaid.status } : {}),
+          ...(dateSaid(whole, asOf).said ? { date: draftSaid.date } : {}),
+        };
+        if (JSON.stringify(next) !== JSON.stringify(was)) {
+          const what = `Changed to ${next.item || "this"} ${formatMoney(next.amount ?? 0)}${source ? ` ${flow === "Revenue" ? "into" : "from"} ${source}` : ""}.`;
+          return async () => {
+            cleared();
+            log(aiEvent("asked", "add", { text: typed }));
+            reviseCard(at, card, next, what, typed);
+          };
+        }
+      }
+    }
     if (last && entryCards.length > 1) {
       const pick = pickCards(note, named.map((n) => ({ words: `${n.words} ${n.wallets}`, amount: n.amount })));
       if (pick && "say" in pick) return async () => answer(pick.say);
@@ -7451,6 +7573,19 @@ export function AskPanel({
           answer(`Put away ${list([...gone])}. ${left.length === 0 ? "Nothing reached the ledger." : `Still waiting above: ${list(left)}.`}`);
         };
       }
+    }
+
+    // "What if I skip it?", "set a plan for it", under a plan not saved yet (23 December 2026 sweep).
+    const fresh = last && newPlan && isSettling(card) && card.planner?.save?.action === "plan.create" ? card.planner.save.plan : null;
+    if (fresh && plansItAgain(note)) return async () => answer("It is on the card above already. Press **Add to the planner** there to save it.");
+    if (fresh && asksToSkip(note)) {
+      const dated = fresh.due !== NO_DATE && dueKindOf(fresh) !== "year" && dueKindOf(fresh) !== "none";
+      const running = dated && fresh.due.slice(0, 7) === asOf.slice(0, 7);
+      const name = dated ? `${MONTH_NAMES[Number(fresh.due.slice(5, 7)) - 1] ?? ""} ${fresh.due.slice(0, 4)}` : "";
+      const look = dated && !running ? readMonthsAhead(`how will ${name} look`, asOf, aheadNames()) : null;
+      const month = look ? aheadOf(look)?.months.at(-1) : undefined;
+      const safe = running ? monthBrief({ transactions: reportRows, reference, budgets, debts, year: Number(asOf.slice(0, 4)), month: Number(asOf.slice(5, 7)), asOf }).safe : null;
+      return async () => answer(skipPlanWords(fresh, month ? { name: month.name, end: month.end } : null, safe ? safe.safe : null, formatMoney));
     }
 
     // "When was that", "is it saved?": what the card says. Further up, only whether it is saved can be about it.
@@ -7474,7 +7609,7 @@ export function AskPanel({
           isOffer(card) || isDebt(card)
             ? gone.size > 1
               ? "Nothing reached the ledger."
-              : "Nothing was added to the ledger, so there is nothing to undo."
+              : "Nothing was added to the ledger."
             : isBudgeting(card)
               ? "The budget did not change."
               : isChanging(card)
@@ -7640,21 +7775,70 @@ export function AskPanel({
       return async () => again(changed, change.what, `The card now says ${change.what}. Check it, then add it.`);
     }
 
+    /*
+     * "Yesterday", "cash", "transport" under one entry put up to be edited:
+     * its change, on a card to check. The card itself says to reply "200" or
+     * "yesterday, from Cash", and only the figure was read; the day went to
+     * the model and "transport" was asked "How much was it?" (23 December
+     * 2026 sweep).
+     */
+    const waiting = isFound(card) && card.action === "edit" && !card.view && !card.review && last ? card.candidates.filter((c) => !card.done.includes(c.row.id)).map((c) => transactions.find((t) => t.id === c.row.id) ?? c.row) : [];
+    const editing = waiting.length === 1 ? waiting[0]! : null;
+    const field = isFound(card) ? card.field : undefined;
+    const put = (plan: EditPlan): (() => Promise<void>) => async () => {
+      if (plan.rows.length === 0) return answer(`That leaves nothing to change. ${plan.refused.map((r) => `#${String(r.row.recordNumber).padStart(4, "0")}: ${r.reason}`).join(" ")}`);
+      cleared();
+      say({ kind: "you", text: typed });
+      log(aiEvent("asked", "add", { text: typed }));
+      say({ kind: "change", plan, state: "open" });
+      log(aiEvent("proposed", "add", { entry: plan.rows.map(changeWords).join("; "), text: note }));
+    };
+    const planOf = (change: EntryChange): EditPlan => {
+      const after = changeRow(editing!, change, transactions, reference, debts);
+      return "reason" in after ? { rows: [], refused: [{ row: editing!, reason: after.reason }] } : { rows: [{ before: editing!, after }], refused: [] };
+    };
+    // "#0955", when it was told the last one by day is another: that entry, with the same thing to change.
+    const other = editing ? /^\s*(?:(?:no|the|its|it'?s|i\s+mean|entry|number)\s+)*#?\s*(\d{3,6})\s*[.!]*$/i.exec(note) : null;
+    const otherRow = other && (/#/.test(note) || lastWords.includes(`#${other[1]!.padStart(4, "0")}`)) ? transactions.find((t) => t.recordNumber === Number(other[1]) && t.id !== editing!.id) : undefined;
+    if (editing && otherRow) {
+      return async () => {
+        answer(editAsks(field ?? null, otherRow));
+        say({ kind: "found", action: "edit", candidates: [{ row: otherRow, score: 100, why: [] }], done: [], ...(field ? { field } : {}) });
+      };
+    }
+    if (editing && field === "fee") {
+      const fee = feeReply(note);
+      if (fee !== null) return put(planOf({ fee }));
+    }
+    if (editing && field === "description" && !read) {
+      const words = describedReply(note);
+      if (words) return put(planOf({ description: words }));
+    }
+
     // "Actually 160 and from Wallet B", "yesterday", "food instead" under a card that changes saved entries.
-    if (isChanging(card) && !card.restored && last) {
+    if ((isChanging(card) && !card.restored && last) || editing) {
       const kinds = [...reference.spendingTypes.map((k) => k.name), ...reference.bills, ...reference.subscriptions, ...reference.revenueCategories];
       const wallets = [...reference.wallets, ...reference.savings];
       const figure = read?.kind === "figure" ? read : null;
+      // "The date is august 20", "amount 250": what it is about is known, so only the value is read.
+      const plainly = editing ? note.replace(/^\s*(?:the\s+|its\s+)?(?:new\s+)?(?:date|day|amount|price|wallet|account|category|kind|item)\s*(?:\b(?:(?:is|was|to|should\s+be|must\s+be)\b|=|:)\s*)+/i, "") : note;
       const describes = /^\s*(?:(?:and|also|please|pls)\s+)*(?:(?:call|name|rename|describe|note)\s+(?:it|that)\b|(?:the\s+)?(?:description|note)\s+(?:is|as|to|should)\b)/i.test(note) && !/\?\s*$/.test(note);
-      if (!figure && !describes && !onlyPutsRight(note, { wallets, names: kinds, asOf })) return null;
+      if (!figure && !describes && !onlyPutsRight(plainly, { wallets, names: kinds, asOf }) && !onlyAChange(plainly, wallets)) {
+        // A name asked for and one said that is on no list: said so, with the ones that are.
+        const word = /^\s*(?:to\s+|from\s+|under\s+|it'?s\s+)?([a-z][a-z'& -]{1,28}?)\s*[.!]*$/i.exec(note)?.[1]?.trim();
+        const list = field === "account" ? wallets : field === "category" ? kinds : null;
+        if (!editing || !list || !word || read || word.split(/\s+/).length > 3 || /^(?:what|how|why|when|which|who|where|show|see|no|yes|ok|okay|nothing|never|delete|cancel|undo|thanks?|hi|hello)\b/i.test(word)) return null;
+        const some = list.length > 14 ? `${list.slice(0, 14).join(", ")} and ${list.length - 14} more` : list.join(", ");
+        return async () => answer(`${word.charAt(0).toUpperCase()}${word.slice(1)} is not one of your ${field === "account" ? "accounts" : "categories"}. Say one of these: ${some}.`);
+      }
       const plan = amendChanges(
-        card.plan,
+        isChanging(card) ? card.plan : { rows: [{ before: editing!, after: editing! }], refused: [] },
         (draft) => {
           if (figure) {
             const amount = figure.by ? (draft.amount ?? 0) + figure.by * figure.value : figure.value;
             return amount > 0 ? { ...draft, amount } : null;
           }
-          const got = amend(draft, note, reference, asOf);
+          const got = amend(draft, plainly, reference, asOf);
           if (!got) return null;
           // The words are the change, not what the entry was for.
           const next = describes ? got.draft : { ...got.draft, description: draft.description };
@@ -7665,6 +7849,7 @@ export function AskPanel({
         debts,
       );
       if (!plan) return null;
+      if (!isChanging(card)) return put(plan);
       if (plan.rows.length === 0) return async () => answer(`That leaves nothing to change. ${plan.refused.map((r) => `#${String(r.row.recordNumber).padStart(4, "0")}: ${r.reason}`).join(" ")}`);
       return async () => again({ ...card, plan, state: "open" }, plan.rows.map(changeWords).join("; "));
     }
@@ -8741,6 +8926,21 @@ export function AskPanel({
         return;
       }
     }
+    // "Mark my last food entry as pending": no entry is, and what to do instead has buttons (`pendingAsk.ts`).
+    const pendingAsked = !as && files.length === 0 ? readPendingAsk(ruled) : null;
+    if (pendingAsked) {
+      const number = Number(/#\s*(\d{1,6})\b/.exec(pendingAsked)?.[1] ?? 0);
+      const meant = detectRecall(`delete ${pendingAsked}`);
+      const row = number > 0 ? transactions.find((t) => t.recordNumber === number) : findRows(meant?.phrase ?? pendingAsked, transactions, asOf)[0]?.row;
+      const reply = pendingWords(row ?? null);
+      setDraft("");
+      emptyBox();
+      say({ kind: "you", text: note });
+      log(aiEvent("asked", "add", { text: note }));
+      say({ kind: "assistant", text: reply.text, from: "this device", ...(reply.says.length > 0 ? { says: reply.says } : {}) });
+      log(aiEvent("answered", "add", { text: reply.text, model: "this device" }));
+      return;
+    }
     /*
      * About a card already here rather than a new entry (`cardAgain.ts`,
      * owner, 16 November 2026): "There's no 5650 there" discards the card
@@ -8784,7 +8984,15 @@ export function AskPanel({
 
       const discarded = turns.filter((t): t is Offered => isOffer(t) && t.state === "discarded");
       const back = pastedDiscarded(note, discarded.map((t) => ({ draft: cardOf(t) }))) ?? discardedNamed(lead, discarded.map((t) => ({ draft: cardOf(t) })));
-      const wanted = back !== null ? discarded[back] : undefined;
+      /*
+       * "Retry the entry", "undo that": the card just put away, when nothing
+       * else was shown or answered since (`retriesLast`). After an answer the
+       * same words are about the answer, so they go on as before.
+       */
+      const lastShown = turns.reduce((found, t, i) => (isSaid(t) ? found : i), -1);
+      const justGone = turns[lastShown];
+      const nothingSince = turns.slice(lastShown + 1).every((t) => t.kind === "you" || (isSaid(t) && /^(?:Thrown away|Put away|Discarded)\b/.test(t.text)));
+      const wanted = back !== null ? discarded[back] : justGone && isOffer(justGone) && justGone.state === "discarded" && nothingSince && retriesLast(lead) ? justGone : undefined;
       if (wanted) {
         setDraft("");
         emptyBox();
@@ -8834,7 +9042,7 @@ export function AskPanel({
           say({ kind: "assistant", text: "The card already says that. Add it when it is right.", from: "this device" });
           return;
         }
-        const next: Draft = aboutOpen.item ? { ...openDraft, item: aboutOpen.item } : { ...openDraft, description: aboutOpen.description ?? openDraft.description };
+        const next: Draft = aboutOpen.item ? { ...openDraft, category: "Spending", item: aboutOpen.item } : { ...openDraft, description: aboutOpen.description ?? openDraft.description };
         reviseCard(turns.indexOf(openCard), openCard, next, aboutOpen.item ? `Filed as ${aboutOpen.item}, as you said.` : `Described as "${next.description}", as you said.`, note);
         say({ kind: "assistant", ephemeral: true, text: aboutOpen.item ? `The card is now ${aboutOpen.item}. Check it, then add it.` : "The card has the new description. Check it, then add it.", from: "this device" });
         return;
@@ -9178,9 +9386,11 @@ export function AskPanel({
         log(aiEvent("answered", "add", { text: words, model: "this device" }));
         return;
       }
-      if (fee > 0 && fee < feeRow.amount) {
+      // Through the same rules as any change: a transfer that had no fee is filed as one that does.
+      const withFee = changeRow(feeRow, { fee }, transactions, reference, debts);
+      if (fee > 0 && fee < feeRow.amount && !("reason" in withFee)) {
         say({ kind: "assistant", text: `${number} with the ${formatMoney(fee)} fee. Check it, then apply.`, from: "this device", ephemeral: true });
-        say({ kind: "change", plan: { rows: [{ before: feeRow, after: { ...feeRow, fee, total: feeRow.amount + fee } }], refused: [] }, state: "open" });
+        say({ kind: "change", plan: { rows: [{ before: feeRow, after: withFee }], refused: [] }, state: "open" });
         log(aiEvent("proposed", "add", { entry: `${number} fee ${formatMoney(fee)}`, text: note }));
         return;
       }
@@ -9333,9 +9543,12 @@ export function AskPanel({
       return;
     }
     // One that is on no list: said so, with the way to add it, and never read as an entry of its own.
+    // "Put it under snacks", "change its category to snacks" with an entry just shown is that entry's.
+    const itsKind = /^((?:(?:please|pls|can\s+you|could\s+you|no|ok(?:ay)?)\b[\s,]*)*(?:change|move|put|file|switch|convert|set|make))\s+(?:it|this|that|(?:its|the|this|that)\s+(?:category|kind|type|one|entry)(?:\s+of\s+(?:it|this|that))?)\s+(?=(?:to|into|under|as)\b)/i;
+    const shownOne = itsKind.test(lead) ? justShown().subjectNow && justShown().subject : null;
     const unknownKind =
       files.length === 0 && !as && !isEssay(note)
-        ? readMoveToUnknown(lead, [
+        ? readMoveToUnknown(shownOne ? lead.replace(itsKind, (_all, verb: string) => `${/\b(?:set|make)$/i.test(verb) ? "change" : verb} ${entryNumber(shownOne)} `) : lead, [
             ...reference.spendingTypes.map((s) => s.name),
             ...reference.revenueCategories,
             ...reference.bills,
@@ -9734,12 +9947,36 @@ export function AskPanel({
         return;
       }
 
-      // "Edit the last entry": that one, with what to say next. Nothing said what to change, so nothing is guessed.
-      const editLast = sink.canUpdate && /^\s*(?:(?:can|could)\s+(?:you|i)\s+|please\s+|pls\s+|i\s+want\s+to\s+)?(?:edit|change|fix|update)\s+(?:the\s+|my\s+)?(?:last|latest|newest|most\s+recent)\s+(?:one|entry|record|transaction)\s*[.!?]*\s*$/i.test(lead);
-      const lastRow = editLast ? [...transactions].filter((t) => t.date <= asOf).sort(newestFirst)[0] : undefined;
-      if (lastRow) {
-        deviceSays("This is the latest one. Press Edit this, or say what changes, like \"200\" for the amount or \"yesterday, from Cash\".", "add");
-        say({ kind: "found", action: "edit", candidates: [{ row: lastRow, score: 100, why: [] }], done: [] });
+      /*
+       * "Edit the last entry", "change the date of my last food entry": that
+       * one, with what to say next. Nothing said what it becomes, so nothing
+       * is guessed (`editReply.ts`).
+       */
+      const asked = readFieldAsk(lead);
+      const bare = asked ?? (sink.canUpdate ? readBareEdit(lead) : null);
+      const saved = transactions.filter((t) => t.date <= asOf);
+      const bareNamed = bare && bare.about ? findRows(bare.about, saved, asOf, 1).length > 0 : true;
+      const bareRow = !bare
+        ? undefined
+        : bare.record !== null
+          ? transactions.find((t) => t.recordNumber === bare.record)
+          : bareNamed
+            ? newestRows("the last one", bare.about, saved, asOf)?.[0]?.row
+            : undefined;
+      if (bare && bare.record === null && !bareNamed) {
+        deviceSays(`No entry says ${bare.about}. Naming the day, the item or the amount is usually enough, or give the record number.`, "add");
+        return;
+      }
+      if (asked?.field && bareRow) {
+        const other = asked.record !== null ? "" : otherLastWords("the last one", bareRow, transactions, asOf);
+        deviceSays(`${fieldWords(asked.field, bareRow)}${other.replace("to change that one", "for that one")}`, "database");
+        return;
+      }
+      if (bare && bareRow) {
+        const other = bare.record !== null ? "" : otherLastWords("the last one", bareRow, transactions, asOf).trim();
+        const which = bare.record !== null ? "" : other || `This is the last ${bare.about ? `one with ${bare.about}` : "entry"} you saved.`;
+        deviceSays(`${which} ${editAsks(bare.field, bareRow)}`.trim(), "add");
+        say({ kind: "found", action: "edit", candidates: [{ row: bareRow, score: 100, why: [] }], done: [], ...(bare.field ? { field: bare.field } : {}) });
         return;
       }
 
@@ -10001,8 +10238,11 @@ export function AskPanel({
        * it, each day at its figure, and with nothing spent before it starts
        * (`safeOverDays`, 12 October 2026).
        */
+      const until = brief.safe ? untilAsked(question, asOf, soonestComing()) : null;
       const over =
-        brief.safe && daysAskedAbout(question, asOf)
+        brief.safe && until
+          ? untilWords(brief.safe, asOf, until)
+          : brief.safe && daysAskedAbout(question, asOf)
           ? (() => {
               const w = daysAskedAbout(question, asOf)!;
               const o = safeOverDays(brief.safe, asOf, w.from, w.to);
@@ -14319,7 +14559,9 @@ export function AskPanel({
          * newest in the ledger, which may be another one (17 December 2026).
          * Asked when the chat has shown none.
          */
-        const shown = editAsk.target === "that" ? [...turns].reverse().find((t): t is Offered => t.kind === "proposal" && t.state === "added" && t.recordNumber !== undefined)?.recordNumber : undefined;
+        // One entry just shown is "it" before one saved further up ("show #0940", then "change the date to yesterday").
+        const seen = editAsk.target === "that" ? justShown() : null;
+        const shown = editAsk.target !== "that" ? undefined : seen?.subjectNow && seen.subject ? seen.subject.recordNumber : [...turns].reverse().find((t): t is Offered => t.kind === "proposal" && t.state === "added" && t.recordNumber !== undefined)?.recordNumber;
         if (editAsk.target === "that" && shown === undefined) {
           const reply = "Which entry? Say its record number, as in #0482 to december 14, or find it in the Database and press Edit.";
           say({ kind: "assistant", text: reply, from: "this device" });
@@ -14330,9 +14572,9 @@ export function AskPanel({
         if (plan.rows.length === 0) {
           const reply =
             plan.refused.length > 0
-              ? `Found ${plan.refused.length === 1 ? "the entry" : `${plan.refused.length} entries`}, and could not change ${plan.refused.length === 1 ? "it" : "them"}: ${plan.refused
-                  .map((r) => `#${String(r.row.recordNumber).padStart(4, "0")}: ${r.reason}`)
-                  .join(" ")}`
+              ? plan.refused.length === 1
+                ? `#${String(plan.refused[0]!.row.recordNumber).padStart(4, "0")} is as it was. ${plan.refused[0]!.reason}`
+                : `Found ${plan.refused.length} entries, and could not change them. ${plan.refused.map((r) => `#${String(r.row.recordNumber).padStart(4, "0")}: ${r.reason}`).join(" ")}`
               : "No saved entry matches that. Name the day, the item, the amount or the record number.";
           say({ kind: "assistant", text: reply, from: "this device" });
           log(aiEvent("answered", "add", { text: reply, model: "this device" }));
@@ -14994,7 +15236,7 @@ export function AskPanel({
           openAny.length > openCards.length
             ? `Put away${openAny.length === 1 ? "" : `, all ${openAny.length}`}. Nothing was saved or changed.`
             : openCards.length === 1
-              ? "Thrown away. Nothing was added to the ledger, so there is nothing to undo."
+              ? "Thrown away. Nothing was added to the ledger."
               : `Thrown away, all ${openCards.length}. Nothing reached the ledger.`,
         from: "this device",
         ephemeral: true,
@@ -15248,7 +15490,7 @@ export function AskPanel({
       if (pending) setPending(null);
       say({
         kind: "assistant",
-        text: `Thrown away, ${thrown === 1 ? "the one card" : `all ${thrown} of them`}. Nothing was added to the ledger, so there is nothing to undo.`,
+        text: `Thrown away, ${thrown === 1 ? "the one card" : `all ${thrown} of them`}. Nothing was added to the ledger.`,
         from: "this device",
         ephemeral: true,
       });
@@ -18311,6 +18553,10 @@ export function AskPanel({
                 const twin = alreadyInLedger.get(i)?.[0]?.row;
                 if (twin) offerPlanLink([twin]);
               }}
+              onBringBack={() => {
+                hold(i);
+                settle(i, "open");
+              }}
             />
           ) : (
             <div key={at} className={turn.kind === "you" ? "fms-turn fms-turn--you" : chartsOf(i).length > 0 ? "fms-turn fms-turn--wide" : "fms-turn"}>
@@ -19191,6 +19437,7 @@ function ProposalCard({
   onAdd,
   onUse,
   onDiscard,
+  onBringBack,
   onTeach,
 }: {
   offered: Offered;
@@ -19223,6 +19470,8 @@ function ProposalCard({
   onAdd: () => void;
   onUse: () => void;
   onDiscard: () => void;
+  /** Open again as it was, for a Discard pressed by mistake. */
+  onBringBack: () => void;
   /** A training card: keep it as an example of this kind instead of adding it. */
   onTeach?: ((kind: PaperKind) => void) | undefined;
 }) {
@@ -19286,10 +19535,15 @@ function ProposalCard({
     const gone = discardedWords(draft);
     return (
       <div ref={hostRef} className="fms-turn fms-discarded">
-        <span className="t-caption">
-          <span className="t-body-strong">Discarded, not added:</span> {gone.what}
-        </span>
-        {gone.detail && <span className="t-micro">{gone.detail}</span>}
+        <div className="fms-discardedwhat">
+          <span className="t-caption">
+            <span className="t-body-strong">Discarded, not added:</span> {gone.what}
+          </span>
+          {gone.detail && <span className="t-micro">{gone.detail}</span>}
+        </div>
+        <Button size="sm" onClick={onBringBack}>
+          Bring it back
+        </Button>
       </div>
     );
   }

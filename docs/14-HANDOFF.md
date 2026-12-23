@@ -5845,6 +5845,124 @@ the app's own answer no longer says every word of it again.
 (usually 3,100 a month) by 18,561.39" was advised. It names what the wants come
 to when cutting them all would not be enough.
 
+### 2026-12-23, evening: a card put right by a reply, and a day that is never money
+
+The Coder view's "Said, and nothing happened" list was played again, message
+by message, and then the small findings kept from the sweeps before it, with
+no model answering. What they showed, and what it is now:
+
+**Wrong, and money.** Each of these was only ever offered on a card, never
+saved by itself, but one tap from it.
+
+- **A date read as an amount.** On an open card, "change the date to august
+  12" made the entry PHP 12.00, and "august 12, 2025" changed only the year.
+  `amend` in `capture.ts` read "yesterday", "last friday" and "the 12th", and
+  not a month with its day. The reader an entry uses (`monthDayIn`, now in
+  `dayWords.ts`) reads it here too, `withoutDate` takes a day's words out
+  before any figure is looked for, and "200 on august 12" takes both.
+- **A fee read as the amount.** "Change the fee of #0940 to 15" made a
+  PHP 249.00 entry PHP 15.00, and "remove the fee of #0940" offered the whole
+  entry to the bin. `EntryChange` has a `fee` of its own (`chatChanges.ts`).
+  A transfer that gains one is filed as the Add form files it, or the fee is
+  in no total: `INT-01` is exactly that mistake.
+- **"Pending" read as "spending"** by the typo fixer, so "mark my last food
+  entry as pending" drew a chart. The fixer was run over 10,000 everyday
+  words and a full dictionary: the ones it changed are kept as typed
+  (`typos.ts`).
+- **"The date of my last food entry to august 12"** lost the words between
+  "date" and "to", and with them which entry. They are kept.
+
+- **Two accounts mixed up in one message.** "Lunch 120 cash and 500 wallet a
+  to wallet b" was two lunches, and "transfer 500 from cash to wallet a and
+  lunch 120 cash" moved the lunch too. A transfer among other entries is cut
+  out first, with its own accounts, its fee and the day said for all of them
+  (`movesApart` in `domain/betweenAccounts.ts`).
+- **An account lent to a part that had one.** "I earned 2000 in cash and paid
+  500 for lunch using wallet b" put the 2,000 into Wallet B. A part that names
+  an account keeps it, and how something was paid says nothing about where
+  other money came in.
+
+- **One change of three.** "Make it 150 from wallet a yesterday" on an open
+  card changed the day and dropped the rest, "to wallet b" on a transfer
+  changed where it came from, "from wallet a to cash" left Wallet A on both
+  sides, and "2 of them" made a card PHP 2.00. `domain/cardFix.ts` takes
+  every part of the reply as it is read, each account with its side, and
+  leaves the reply to the older readers when anything is left over. It also
+  reads "add 20", "half of it", "the other way around", "it was a transfer to
+  wallet b", "it was spent on gas" and "it was income from salary".
+- **"Not wallet b, cash" put both open cards away**, and "no it was cash"
+  became the card's description. Words that can only be a change to the card
+  on screen (`onlyAChange`), or a value of the card's and nothing else, go to
+  the card before any reader that puts cards away or describes one.
+- **Notes under a card that were no longer so.** "To Wallet A instead." stayed
+  under a transfer turned around since. `currentNotes` says the last change to
+  each part of the card, and only while the card says it.
+
+**A transfer needs no verb.** "500 cash to wallet b", "wallet a > savings 300
+fee 15", "500 to savings bank": two of the owner's accounts, one figure and
+nothing else said. It took the word "transfer", so with no model answering the
+shortest way to type one got no card at all (`betweenAccounts`).
+
+**Where is not what.** "Coffee beside the gas station" is food and "snacks near
+school" is not School (`withoutPlaces` in `readEntry.ts`). "106 in food" is
+still how a kind is named.
+
+**A description reads as it was said.** "Snacks kids big park" is "snacks for
+the kids at the big park" (`withSmallWords` in `learning.ts`). The key a lesson
+is kept under is unchanged, so nothing learned stops matching.
+
+**A reply to what the chat asked.** `domain/editReply.ts`: "change the date of
+my last entry" puts that entry up and asks for the date, and "yesterday",
+"cash", "transport", "lunch with ana" or "no fee" is read as the answer, with
+the same reader a change card uses (`amendChanges`). A name on no list is said
+back with the ones that are. "The last one" is the last saved, and when the
+last by day is another, both are named, and its number alone switches to it.
+Under any open card "change the date", "wrong amount" or "the fee is wrong"
+asks the same way, and "remove the fee" or "remove the description" takes only
+that off. "What is the fee of #0940" and "what was the date of my last food
+entry" are answered from the entry. "Put it under transport", "file it as
+transport" and "it belongs to transport" are the change "move it to transport"
+is (`asMoved` in `chatChanges.ts`).
+
+**A card put right or brought back.**
+
+- "Replace it with 90 snacks gcash" changes the open card (`saidAgain` in
+  `waitingCard.ts`); it made a second one.
+- "Food 106 and transport 30 all in cash and 20 load gcash": the account is
+  for the ones said before it (`oneAccount`), and a thing said first is not
+  lent to a clause with its own ("food load").
+- A card thrown away has "Bring it back" beside it, and "retry the entry"
+  brings back the last one when nothing else was shown since.
+- "Show it" under a delete or a change card shows that entry.
+- "What if I skip it" and "set a plan for it" under a plan not saved yet are
+  about that card (`planCard.ts`).
+
+**Answers that missed the question.**
+
+- "I expect 5000 on sunday, how much can I spend until then": safe to spend
+  until that day, without counting the money before it is in, and what is safe
+  after (`untilAsked`, `untilWords` in `safeAsk.ts`).
+- "The balance is X, how much interest did it gain": the gain since the last
+  interest entry is said first, with the most it ever gained at once, so money
+  put in and not written down is looked for (`gainedWords`).
+- "What do you think?" about one kind opens with how it stands ("High for
+  you."), never with a yes or no to a question nobody asked.
+- "When was the last one?" found "one" inside "Phone Plan". It is the last of
+  what was just asked about.
+- "Can I see my food entries" is the list "show my food entries" gives.
+- "Edit the snacks category name" says Snacks is not one, and under which it
+  is written.
+- "Mark #0045 as pending" says an entry is money that already moved, with
+  "Plan it instead" and "Move it to the bin" to press (`pendingAsk.ts`).
+
+**How it was checked.** 2,443 sentences from every test list and the owner's
+own 1,651 chat messages (kept out of the repository) were read by the code
+before and after: the only ones that changed are the wrong readings above.
+
+**Learned words, checked.** The lessons the Coder view listed as odd ("water"
+is Food) came from the owner's own renames in Settings on 4 to 5 October, so
+they are right and stay. Two lessons the app no longer uses are not listed.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

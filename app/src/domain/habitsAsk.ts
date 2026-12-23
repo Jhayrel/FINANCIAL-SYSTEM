@@ -24,8 +24,8 @@ export interface HabitsAsk {
   readonly span: Span;
   /** One kind of spending named: "what can I save on food". Only for a cut, a trend or a breakdown. */
   readonly item?: string | undefined;
-  /** "Should I cut down on food": a yes or a no first, then where. */
-  readonly should?: true | undefined;
+  /** "Should I cut down on food": a yes or a no first, then where. "What do you think of my food": high, normal or low first. */
+  readonly should?: true | "view" | undefined;
 }
 
 const MONEY = String.raw`(?:spending|spendings|expenses|finances?|money|budgeting|gastos)`;
@@ -51,6 +51,8 @@ const TREND_ONE =
 /** "Should I cut down on food", "do I need to stop buying clothes": asked of one kind, a yes or a no first. */
 const SHOULD_ONE =
   /^\s*(?:(?:so|and|but|ok(?:ay)?|then)\s+)*(?:should|must|do|can|could)\s+i\s+(?:(?:need|have)\s+to\s+|really\s+|start\s+to\s+)*(?:cut(?:\s+(?:down|back|off))?|reduce|lessen|slow\s+down|hold\s+back|spend\s+less|stop\s+(?:buying|spending|getting|eating))\b/i;
+/** "What do you think of my food this month": how it stands first. It opened with "Only if you want the money for something else", the answer to another question (23 December 2026). */
+const VIEW_ONE = /^\s*(?:(?:so|and|but|ok(?:ay)?|then)\s+)*(?:what|how)\s+(?:do|did|would)\s+(?:you|u)\s+(?:think|feel|say)\s+(?:about|of)\s+(?:my|the)\s+/i;
 /**
  * One kind laid out in full: "break down my food this month", "a breakdown
  * of food", "my gas in detail". The first was read as an entry with its
@@ -67,10 +69,10 @@ const OTHER =
 export function readHabitsAsk(text: string, transactions: readonly Transaction[], asOf: IsoDate): HabitsAsk | null {
   const said = text.trim().replace(/\s+/g, " ");
   if (!said || said.length > 160 || said.startsWith("//") || /\n/.test(text.trim())) return null;
-  const cuts = CUT.test(said) || SHOULD_ONE.test(said);
+  const cuts = CUT.test(said) || SHOULD_ONE.test(said) || VIEW_ONE.test(said);
   const items = [...new Set(transactions.filter(cuts ? everyday : (t) => t.type === "Spending" && costOf(t) > 0).map((t) => t.item.trim()))].filter(Boolean);
   const item = itemNamed(said, items) ?? undefined;
-  const should = !CUT.test(said) && item !== undefined && SHOULD_ONE.test(said);
+  const should = CUT.test(said) || item === undefined ? undefined : SHOULD_ONE.test(said) ? (true as const) : VIEW_ONE.test(said) && !REVIEW.test(said) ? ("view" as const) : undefined;
   const kind: HabitsKind | null = CUT.test(said) || should ? "cut" : item && PARTS.test(said) && !NOT_PARTS.test(said) ? "kind" : TREND.test(said) || (item && TREND_ONE.test(said)) ? "trend" : REVIEW.test(said) ? "review" : WHERE.test(said) ? "where" : WORRY.test(said) ? "worry" : MONTH.test(said) ? "month" : null;
   if (!kind) return null;
   // Its own name out first: "Online Buy" is a kind, not something to buy.
@@ -78,7 +80,7 @@ export function readHabitsAsk(text: string, transactions: readonly Transaction[]
   if (OTHER.test(rest)) return null;
   // One amount named is about that amount, and one thing about that thing: a kind of spending can still be cut, or have grown.
   if (figuresIn(withoutYears(said)).some((f) => f >= 10_000)) return null;
-  const one: { readonly item?: string; readonly should?: true } = item && (kind === "cut" || kind === "trend" || kind === "kind") && !narrowsToOne(kind === "kind" ? rest.replace(PARTS, " ") : rest, transactions) ? { item, ...(should ? { should: true as const } : {}) } : {};
+  const one: { readonly item?: string; readonly should?: true | "view" } = item && (kind === "cut" || kind === "trend" || kind === "kind") && !narrowsToOne(kind === "kind" ? rest.replace(PARTS, " ") : rest, transactions) ? { item, ...(should ? { should } : {}) } : {};
   if ((kind === "kind" || should) && !one.item) return null;
   // The worry is the whole sentence, so nothing else is in it: "do I need to slow down" is not about needs.
   if (!one.item && kind !== "worry" && narrowsToOne(said, transactions)) return null;
@@ -181,7 +183,7 @@ export function trendOneWords(transactions: readonly Transaction[], item: string
 }
 
 /** Where one kind goes and what less of it gives back. Null when there is none of it in those days. */
-export function cutOneWords(transactions: readonly Transaction[], item: string, span: Span, asOf: IsoDate, money: (c: Centavos) => string, should = false): string | null {
+export function cutOneWords(transactions: readonly Transaction[], item: string, span: Span, asOf: IsoDate, money: (c: Centavos) => string, should: boolean | "view" = false): string | null {
   const line = cutLines(transactions, span, { wants: [], needs: [] }).find((l) => l.name === item);
   if (!line) return null;
   const running = span.to === asOf;
@@ -205,7 +207,9 @@ export function cutOneWords(transactions: readonly Transaction[], item: string, 
   const often = [...said].filter(([, ts]) => ts.length >= 2).sort((a, b) => sum(b[1]) - sum(a[1])).slice(0, 3);
   const big = [...rows].sort((a, b) => costOf(b) - costOf(a)).slice(0, 3).filter((t) => costOf(t) >= each * 1.5);
   const weekly = line.count >= 8;
-  const call = !should ? "" : isPast(line) ? (over >= line.usual / 4 ? "**Yes.** " : "**A little.** ") : -over >= Math.max(10_000, line.usual / 20) ? "**No need to.** " : "**Only if you want the money for something else.** ";
+  const low = -over >= Math.max(10_000, line.usual / 20);
+  const view = line.usual === 0 ? "New for you." : isPast(line) ? (over >= line.usual / 4 ? "High for you." : "A little high for you.") : low ? "Low for you." : "Normal for you.";
+  const call = !should ? "" : should === "view" ? `**${view}** ` : isPast(line) ? (over >= line.usual / 4 ? "**Yes.** " : "**A little.** ") : low ? "**No need to.** " : "**Only if you want the money for something else.** ";
   return [
     `${call}**${item} is ${money(line.spent)} ${running ? "so far this month" : `in ${span.name}`}**, ${beside}. ${line.count === 1 ? "It is one entry" : `It is ${line.count} entries, about ${money(each)} each`}.`,
     often.length > 0 ? `What comes back the most:\n${often.map(([d, ts]) => `- ${d}: ${money(sum(ts))}, ${ts.length} times`).join("\n")}` : "",

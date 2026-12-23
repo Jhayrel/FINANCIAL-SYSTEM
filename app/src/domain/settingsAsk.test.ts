@@ -88,3 +88,14 @@ describe("the reply to the question", () => {
     expect(readSettingsReply("pizza", any, lists)).toBeNull();
   });
 });
+
+describe("a category said that is on no list (23 December 2026)", () => {
+  it("is named back, wherever it stands in the sentence", () => {
+    for (const s of ["edit the snacks category name", "rename the snacks category", "change the name of my snacks category", "rename my category snacks", "change the category name of snacks"]) {
+      expect([s, readSettingsAsk(s, lists)]).toEqual([s, { act: "rename", name: "", what: "kind", to: "", unknown: "snacks" }]);
+    }
+    for (const s of ["edit the category name", "rename the category name", "rename the category"]) expect([s, readSettingsAsk(s, lists)?.unknown]).toEqual([s, undefined]);
+    // What it is to become names no category of theirs, and with an entry open it is that entry's.
+    for (const s of ["change its category to a new one", "change the category to snacks"]) expect([s, readSettingsAsk(s, { ...lists, entryOpen: true })]).toEqual([s, null]);
+  });
+});

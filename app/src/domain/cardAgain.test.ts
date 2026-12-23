@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { aboutLast, discardedNamed, disputedFigure, pastedDiscarded } from "./cardAgain";
+import { aboutLast, discardedNamed, disputedFigure, pastedDiscarded, retriesLast } from "./cardAgain";
 import { discardedWords } from "./discarded";
 import { emptyDraft, type Draft } from "./entry";
 
@@ -76,6 +76,8 @@ describe("words about the entry just added", () => {
   });
   it("or name its kind", () => {
     expect(aboutLast("that's food", last, KINDS)).toEqual({ item: "Food" });
+    // Who it was for is said beside what it was, never in its place.
+    expect(aboutLast("thats for my friends", { item: "Food", description: "snacks" }, KINDS)).toEqual({ description: "snacks for my friends" });
     expect(aboutLast("it's a treat", last, KINDS)).toEqual({ item: "Treat", same: true });
   });
   it("say when it already says so", () => {
@@ -99,5 +101,16 @@ describe("a discarded card's own line pasted back", () => {
   it("and nothing without the line, or with a line no card has", () => {
     expect(pastedDiscarded("This one", cards)).toBeNull();
     expect(pastedDiscarded("Discarded, not added: Transfer, ₱99.00", cards)).toBeNull();
+  });
+});
+
+/* From the owner's log, 23 December 2026: "Retry the entry" went to the model, which has no card to bring back. */
+describe("the card just put away, wanted back with nothing said of which", () => {
+  it("is asked for in few words", () => {
+    for (const s of ["Retry the entry", "retry", "bring it back", "undo that", "undo", "redo the card", "try that again", "put the card back", "add it again", "no wait, bring that back", "undo the discard", "un-discard it"]) expect([s, retriesLast(s)]).toEqual([s, true]);
+  });
+
+  it("never when something is named, or it is a sentence of its own", () => {
+    for (const s of ["re-add the food", "undo the last change", "bring back my deleted entry", "add 120 food", "try to save 500 a month", "redo my budget", "again", "retry the chart for july", "give me a chart again"]) expect([s, retriesLast(s)]).toEqual([s, false]);
   });
 });

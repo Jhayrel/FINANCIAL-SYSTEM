@@ -127,3 +127,24 @@ describe("taking money back", () => {
     expect(read(parts[1]!).draft.amount).toBe(150000);
   });
 });
+
+/* From the owner's log, 23 December 2026: "all in cash" was given to nobody, and the last account named was given to all. */
+describe("an account said of the ones before it, with more after", () => {
+  it("belongs to those, and the rest keeps its own", () => {
+    expect(splitEntries("food 106 and gas 30 all in cash and 20 allowance gcash", reference)).toEqual(["food 106 from cash", "gas 30 cash", "20 allowance gcash"]);
+    const each = splitEntries("i spent 106 in food and 30 in gas all in cash and 20 pesos in snacks gcash", reference).map((p) => readEntry(p, [], reference, "2026-08-29").draft);
+    expect(each.map((d) => [d.item, d.amount, d.fromWallet])).toEqual([
+      ["Food", 10_600, "Cash"],
+      ["Gas", 3_000, "Cash"],
+      ["Food", 2_000, "Gcash"],
+    ]);
+  });
+
+  it("a thing is not lent to a clause that has its own", () => {
+    expect(splitEntries("food 106 and 20 load gcash", reference)).toEqual(["food 106 from gcash", "20 load gcash"]);
+    // Nothing beside the figure but the account: food again.
+    expect(splitEntries("food 100, 50 and 25 cash", reference)).toEqual(["food 100 from cash", "food 50 from cash", "food 25 cash"]);
+    // A verb still is.
+    expect(splitEntries("paid 100 for food then 300 for gas", reference)).toEqual(["paid 100 for food", "paid 300 for gas"]);
+  });
+});

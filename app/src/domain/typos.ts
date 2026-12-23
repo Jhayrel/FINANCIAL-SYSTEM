@@ -88,6 +88,44 @@ const COMMAND_WORDS = [
 
 /** Real words one keystroke from a command word, which mean themselves. */
 const REAL_WORDS = new Set([
+  /*
+   * "Mark my last food entry as pending" was read as "as spending" and drew a
+   * chart of Food (23 December 2026). These are what 10,000 everyday words
+   * run through the fixer still came out changed.
+   */
+  "pending",
+  "match",
+  "marsh",
+  "marco",
+  "monte",
+  "though",
+  "thorough",
+  "recovery",
+  "revenge",
+  "investigated",
+  "downloads",
+  "statements",
+  "removes",
+  // And from a full dictionary, the ones somebody would type here: "speeding ticket 1500", "merch 500".
+  "speeding",
+  "merch",
+  "chats",
+  "carts",
+  "backups",
+  "breakdowns",
+  "spreadsheets",
+  "deletes",
+  "restores",
+  "recovers",
+  "corrects",
+  "investigates",
+  "categorise",
+  "categorises",
+  "categorizes",
+  "deplete",
+  "tends",
+  "trough",
+  "budged",
   // One keystroke from earning(s), spending, expenses, income and compare, and meaning themselves.
   "earring",
   "earrings",

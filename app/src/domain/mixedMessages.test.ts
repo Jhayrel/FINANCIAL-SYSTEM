@@ -382,3 +382,10 @@ describe("a limit beside something else", () => {
     expect(parts("my food budget is 2000 but i spent 1500 already")).toBeNull();
   });
 });
+
+/* From the owner's log, 23 December 2026: what comes first is what "then" means, so the two are one question. */
+describe("a question that leans on the words before it", () => {
+  it("is never cut from them", () => {
+    for (const s of ["im getting 5000 on friday, how much can i spend until then", "my salary comes on the 30th. how much can I spend before it comes?"]) expect([s, messageParts(s)]).toEqual([s, null]);
+  });
+});

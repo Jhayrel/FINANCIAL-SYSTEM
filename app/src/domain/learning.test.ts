@@ -62,6 +62,17 @@ describe("a card's description leaves out the words of the telling (21 December 
     expect(describedAs("pls add 30 load", REFERENCE)).toBe("load");
   });
 
+  it("keeps the small words between the ones it keeps, and a name's capital", () => {
+    expect(describedAs("90 snacks from cash for the kids at the big park", REFERENCE)).toBe("snacks for the kids at the big park");
+    expect(describedAs("Lunch with Ana 200 from cash yesterday", REFERENCE)).toBe("lunch with Ana");
+    expect(describedAs("bought shoes for 500 for my kid from cash", REFERENCE)).toBe("shoes for my kid");
+    expect(describedAs("snacks at 7 eleven 80 cash", REFERENCE)).toBe("snacks at 7-Eleven");
+    expect(describedAs("spent 340 on snacks for my grandma's birthday", REFERENCE)).toBe("snacks for my grandma's birthday");
+    expect(describedAs("purchased a scented candle today 109 cash", REFERENCE)).toBe("scented candle");
+    // Nothing of the account, the figure or the day comes with them.
+    expect(describedAs("milk tea 120 from cash on aug 12", REFERENCE)).toBe("milk tea");
+  });
+
   it("leaves the lesson key alone, so what was learned still matches", () => {
     expect(lessonKey("forgot to tell you snacks 40 cash", REFERENCE)).toBe("forgot tell you snacks");
   });

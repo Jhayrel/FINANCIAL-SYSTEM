@@ -26,6 +26,7 @@
  * borrowing as spending.
  */
 
+import { movesApart } from "./betweenAccounts";
 import { saidUnder } from "./saidUnder";
 import { walletBalance } from "./balances";
 import { withoutPlanClause } from "./planClause";
@@ -48,7 +49,7 @@ import { centavosInWords } from "./numberWords";
 import { readMoney } from "./proposal";
 import { formatMoney, MAX_MONEY, withoutDays } from "./money";
 import { withoutModelNumbers } from "./modelNumbers";
-import { dayFromWords, withoutDayWords } from "./dayWords";
+import { dayFromWords, dayOfMonth, monthDayIn, MONTH_OF, withoutDayWords } from "./dayWords";
 import { carriesIdentifier, withoutIdentifiers } from "./identifiers";
 import { isAdvice, saysItHappened, spentBySomeoneElse, talksRate } from "./intent";
 import type { IsoDate, ReferenceLists, Transaction, TransactionStatus } from "./types";
@@ -466,61 +467,6 @@ const shift = (asOf: IsoDate, days: number): IsoDate => {
   date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
 };
-
-const MONTH_OF: Readonly<Record<string, number>> = {
-  jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3, apr: 4, april: 4, may: 5,
-  jun: 6, june: 6, jul: 7, july: 7, aug: 8, august: 8, sep: 9, sept: 9, september: 9,
-  oct: 10, october: 10, nov: 11, november: 11, dec: 12, december: 12,
-};
-// "May" is left out here and matched on its own terms below: it is also Tagalog for "there is".
-const MONTH_WORD = "january|february|march|april|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec";
-const DAY_WORD = "([12]\\d|3[01]|0?[1-9])(?:st|nd|rd|th)?";
-const YEAR_WORD = "(?:,?\\s+((?:19|20)\\d{2})\\b)?";
-
-/**
- * A day and month with no year belongs to this year, unless that is more
- * than a month ahead: "Dec 30" typed on January 3 is last December's.
- */
-function dayOfMonth(month: number, day: number, year: string | undefined, asOf: IsoDate): IsoDate | null {
-  let y = year ? Number(year) : Number(asOf.slice(0, 4));
-  const make = (yy: number): IsoDate => `${yy}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-  if (!year && make(y) > shift(asOf, 31)) y -= 1;
-  const last = new Date(Date.UTC(y, month, 0)).getUTCDate();
-  return month >= 1 && month <= 12 && day >= 1 && day <= last ? make(y) : null;
-}
-
-/**
- * "Aug 25", "August 25, 2026", "25 Aug", "25th of August", "May 5th", "08/25".
- *
- * The owner, 28 September 2026, a list typed into the chat: "Aug 25 Food 150
- * cash", "Aug 26 Gas 200 cash", and every card came back dated today. The
- * reader knew "yesterday", "2026-08-30" and "8/25/2026", but not a day named
- * with its month, which is how every bank and wallet history writes one, so a
- * week of spending typed on a Monday would all have been booked on Monday.
- */
-function monthDayIn(text: string, asOf: IsoDate): IsoDate | null {
-  const monthFirst = new RegExp(`\\b(${MONTH_WORD})\\.?\\s+${DAY_WORD}\\b${YEAR_WORD}`, "i").exec(text);
-  if (monthFirst) return dayOfMonth(MONTH_OF[monthFirst[1]!.toLowerCase()] ?? 0, Number(monthFirst[2]), monthFirst[3], asOf);
-
-  const dayFirst = new RegExp(`\\b${DAY_WORD}\\s+(?:of\\s+)?(${MONTH_WORD})\\b\\.?${YEAR_WORD}`, "i").exec(text);
-  if (dayFirst) return dayOfMonth(MONTH_OF[dayFirst[2]!.toLowerCase()] ?? 0, Number(dayFirst[1]), dayFirst[3], asOf);
-
-  /*
-   * May, only where it cannot be the Tagalog word: "May 5th", "May 5, 2026",
-   * "5th of May", "5 May 2026". "gave 20 may natira pa" is twenty pesos with
-   * some left over, not the twentieth of May.
-   */
-  const may =
-    /\bmay\s+([12]\d|3[01]|0?[1-9])(?:(?:st|nd|rd|th)\b|,?\s+((?:19|20)\d{2})\b)/i.exec(text) ??
-    /\b([12]\d|3[01]|0?[1-9])(?:st|nd|rd|th)?\s+(?:of\s+may\b(?:,?\s+((?:19|20)\d{2})\b)?|may,?\s+((?:19|20)\d{2})\b)/i.exec(text);
-  if (may) return dayOfMonth(5, Number(may[1]), may[2] ?? may[3], asOf);
-
-  // "08/25": month then day, both written in two figures, so "1/2 kilo" is not January 2.
-  const slashed = /(?<![\d/])(\d{2})\/(\d{2})(?![\d/])/.exec(text);
-  if (slashed) return dayOfMonth(Number(slashed[1]), Number(slashed[2]), undefined, asOf);
-
-  return null;
-}
 
 /** "today", "yesterday", "2026-08-30", "Aug 25", or nothing, in which case today. */
 /**
@@ -1486,7 +1432,9 @@ function readWhole(
           [...new Set(transactions.filter((t) => t.type === "Spending" && (t.category === "Bills" || t.category === "Subscriptions") && t.date >= shift(asOf, -62)).map((t) => t.item))],
         )
       : "";
-  const kindsHere = recurringNamed ? [] : kindsNamed(text, itemsHere);
+  // Where it was bought is not what was bought: "snacks near school" is food (23 December 2026 sweep).
+  const bought = flow === "Spending" ? withoutPlaces(text, itemsHere, (left) => kindsNamed(left, itemsHere).length > 0 || kindForHint(itemHintIn(left), reference.spendingTypes, left) !== "") : text;
+  const kindsHere = recurringNamed ? [] : kindsNamed(bought, itemsHere);
   /*
    * Set here only when the history below would not find it: a name in
    * another form or with a slip, or two names, where the first one wins.
@@ -1497,10 +1445,10 @@ function readWhole(
     because.push(`Booked as ${firstKind}, which you named${others.length > 0 ? ` first; you also named ${others.join(" and ")}. Check the item` : ""}.`);
   }
   const statesAnItem = recurringNamed !== "" || kindsHere.length > 0;
-  const hint = statesAnItem ? "" : itemHintIn(text);
+  const hint = statesAnItem ? "" : itemHintIn(bought);
   const filipinoItem =
     hint && flow === "Spending"
-      ? kindForHint(hint, reference.spendingTypes, text)
+      ? kindForHint(hint, reference.spendingTypes, bought)
       : hint && flow === "Revenue"
         ? (itemsFor(flow, "Revenue", reference).find((name) => name.toLowerCase() === hint) ??
           reference.spendingTypes.find((t) => t.remark.toLowerCase().includes(hint))?.name ??
@@ -1605,7 +1553,7 @@ function readWhole(
    * a named destination is still your money and only the fee is spending; a
    * blank one means it left your accounts and the whole amount is.
    */
-  const fromRows = inferFromHistory(base, transactions, reference, text);
+  const fromRows = inferFromHistory(base, transactions, reference, bought);
   /*
    * The owner's entries said nothing about the thing, and it has an everyday
    * word: "laundry 150", "fixed my bike 200" (`weakHintIn`). Last, so what
@@ -1956,15 +1904,18 @@ export function splitEntries(said: string, lists?: SplitLists): string[] {
     if (flow) return flow;
     return INCOME_KIND.test(part) || kindsNamed(part, lists?.revenueCategories ?? []).some((k) => k.exact) ? "Revenue" : "Spending";
   };
+  // A transfer among them keeps its own accounts, and lends them to nothing (`betweenAccounts.ts`).
+  const apart = accounts.length > 0 ? movesApart(text, accounts, (part) => (wayOf(part) === "Revenue" ? named(part) : "")) : null;
+  if (apart) return apart.flatMap((part) => (part.moves ? [part.text] : splitEntries(part.text, lists)));
   const lines = text.split("\n");
   const twoWays = accounts.length > 0 ? lines.map((line) => paidTwoWays(line, named, cashWallet(lists?.wallets ?? []), (part) => wayOf(part) === "Revenue")) : [];
   // "paid 300 gcash and 200 cash for shoes": one purchase out of two accounts, an entry from each (`entryRuns.ts`).
   if (twoWays.some((w) => w !== null)) {
     // "Shoes 500: 300 gcash 200 cash" has no verb, and each half of it is still money paid.
     const paid = (part: string): string => (wayOf(part) === "Spending" && flowOf(everydayVerbs(part, accounts)) === null ? `paid for ${part}` : part);
-    return lines.flatMap((line, i) => twoWays[i]?.map(paid) ?? (line.trim() ? splitUp(line) : []));
+    return lines.flatMap((line, i) => twoWays[i]?.map(paid) ?? (line.trim() ? splitUp(line, named) : []));
   }
-  const pieces = splitUp(text);
+  const pieces = splitUp(text, accounts.length > 0 ? named : undefined);
   if (pieces.length < 2 || accounts.length === 0) return pieces;
   const rows = lines.filter((line) => line.trim() !== "");
   const last = rows[rows.length - 1] ?? "";
@@ -1972,14 +1923,14 @@ export function splitEntries(said: string, lists?: SplitLists): string[] {
   const alone = rows.length > 1 && !/\d/.test(last) && named(last) !== "" && isJustName(last.replace(/^\s*(?:(?:all|both|everything|lahat|puro)\s+)?(?:(?:paid\s+)?(?:in|from|using|via|with|by|sa|gamit(?:\s+ang)?)\s+)?(?:my\s+)?/i, "").replace(/[\s.!]+$/, ""), named(last));
   if (alone) return oneAccount([...pieces.slice(0, pieces[pieces.length - 1]?.trim() === last.trim() ? -1 : undefined), `x ${last.trim()}`], named, wayOf).slice(0, -1);
   if (rows.length > 1 && !accountAtEnd(last, named)?.ofAll) {
-    const each = rows.map(splitUp);
+    const each = rows.map((row) => splitUp(row, named));
     const flat = each.flat();
     return flat.length === pieces.length && flat.every((p, i) => p === pieces[i]) ? each.flatMap((line) => oneAccount(line, named, wayOf)) : pieces;
   }
   return oneAccount(pieces, named, wayOf);
 }
 
-function splitUp(text: string): string[] {
+function splitUp(text: string, named?: (words: string) => string): string[] {
   /*
    * A sum in words is one entry: "paid 500 for food and got 120 change" was
    * cut into 500 of food and 120 of income, and "my share is 300" into a
@@ -1989,15 +1940,15 @@ function splitUp(text: string): string[] {
   const itemised = text.includes("\n") ? null : brokenDown(text);
   if (itemised) return itemised;
   const lines = text.split("\n").map((line) => ({ line, worked: workedEntry(line) }));
-  if (!lines.some((l) => l.worked.notes.length > 0)) return splitWorked(text);
+  if (!lines.some((l) => l.worked.notes.length > 0)) return splitWorked(text, named);
   return lines.flatMap(({ line, worked }) => {
-    if (worked.notes.length === 0) return splitWorked(line);
-    const pieces = splitWorked(worked.text);
+    if (worked.notes.length === 0) return splitWorked(line, named);
+    const pieces = splitWorked(worked.text, named);
     return pieces.length === 1 ? [line.trim()] : pieces;
   });
 }
 
-function splitWorked(text: string): string[] {
+function splitWorked(text: string, named?: (words: string) => string): string[] {
   /*
    * A pasted confirmation is one payment, however many sentences it has
    * (`identifiers.ts`). Its reference and account numbers are taken out, and
@@ -2076,6 +2027,24 @@ function splitWorked(text: string): string[] {
    * a borrowed "I borrowed" off a row that was not borrowing.
    */
   const lead = parts.length > 1 ? leadingVerb(parts[0] ?? "") : "";
+  /*
+   * "Food 106 and 20 load gcash": what was lent is a thing, not a verb, and
+   * the 20 has a thing of its own, so it was put down as Food called "food
+   * load" (23 December 2026). "Food 100, 50 and 25 cash" has nothing beside
+   * the figures but the account, and is food three times.
+   */
+  const leadIsThing = lead !== "" && verbPhrase(lead) === "" && flowOf(lead) === null;
+  const hasOwn = (part: string): boolean => {
+    const left = part
+      .replace(/(?:₱|php\s*)?\d[\d,.]*k?\b/gi, " ")
+      .replace(/\b(?:pesos?|php|from|in|into|using|via|with|sa|ng|the|my|a|an|for|on|only|lang|each|more|too|also|again|today|yesterday|kahapon|kanina|earlier|paid|po)\b|[^a-z' ]/gi, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!named || !/[a-z]{3,}/i.test(left)) return false;
+    const account = named(left);
+    return !(account && isJustName(left, account));
+  };
+  const movesFirst = flowOf(parts[0] ?? "") === "Transfer" && itemHintIn(parts[0] ?? "") === "";
   let nearest = "";
   /*
    * A clause that starts a sentence of its own, subject and all, leads the
@@ -2092,7 +2061,9 @@ function splitWorked(text: string): string[] {
       return part;
     }
     if (i === 0 || flowOf(part) !== null) return part;
-    if (startsWithFigure(part) && sentenceLead) return `${sentenceLead} ${part}`;
+    // "Withdrew 1000 from Wallet A, lunch 120 cash": a thing bought is not withdrawn with it.
+    if (movesFirst && !/\b(?:to|into|for)\b/i.test(part) && itemHintIn(part) !== "") return part;
+    if (startsWithFigure(part) && sentenceLead) return leadIsThing && sentenceLead === lead && hasOwn(part) ? part : `${sentenceLead} ${part}`;
     /*
      * A clause with its own subject is a sentence of its own: "Then he gave
      * me (an amount)" and then "I have lunch (an amount)" was read as "gave I
@@ -2153,7 +2124,14 @@ function splitWorked(text: string): string[] {
   const borrowed = /\b(?:borrow(?:ed)?|loaned|hiniram|humiram|umutang|nangutang)\b/i;
   const last = withVerb[withVerb.length - 1] ?? "";
   const cameInFrom = (part: string): string => (borrowed.test(part) ? "borrowed" : flowOf(part) === "Revenue" ? "came in" : "");
-  const lends = (part: string): boolean => cameInFrom(last) === "" || cameInFrom(part) === cameInFrom(last);
+  /*
+   * A part that names an account has its own: "earned 2000 in cash and paid
+   * 500 for lunch using wallet b" put the 2,000 into Wallet B (23 December
+   * 2026 sweep). One it went TO is not where it came from. And how something
+   * was paid says nothing of where other money came in.
+   */
+  const hasAccount = (part: string): boolean => named !== undefined && named(part.replace(/\b(?:to|into)\s.*$/i, " ")) !== "";
+  const lends = (part: string): boolean => cameInFrom(part) === cameInFrom(last) && !hasAccount(part);
 
   return withVerb.map((part, i) =>
     i < withVerb.length - 1 && !FROM_WORD.test(part) && lends(part) ? `${part} ${source}` : part,
@@ -2383,6 +2361,21 @@ export function kindAt(text: string, name: string): { readonly at: number; reado
     if (n.length >= 5 && w.length >= 4 && (swapped(w, n) || swapped(w, stem))) return { at: i, exact: false };
   }
   return null;
+}
+
+/**
+ * The sentence without the places in it that carry a kind's name: "near
+ * school", "beside the gas station", "at the repairs shop". Only when `rest`
+ * finds the thing outside of them; "paid 500 at school" names nothing else.
+ * "In" is not one: "106 in food" is how the owner says which kind.
+ */
+export function withoutPlaces(text: string, kinds: readonly string[], rest: (left: string) => boolean): string {
+  const names = kinds.map((k) => k.trim()).filter((k) => k.length > 2).map((k) => k.replace(/[^A-Za-z0-9]+/g, "[^A-Za-z0-9]+")).sort((a, b) => b.length - a.length);
+  if (names.length === 0) return text;
+  const at = String.raw`\b(?:near|beside|outside|inside|behind|next\s+to|across(?:\s+from)?|in\s+front\s+of|at|to|malapit\s+sa|(?:sa\s+)?(?:tapat|tabi|harap)\s+ng|papuntang)\s+`;
+  const place = new RegExp(String.raw`${at}(?:(?:the|my|our|a|an|that|this)\s+)?(?:(?!(?:for|in|on|and|with|from|to|of|at|sa|ng)\b)[a-z]+\s+){0,2}?(?:${names.join("|")})\b(?:\s+(?:stores?|shops?|station|mall|building|gate|terminal|area|center|centre|canteen))?`, "gi");
+  const left = text.replace(place, " ").replace(/\s+/g, " ").trim();
+  return left !== text && rest(left) ? left : text;
 }
 
 /**

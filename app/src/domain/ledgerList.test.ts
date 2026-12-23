@@ -133,3 +133,15 @@ describe("a list with its period said as an owner, or with no verb", () => {
     expect(numbers("show my last transfers")).toEqual([4]);
   });
 });
+
+describe("may I see my entries (23 December 2026)", () => {
+  it("is the same list as show me my entries", () => {
+    const list = readListAsk("show my food entries", lists, asOf);
+    expect(list).not.toBeNull();
+    for (const said of ["can i see my food entries", "could I view my food entries?", "let me see my food entries", "i want to see my food entries", "can you please show my food entries"]) expect([said, readListAsk(said, lists, asOf)]).toEqual([said, list]);
+  });
+
+  it("and other things asked to be seen are not lists", () => {
+    for (const said of ["can i see how much i spent on food", "can i see my budget", "let me see"]) expect([said, readListAsk(said, lists, asOf)]).toEqual([said, null]);
+  });
+});

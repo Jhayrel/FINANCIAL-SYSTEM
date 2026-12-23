@@ -9,7 +9,9 @@
  */
 
 import { savingsIn, sharedWord } from "./investigateAsk";
-import { parseAmount, type Centavos } from "./money";
+import { formatMedium } from "./dates";
+import { formatMoney, parseAmount, type Centavos } from "./money";
+import type { Transaction } from "./types";
 
 export interface InterestFromBalance {
   readonly account: string;
@@ -96,4 +98,25 @@ export function interestFromBalance(
   // A balance, not a credit: about what the ledger holds, not a few pesos.
   if (ledger <= 0 || told < ledger / 2) return null;
   return { account, told, ledger, gap: told - ledger };
+}
+
+/**
+ * Asked what an account gained, and it holds far more than the ledger says:
+ * the answer to that, before what else it could be. "Now see how much
+ * interest it gained" was told only of a difference, and the interest was
+ * never spoken of (from the owner's log, 23 December 2026). "" when interest
+ * was not asked about, or nothing is over.
+ */
+export function gainedWords(asked: string, account: string, over: Centavos, rows: readonly Transaction[]): string {
+  if (over <= 0 || !EARNS.test(asked)) return "";
+  const earned = rows
+    .filter((t) => t.type === "Revenue" && t.toWallet === account && /\binterest\b/i.test(`${t.item} ${t.description}`))
+    .sort((a, b) => a.date.localeCompare(b.date) || (a.recordNumber ?? 0) - (b.recordNumber ?? 0));
+  const last = earned[earned.length - 1];
+  if (!last) return `If all of it is interest, it gained ${formatMoney(over)}. No interest is recorded for ${account} yet, so check first for money put in and not written down.`;
+  const most = Math.max(...earned.map((t) => t.amount));
+  const since = `it gained ${formatMoney(over)} since #${String(last.recordNumber).padStart(4, "0")} on ${formatMedium(last.date)}`;
+  return over > most * 2
+    ? `If all of it is interest, ${since}. The most it has gained at once is ${formatMoney(most)}, so check first for money put in and not written down.`
+    : `If all of it is interest, ${since}.`;
 }

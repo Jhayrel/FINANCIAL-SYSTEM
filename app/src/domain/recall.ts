@@ -120,6 +120,8 @@ export function talksArithmetic(text: string): boolean {
   return /\b(?:equation|calculation|computation|compute|formula|the\s+math|(?:in|from|out\s+of)\s+the\s+(?:total|sum|count|figure|income|revenue)|only\s+(?:the\s+)?(?:real|true|actual)\s+(?:revenue|income|money)|(?:without|minus|less|excluding|remove[ds]?|removing|take\s+out)\s+(?:the\s+)?(?:debt|borrow\w*|loans?|credit)\b[^.]{0,30}\b(?:total|income|revenue|how\s+much))\b/i.test(text);
 }
 
+const PART_OF_IT = /\b(?:remove|delete|take\s+(?:off|out|away)|clear|erase|drop|discard)\s+(?:the\s+|its\s+|that\s+|this\s+)?(?:(?:transaction|transfer|withdrawal|service|bank)\s+)?(?:fees?|descriptions?|desc|notes?|comments?)\s*(?:$|[.!?]|\b(?:of|on|from|for|in|to|with|please|pls)\b)/i;
+
 export function detectRecall(text: string): Recall | null {
   const trimmed = text.trim().replace(LEAD, "");
   if (!trimmed) return null;
@@ -138,6 +140,8 @@ export function detectRecall(text: string): Recall | null {
    * entry matches that" (owner, 19 November 2026).
    */
   if (talksArithmetic(trimmed)) return null;
+  // "Remove the fee of #0940", "delete the note on it": a part of an entry, never the entry. It offered the whole one to the bin (23 December 2026 sweep).
+  if (action === "bin" && PART_OF_IT.test(trimmed)) return null;
   // A span ("this month", "in july") is kept whole: its words are instruction words, and "all food month" lost the window (`spanIn`).
   // Binning only: for a restore, "last week" more often means when it was deleted than the entry's own date.
   const span = action === "restore" ? null : /\b(?:this|last|previous)\s+(?:month|week)\b|\b(?:in|during|for|of)\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?(?:\s+20\d{2})?\b(?!\s*\d)/i.exec(trimmed);

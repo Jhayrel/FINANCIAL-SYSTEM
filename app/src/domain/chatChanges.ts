@@ -20,6 +20,7 @@ import { partOf } from "./debt";
 import { checkDraft, debtWalletDirection, notEditable, transactionToDraft, type Draft } from "./entry";
 import type { Debt } from "./debt";
 import { formatMedium } from "./dates";
+import { dayOfMonth } from "./dayWords";
 import { formatMoney, type Centavos } from "./money";
 import { namesWindow, windowOf } from "./charts";
 import { newestFirst, readLedgerSet, recordNumbersIn, rowsIn, saysNewest } from "./ledgerList";
@@ -28,6 +29,8 @@ import type { IsoDate, ReferenceLists, Transaction, TransactionCategory } from "
 
 export interface EntryChange {
   readonly amount?: Centavos | undefined;
+  /** What was paid on top of the amount. "Change the fee of #0940 to 15" made the ₱249.00 itself ₱15.00 (23 December 2026 sweep). */
+  readonly fee?: Centavos | undefined;
   /**
    * A wallet swapped: `from` limits it to the side that held that wallet.
    * `where`: said as where the money went ("change #3964 to extra cash"),
@@ -74,10 +77,11 @@ const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "
 function dayWord(text: string, asOf: IsoDate): { day: IsoDate; match: string } | null {
   const iso = /\b(20\d{2}-\d{2}-\d{2})\b/.exec(text);
   if (iso?.[1]) return { day: iso[1], match: iso[0] };
-  const named = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})\b/i.exec(text);
+  const named = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})\b(?:,?\s+(20\d{2})\b)?/i.exec(text);
   if (named?.[1] && named[2]) {
-    const month = MONTHS.indexOf(named[1].slice(0, 3).toLowerCase()) + 1;
-    return { day: `${asOf.slice(0, 4)}-${String(month).padStart(2, "0")}-${named[2].padStart(2, "0")}`, match: named[0] };
+    // The year an entry would take it as: "december 14" said in January is last month's.
+    const day = dayOfMonth(MONTHS.indexOf(named[1].slice(0, 3).toLowerCase()) + 1, Number(named[2]), named[3], asOf);
+    if (day) return { day, match: named[0] };
   }
   const shift = (days: number): IsoDate => {
     const at = new Date(`${asOf}T00:00:00Z`);
@@ -188,8 +192,72 @@ function pointedFix(text: string, reference: ReferenceLists, asOf: IsoDate): Edi
   return item ? { target: "that", all: false, change: { item } } : null;
 }
 
-export function readEditAsk(text: string, reference: ReferenceLists, asOf: IsoDate): EditAsk | null {
+const FEE = String.raw`(?:(?:transaction|transfer|withdrawal|service|bank)\s+)?fees?`;
+const FEE_FIGURE = String.raw`(?:₱|php\s*)?(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(?:\s*(?:pesos?|php))?`;
+const NO_FEE = new RegExp(String.raw`\b(?:remove|delete|take\s+(?:off|out|away)|drop|clear|erase)\s+(?:the\s+|its\s+|that\s+)?${FEE}\b|\b(?:has|had|have|with|should\s+have|there\s+(?:was|is))\s+no\s+${FEE}\b|^\s*no\s+${FEE}\s+(?:on|for|in)\b`, "i");
+const FEE_TO = new RegExp(String.raw`\b${FEE}\b([^\d]{0,40}?)(?:#\s*\d{1,6}\s*)?\s*\b(?:to|is|was|should\s+(?:be|have\s+been)|must\s+be|as|=|:)\s+${FEE_FIGURE}`, "i");
+const FEE_ADDED = new RegExp(String.raw`\b(?:add|put|include|attach|has|had|have|with|plus)\s+(?:an?\s+|the\s+)?(?:${FEE_FIGURE}\s+${FEE}|${FEE}\s+of\s+${FEE_FIGURE})\b`, "i");
+
+/**
+ * The fee of an entry already saved, by its number or as the last one: what
+ * it becomes, and the words that say which entry. Null when no saved entry
+ * is named, so "transfer 500 to Wallet B with a 15 fee" stays a new one.
+ */
+function feeEdit(text: string): { readonly fee: Centavos; readonly rest: string } | null {
+  if (!new RegExp(String.raw`\b${FEE}\b`, "i").test(text) || !(/#\s*\d{1,6}\b/.test(text) || (saysNewest(text) && /\b(?:entry|entries|record|transaction|one|transfer|withdrawal|payment)\b/i.test(text)))) return null;
+  const none = NO_FEE.exec(text);
+  if (none) return { fee: 0, rest: text.replace(none[0], " ") };
+  const number = /#\s*\d{1,6}\b/.exec(text)?.[0] ?? "";
+  // The record's own digits are never the fee.
+  const plain = number ? text.replace(number, " ") : text;
+  const m = FEE_TO.exec(plain) ?? FEE_ADDED.exec(plain);
+  const fee = m ? money(m.slice(1).filter((g) => g !== undefined && /^\d/.test(g))[0] ?? "") : null;
+  return m && fee !== null ? { fee, rest: `${number} ${plain.replace(m[0], ` ${/^[^\d]*$/.test(m[1] ?? "") ? (m[1] ?? "") : ""} `)}` } : null;
+}
+
+/** "Delete the note on #0952", "clear the description of my last entry": its words taken off, the entry kept. */
+const NO_WORDS = /^\s*(?:(?:please|pls|can\s+you|could\s+you)\s+)*(?:remove|delete|take\s+(?:off|out|away)|clear|erase|drop)\s+(?:the\s+|its\s+|that\s+)?(?:descriptions?|desc|notes?|comments?)\s+(?:of|on|from|for|in)\s+(?:the\s+|my\s+)?(.{2,60}?)\s*(?:please|pls)?\s*[.!]*$/i;
+
+const SAVED_ONE = String.raw`(?:(?:it|this|that)(?:\s+(?:one|entry|transaction))?|(?:entry\s+|record\s+|transaction\s+)?#\s*\d{1,6}|(?:the|my)\s+(?:last|latest)\s+(?:[a-z][a-z ]{1,24}\s+)?(?:entry|transaction|one))`;
+const POLITELY = String.raw`(?:(?:please|pls|can\s+you|could\s+you|no|ok(?:ay)?|actually|so|and|then)\b[\s,]*)*`;
+const FILED = new RegExp(String.raw`^\s*${POLITELY}(?:put|file|tag|label|mark|book|move|(?:re-?)?categori[sz]e|(?:re-?)?classify)\s+(${SAVED_ONE})\s+(under|as|in|into|to|on|onto|with)\s+(?:my\s+|the\s+)?(.{2,40}?)(?:\s+(?:category|kind|account|wallet|instead|please|pls))*\s*[.!]*\s*$`, "i");
+const IS_A = new RegExp(String.raw`^\s*${POLITELY}(${SAVED_ONE})\s+(?:belongs?\s+(?:to|in|under)|(?:is|was)\s+(?:under|actually|really)|should\s+(?:be|go)\s+(?:under|in|into))\s+(?:my\s+|the\s+)?(.{2,40}?)(?:\s+(?:category|kind|instead|please|pls))*\s*[.!]*\s*$`, "i");
+const NUMBER_IS = /^\s*(?:entry\s+|record\s+)?(#\s*\d{1,6})\s+(?:is|was)\s+(?:my\s+|the\s+)?(.{2,40}?)\s*[.!]*\s*$/i;
+
+/**
+ * "Put it under Transport", "file #0045 as Food", "#0045 belongs to Food",
+ * "put it on Cash": the same change as "move it to Transport", said another
+ * way. "Put it under transport" with an entry just shown was asked "How much
+ * was it?" (23 December 2026 sweep). Only a name on their own lists counts.
+ */
+function asMoved(text: string, reference: ReferenceLists): string {
+  const kinds = [...reference.spendingTypes.map((t) => t.name), ...reference.bills, ...reference.subscriptions, ...reference.revenueCategories];
   const accounts = [...reference.wallets, ...reference.savings];
+  const oneOf = (said: string, list: readonly string[]): string => list.find((n) => n.trim().toLowerCase() === said.trim().toLowerCase()) ?? "";
+  const filed = FILED.exec(text);
+  if (filed?.[1] && filed[3]) {
+    // On an account it is the account; in one, it may be money to put there.
+    const to = /^on(?:to)?$/i.test(filed[2] ?? "") ? oneOf(filed[3], accounts) : oneOf(filed[3], kinds);
+    if (to) return `move ${filed[1]} to ${to}`;
+  }
+  const is = IS_A.exec(text) ?? NUMBER_IS.exec(text);
+  const kind = is?.[2] ? oneOf(is[2], kinds) : "";
+  return is?.[1] && kind ? `move ${is[1]} to ${kind}` : text;
+}
+
+export function readEditAsk(said: string, reference: ReferenceLists, asOf: IsoDate): EditAsk | null {
+  const text = asMoved(said, reference);
+  const accounts = [...reference.wallets, ...reference.savings];
+  const bared = NO_WORDS.exec(text)?.[1];
+  if (bared && (/#\s*\d{1,6}\b/.test(bared) || /\b(?:entry|record|transaction|one)\b/i.test(bared) || /^(?:it|that|this)$/i.test(bared))) {
+    const which = /#\s*\d{1,6}\b/.exec(bared)?.[0] ?? bared.replace(/\b(?:entry|record|transaction|one|it|that|this)\b/gi, " ").replace(/\s+/g, " ").trim();
+    return { target: which || "that", all: false, change: { description: "" } };
+  }
+  const fee = feeEdit(text);
+  if (fee) {
+    const which = /#\s*\d{1,6}\b/.exec(fee.rest)?.[0] ?? fee.rest.replace(VERB, " ").replace(/\b(?:the|my|a|an|on|of|for|in|from|to|has|had|have|with|please|entry|record|transaction|one|it|should|be|been|was|is|added?|put|include)\b/gi, " ").replace(/\s+/g, " ").trim();
+    return { target: which || "that", all: false, change: { fee: fee.fee } };
+  }
   const pointed = pointedFix(text, reference, asOf);
   if (pointed) return pointed;
   const wasNot = WAS_NOT.exec(text);
@@ -302,14 +370,18 @@ export function readEditAsk(text: string, reference: ReferenceLists, asOf: IsoDa
   }
 
   // A date: "the date ... to aug 27", "to yesterday".
-  const dateTo = /\b(?:date\b.*?\bto|\bto)\s+((?:20\d{2}-\d{2}-\d{2})|(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2})|yesterday|today)\b/i.exec(rest);
+  // What stands between names the entry: "the date of my last food entry to august 12" lost it, and asked "Which entry?".
+  const dateTo = /\b(?:date\b(?:.*?)\bto|\bto)\s+((?:20\d{2}-\d{2}-\d{2})|(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2})|yesterday|today)\b/i.exec(rest);
   // "Move the water bill to aug 5": a kind of theirs moved to a day gone is a saved entry's date. A day ahead is a plan's.
   const movesKind = /\b(?:move|ilipat)\b/i.test(text) && !/\bplans?\b/i.test(text) && !/\d\s+(?:from|to)\b/i.test(text) && dateTo !== null && nameIn(rest.slice(0, dateTo.index), items) !== "";
   if (dateTo?.[1] && (/\bdate\b/i.test(text) || movesKind)) {
     const day = dayWord(dateTo[1], asOf);
-    if (day && (/\bdate\b/i.test(text) || day.day <= asOf)) {
+    // "Move the water bill to dec 5" in August is the one ahead, a plan's, never last December's entry. In January it is weeks gone.
+    const gone = day !== null && day.day <= asOf && (`${asOf.slice(0, 4)}${day.day.slice(4)}` <= asOf || Date.parse(asOf) - Date.parse(day.day) <= 62 * 86_400_000);
+    if (day && (/\bdate\b/i.test(text) || gone)) {
       change.date = day.day;
-      rest = rest.replace(dateTo[0], " ");
+      const between = /^date\b(.*)\bto\s+/i.exec(dateTo[0])?.[1] ?? "";
+      rest = rest.replace(dateTo[0], ` ${between} `);
     }
   }
 
@@ -363,6 +435,7 @@ export function readEditAsk(text: string, reference: ReferenceLists, asOf: IsoDa
   const strip = (words: string): string =>
     words
       .replace(VERB, " ")
+      .replace(/\b(?:category|kind|type|item|price|cost|day|account|source|description|desc)\s+(?=of\b|for\b|on\b)/gi, " ")
       .replace(/\b(the|my|please|entry|entries|record|row|rows|transaction|transactions|wallet|amount|date|of|it|all|every|them|those|that|this one)\b/gi, " ")
       .replace(/\s+/g, " ")
       .trim();
@@ -416,6 +489,18 @@ export function changeRow(
     }
     after = { ...after, amount: change.amount, total: change.amount + after.fee };
   }
+  if (change.fee !== undefined && change.fee !== after.fee) {
+    // A fee leaves with the money it was paid on: nothing carries one that came in, or that moved no account.
+    if (row.type === "Revenue" || (row.type === "Debt" && debtWalletDirection(row.debtEffect) !== "out")) return { reason: "Only money that went out carries a fee. Save the fee as spending of its own." };
+    if (partOf(row, transactions)) return { reason: "It was saved with its interest or fees linked, so change its fee in the form, where both parts show." };
+    after = {
+      ...after,
+      fee: change.fee,
+      total: after.amount + change.fee,
+      // As the Add form files it: a transfer between own accounts is spending only by its fee. One with a fee and no item is in no total.
+      ...(after.type === "Transfer" && after.toWallet.trim() ? (change.fee > 0 ? { category: "Spending" as const, item: "Transaction Fee" } : { category: "" as const, item: "" }) : {}),
+    };
+  }
   if (change.transferTo) {
     if (row.type === "Transfer") after = { ...after, toWallet: change.transferTo };
     else if (row.type !== "Spending") return { reason: "Only spending can be turned into a transfer here. Open it in the form to change its kind." };
@@ -431,7 +516,11 @@ export function changeRow(
     if (!side) return { reason: `It does not move money through ${change.wallet.from ?? "a wallet"}.` };
     after = { ...after, [side]: change.wallet.to };
   }
-  if (change.date) after = { ...after, date: change.date };
+  if (change.date) {
+    // One that covers several days has a last day too, which a single date cannot say.
+    if (row.coversTo && change.date !== row.date) return { reason: `It covers ${formatMedium(row.date)} to ${formatMedium(row.coversTo)}, so choose its days in the form.` };
+    after = { ...after, date: change.date };
+  }
   if (change.item) {
     if (row.type !== "Spending" && row.type !== "Revenue") return { reason: "Only spending and income carry an item." };
     const category: TransactionCategory =
@@ -449,12 +538,15 @@ export function changeRow(
   if (
     after.type === row.type &&
     after.amount === row.amount &&
+    after.fee === row.fee &&
     after.fromWallet === row.fromWallet &&
     after.toWallet === row.toWallet &&
     after.date === row.date &&
     after.item === row.item &&
     after.description === row.description
   ) {
+    if (change.fee !== undefined) return { reason: row.fee > 0 ? `Its fee is ${formatMoney(row.fee)} already.` : "It has no fee to take off." };
+    if (change.description === "") return { reason: "It has no description to take off." };
     return { reason: "It already reads that way." };
   }
 
@@ -555,6 +647,7 @@ export function amendChanges(
       before,
       {
         ...(next.amount !== null && next.amount !== before.amount ? { amount: next.amount } : {}),
+        ...((next.fee || 0) !== before.fee ? { fee: next.fee || 0 } : {}),
         ...(next.date !== before.date ? { date: next.date } : {}),
         ...(!turned && next.item !== before.item ? { item: next.item } : {}),
         ...(next.description !== before.description ? { description: next.description } : {}),
@@ -618,7 +711,8 @@ export function changeWords({ before, after }: ChangedRow): string {
   if (before.fromWallet !== after.fromWallet) parts.push(`from ${before.fromWallet || "no wallet"} to ${after.fromWallet || "no wallet"}`);
   if (before.toWallet !== after.toWallet) parts.push(before.toWallet ? `into ${after.toWallet || "no wallet"} instead of ${before.toWallet}` : `into ${after.toWallet}`);
   if (before.date !== after.date) parts.push(`dated ${formatMedium(after.date)} instead of ${formatMedium(before.date)}`);
-  if (before.item !== after.item && before.type === after.type) parts.push(after.item ? `${before.item || "no item"} to ${after.item}` : `${before.item} taken off`);
-  if (before.description !== after.description) parts.push(`described as "${after.description}"`);
+  // A transfer's item only says whether it carries a fee, which is said above.
+  if (before.item !== after.item && before.type === after.type && !(after.type === "Transfer" && before.fee !== after.fee)) parts.push(after.item ? `${before.item || "no item"} to ${after.item}` : `${before.item} taken off`);
+  if (before.description !== after.description) parts.push(after.description.trim() ? `described as "${after.description}"` : `"${before.description}" taken off`);
   return parts.join(", ");
 }

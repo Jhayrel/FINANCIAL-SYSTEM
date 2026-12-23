@@ -23,8 +23,9 @@
  * The model reads pictures and sentences. Filling in one blank is not that.
  */
 
+import { COUNTS, readCardFix } from "./cardFix";
 import { formatMedium } from "./dates";
-import { dayFromWords } from "./dayWords";
+import { dayFromWords, dayOfMonth, monthDayIn, withoutDate } from "./dayWords";
 import { walletBalance } from "./balances";
 import { debtWalletDirection, itemsFor, needs, type Draft, type Flow } from "./entry";
 import { figuresIn } from "./money";
@@ -574,7 +575,11 @@ export function amend(
   reference: ReferenceLists,
   asOf: IsoDate,
 ): Amendment | null {
-  const out = amendEach(draft, text, reference, asOf) ?? amendAsSaid(draft, text, reference, asOf);
+  const kindsHere = itemsFor(draft.flow as Flow, draft.category, reference);
+  const out =
+    readCardFix(draft, text, reference, asOf, (said) => matchExact(said, kindsHere)) ??
+    amendEach(draft, text, reference, asOf) ??
+    amendAsSaid(draft, text, reference, asOf);
   /*
    * "food" to a card already booked as Food answered "Food instead." as if
    * it had changed something (21 December 2026). Still read as about the
@@ -595,7 +600,7 @@ export function amend(
  */
 function amendEach(draft: Draft, text: string, reference: ReferenceLists, asOf: IsoDate): Amendment | null {
   if (text.length > 90 || /\?\s*$|\b(?:description|desc|note|call\s+it|name|title|not)\b/i.test(text)) return null;
-  const pieces = text.split(/\s*(?:,(?!\d{3}\b)(?:\s*and\b)?|\band\b|&)\s*/i).map((p) => p.trim()).filter(Boolean);
+  const pieces = text.split(/\s*(?:,(?!\d{3}\b)(?!\s*20\d{2}\b)(?:\s*and\b)?|\band\b|&)\s*/i).map((p) => p.trim()).filter(Boolean);
   if (pieces.length < 2 || pieces.length > 4) return null;
   let now = draft;
   const what: string[] = [];
@@ -715,11 +720,25 @@ function amendAsSaid(
    * the model answered "I cannot change entries here".
    */
   const date = dateFrom(trimmed, draft.date, asOf);
-  if (date) return { draft: { ...draft, date }, what: `Dated ${formatMedium(date)}.` };
+  if (date) {
+    const dated: Amendment = { draft: { ...draft, date }, what: `Dated ${formatMedium(date)}.` };
+    // "200 on august 12", "from cash yesterday": the figure or the account said beside the day is a change too, when it is all that is left.
+    const left = withoutDate(trimmed)
+      .replace(/\b(?:make|set|change|it|its|that|this|to|and|on|dated?|was|is|for|at|the|also|please|pls|no|actually|sorry|wait|should|be)\b|(?<!\d),|,(?!\d)|[.!]+$/gi, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    const figure = /^(?:₱|php\s*)?\d[\d,]*(?:\.\d{1,2})?(?:\s*(?:pesos?|php))?$/i.test(left) && !/^20\d{2}$/.test(left);
+    const account = matchExact(left.replace(/^(?:from|with|in|into|using|via)\s+/i, ""), accounts);
+    const more = figure || account ? amendAsSaid(dated.draft, left, reference, asOf) : null;
+    return more ? { draft: more.draft, what: `${more.what} ${dated.what}` } : dated;
+  }
 
   // A wallet named on its own, or with a correcting phrase around it.
   const wallet = matchExact(trimmed, accounts) || walletInside(trimmed, accounts);
   if (wallet) {
+    // "To savings" on a transfer is where it goes, never where it came from (`cardFix.ts` reads the names said in full).
+    const goes = draft.flow === "Transfer" && /\b(?:to|into|papunta(?:\s+sa)?|papuntang)\b/i.test(trimmed) && !/\b(?:from|out\s+of|galing|using|via)\b/i.test(trimmed);
+    if (goes && wallet !== draft.fromWallet) return { draft: { ...draft, toWallet: wallet, sentOut: false }, what: `To ${wallet} instead.` };
     const moved: Amendment =
       draft.flow === "Revenue"
         ? { draft: { ...draft, toWallet: wallet }, what: `Into ${wallet} instead.` }
@@ -747,6 +766,9 @@ function amendAsSaid(
   if (named !== null) {
     return { draft: { ...draft, fee: named }, what: `Fee set to ${plainPesos(named)}.` };
   }
+
+  // "2 of them", "3 pcs" counts things. It made the entry PHP 2.00.
+  if (COUNTS.test(trimmed)) return null;
 
   // A figure, with or without "make it" in front of it.
   const amount = /\d\s*k\b/i.test(trimmed) ? firstAmountIn(trimmed) : (readMoney(trimmed) ?? firstAmountIn(trimmed));
@@ -911,6 +933,12 @@ function dateFrom(text: string, current: IsoDate, asOf: IsoDate): IsoDate | null
     const [, m, d, y] = slashed;
     return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
   }
+
+  // "August 12", "12 aug 2025", "the date to may 5": only its figure was read, as the amount.
+  const named = monthDayIn(text, asOf);
+  if (named) return named;
+  const may = /^(?:(?:make|set|change|it|its|that|to|on|the|date|dated|day|is|was|should|be|no|actually)\s+)*may\s+([12]\d|3[01]|0?[1-9])\s*[.!]*$/i.exec(text.trim());
+  if (may) return dayOfMonth(5, Number(may[1]), undefined, asOf);
 
   const shift = (days: number): IsoDate => {
     const at = new Date(`${asOf}T00:00:00Z`);

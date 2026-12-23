@@ -25,9 +25,10 @@
  */
 
 import { formatMoney as money } from "./money";
-import { aheadWords, BILLS_ONLY_LABEL, budgetLimitWords, notHeldWords, ifNothingMoreToday, plansShortWords, shortOnlyBy, isOpenBill, lastsWords, onDayWords, spreadWords, weekAhead, type MonthBrief, type NextMonthStart } from "./monthPlan";
+import { aheadWords, BILLS_ONLY_LABEL, budgetLimitWords, notHeldWords, ifNothingMoreToday, plansShortWords, shortOnlyBy, isOpenBill, lastsWords, onDayWords, spreadWords, weekAhead, safeOverDays, type MonthBrief, type NextMonthStart, type SafeToSpend } from "./monthPlan";
 import { addDays, dayOfWeek, formatMedium, MONTH_NAMES } from "./dates";
 import { daysIn } from "./readEntry";
+import { dayIn, expectedSaid } from "./expected";
 import type { IsoDate } from "./types";
 
 /**
@@ -110,7 +111,7 @@ export function asksBeforePlans(text: string): boolean {
 }
 
 /** A time and nothing else after the question: "this month", "until payday", "today". */
-const JUST_WHEN = String.raw`(?:\s+(?:for\s+me|of\s+my\s+money|sa\s+akin|ko|lang))?(?:\s+(?:today|now|tonight|ngayon|na\s+lang|(?:for\s+|in\s+)?(?:this|the|ngayong)\s+(?:month|week|weekend|buwan|linggo)|(?:until|till|til|before|hanggang)\s+(?:my\s+|the\s+|sa\s+)?(?:pay\s*day|payday|sweldo|sahod|end(?:\s+of\s+(?:the\s+)?month)?|month\s+end|next\s+(?:month|week)|katapusan)|for\s+the\s+rest\s+of\s+(?:the\s+)?(?:month|week)))?`;
+const JUST_WHEN = String.raw`(?:\s+(?:for\s+me|of\s+my\s+money|sa\s+akin|ko|lang))?(?:\s+(?:today|now|tonight|ngayon|na\s+lang|(?:for\s+|in\s+)?(?:this|the|ngayong)\s+(?:month|week|weekend|buwan|linggo)|(?:until|till|til|before|hanggang)\s+(?:my\s+|the\s+|sa\s+)?(?:pay\s*day|payday|sweldo|sahod|end(?:\s+of\s+(?:the\s+)?month)?|month\s+end|next\s+(?:month|week)|katapusan)|(?:until|till|til|'til|before|by|hanggang|bago)\s+(?:then|that(?:\s+day)?|it\s+(?:comes?|arrives?|gets?\s+here)(?:\s+in)?|tomorrow|bukas|(?:this\s+|next\s+|sa\s+)?(?:sun|mon|tues|wednes|thurs|fri|satur)day|(?:the\s+)?\d{1,2}(?:st|nd|rd|th)|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2})|for\s+the\s+rest\s+of\s+(?:the\s+)?(?:month|week)))?`;
 /**
  * What is left, asked in full with nothing named: "how much is left this
  * month", "can I still spend", "magkano pa natitira ko". With no model it had
@@ -301,3 +302,84 @@ export function daysAskedAbout(text: string, asOf: IsoDate): { from: IsoDate; to
   return null;
 }
 
+/** Money said to be coming, on a day still ahead. */
+export interface Coming {
+  readonly amount: number;
+  readonly on: IsoDate;
+}
+
+export interface UntilAsked {
+  /** The last day counted: the day before the money comes, or the day named. */
+  readonly to: IsoDate;
+  readonly coming: Coming | null;
+}
+
+/** "Until then", "before it comes", "until my allowance": the day the money comes, never a day of its own. */
+const UNTIL_IT = /\b(?:until|till|til|'til|before|by|hanggang|bago)\s+(?:then\b|that\b(?!\s+(?:one|entry))|it\s+(?:comes?|arrives?|gets?\s+here|is\s+in)\b|(?:the|my)\s+(?:allowance|salary|money|pay(?:ment)?|income|sahod|sweldo)\b)/i;
+const UNTIL_DAY = /\b(until|till|til|'til|before|by|hanggang|bago)\s+(?:sa\s+)?((?:the\s+)?\d{1,2}(?:st|nd|rd|th)|tomorrow|bukas|(?:(?:this|next)\s+)?(?:sun|mon|tues|wednes|thurs|fri|satur)day|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2})\b/i;
+
+/** "The 15th", said of a day still ahead: this month's, or the next one that has it. */
+function numbered(words: string, asOf: IsoDate): IsoDate | null {
+  const n = Number(/^(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)$/i.exec(words.trim())?.[1] ?? 0);
+  if (n < 1 || n > 31) return null;
+  for (let i = 1; i <= 62; i += 1) {
+    const d = addDays(asOf, i);
+    if (Number(d.slice(8, 10)) === n) return d;
+  }
+  return null;
+}
+
+/**
+ * The day a safe-to-spend question runs to: "I expect a 5000 allowance on
+ * Sunday, how much can I spend until then", "how much can I spend until
+ * Friday". It gave the whole month's figures and never spoke of Sunday or
+ * the 5,000 (from the owner's log, 23 December 2026). `waiting` is money
+ * they said earlier is coming, for "until then" asked on its own.
+ */
+export function untilAsked(text: string, asOf: IsoDate, waiting: Coming | null = null): UntilAsked | null {
+  const t = text.trim();
+  const said = expectedSaid([{ text: t, day: asOf }], asOf)[0];
+  const own = said?.on && said.on > asOf ? { amount: said.amount, on: said.on } : null;
+  const coming = own ?? waiting;
+  if (UNTIL_IT.test(t)) {
+    if (coming && coming.on > asOf) return { to: addDays(coming.on, -1), coming };
+    // "My salary comes on the 30th, how much can I spend until it comes": the day is known, and how much is not.
+    const on = dayIn(t, asOf) ?? numbered(/\bthe\s+\d{1,2}(?:st|nd|rd|th)\b/i.exec(t)?.[0] ?? "", asOf);
+    return on && on > asOf ? { to: addDays(on, -1), coming: null } : null;
+  }
+  const day = UNTIL_DAY.exec(t);
+  if (!day?.[1] || !day[2]) return null;
+  const on = numbered(day[2], asOf) ?? dayIn(day[2], asOf) ?? null;
+  if (!on || on <= asOf) return null;
+  if (coming && coming.on === on) return { to: addDays(on, -1), coming };
+  return { to: /^(?:before|bago)$/i.test(day[1]) ? addDays(on, -1) : on, coming: coming && coming.on < on ? coming : null };
+}
+
+const WEEKDAY = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const named = (d: IsoDate): string => `${WEEKDAY[dayOfWeek(d)]}, ${formatMedium(d).replace(/,?\s*\d{4}$/, "")}`;
+
+/** What is safe to spend to that day, first, and what the money coming changes once it is in. It is never counted before. */
+export function untilWords(safe: SafeToSpend, asOf: IsoDate, until: UntilAsked): string {
+  const o = safeOverDays(safe, asOf, asOf, until.to);
+  const { coming } = until;
+  const income = coming ? money(coming.amount) : "";
+  const upTo = coming && until.to < coming.on ? `until the ${income} on ${named(coming.on)}` : `until ${named(until.to)}`;
+  const Upper = `U${upTo.slice(1)}`;
+  if (!o || safe.safe <= 0) {
+    const after = coming ? safe.free - (safe.reservedAhead ?? 0) + coming.amount : 0;
+    const then = !coming ? "" : after > 0 ? ` Once it is in, ${money(after)} would be safe.` : ` Even with it, what falls due needs ${money(-after)} more than you would hold.`;
+    return `**Nothing is safe to spend ${upTo}.**${then}`;
+  }
+  const days = `${o.days} ${o.days === 1 ? "day" : "days"}`;
+  const each =
+    o.days === 1
+      ? " That is today."
+      : safe.perDay === safe.perDayAfter
+        ? ` That is ${money(safe.perDay)} a day for ${days}.`
+        : ` That is ${money(safe.perDay)} today, then ${money(safe.perDayAfter)} ${o.days === 2 ? "tomorrow" : `a day for ${o.days - 1} days`}.`;
+  const cut = o.to < until.to ? ` That is to ${formatMedium(o.to)}; the days after it depend on the money that comes in by then.` : "";
+  const left = safe.daysLeft - o.days;
+  const more = coming && left > 0 ? Math.floor(coming.amount / left) : 0;
+  const then = coming ? ` The ${income} is not counted until it is in${more > 0 ? `: once it is, about ${money(more)} more a day is safe after that` : ""}.` : "";
+  return `**${Upper}: ${money(o.keeping)}.**${each}${cut}${then}`;
+}

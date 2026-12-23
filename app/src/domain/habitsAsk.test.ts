@@ -164,3 +164,12 @@ describe("one kind in full, and whether to cut it", () => {
     expect(cutOneWords(ROWS, "Food", span, TODAY, formatMoney)).toMatch(/^\*\*Food is/);
   });
 });
+
+describe("what do you think of one kind (23 December 2026)", () => {
+  it("opens with how it stands, never with a yes or a no to another question", () => {
+    expect(readHabitsAsk("what do you think of my food in August 2026?", ROWS, TODAY)).toMatchObject({ kind: "cut", item: "Food", should: "view" });
+    expect(readHabitsAsk("what do you think about my spending", ROWS, TODAY)).toMatchObject({ kind: "review" });
+    const month = readHabitsAsk("what do you think of my food?", ROWS, TODAY)!.span;
+    expect(cutOneWords(ROWS, "Food", month, TODAY, formatMoney, "view")).toMatch(/^\*\*(?:High|A little high|Normal|Low|New) for you\.\*\* \*\*Food is/);
+  });
+});

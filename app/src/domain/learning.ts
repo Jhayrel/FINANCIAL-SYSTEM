@@ -28,6 +28,7 @@
  * thrown away teaches nothing, because nobody confirmed the correction.
  */
 
+import { withoutDate } from "./dayWords";
 import { saidUnder } from "./saidUnder";
 import { aiEvent, type AiEvent, type AiWhere } from "./aiLog";
 import type { Draft } from "./entry";
@@ -93,8 +94,49 @@ const TELLING = new Set([
   "bougth", "boght", "nakalimutan", "sabihin", "ilagay",
   "about", "around", "roughly", "approximately", "everything", "mga", "not", "days", "day", "week", "weeks", "ago", "another",
   // How it was got rather than what it was: "took a jeep 15" is a jeep (23 December 2026 sweep).
-  "took", "take", "rode", "hailed", "caught", "had", "have", "grabbed", "booked", "both", "lahat", "puro", "went", "papunta", "pauwi", "pabalik",
+  "took", "take", "rode", "hailed", "caught", "had", "have", "grabbed", "booked", "purchased", "both", "lahat", "puro", "went", "papunta", "pauwi", "pabalik",
 ]);
+
+/** The small words that hold a phrase together, kept only between two words that are kept. */
+const ARTICLES = new Set(["the", "a", "an", "my", "our", "his", "her", "their"]);
+const JOINS = new Set([...ARTICLES, "for", "at", "with", "of", "in", "on", "near", "and", "to", "by", "ng", "sa", "para", "kay", "ni", "kasama"]);
+
+/**
+ * "90 snacks from Wallet B for the kids at the big park" was described as
+ * "snacks kids big park". What is kept is the same; the small words said
+ * between them are put back, and a name keeps its capital (23 December 2026).
+ * The account, the figure and the day are out, with the "from" or the "for"
+ * in front of them.
+ */
+function withSmallWords(key: string, said: string, reference: ReferenceLists): string {
+  const kept = key.split(" ").filter(Boolean);
+  if (kept.length < 2) return key;
+  const names = [...reference.wallets, ...reference.savings, ...(reference.credits ?? [])]
+    .map((n) => n.trim().replace(/[^A-Za-z0-9]+/g, "[^A-Za-z0-9]+"))
+    .filter((n) => n.length > 1)
+    .sort((x, y) => y.length - x.length);
+  const clean = withoutDate(said)
+    .replace(new RegExp(String.raw`(?:\b(?:from|in|into|to|using|via|with|by|thru|through|on|sa)\s+)?(?:(?:my|the)\s+)?\b(?:${names.join("|") || "\\b\\B"})\b`, "gi"), " ")
+    .replace(/(?:\b(?:for|at|of|worth|costs?|is|was)\s+)?(?:₱|\bphp\s*)?\d[\d,]*(?:\.\d+)?k?(?:\s*(?:pesos?|php)\b)?/gi, " ")
+    .replace(/[\u2018\u2019\u0060]/g, "'")
+    .replace(/[^\p{L}\p{N}\s']+|(?<!\p{L})'|'(?!\p{L})/gu, " ");
+  const words = clean.split(/\s+/).filter(Boolean);
+  const out: string[] = [];
+  let at = 0;
+  // The key has "grandma s" for "grandma's".
+  const whole = kept.flatMap((w, i) => (w === "s" && i > 0 ? [] : [kept[i + 1] === "s" ? `${w}'s` : w]));
+  for (const word of whole) {
+    const next = words.findIndex((w, i) => i >= at && w.toLowerCase() === word);
+    // Put back only when every word is found in its own order; else the words alone, as before.
+    if (next < 0) return key;
+    const between = words.slice(at, next).map((w) => w.toLowerCase()).filter((w) => JOINS.has(w));
+    const preposition = between.map((w) => !ARTICLES.has(w)).lastIndexOf(true);
+    if (out.length > 0) out.push(...between.slice(Math.max(preposition, 0)));
+    out.push(next > 0 && /^\p{Lu}\p{Ll}/u.test(words[next]!) ? words[next]! : word);
+    at = next + 1;
+  }
+  return out.join(" ");
+}
 
 /**
  * The words that named it, as a card's description: the lesson key without
@@ -102,10 +144,14 @@ const TELLING = new Set([
  */
 export function describedAs(said: string, reference: ReferenceLists): string {
   // "Mark home internet as paid" and "idagdag mo": how it was told, not what it was (22 December 2026 sweep).
-  return lessonKey((saidUnder(said, reference)?.text ?? said).replace(/\b(?:mark|set|tag)\b(.{2,40}?)\bas\s+paid\b/i, "$1").replace(/\b(?:i?dagdag|ilista|isulat)(?:\s+(?:mo|ko))?\b/gi, " ").replace(/\b(paid|payed|gave|sent|returned)\s+back\b/gi, "$1").replace(/\b(?:topped|top|picked|gassed|filled|fuell?ed|cashed|set|put)\s+(?:up|in|out|aside)\b/gi, " "), reference)
+  const key = lessonKey((saidUnder(said, reference)?.text ?? said).replace(/\b(?:mark|set|tag)\b(.{2,40}?)\bas\s+paid\b/i, "$1").replace(/\b(?:i?dagdag|ilista|isulat)(?:\s+(?:mo|ko))?\b/gi, " ").replace(/\b(paid|payed|gave|sent|returned)\s+back\b/gi, "$1").replace(/\b(?:topped|top|picked|gassed|filled|fuell?ed|cashed|set|put)\s+(?:up|in|out|aside)\b/gi, " "), reference)
     .split(" ")
     .filter((w) => w !== "" && !TELLING.has(w))
-    .join(" ");
+    .join(" ")
+    // "8000 cash as allowance": the "as" belonged to the figure in front of it.
+    .replace(/^as\s+(?=\S)|\s+as$/g, "");
+  // The 7 of 7-Eleven is its name, not a figure.
+  return withSmallWords(key, said.replace(/\b7[\s-]*(?=eleven\b)/gi, ""), reference).replace(/\beleven\b/i, /\b7[\s-]*eleven\b/i.test(said) ? "7-Eleven" : "$&");
 }
 
 /** The owner's own names for a field, which a key must not be. */

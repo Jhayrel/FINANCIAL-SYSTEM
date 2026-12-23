@@ -23,7 +23,7 @@ export interface LastTimeAsk {
 const ASKS =
   /\b(?:last\s+time|when\s+did\s+i\s+last|when\s+was\s+the\s+last|the\s+last\s+(?:time\s+)?i\s+(?:bought|paid|spent|got|had)|how\s+much\s+(?:do|did)\s+i\s+usually\s+(?:pay|spend)|how\s+much\s+is\s+(?:my\s+)?usual)\b/i;
 
-const LITTLE = new Set("the a an my i me on for at in of to and how much did do was is when last time usually usual pay paid spend spent buy bought got had what it this that".split(" "));
+const LITTLE = new Set("the a an my i me on for at in of to and how much did do was is when last time usually usual pay paid spend spent buy bought got had what it this that one ones entry entries transaction transactions record thing something".split(" "));
 
 /**
  * "How much I spent last time?", naming nothing: the thing is the one the

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { accountIn, interestFromBalance } from "./interestAsk";
+import { accountIn, gainedWords, interestFromBalance } from "./interestAsk";
+import type { Transaction } from "./types";
 
 const accounts = ["Cash", "Gcash", "Maya", "Maya Bank (Personal savings)"];
 const balance = (a: string) => (a === "Maya Bank (Personal savings)" ? 350000 : a === "Maya" ? 120000 : 0);
@@ -59,5 +60,28 @@ describe("\"my savings\" names the savings account (8 December 2026)", () => {
   it("two savings accounts: savings alone names neither", () => {
     const two = [...accounts, "Other savings"];
     expect(interestFromBalance("my savings is now 9999.00 interest", two, balanceOf)).toBeNull();
+  });
+});
+
+/* From the owner's log, 23 December 2026: asked what a savings account gained, and told only of a difference. */
+describe("what an account gained, when it is too much to be interest alone", () => {
+  const earned = (recordNumber: number, date: string, amount: number, toWallet = "Maya Bank (Personal savings)"): Transaction =>
+    ({ id: String(recordNumber), recordNumber, date, type: "Revenue", category: "Revenue", item: "Bank interest", description: "", amount, fee: 0, total: amount, fromWallet: "", toWallet, status: "Received", notes: "" }) as unknown as Transaction;
+  const rows = [earned(41, "2026-09-30", 150), earned(52, "2026-10-31", 320), earned(60, "2026-11-30", 9_000, "Maya")];
+
+  it("says it since the last interest entry, and what the most has been", () => {
+    expect(gainedWords("my maya bank is 4000 now see how much interest it gained", "Maya Bank (Personal savings)", 50_000, rows)).toBe(
+      "If all of it is interest, it gained ₱500.00 since #0052 on October 31, 2026. The most it has gained at once is ₱3.20, so check first for money put in and not written down.",
+    );
+    expect(gainedWords("how much did it earn", "Maya Bank (Personal savings)", 400, rows)).toBe("If all of it is interest, it gained ₱4.00 since #0052 on October 31, 2026.");
+  });
+
+  it("with none recorded yet, says so", () => {
+    expect(gainedWords("how much interest", "Reserve", 50_000, rows)).toContain("No interest is recorded for Reserve yet");
+  });
+
+  it("nothing over, or interest not asked about, is no answer of its own", () => {
+    expect(gainedWords("how much interest did it gain", "Maya Bank (Personal savings)", 0, rows)).toBe("");
+    expect(gainedWords("my maya bank is 4000, find the difference", "Maya Bank (Personal savings)", 50_000, rows)).toBe("");
   });
 });
