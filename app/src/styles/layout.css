@@ -4717,6 +4717,11 @@
   gap: var(--space-2);
 }
 
+/* Under an answer's words, never against them. */
+.fms-rich ~ .fms-proposalactions {
+  margin-top: var(--space-2);
+}
+
 /* Four of them in the floating chat, too: two and two, never one alone under three. */
 @container thread (max-width: 460px) {
   .fms-proposalactions--four > .fms-btn {

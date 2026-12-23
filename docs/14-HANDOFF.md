@@ -5623,6 +5623,37 @@ with `//`) say what is wrong. Seven things, each fixed where it starts:
 Private replays of the owner's messages stay out of the repository. Tests use
 invented figures.
 
+### 2026-12-23, late night: the chat sees what is on screen, and explains with pictures
+
+From the owner's notes in the backup of 23 December.
+
+- **The shade of a day.** "Why is 18 so red?" with Insights open was answered
+  as if the screen were not there. `domain/dayColour.ts` knows what the
+  calendar's colours mean and works out the day asked about: what went out on
+  it, its place among the days of the month, and the entries behind it. The
+  calendar and the chat use the same `calendarDays` and `heatOf`. The screen
+  report names the five reddest days, and a question about a colour on any
+  screen sends the screen and `COLOUR_GUIDE` with it.
+- **A picture with a question.** A screenshot of Insights was read as a receipt
+  and came back as a new entry. `domain/pictureAsk.ts` tells a question about a
+  picture from a picture to be filed. The question goes to a new AI task,
+  `look`, which only says what is in the picture; the answer is then worked out
+  from the ledger. "Can I afford this?" on a product is weighed as if it had
+  been typed. "Try again" looks again with the same question. **Never call
+  `sendNow` while a picture is still in the box:** `files` in its closure is the
+  old one, and the message is looked at without end. `afterPicture` waits.
+- **A visualization with explanation.** `domain/visualReview.ts` writes the
+  month (or a week, a year, a run of days) in parts, each with the picture it
+  speaks of: where it went, how it moved, beside the month before, money in and
+  out, and what it means. "I want a mix of charts and words" after a question
+  about July is July's. One item, one kind of picture, a budget, a debt, a
+  comparison or a file keep their own answers.
+- **"Can I afford it next month?"** gets the answer first and one quiet button,
+  on the device as with the model. A card is for words that ask for one.
+- **A pasted plan** was still tried by every sentence reader, one after
+  another: once a budget, once an edit, once a backup. `isPastedText` and
+  `laidOut` now send it straight to one answer.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

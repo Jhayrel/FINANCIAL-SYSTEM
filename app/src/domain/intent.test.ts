@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { allPaidScope, askedThenSaid, detectIntent, isQuestion, isBudgetCommand, meantInstead, sayInstead, wantsAllBillsPaid , entriesInside, wantsThoseEntries } from "./intent";
+import { allPaidScope, askedThenSaid, detectIntent, isQuestion, isBudgetCommand, meantInstead, sayInstead, wantsAllBillsPaid , isPastedText, entriesInside, wantsThoseEntries } from "./intent";
 
 describe("detectIntent: entries", () => {
   it("reads the sentence that was answered as a question instead", () => {
@@ -284,5 +284,18 @@ describe("asking for help, however it is spelled", () => {
 
   it("leaves money that moved alone", () => {
     expect(isQuestion("I paid 300 for help desk fee")).toBe(false);
+  });
+});
+
+describe("a long text pasted in", () => {
+  const PLAN = "You should start with a budget. Change your food first, move your savings, and keep a backup. Cancel the ones you do not use, and export your statement each month.\n\n".repeat(7);
+  it("is one thing to read, whatever sentences are in it", () => {
+    expect(PLAN.length).toBeGreaterThan(900);
+    expect(isPastedText(PLAN)).toBe(true);
+  });
+  it("is not a short message, a long one of the owner's own, or a list of entries", () => {
+    expect(isPastedText("You should start with a budget. Change your food first.")).toBe(false);
+    expect(isPastedText("My mother sent money and part of it is mine, and the rest is for the house. ".repeat(16))).toBe(false);
+    expect(isPastedText(`${Array.from({ length: 40 }, (_, i) => `bought food ${i + 1}00 from Cash`).join("\n")}\nyou your you your you ${"and so on ".repeat(20)}`)).toBe(false);
   });
 });

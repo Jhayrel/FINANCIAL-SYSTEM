@@ -174,7 +174,7 @@ import { asksChartIn, bareMeasure, forecastMeant, oneBar, sentencesOf } from "..
 import { inferFromHistory } from "../domain/infer";
 import { categoryLimits, monthBills } from "../domain/budgetView";
 import { debtWalletDirection, emptyDraft, itemsFor, withDebtEffect } from "../domain/entry";
-import { allPaidScope, correctsWhatWasSaid, detectIntent, entriesInside, isAdvice, isBudgetCommand, isEssay, isPlan, isQuestion, meantInstead, notMeantIn, plainlyDone, sayInstead, saysItHappened, saysItWasAQuestion, saysItWasAStatement, wantsThoseEntries, type Intent } from "../domain/intent";
+import { allPaidScope, correctsWhatWasSaid, detectIntent, entriesInside, isAdvice, isBudgetCommand, isEssay, isPastedText, isPlan, isQuestion, meantInstead, notMeantIn, plainlyDone, sayInstead, saysItHappened, saysItWasAQuestion, saysItWasAStatement, wantsThoseEntries, type Intent } from "../domain/intent";
 import { isOpenBill, lastsWords, monthBrief, spendable } from "../domain/monthPlan";
 import { expectedSaid, expectedState } from "../domain/expected";
 import { savedAtMs } from "../domain/alerts";
@@ -301,6 +301,9 @@ import {
 import {
   classifyItem,
   extractProposals,
+  lookAtPicture,
+  NOT_MADE_OUT,
+  type LookResult,
   itemsLastUsed,
   downSentence,
   MODEL_DOWN,
@@ -344,6 +347,8 @@ import { carded, cardsIn, drawn, drew, proposed, said, workingIn, type ChatMessa
 import { formatBytes, readFiles, totalBytes, type Attachment } from "../data/attachments";
 import { useAi } from "./useAi";
 import { currentScreen } from "./screenReport";
+import { calendarColourWords, COLOUR_GUIDE, dayColour, dayColourWords, dayColourWorked, asksOfColour, readDayColour, type Shown as CalendarShown } from "../domain/dayColour";
+import { asksOfPicture, pictureInWords, seenLine, seenWorked } from "../domain/pictureAsk";
 import { clearPick, currentPick, notePick } from "../chartPick";
 import { asksAboutPick, pickAnswer, pickText } from "../domain/chartPick";
 import { aboutTheScreen, screenText } from "../domain/screenContext";
@@ -433,6 +438,7 @@ import { asksAboutSignIn, asksSettingsChange, howItWorksAnswer, asksWhatChartsEx
 import { assessMonthFor, budgetForMonth, budgetForYear } from "../domain/budget";
 import { addDays, daysInMonth, daysLeftInMonth, firstOfMonth, formatMedium, lastOfMonth, MONTH_NAMES } from "../domain/dates";
 import { chatHistory, earlierSessions, keepInMind } from "../domain/memory";
+import { readVisualReview, visualReview, visualReviewWorked } from "../domain/visualReview";
 import { habitCompare, habitCompareChart, habitCompareWords, habitCompareWorked, payGoalWords, readHabitCompare, readPayGoal } from "../domain/habitCompare";
 import { asksWhatIsKept, forgetsIt, keptIn, pointsToRemember } from "../domain/rememberThat";
 import { alikeKey, answerCard, cardAnswerNote, cardQuestion, confirmsIncome, keepTheMoney, looksLikeAnswer, pendingChoices, SKIP_CARD, STOP_ASKING, whatChanged, type CardToAsk, type LineToName } from "../domain/cardQuestions";
@@ -700,6 +706,8 @@ interface Said {
   readonly from?: string;
   /** A screen this answer offers to open, as a button under it (domain/goAsk.ts). Not kept across a refresh. */
   readonly go?: GoPlace;
+  /** What can be said next, each a button that says it: "Read it" under a receipt that was only asked about. */
+  readonly says?: readonly string[];
   /** Plans the answer worked out for a question: a quiet button each, never a card nobody asked for. */
   readonly plans?: readonly PlanInput[];
   /**
@@ -3429,7 +3437,7 @@ export function AskPanel({
    * after the answer, as a Move card when another time was said
    * (`alreadyPlannedWords`, `moveSaid`).
    */
-  const queuedPlans = useRef<({ readonly plan: Plan; readonly words: string } | { readonly ask: string } | { readonly move: Plan; readonly to: { readonly due: IsoDate; readonly kind: DueKind } | null; readonly words: string })[]>([]);
+  const queuedPlans = useRef<({ readonly plan: Plan; readonly words: string; readonly quiet?: PlanInput } | { readonly ask: string } | { readonly move: Plan; readonly to: { readonly due: IsoDate; readonly kind: DueKind } | null; readonly words: string })[]>([]);
   /** The last "money until my salary" question, for its follow-ups ("what about gas", "that's confusing"). */
   const bridgeRef = useRef<{ readonly ask: BridgeAsk; readonly asked: string } | null>(null);
   /** When Needs review was last asked about here, for "fix it" and "what to do" after it. */
@@ -3562,6 +3570,14 @@ export function AskPanel({
    * and the ₱280.00 was never offered. It is not in the ledger.
    */
   const lastPictureWords = useRef("");
+  /*
+   * A picture's question put in words, sent once the picture is out of the
+   * box. Sent straight away it still carried the picture, was looked at
+   * again, and went round for ever.
+   */
+  const [afterPicture, setAfterPicture] = useState<{ readonly note: string; readonly text: string } | null>(null);
+  /** The question the last picture was sent with: "try again" asks it again, where a picture sent to be filed is read again. */
+  const pictureQuestion = useRef<string | null>(null);
   /** The model could not be reached for the pictures just sent, so their words are read here (`offerWordsAlone`). */
   const picturesUnread = useRef(false);
   /** What was offered from those words while the pictures were unread: not offered again when the pictures are. */
@@ -4500,6 +4516,145 @@ export function AskPanel({
     wordsOfferedAlone.current = { note, drafts };
   };
 
+  /**
+   * What the pictures in the last message were, written onto it and kept:
+   * the pictures themselves live only in this session.
+   */
+  const nowDescribed = (typedNow: string, described: readonly string[]): void => {
+    setTurns((prev) => {
+      let at = -1;
+      for (let i = prev.length - 1; i >= 0; i -= 1) {
+        const turn = prev[i];
+        if (turn && isSaid(turn) && turn.kind === "you") {
+          at = i;
+          break;
+        }
+      }
+      if (at < 0) return prev;
+      return prev.map((t, i) => (i === at && isSaid(t) ? { ...t, described } : t));
+    });
+
+    /**
+     * Now write it, complete, and make sure something lands either way.
+     *
+     * `say` deliberately skipped this message when it went up, because at
+     * that moment nobody knew what the photos were and the chat collection
+     * takes creates and refuses updates. This is the first point at which
+     * the message is whole, so this is where it is written.
+     *
+     * ── Why there is a second attempt ───────────────────────────────────
+     *
+     * Skipping the first write made this the only one, so anything that
+     * rejects it loses the message rather than just its descriptions. The
+     * `files` field is the part a database rule can refuse: it is the
+     * newest thing on a chat message, and rules are deployed by hand and by
+     * a separate command from the app.
+     *
+     * So a refusal is retried without it. The owner gets a message that
+     * says a picture was sent, rather than a blank bubble or nothing at
+     * all, and the descriptions are the only thing lost.
+     */
+    void keep(said("you", typedNow, undefined, described))
+      .catch(() => {
+        void keep(said("you", typedNow || `${described.length} attached, not kept.`))
+          .catch(() => {});
+      });
+  };
+
+  /** What the calendar on Insights shows, when that is the screen behind the chat: its month, and the one day picked on it. */
+  const calendarShown = (): CalendarShown => {
+    const on = currentScreen();
+    if (on?.screen !== "Insights" || !on.range) return {};
+    const { from, to } = on.range;
+    return { month: from.slice(0, 7) === to.slice(0, 7) ? from.slice(0, 7) : null, day: from === to ? from : null };
+  };
+
+  /** "Why is 18 so red?": worked out here, for the model to say. Null when it asks nothing about the calendar's colours. */
+  const colourAnswer = (note: string, theirs: readonly string[]): { readonly text: string; readonly fallback: string } | null => {
+    const shown = calendarShown();
+    const asked = readDayColour(note, theirs, shown, asOf);
+    if (!asked) return null;
+    if (asked.day === null) {
+      const words = calendarColourWords(transactions, shown.month ?? asOf.slice(0, 7), formatMoney);
+      return { text: [words, COLOUR_GUIDE].join("\n"), fallback: words };
+    }
+    const colour = dayColour(transactions, asked.day, asOf);
+    return { text: dayColourWorked(colour, formatMoney), fallback: dayColourWords(colour, formatMoney) };
+  };
+
+  /**
+   * A picture sent with a question: looked at, then answered from the ledger
+   * (`pictureAsk.ts`). It stays the last picture, so "read it" after the
+   * answer still makes its cards.
+   */
+  const answerOfPicture = async (note: string, again?: readonly Attachment[], typedNow = note): Promise<void> => {
+    const sent = again ?? files;
+    const pictures = sent.filter((f) => f.kind === "image" && f.dataUrl);
+    const theirs = [...turns].reverse().filter((t): t is Said => t.kind === "you").map((t) => t.text);
+    if (!again) setFiles([]);
+    setDraft("");
+    lastPictures.current = pictures;
+    lastPictureWords.current = "";
+    lastWasPicture.current = true;
+    // "Try again" asks this of it again; "read it" is what makes cards of it.
+    pictureQuestion.current = note;
+    say({ kind: "you", text: typedNow, ...(again ? {} : { shown: sent }) });
+    log(aiEvent("asked", "insights", { text: note }));
+    // What the app knows without looking: the shade of a day is its own rule.
+    const colour = colourAnswer(note, theirs);
+    if (colour) {
+      nowDescribed(note, sent.map((f) => `${f.name}, a picture of the screen.`));
+      await askQuestion(note, false, colour);
+      return;
+    }
+    if (ai.disabled) {
+      nowDescribed(note, sent.map((f) => `${f.name}, a picture, not looked at.`));
+      const words = "The AI is off in Settings, so the picture was not looked at. Turn it on in Settings, AI, or ask it in words.";
+      say({ kind: "assistant", text: words, from: "this device", go: { screen: "settings", tab: "ai", label: "Settings, AI" } });
+      log(aiEvent("answered", "insights", { text: words, model: "this device" }));
+      return;
+    }
+    const control = new AbortController();
+    stopper.current = control;
+    const began = generation.current;
+    setBusy(true);
+    let looked: LookResult;
+    try {
+      looked = await during(
+        pictures.length === 1 ? "Looking at the picture" : "Looking at the pictures",
+        () =>
+          lookAtPicture({
+            images: pictures.map((f) => f.dataUrl ?? ""),
+            question: note,
+            context: [`Today is ${formatMedium(asOf)}.`, screenText(currentScreen())].filter(Boolean).join("\n"),
+            signal: control.signal,
+          }),
+        "Still looking at it",
+      );
+    } finally {
+      stopper.current = null;
+      setBusy(false);
+    }
+    if (control.signal.aborted || generation.current !== began) return;
+    const seen = looked.seen;
+    if (!again) nowDescribed(note, sent.map((f, i) => `${f.name}, ${seen ? (i === 0 ? seenLine(seen) : "sent with it.") : "a picture that could not be looked at."}`));
+    if (!seen) {
+      // Looked at and not made out is the picture's fault, not the model's.
+      const unclear = looked.reason === NOT_MADE_OUT;
+      say({ kind: "assistant", text: unclear ? `${NOT_MADE_OUT} A clearer or closer one usually works.` : downSentence(looked.reason), from: unclear ? "the provider" : looked.reason ?? "this device", retry: "try again" });
+      return;
+    }
+    // "Can I afford this?" over one thing with one price: weighed as if it had been typed.
+    const inWords = pictureInWords(note, seen);
+    if (inWords) {
+      setAfterPicture({ note, text: inWords });
+      return;
+    }
+    await askQuestion(note, false, { text: seenWorked(seen, asksOfColour(note) ? COLOUR_GUIDE : ""), fallback: `The picture shows this: ${seen.shows}` });
+    // Paper that could be an entry or a plan is one tap from its cards, and nothing is read into them unasked.
+    if (["receipt", "bill", "bank"].includes(seen.kind)) say({ kind: "assistant", text: "Nothing was added from it. It can be read into entries:", from: "this device", says: ["Read it"] });
+  };
+
   /** Read the attached files into proposals. Returns false when there were none. */
   /** Read what was sent; the picture being read is let go however it ends (`pictureNow`). */
   const readAttached = async (note: string, again?: readonly Attachment[], words?: string): Promise<boolean> => {
@@ -4551,6 +4706,7 @@ export function AskPanel({
     if (pictures.length > 0) {
       lastPictures.current = pictures;
       lastPictureWords.current = note;
+      pictureQuestion.current = null;
     }
     lastWasPicture.current = pictures.length > 0;
 
@@ -4742,44 +4898,7 @@ export function AskPanel({
        * three-item summary could not.
        */
       const described = sent.map((f) => describeFile(f, drafts, asOf));
-      setTurns((prev) => {
-        let at = -1;
-        for (let i = prev.length - 1; i >= 0; i -= 1) {
-          const turn = prev[i];
-          if (turn && isSaid(turn) && turn.kind === "you") {
-            at = i;
-            break;
-          }
-        }
-        if (at < 0) return prev;
-        return prev.map((t, i) => (i === at && isSaid(t) ? { ...t, described } : t));
-      });
-
-      /**
-       * Now write it, complete, and make sure something lands either way.
-       *
-       * `say` deliberately skipped this message when it went up, because at
-       * that moment nobody knew what the photos were and the chat collection
-       * takes creates and refuses updates. This is the first point at which
-       * the message is whole, so this is where it is written.
-       *
-       * ── Why there is a second attempt ───────────────────────────────────
-       *
-       * Skipping the first write made this the only one, so anything that
-       * rejects it loses the message rather than just its descriptions. The
-       * `files` field is the part a database rule can refuse: it is the
-       * newest thing on a chat message, and rules are deployed by hand and by
-       * a separate command from the app.
-       *
-       * So a refusal is retried without it. The owner gets a message that
-       * says a picture was sent, rather than a blank bubble or nothing at
-       * all, and the descriptions are the only thing lost.
-       */
-      void keep(said("you", typedNow, undefined, described))
-        .catch(() => {
-          void keep(said("you", typedNow || `${described.length} attached, not kept.`))
-            .catch(() => {});
-        });
+      nowDescribed(typedNow, described);
     }
 
     // Paper that asks for money, read just now: "paid it" or "placed it" next makes its card.
@@ -6149,7 +6268,8 @@ export function AskPanel({
            * much did I spend today" came back describing the empty amount
            * field on the Add form.
            */
-          screen: [aboutTheScreen(question) ? screenText(currentScreen()) : "", picked ? pickText(picked) : ""].filter(Boolean).join("\n\n"),
+          // "Why is food red?" points at the screen too, and what a colour means is this app's own to say (`dayColour.ts`).
+          screen: [aboutTheScreen(question) || asksOfColour(question) ? screenText(currentScreen()) : "", asksOfColour(question) ? COLOUR_GUIDE : "", picked ? pickText(picked) : ""].filter(Boolean).join("\n\n"),
           ...(figures ? { worked: figures } : {}),
           // "Maybe 1000 or 3000" was sent 60 KB of entries it had no use for (23 December 2026).
           ...(weighing ? { fewRows: true } : {}),
@@ -6505,6 +6625,16 @@ export function AskPanel({
     else say({ kind: "assistant", text: words, from: "this device", go: { screen: "planner", label: "the Planner" } });
   };
 
+  /** Plans a question led to, each a button under its answer: asking is not asking for a card (22 December 2026). */
+  const offerQuietly = (inputs: readonly PlanInput[]): void => {
+    if (inputs.length === 0 || !sink.canPlan) return;
+    setTurns((prev) => {
+      let at = prev.length - 1;
+      while (at >= 0 && prev[at]?.kind !== "assistant") at -= 1;
+      return prev.map((t, i) => (i === at && t.kind === "assistant" ? { ...t, plans: inputs } : t));
+    });
+  };
+
   /** The Planner cards waiting on an answer, shown now, in order. */
   const flushPlans = (): void => {
     const waiting = queuedPlans.current;
@@ -6512,8 +6642,9 @@ export function AskPanel({
     for (const q of waiting) {
       if ("ask" in q) say({ kind: "assistant", text: q.ask, from: "this device", go: { screen: "planner", label: "the Planner" } });
       else if ("move" in q) sayPlanned(q.move, q.to, q.words);
-      else offerPlan(q.plan, q.words);
+      else if (!q.quiet) offerPlan(q.plan, q.words);
     }
+    offerQuietly(waiting.flatMap((q) => ("plan" in q && q.quiet ? [q.quiet] : [])));
   };
 
   /**
@@ -6535,7 +6666,7 @@ export function AskPanel({
     opts: {
       readonly go?: GoPlace;
       readonly where?: AiWhere;
-      readonly cards?: readonly { readonly plan: Plan; readonly words: string }[];
+      readonly cards?: readonly { readonly plan: Plan; readonly words: string; readonly quiet?: PlanInput }[];
       readonly rules?: string;
       /** Charts drawn above the answer, when a picture shows it better (owner, 9 November 2026). */
       readonly charts?: readonly Chart[];
@@ -6546,7 +6677,8 @@ export function AskPanel({
       for (const chart of opts.charts ?? []) drawChart(chart);
       say({ kind: "assistant", text: worked, from: "this device", ...(opts.go ? { go: opts.go } : {}) });
       log(aiEvent("answered", opts.where ?? "budget", { text: worked, model: "this device" }));
-      for (const c of cards) offerPlan(c.plan, c.words);
+      for (const c of cards) if (!c.quiet) offerPlan(c.plan, c.words);
+      offerQuietly(cards.flatMap((c) => (c.quiet ? [c.quiet] : [])));
       return;
     }
     const rules =
@@ -6689,7 +6821,7 @@ export function AskPanel({
     const free = freeOfQuestion(typed ?? draft);
     const saidSoFar = turns.filter(isSaid).filter((t) => t.kind === "you").map((t) => t.text);
     // "What if I earn 40k" after "can I buy a 45k laptop if I earn 30k a month" is about the pay, never a thing bought.
-    const payTalk = readPayGoal(typed ?? draft, [...saidSoFar].reverse()) !== null || readHabitCompare(typed ?? draft, [...saidSoFar].reverse()) !== null;
+    const payTalk = readPayGoal(typed ?? draft, [...saidSoFar].reverse()) !== null || readHabitCompare(typed ?? draft, [...saidSoFar].reverse()) !== null || readDayColour(typed ?? draft, [...saidSoFar].reverse(), calendarShown(), asOf) !== null;
     const about = files.length === 0 && !as && free && !onCard && !readActivityAsk(typed ?? draft, clockDay(new Date()), trailNames) ? aboutEntry(typed ?? draft) : null;
     const parts = files.length === 0 && !as && pending === null && !onCard && !about ? messageParts(typed ?? draft, { accounts: [...reference.wallets, ...reference.savings], open: turns.some((t) => isOffer(t) && t.state === "open"), kinds: reference.spendingTypes.map((k) => k.name), together: budgetTogether(typed ?? draft) }) : null;
     // "Delete the first one", "how much in all?": about what was just shown (domain/followUps.ts).
@@ -6910,6 +7042,15 @@ export function AskPanel({
     quietYou.current = true;
     await sendNow(follow.text);
   };
+
+  useEffect(() => {
+    if (!afterPicture || files.length > 0) return;
+    setAfterPicture(null);
+    readAs.current.set(afterPicture.note, afterPicture.text);
+    quietYou.current = true;
+    void sendNow(afterPicture.text);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [afterPicture, files]);
 
   /** The words on a card's own button, for a reply that says them. */
   const actOf = (t: Turn): string =>
@@ -7802,6 +7943,26 @@ export function AskPanel({
       return;
     }
     /*
+     * A whole plan laid out from a pay, or a long text pasted in, is read as
+     * one thing and never by the sentence readers below (`isPastedText`).
+     */
+    if (!as && (laidOut || (essay && isPastedText(note)))) {
+      setDraft("");
+      if (typed === undefined) setDraftState("");
+      const pay = readIncomeSplit(note);
+      const ahead = Number(asOf.slice(5, 7)) === 12 ? { year: Number(asOf.slice(0, 4)) + 1, month: 1 } : { year: Number(asOf.slice(0, 4)), month: Number(asOf.slice(5, 7)) + 1 };
+      const usual = pay ? forecastFor(ahead.year, ahead.month) : null;
+      const usualMonth = usual ? { spending: usual.spending, bills: usual.billsSubs } : null;
+      await askQuestion(
+        note,
+        true,
+        pay
+          ? { text: incomePlanWorked(pay, usualMonth), fallback: incomePlanWords(pay, usualMonth) }
+          : { text: "They pasted a long text in. Read it as one whole and answer it as one: what it proposes in a sentence, whether it fits their own figures in this context, what is right in it and what is not, and what to do first. Its figures are its own claims, never the ledger's." },
+      );
+      return;
+    }
+    /*
      * "Thanks, please remember that": what "that" was, found and said back,
      * so it is clear what is kept (`rememberThat.ts`).
      */
@@ -7847,6 +8008,38 @@ export function AskPanel({
      * safe to spend (owner, 22 December 2026).
      */
     const theirsBefore = [...turns].reverse().filter((t): t is Said => t.kind === "you").map((t) => t.text);
+    /*
+     * A picture with a question is answered; a picture with "add this", or
+     * alone, is read into entries as before (`pictureAsk.ts`).
+     */
+    if (!as && files.some((f) => f.kind === "image" && f.dataUrl) && files.every((f) => f.kind === "image") && asksOfPicture(note)) {
+      if (typed === undefined) setDraftState("");
+      await answerOfPicture(note);
+      return;
+    }
+    // "Why is 18 so red?", and "I mean December 18" after it: the calendar on Insights (`dayColour.ts`).
+    const colourAsk = files.length === 0 && !as && !essay ? colourAnswer(note, theirsBefore) : null;
+    if (colourAsk) {
+      setDraft("");
+      if (typed === undefined) setDraftState("");
+      await askQuestion(note, true, colourAsk);
+      return;
+    }
+    // "Show me a visualization this month with explanation": the words and the pictures in one review (`visualReview.ts`).
+    const reviewOf = files.length === 0 && !as && !essay ? readVisualReview(note, theirsBefore, reportRows, asOf) : null;
+    if (reviewOf) {
+      const brief = reviewOf.to === asOf ? monthBrief({ transactions: reportRows, reference, budgets, debts, year: Number(asOf.slice(0, 4)), month: Number(asOf.slice(5, 7)), asOf }) : null;
+      const review = visualReview(reportRows, reviewOf, asOf, formatMoney, {
+        safe: brief?.safe ? { perDay: brief.safe.perDay, held: Math.max(0, brief.safe.wallets - brief.safe.free) } : null,
+        wants: reference.spendingTypes.filter((t) => t.necessity === "discretionary").map((t) => t.name),
+      });
+      if (review) {
+        setDraft("");
+        if (typed === undefined) setDraftState("");
+        await askQuestion(note, true, { text: visualReviewWorked(review), fallback: review.words }, review.charts);
+        return;
+      }
+    }
     const habitAsk = files.length === 0 && !as && !essay ? readHabitCompare(note, theirsBefore) : null;
     // "Can I afford a phone worth 45k if I start earning 30k a month?": weighed on that pay, not on today's wallets.
     const payGoal = files.length === 0 && !as && !essay && !habitAsk ? readPayGoal(note, theirsBefore) : null;
@@ -11707,6 +11900,8 @@ export function AskPanel({
             log(aiEvent("answered", "budget", { text: ask, model: "this device" }));
             return;
           } else {
+            // "Can I afford shoes for 2000 in February" only asks: the plan is a quiet button under its answer.
+            const quietly = (n: number): { readonly quiet?: PlanInput } => (wantsPlanCard(lead) || !fresh[n] ? {} : { quiet: fresh[n] });
             const made = fresh.map((i) => makePlan(i, asOf, "ai"));
             // "... for 80000, what do you think?": the opinion, then the card to add if they want it.
             // "Can I afford a 2000 jacket next month?": the same, for that month; today's wallets are not its money (3 November 2026).
@@ -11714,10 +11909,10 @@ export function AskPanel({
             if (intent.asked && made.length === 1 && ((asksPlanOpinion(lead) && !isAffordQuestion(lead)) || (later && isAffordQuestion(lead)))) {
               youAsked();
               const plan = made[0]!;
-              await aiFirst(note, planOpinion(plan, planOpinionFacts(plan), undefined, { readAs: readAsWords(plan, lead) }), { cards: [{ plan, words: planCardWords(plan, intent.dueSaid) }] });
+              await aiFirst(note, planOpinion(plan, planOpinionFacts(plan), undefined, { readAs: readAsWords(plan, lead), quiet: quietly(0).quiet !== undefined }), { cards: [{ plan, ...quietly(0), words: planCardWords(plan, intent.dueSaid) }] });
               return;
             }
-            if (intent.asked) queuedPlans.current = made.map((plan) => ({ plan, words: planCardWords(plan, intent.dueSaid) }));
+            if (intent.asked) queuedPlans.current = made.map((plan, n) => ({ plan, ...quietly(n), words: planCardWords(plan, intent.dueSaid) }));
             else {
               youAsked();
               // AI first (3 November 2026): with a model on, it says the app's working and the card follows; with none, the card alone.
@@ -12062,6 +12257,10 @@ export function AskPanel({
       lastPictures.current.length > 0
     ) {
       setDraft("");
+      if (bareAgain && pictureQuestion.current) {
+        await answerOfPicture(pictureQuestion.current, lastPictures.current, note);
+        return;
+      }
       /*
        * "You didn't read the other one": only the pictures no card came off,
        * when some did. Every card names the file it was read from.
@@ -12816,8 +13015,8 @@ export function AskPanel({
                 ? "They asked how much the month needs: open with that figure and keep every step of the working as it is laid out (each part, the total, the money for it, short or to spare, what carries over, the savings), then the budget held to the money. Never skip a step or combine figures yourself."
                 : "",
               setsIt ? "A card with these figures is shown under your answer for them to apply: say so in one short sentence, and never say it is set or applied." : "",
-              queuedPlans.current.some((q) => "plan" in q)
-                ? `A Planner card for ${queuedPlans.current.flatMap((q) => ("plan" in q ? [`${q.plan.title} ${formatMoney(q.plan.amount)}`] : [])).join(" and ")} is shown under your answer for them to press: say so in one short sentence at the end. Never tell them to type a command, and never write a Plan line.`
+              queuedPlans.current.some((q) => "plan" in q && !q.quiet)
+                ? `A Planner card for ${queuedPlans.current.flatMap((q) => ("plan" in q && !q.quiet ? [`${q.plan.title} ${formatMoney(q.plan.amount)}`] : [])).join(" and ")} is shown under your answer for them to press: say so in one short sentence at the end. Never tell them to type a command, and never write a Plan line.`
                 : "",
               splitAgain
                 ? "They are asking for the parts of the budget recommended earlier: give the split, grouped as it is."
@@ -13700,7 +13899,8 @@ export function AskPanel({
      * what to do is the model's; only telling it to do something is a card.
      */
     const advising = asksRatherThanTells(ruled);
-    const editAsk = files.length === 0 && !as && !isNoteLine && sink.canUpdate && !advising ? readEditAsk(ruled, reference, asOf) : null;
+    // A long message is an edit only when its first line is one, or it names entries by number: a plan pasted in says "change" and "move" all through it.
+    const editAsk = files.length === 0 && !as && !isNoteLine && !laidOut && sink.canUpdate && !advising ? readEditAsk(essay && !/#\s*\d/.test(note) ? lead : ruled, reference, asOf) : null;
     if (editAsk && (routed === null || routed.intent === "editEntry" || routed.intent === "correction" || routed.intent === "entry" || routed.intent === "question")) {
       const onScreen = turns.some((t) => isOffer(t) && t.state === "open");
       /*
@@ -17655,6 +17855,15 @@ export function AskPanel({
                           }}
                         >
                           {turn.plans && turn.plans.length > 1 ? `Plan it: ${p.title}` : "Put it on the Planner"}
+                        </Button>
+                      ))}
+                    </div>
+                  )}
+                  {turn.says && turn.says.length > 0 && i === turns.length - 1 && (
+                    <div className="fms-proposalactions">
+                      {turn.says.map((words) => (
+                        <Button key={words} size="sm" disabled={busy} onClick={() => tapSend(words)}>
+                          {words}
                         </Button>
                       ))}
                     </div>

@@ -31,6 +31,7 @@
  */
 
 import type { AnswerDepth } from "../domain/answerDepth";
+import { readSeen, type Seen } from "../domain/pictureAsk";
 import { throughAway } from "./onScreen";
 import { contextToText, type AiContext } from "../domain/aiContext";
 import { cleanDescription, describePlan } from "../domain/describe";
@@ -453,6 +454,67 @@ export async function describeDraft(
   }
 }
 
+
+export interface LookResult {
+  /** What a model that can see said is in the pictures; null when none could look. */
+  readonly seen: Seen | null;
+  readonly model?: string;
+  /** Why there is nothing, when there is nothing. */
+  readonly reason?: string;
+}
+
+/** The reason given when a picture was looked at and nothing in it could be read. */
+export const NOT_MADE_OUT = "The picture could not be made out.";
+
+/**
+ * What a picture shows, for a question asked about it (`domain/pictureAsk.ts`).
+ *
+ * Only the description comes back. The answer is written after it, by the
+ * chat, from the ledger's own figures.
+ */
+export async function lookAtPicture(options: {
+  readonly images: readonly string[];
+  readonly question: string;
+  /** The day it is, and the screen the app is on, so "this month" and "here" mean something. */
+  readonly context: string;
+  readonly signal?: AbortSignal;
+  readonly fetcher?: typeof fetch;
+  readonly token?: () => Promise<string | null>;
+  readonly timeoutMs?: number;
+}): Promise<LookResult> {
+  const none = (reason: string): LookResult => ({ seen: null, reason });
+  const doFetch = options.fetcher ?? fetch;
+  const auth = await (options.token ?? idToken)();
+  if (!auth) return none("Not signed in, so nothing was sent anywhere.");
+  for (let round = 0; ; round += 1) {
+    if (options.signal?.aborted) return none("Stopped.");
+    try {
+      const { response, payload } = await throughAway(async (signal) => {
+        const response = await doFetch(ENDPOINT, {
+          method: "POST",
+          signal,
+          headers: { "content-type": "application/json", authorization: `Bearer ${auth}` },
+          body: JSON.stringify({ task: "look", tone: "brief", question: options.question, context: options.context, images: options.images.slice(0, 4) }),
+        });
+        const json = (response.headers.get("content-type") ?? "").includes("application/json");
+        return { response, payload: json ? ((await response.json()) as { data?: unknown; model?: unknown; error?: unknown; attempts?: unknown }) : null };
+      }, options.timeoutMs ?? EXTRACT_TIMEOUT_MS, options.signal);
+      if (!payload) return none(response.ok ? "No AI endpoint on this address. It exists only on the deployed site, not in local development." : `The endpoint returned ${response.status}.`);
+      if (!response.ok) {
+        const message = reasonFrom(payload);
+        if (round === 0 && worthRetrying(response.status, message)) {
+          await wait(PAUSE_MS[1] ?? 1_000);
+          continue;
+        }
+        return none(message);
+      }
+      const seen = readSeen(payload.data);
+      return seen ? { seen, ...(typeof payload.model === "string" ? { model: payload.model } : {}) } : none(NOT_MADE_OUT);
+    } catch {
+      return none(options.signal?.aborted ? "Stopped." : "The picture took too long to look at.");
+    }
+  }
+}
 
 export interface CategoryResult {
   readonly category: string;

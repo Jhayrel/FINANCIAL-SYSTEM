@@ -1038,6 +1038,21 @@ const TASK_INSTRUCTIONS: Record<string, string> = {
    * reasoning is where "Globe at Home is on their Bills list, so this is a
    * bill" happens instead of a guess.
    */
+  /*
+   * A picture sent with a question (23 December 2026: a screenshot of this
+   * app with "why is december 18 red" was read as a receipt). The model that
+   * can see only says what is there; the answer is written afterwards from
+   * the ledger's own figures, so a figure misread off a picture never
+   * becomes one of them.
+   */
+  look: [
+    "You are the eyes of a personal finance app. The owner sent this picture with a question, and someone who cannot see it will answer from your words. Say what the picture shows, and do not answer the question yourself.",
+    "In shows, write two to six short sentences: what it is, then every name, date, label, figure and colour in it that the question needs, copied exactly as printed. Say where on the picture the thing they ask about is and what is beside it.",
+    "kind is app when it is a screenshot of this finance app itself. Its screens are named Dashboard, Database, Planner, Budget, Insights, Statements, Debt, Activity, Bin, Settings and Add a transaction, its money is in pesos, and Insights has a calendar whose days are shaded red. Then say which screen, which month and which choices are on it.",
+    "kind is receipt for a proof of something paid, bill for money asked for, letter for a notice or a form, bank for a bank or wallet app, product for something for sale, chat for a conversation, chart for a graph from elsewhere, and other for the rest.",
+    "Fill item and price only when the picture is of one thing for sale or one amount to pay, with the price in figures as printed. Leave them empty otherwise.",
+    "Never guess at what you cannot read: say that it is unclear. Never invent a figure, a name or a date.",
+  ].join(" "),
   extract: [
     "Read every distinct transaction in what you are given and output one proposal for each.",
     "Spending over a run of days is one proposal, never one per day: when the money covers several days (spent 9500 on travel from October 9 to 11, in a span of Oct 10 to 12, between Oct 5 and Oct 10, Monday to Wednesday, the last 3 days, 10/10 to 10/12, mula oct 10 hanggang 12), put the first day in date and the last day in coversTo, and the whole amount in amountPesos. The days are never the amount. Leave coversTo empty for one day, and for anything that is not spending.",
@@ -1348,6 +1363,16 @@ const TASKS: Record<string, TaskSpec> = {
    * wallet exists and the amount is money, and `checkDraft` checks the same
    * things it checks for a typed entry. Nothing is saved by any of them.
    */
+  look: {
+    instruction: TASK_INSTRUCTIONS["look"] ?? "",
+    shape:
+      '{"kind": "app or receipt or bill or letter or bank or product or chat or chart or other", "shows": "what is in the picture, two to six short sentences", "item": "the one thing for sale or to pay, or empty", "price": "its price in figures as printed, or empty"}',
+    parse: (v) => {
+      const shows = str(v["shows"]);
+      return shows ? { text: shows, data: { kind: str(v["kind"]), shows, item: str(v["item"]), price: str(v["price"]) } } : null;
+    },
+    maxTokens: 700,
+  },
   extract: {
     instruction: TASK_INSTRUCTIONS["extract"] ?? "",
     shape:
@@ -1881,16 +1906,17 @@ export const onRequestPost = async (ctx: {
   }
 
   /**
-   * Pictures, if any. Only `extract` is allowed them: every other task is
-   * handed figures it must not recalculate, and an image is a way to put
-   * different ones in front of it.
+   * Pictures, if any. Only `extract` and `look` are allowed them: every
+   * other task is handed figures it must not recalculate, and an image is a
+   * way to put different ones in front of it. `look` says what is in the
+   * picture and nothing more.
    */
   const images = (Array.isArray(body.images) ? body.images : []).filter(
     (i): i is string => typeof i === "string" && i.startsWith("data:image/"),
   );
 
-  if (images.length > 0 && task !== "extract") {
-    return json({ error: "Only the extract task can be given images." }, 400);
+  if (images.length > 0 && task !== "extract" && task !== "look") {
+    return json({ error: "Only the extract and look tasks can be given images." }, 400);
   }
   if (images.length > MAX_IMAGES) {
     return json({ error: `${images.length} images, over the limit of ${MAX_IMAGES}.` }, 413);
@@ -2537,6 +2563,7 @@ const HOLD_MS: Record<string, number> = {
   patterns: 18_000,
   outlook: 14_000,
   extract: 35_000,
+  look: 20_000,
   describe: 8_000,
   classify: 8_000,
   categorise: 8_000,

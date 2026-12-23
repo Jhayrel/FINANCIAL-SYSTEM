@@ -1163,6 +1163,12 @@ export function chartTopic(question: string, transactions: readonly Transaction[
   return about && !transactions.some((t) => mentions(t, about)) ? about : "";
 }
 
+/** Whether a question is about one item, account, kind or topic rather than the money as a whole. */
+export function narrowsToOne(question: string, transactions: readonly Transaction[]): boolean {
+  const f = focusOf(question, transactions);
+  return f.item !== "" || f.items.length > 0 || f.wallet !== "" || f.group !== "" || chartTopic(question, transactions) !== "";
+}
+
 /**
  * The word from the descriptions a chart question was narrowed to, or "".
  * Said when nothing in the window mentions it: "Nothing was spent in the

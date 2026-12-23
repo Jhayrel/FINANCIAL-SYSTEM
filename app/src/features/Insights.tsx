@@ -57,6 +57,7 @@ import { useEvenColumns } from "../components/evenColumns";
 import { useAi } from "./useAi";
 import { useMediaQuery } from "./useMediaQuery";
 import { useReportScreen } from "./screenReport";
+import { calendarDays, heatOf } from "../domain/dayColour";
 import type { AiAnswer } from "../data/aiClient";
 import type { AppSettings } from "../domain/settings";
 import { aiSurfaceOn } from "../domain/aiSurface";
@@ -386,16 +387,8 @@ export function Insights({
 
   /** Each day's spending and income on the calendar's month, by the app's own definitions. */
   const days = useMemo(() => {
-    const prefix = monthStart.slice(0, 7);
-    const spent = new Map<IsoDate, Centavos>();
-    const came = new Map<IsoDate, Centavos>();
-    for (const t of transactions) {
-      if (!t.date.startsWith(prefix)) continue;
-      const cost = costOf(t);
-      if (cost > 0) spent.set(t.date, (spent.get(t.date) ?? 0) + cost);
-      const got = incomeOf(t);
-      if (got > 0) came.set(t.date, (came.get(t.date) ?? 0) + got);
-    }
+    // The same count the chat answers "why is 18 red?" from (`dayColour.ts`).
+    const { spent, came } = calendarDays(transactions, monthStart);
     // The Planner's open plans on the days still to come: marked, with what is left of each (docs/16-PLANNER.md, P6).
     const planned = plannedByDay(
       (reference.plans ?? []).map((p) => viewOf(p, { transactions, accounts: [], asOf })),
@@ -698,11 +691,18 @@ export function Insights({
           ? `Safe to spend today ${formatMoney(safe.perDay)}; ${formatMoney(safe.safe)} ${lastsWords(safe, brief.month)}, wallets less what is still to pay; ${formatMoney(safe.perDayAfter)} a day from tomorrow.`
           : "",
         ...healthLines,
+        period.kind === "month" && days.spent.size > 0
+          ? `The calendar shades each day red by what went out on it, redder for more. Reddest: ${[...days.spent]
+              .sort((a, b) => b[1] - a[1])
+              .slice(0, 5)
+              .map(([date, spent]) => `${formatMedium(date)} ${formatMoney(spent)}`)
+              .join(", ")}.`
+          : "",
       ],
       range: { from: sel.start, to: sel.end },
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [period, selKey, when, report, kinds, income, budgetMonths, brief, safe, healthLines, name, year, phaseWords],
+    [period, selKey, when, report, kinds, income, budgetMonths, brief, safe, healthLines, name, year, phaseWords, days],
   );
 
   const describePeriod = async (): Promise<void> => {
@@ -877,7 +877,7 @@ export function Insights({
           const came = days.came.get(date) ?? 0;
           const ahead = date > asOf;
           const planned = date >= asOf ? (days.planned.get(date) ?? 0) : 0;
-          const heat = ahead || spent === 0 ? 0 : Math.min(4, Math.ceil((spent / maxDay) * 4));
+          const heat = ahead ? 0 : heatOf(spent, maxDay);
           const inPick = picked !== null && date >= sel.start && date <= sel.end;
           const edge = inPick && (date === sel.start || date === sel.end);
           const className = [

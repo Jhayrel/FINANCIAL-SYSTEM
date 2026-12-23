@@ -217,7 +217,8 @@ function thingIn(text: string, accounts: readonly string[] = []): string {
   return thing.length > 60 ? thing.slice(0, 60).replace(/\s+\S*$/, "") : thing;
 }
 
-const titleOf = (thing: string): string => capitalised(thing);
+// "A new bag for 900 on january 5": with the price and the day taken out, the word that led to them stays behind ("New bag for").
+const titleOf = (thing: string): string => capitalised(thing.replace(/(?:\s+(?:for|at|worth|on|by|in|of|to|with|from|sa|ng))+\s*$/i, ""));
 
 /** The kind the words name outright: "food" is Food. */
 function kindNamed(thing: string, ctx: PlanContext): string {

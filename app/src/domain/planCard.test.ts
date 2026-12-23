@@ -157,7 +157,9 @@ describe("a price guessed, and 'add it'", () => {
   it("works through the what-ifs and says how it read the message", () => {
     const phone: PlanInput = { title: "iPhone 18 Pro Max", amount: 10_000_000, due: "2026-11-30", dueKind: "month", item: "", wallet: "", need: false, setAside: true, notes: "" };
     const words = planOpinion(phone, { asOf, month: { name: "November 2026", usual: 1_632_200, others: 450_000, income: 2_532_200 }, freeNow: 0, savings: 354_535 }, undefined, { readAs: "How I read it: a question." });
-    expect(words.split("\n")[0]).toBe("How I read it: a question.");
+    // The answer first, how it was read last (23 December 2026).
+    expect(words.split("\n")[0]).toContain("**Not from a usual November alone.**");
+    expect(words.split("\n").at(-1)).toContain("How I read it: a question.");
     expect(words).toContain("What-ifs:");
     expect(words).toContain("Paid from savings: they cover ₱3,545.35, so ₱96,454.65 would still have to come from the month.");
     expect(words).toContain("Saved up first: a usual month spares about ₱4,500.00, so about 23 months of that");

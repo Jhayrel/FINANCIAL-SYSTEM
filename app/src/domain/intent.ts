@@ -592,6 +592,21 @@ export function isEssay(text: string): boolean {
 }
 
 /**
+ * A long text pasted in from somewhere else: another assistant's plan, an
+ * article, a letter. It speaks to "you", at length, and holds no list of
+ * entries.
+ *
+ * The chat's readers look for one short sentence each, and somewhere in
+ * several paragraphs is a sentence for nearly all of them: one pasted plan
+ * was taken for a change to the budget, then for an edit of an entry, then
+ * for a backup (22 and 23 December 2026). So it goes to none of them.
+ */
+export function isPastedText(text: string): boolean {
+  if (text.length <= 900 || entriesInside(text) >= 2) return false;
+  return (text.match(/\b(?:you|your|yours|you're|you'll|you've)\b/gi) ?? []).length >= 5;
+}
+
+/**
  * The entry an answer worked out, on its own line: "Entry: Revenue PHP 6.25,
  * Bank interest, into Maya Bank (Personal savings)". The chat is told to end
  * such an answer with one (ai.ts), and the panel offers it as a card.

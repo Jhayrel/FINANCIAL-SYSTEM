@@ -276,16 +276,20 @@ export function planOpinion(
      * said as where it would be, with the Move card under it to make it so.
      */
     readonly moved?: boolean;
+    /** The plan is a button under the answer, not a card: nothing is waiting to be pressed on. */
+    readonly quiet?: boolean;
   } = {},
 ): string {
   const amount = saved ? saved.left : (plan.amount ?? 0);
   const when = plan.due === NO_DATE ? "with no date yet" : whenOf({ due: plan.due, dueKind: plan.dueKind }).replace(/^Sometime/, "sometime");
   const late = plan.due !== NO_DATE && plan.due < f.asOf;
+  // A question gets its answer first, and how it was read last (`readAs`), so a misreading is still seen.
+  const asked = Boolean(opts.readAs) && !saved;
   const lines: string[] = [
-    ...(opts.readAs ? [opts.readAs] : []),
-    saved
+    ...(opts.readAs && !asked ? [opts.readAs] : []),
+    ...(asked ? [] : [saved
       ? `**${plan.title}, ${formatMoney(plan.amount ?? 0)}, ${when}.**${saved.paid > 0 ? ` ${formatMoney(saved.paid)} is paid, ${formatMoney(saved.left)} left.` : ""} Here is how it looks.`
-      : `**${plan.title}, ${formatMoney(amount)}, ${when}.** Here is how it looks before you add it.`,
+      : `**${plan.title}, ${formatMoney(amount)}, ${when}.** Here is how it looks before you add it.`]),
     ...(f.conditions ?? []).map((c) => `- ${c}`),
   ];
   const monthName = plan.due === NO_DATE ? "" : (MONTH_NAMES[Number((late ? f.asOf : plan.due).slice(5, 7)) - 1] ?? "that month");
@@ -348,8 +352,9 @@ export function planOpinion(
     lines.push(`- Nothing has to be cut for this. If you want more room, your largest want is ${want.name}, usually ${formatMoney(want.usual)} a month.`);
   }
   // Unsaved, the need was read, not said: say so, so it can be put right.
-  lines.push(plan.need ? (saved ? "- It is marked a need." : '- It reads as a need; say "it\'s a want" if it is not.') : "- It is a want, so it is the first thing to move or cut if money gets short.");
-  if (plan.due !== NO_DATE) {
+  // Only asked about, it is on nothing yet: how it is read is said once, at the end.
+  if (!asked) lines.push(plan.need ? (saved ? "- It is marked a need." : '- It reads as a need; say "it\'s a want" if it is not.') : "- It is a want, so it is the first thing to move or cut if money gets short.");
+  if (plan.due !== NO_DATE && !asked) {
     lines.push(
       plan.setAside
         ? thisMonth
@@ -405,8 +410,17 @@ export function planOpinion(
     ? "Press Move it below to move it there; until then it stays as it is on the Planner."
     : saved
     ? `To change it, say so ("move the ${plan.title.toLowerCase()} plan to ${(MONTH_NAMES[plan.due === NO_DATE ? 11 : Number((late ? f.asOf : plan.due).slice(5, 7)) % 12] ?? "December").toLowerCase()}", "make the ${plan.title.toLowerCase()} plan ${Math.max(100, Math.round((plan.amount ?? 0) / 100 / 1.25 / 100) * 100)}") or open it on the Planner.`
+    : opts.quiet
+    ? "Nothing is saved."
     : "Nothing is saved until you press Add to the planner.";
-  lines.push(`My suggestion: ${suggestion.replace(/^./, (c) => c.toUpperCase())} ${close}`);
+  // Asked "can I", the first word is yes or no.
+  const answered = !asked || gap === null || plan.due === NO_DATE ? suggestion : suggestion.replace(/^it fits a usual/, "yes, it fits a usual").replace(/^a usual (.+?) cannot cover it alone\./, "not from a usual $1 alone.");
+  const says = answered.replace(/^./, (c) => c.toUpperCase());
+  if (asked) {
+    const first = /^.*?[.!](?=\s|$)/.exec(says)?.[0] ?? says;
+    return [`**${first}**${says.slice(first.length)}`, ...lines, `${opts.readAs} ${close}`].join("\n");
+  }
+  lines.push(`My suggestion: ${says} ${close}`);
   return lines.join("\n");
 }
 
