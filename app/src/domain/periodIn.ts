@@ -25,6 +25,14 @@
  * Only ranges. A single point is left to the callers, which each have their
  * own long-settled reading of "august" or "2025" (a chart's whole month, a
  * statement's month), and those are not what was broken.
+ *
+ * ── Parts of a year or a month (23 December 2026) ─────────────────────────
+ *
+ * "How much did I spend on food in the last three months" was August alone,
+ * for the number was looked for as a figure; "the first half of 2026" was the
+ * whole year, "until july" was July, "15 july" the month, and "june, july and
+ * august" left June out. `plainPeriod` puts such words the way every reader
+ * knows them, and `partIn` reads the parts, for questions about the past.
  */
 
 import type { IsoDate } from "./types";
@@ -158,7 +166,186 @@ function nameOf(p: Point, year: number, asOf: IsoDate): string {
 }
 
 /** Joins two points into one range: "to", "until", "through", a dash, or "and". */
-const JOIN = /^\s*,?\s*(?:to|until|till|til|through|thru|up\s+to|up\s+until|upto|and|hanggang|[-\u2010-\u2015~])\s*(?:the\s+)?$/i;
+const JOIN = /^\s*,?\s*(?:to|until|till|til|through|thru|up\s+to|up\s+until|upto|and|hanggang|[-\u2010-\u2015~&+])\s*(?:the\s+)?$/i;
+/** Between the months of a list: "june, july and august", "june july august". */
+const LISTED = /^\s*,?\s+$|^\s*,\s*$/;
+
+const COUNTS: Readonly<Record<string, number>> = {
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, couple: 2, few: 3,
+  isang: 1, dalawang: 2, tatlong: 3, apat: 4, limang: 5, anim: 6,
+};
+const COUNT = Object.keys(COUNTS).join("|");
+const NTH: Readonly<Record<string, number>> = { first: 1, "1st": 1, second: 2, "2nd": 2, third: 3, "3rd": 3, fourth: 4, "4th": 4 };
+
+/**
+ * A period in the words every reader of one knows: "the last three months"
+ * with its number as a figure, "previous month" and "nakaraang buwan" as last
+ * month, "the second quarter" as q2. "The past month" is the last thirty
+ * days, as "the past week" is the last seven; "past month" alone, or beside
+ * this month, is the month before this one.
+ */
+export function plainPeriod(text: string): string {
+  const unit: Readonly<Record<string, string>> = { araw: "days", linggo: "weeks", buwan: "months", taon: "years" };
+  const beside = /\b(?:this|current|ngayong)\s+(?:month|year|buwan|taon)\b/i.test(text);
+  return text
+    .replace(new RegExp(String.raw`\b(last|past|previous|recent)\s+(?:(?:a\s+)?(${COUNT})(?:\s+of)?)\s+(days?|weeks?|months?|years?)\b`, "gi"), (_, lead: string, n: string, of: string) => `${lead} ${COUNTS[n.toLowerCase()] ?? 1} ${of}`)
+    .replace(new RegExp(String.raw`\b(?:nakaraang|nakalipas\s+na)\s+(\d{1,2}|${COUNT})\s+(?:na\s+)?(araw|linggo|buwan|taon)\b`, "gi"), (_, n: string, of: string) => `last ${COUNTS[n.toLowerCase()] ?? n} ${unit[of.toLowerCase()] ?? of}`)
+    .replace(/\b(?:nakaraang|noong\s+isang|nung\s+isang)\s+(linggo|buwan|taon)\b/gi, (_, of: string) => `last ${(unit[of.toLowerCase()] ?? of).slice(0, -1)}`)
+    .replace(/\bngayong\s+(linggo|buwan|taon)\b/gi, (_, of: string) => `this ${(unit[of.toLowerCase()] ?? of).slice(0, -1)}`)
+    .replace(/\bkahapon\b/gi, "yesterday")
+    // "1 to 15 june", "1st-15th of june 2026": the month ahead of its days, as every reader of days has it.
+    .replace(new RegExp(String.raw`\b(\d{1,2})(?:st|nd|rd|th)?\s*(?:to|-|until|till|through)\s*(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(${MONTH.slice(1, -1)})\b(?:,?\s+(20\d{2})\b)?`, "gi"), (_, a: string, b: string, m: string, y: string | undefined) => `${m} ${a} to ${b}${y ? ` ${y}` : ""}`)
+    .replace(/\b(the|this|over)\s+past\s+(month|year)\b/gi, (said: string, lead: string, of: string) => (beside ? said : `${lead} last ${/month/i.test(of) ? "30 days" : "12 months"}`))
+    .replace(/\b(?:previous|past)\s+month\b/gi, "last month")
+    .replace(/\bpast\s+(year|quarter)\b/gi, "last $1")
+    .replace(/\bweek\s+([1-4])\s+(?=of\b|in\b)/gi, (_, n: string) => `${["first", "second", "third", "fourth"][Number(n) - 1] ?? "first"} week `)
+    .replace(/\b(first|second|third|fourth|1st|2nd|3rd|4th)\s+quarter\b/gi, (_, n: string) => `q${NTH[n.toLowerCase()] ?? 1}`)
+    .replace(/\b(?:last|final)\s+quarter\s+of\s+(?=20\d{2}|(?:last|this|the)\s+year)/gi, "q4 of ");
+}
+
+/** Asking about what is still to come, where "until december" ends a plan and not a record. */
+const AHEAD = /\b(?:can|could|will|would|should|going\s+to|gonna|left|remaining|enough|safe|last\s+me|budget|plan(?:s|ned)?|due|how\s+(?:long|many\s+days))\b/i;
+
+/**
+ * Part of a year or a month, or the days up to one: "the first half of
+ * 2026", "the second week of july", "15 july", "until july", "june onwards".
+ * Null when the words name none of these. A part that has not begun is last
+ * year's, as a month named alone is.
+ */
+export function partIn(said: string, asOf: IsoDate): Span | null {
+  const text = plainPeriod(said);
+  const thisYear = Number(asOf.slice(0, 4));
+  const thisMonth = Number(asOf.slice(5, 7));
+  const written = /\b(20\d{2})\b/.exec(text)?.[1];
+  const year = written ? Number(written) : /\b(?:last|previous)\s+year\b/i.test(text) ? thisYear - 1 : thisYear;
+  const yearSaid = year !== thisYear || written !== undefined || /\bthis\s+year\b/i.test(text);
+  const short = (d: IsoDate): string => `${(MONTHS[Number(d.slice(5, 7)) - 1] ?? "").slice(0, 3)} ${Number(d.slice(8, 10))}`;
+  const days = (y: number, m: number, a: number, b: number): Span => {
+    const [from, to] = [`${y}-${pad(m)}-${pad(a)}`, `${y}-${pad(m)}-${pad(Math.min(b, lastDay(y, m)))}`];
+    return { from, to, name: `${short(from)} to ${short(to)} ${y}` };
+  };
+  /** The month a part is of: named, "last month", or this one; the latest that has begun when no year is said. */
+  const monthSaid = (word: string): { readonly y: number; readonly m: number } => {
+    if (/^(?:last|previous)/i.test(word)) return thisMonth === 1 ? { y: thisYear - 1, m: 12 } : { y: thisYear, m: thisMonth - 1 };
+    if (/month$/i.test(word)) return { y: thisYear, m: thisMonth };
+    const m = monthOf(word);
+    return { y: !yearSaid && m > thisMonth ? year - 1 : year, m };
+  };
+  const OF_MONTH = String.raw`((?:this|last|previous|the)\s+month|${MONTH.slice(1, -1)})\b`;
+
+  const half = new RegExp(String.raw`\b(first|1st|second|2nd)\s+half\s+of\s+(?:${OF_MONTH}|(?:(?:the|this|last|previous)\s+)?year\b|20\d{2}\b)`, "i").exec(text);
+  if (half) {
+    const second = NTH[(half[1] ?? "").toLowerCase()] === 2;
+    if (half[2]) {
+      const { y, m } = monthSaid(half[2]);
+      return second ? days(y, m, 16, 31) : days(y, m, 1, 15);
+    }
+    const y = !yearSaid && second && thisMonth < 7 ? year - 1 : year;
+    return second ? { from: `${y}-07-01`, to: `${y}-12-31`, name: `July ${y} to December ${y}` } : { from: `${y}-01-01`, to: `${y}-06-30`, name: `January ${y} to June ${y}` };
+  }
+
+  const week = new RegExp(String.raw`\b(first|second|third|fourth|1st|2nd|3rd|4th|last)\s+week\s+(?:of|in)\s+${OF_MONTH}`, "i").exec(text);
+  if (week?.[1] && week[2]) {
+    const { y, m } = monthSaid(week[2]);
+    const n = NTH[week[1].toLowerCase()];
+    return n ? days(y, m, (n - 1) * 7 + 1, n * 7) : days(y, m, lastDay(y, m) - 6, 31);
+  }
+
+  // "Two months ago", "a year ago", "the month before last": that whole one.
+  const ago = new RegExp(String.raw`\b(\d{1,2}|an?|${COUNT})\s+(month|year)s?\s+ago\b`, "i").exec(text);
+  const back = /\b(month|year)\s+before\s+last\b/i.exec(text);
+  if (ago?.[1] && ago[2] ? !/\bsince\s*$/i.test(text.slice(0, ago.index)) : back !== null) {
+    const n = back ? 2 : (COUNTS[(ago?.[1] ?? "").toLowerCase()] ?? (/^an?$/i.test(ago?.[1] ?? "") ? 1 : Number(ago?.[1])));
+    if (/year/i.test(back?.[1] ?? ago?.[2] ?? "")) return { from: `${thisYear - n}-01-01`, to: `${thisYear - n}-12-31`, name: String(thisYear - n) };
+    const at = thisYear * 12 + thisMonth - 1 - n;
+    const [y, m] = [Math.floor(at / 12), (at % 12) + 1];
+    return { from: `${y}-${pad(m)}-01`, to: `${y}-${pad(m)}-${pad(lastDay(y, m))}`, name: `${MONTHS[m - 1] ?? ""} ${y}` };
+  }
+
+  const points = pointsIn(text, asOf);
+  const one = points.length === 1 ? points[0] : undefined;
+  if (!one || one.kind === "today") return null;
+  const start = (): number => (one.year === null && one.month !== null && `${thisYear}-${pad(one.month)}-${pad(one.day ?? 1)}` > asOf ? thisYear - 1 : (one.year ?? thisYear));
+  const before = text.slice(0, one.at);
+  if (/\b(?:until|till|til|up\s+to|upto|up\s+until|hanggang)\s*(?:the\s+end\s+of\s+)?$/i.test(before) && !AHEAD.test(text) && one.kind !== "year") {
+    const y = start();
+    const { to } = bounds(one, y, asOf);
+    return { from: `${y}-01-01`, to, name: `January ${y} to ${one.kind === "month" ? `${MONTHS[(one.month ?? 1) - 1] ?? ""} ${y}` : short(to)}` };
+  }
+  if ((/\b(?:starting|beginning)\s*(?:from\s*)?$/i.test(before) || /^\s*(?:onwards?|forward|up\s+to\s+now)\b/i.test(text.slice(one.end))) && !AHEAD.test(text)) {
+    const y = start();
+    return { from: bounds(one, y, asOf).from, to: asOf, name: `${nameOf(one, y, asOf)} to today` };
+  }
+  if (one.kind === "day") {
+    const y = start();
+    const d = bounds(one, y, asOf).from;
+    return { from: d, to: d, name: /^yesterday$/i.test(text.slice(one.at, one.end)) ? "yesterday" : y === thisYear ? short(d) : `${short(d)}, ${y}` };
+  }
+  return null;
+}
+
+/**
+ * The days a question about plans means. Plans are ahead, so "january" said in
+ * December is the one to come, "this week" runs to its Sunday and a range is
+ * not stopped at today: a PDF of the plans for January was last January's,
+ * with nothing in it (23 December 2026). With no year said, the nearer one.
+ */
+export function aheadIn(said: string, asOf: IsoDate): { readonly from: IsoDate; readonly to: IsoDate } | null {
+  const text = plainPeriod(said);
+  const [year, month] = [Number(asOf.slice(0, 4)), Number(asOf.slice(5, 7))];
+  const whole = (y: number, m: number, last = m, lastYear = y): { from: IsoDate; to: IsoDate } => ({ from: `${y}-${pad(m)}-01`, to: `${lastYear}-${pad(last)}-${pad(lastDay(lastYear, last))}` });
+  const after = (n: number): { y: number; m: number } => ({ y: Math.floor((year * 12 + month - 1 + n) / 12), m: ((year * 12 + month - 1 + n) % 12) + 1 });
+
+  const run = new RegExp(String.raw`\b(?:next|coming|following|susunod\s+na)\s+(\d{1,2}|${COUNT})\s+(day|week|month|year)s?\b`, "i").exec(text);
+  if (run?.[1] && run[2]) {
+    const n = COUNTS[run[1].toLowerCase()] ?? Number(run[1]);
+    if (/day|week/i.test(run[2])) return { from: asOf, to: shift(asOf, /week/i.test(run[2]) ? n * 7 : n) };
+    const end = after(/year/i.test(run[2]) ? n * 12 : n);
+    return { from: asOf, to: `${end.y}-${pad(end.m)}-${pad(Math.min(Number(asOf.slice(8, 10)), lastDay(end.y, end.m)))}` };
+  }
+  const one = /\b(this|next|current|coming|following)\s+(weekend|week|month|year)\b/i.exec(text);
+  const day = /\b(today|tonight|tomorrow|bukas)\b/i.exec(text);
+  if (one?.[1] && one[2] && !/\b(?:this|current)\b/i.test(one[1])) {
+    const next = after(1);
+    if (/month/i.test(one[2])) return whole(next.y, next.m);
+    if (/year/i.test(one[2])) return whole(year + 1, 1, 12);
+  }
+  if (one?.[1] && one[2] && /week/i.test(one[2])) {
+    const monday = shift(asOf, -((new Date(`${asOf}T00:00:00Z`).getUTCDay() + 6) % 7) + (/next|following/i.test(one[1]) ? 7 : 0));
+    return /weekend/i.test(one[2]) ? { from: shift(monday, 5), to: shift(monday, 6) } : { from: monday, to: shift(monday, 6) };
+  }
+
+  /** A year later or earlier, whichever is nearer to today. */
+  const nearest = (span: { from: IsoDate; to: IsoDate }): { from: IsoDate; to: IsoDate } => {
+    const moved = (by: number): { from: IsoDate; to: IsoDate } => {
+      const at = (d: IsoDate): IsoDate => {
+        const [y, m, of] = [Number(d.slice(0, 4)) + by, Number(d.slice(5, 7)), Number(d.slice(8, 10))];
+        return `${y}-${pad(m)}-${pad(of >= lastDay(y - by, m) ? lastDay(y, m) : Math.min(of, lastDay(y, m)))}`;
+      };
+      return { from: at(span.from), to: at(span.to) };
+    };
+    const days = (a: IsoDate, b: IsoDate): number => (Date.parse(b) - Date.parse(a)) / 86_400_000;
+    const away = (s: { from: IsoDate; to: IsoDate }): number => (s.from > asOf ? days(asOf, s.from) : s.to < asOf ? days(s.to, asOf) : 0);
+    return [moved(1), moved(0), moved(-1)].reduce((best, s) => (away(s) < away(best) ? s : best));
+  };
+  const written = /\b20\d{2}\b/.test(text) || /\b(?:this|last|previous)\s+year\b/i.test(text);
+  const range = spanIn(text, asOf);
+  if (range) return written || range.from === asOf ? { from: range.from, to: range.to } : nearest(range);
+
+  const points = pointsIn(text, asOf);
+  const point = points.length === 1 ? points[0] : undefined;
+  if (point && point.kind !== "today") {
+    const found = bounds(point, point.year ?? year, asOf);
+    const span = point.year === null ? nearest(found) : found;
+    // "Until december", "by january 15": from this month to it.
+    return /\b(?:until|till|til|up\s+to|upto|through|by|before|hanggang)\s*(?:the\s+end\s+of\s+)?$/i.test(text.slice(0, point.at)) && span.to > asOf ? { from: `${asOf.slice(0, 7)}-01`, to: span.to } : span;
+  }
+  if (day) {
+    const d = /today|tonight/i.test(day[0]) ? asOf : shift(asOf, 1);
+    return { from: d, to: d };
+  }
+  return null;
+}
 
 /**
  * The range a sentence names, or null when it names none. "since X" and
@@ -195,11 +382,19 @@ export function spanIn(text: string, asOf: IsoDate): Span | null {
 
   const points = pointsIn(text, asOf);
 
+  const between = (i: number): string => text.slice(points[i]?.end ?? 0, points[i + 1]?.at ?? 0);
+  const months = (i: number): boolean => points[i]?.kind === "month" && points[i + 1]?.kind === "month";
   for (let i = 0; i + 1 < points.length; i += 1) {
-    const a = points[i];
-    const b = points[i + 1];
+    // "June, july, august": the months one after another, with no word between them.
+    if (!JOIN.test(between(i)) && !(months(i) && LISTED.test(between(i)))) continue;
+    // A list runs from its first to its last: "june, july and august" left June out.
+    let first = i;
+    let last = i + 1;
+    while (first > 0 && months(first - 1) && LISTED.test(between(first - 1))) first -= 1;
+    while (months(last) && (LISTED.test(between(last)) || JOIN.test(between(last)))) last += 1;
+    const a = points[first];
+    const b = points[last];
     if (!a || !b) continue;
-    if (!JOIN.test(text.slice(a.end, b.at))) continue;
     // Nothing to join: "today and today", or the same point twice.
     if (a.kind === "today" && b.kind === "today") continue;
 

@@ -333,9 +333,9 @@ export function customReader(p: CustomPick, ctx: CustomContext): (t: Transaction
       if (share !== "rest" && by > fee.by) fee = { in: chosen, by };
       if (chosen && sideOf(key) !== "cost") moved = true;
     }
-    if (!rest.in && !fee.in) return null;
-
     const ownFee = Math.max(0, t.fee);
+    // A charge left out has no fee of its own to stay for (23 December 2026: it kept its row, with no figure).
+    if (!rest.in && !(fee.in && ownFee > 0)) return null;
     const noFee = !fee.in && ownFee > 0;
     if (lens === "moved") return { in: t.amount, out: fee.in ? ownFee : 0, run: t.amount, onlyFee: false, noFee };
     if (lens === "debts") return owedOf(t, net);
@@ -445,9 +445,25 @@ export function listed(names: readonly string[], most = 3): string {
   return `${names.slice(0, most - 1).join(", ")} and ${names.length - most + 1} more`;
 }
 
+/** Choices that are the whole of something together, said as that and not one by one. */
+const TOGETHER: readonly (readonly [string, readonly string[]])[] = [
+  ["Transfers", ["between", "withdrawals", "sent"]],
+  ["Everything on debts", ["draw", "repay", "charges", "interest-out", "lend", "collect"]],
+  ["Everything borrowed", ["draw", "repay", "charges", "interest-out"]],
+  ["Everything lent", ["lend", "collect"]],
+];
+
 /** As written, but for one of the app's own choices inside a sentence: "Food and transaction fees". */
-const labelsOf = (keys: readonly string[], begins: boolean): string[] =>
-  keys.map((k, i) => ((i === 0 && begins) || listOf(k) ? whatLabel(k) : whatLabel(k).charAt(0).toLowerCase() + whatLabel(k).slice(1)));
+const labelsOf = (keys: readonly string[], begins: boolean): string[] => {
+  const said = new Map<string, string>();
+  for (const [name, all] of TOGETHER) {
+    if (keys.length > all.length - 1 && all.every((k) => keys.includes(k) && !said.has(k))) for (const [i, k] of keys.filter((x) => all.includes(x)).entries()) said.set(k, i === 0 ? name : "");
+  }
+  return keys
+    .map((k) => ({ word: said.get(k) ?? whatLabel(k), own: !listOf(k) }))
+    .filter((x) => x.word)
+    .map((x, i) => ((i === 0 && begins) || !x.own ? x.word : x.word.charAt(0).toLowerCase() + x.word.slice(1)));
+};
 
 const sameSet = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x) => b.includes(x));
 

@@ -4278,6 +4278,7 @@
   padding: var(--space-2) var(--space-1) var(--space-3);
   scroll-padding-block: var(--space-2) var(--space-3);
   scrollbar-gutter: stable;
+  container: thread / inline-size;
 }
 
 .fms-askempty {
@@ -4689,10 +4690,38 @@
   color: var(--ink-2);
 }
 
+/* A file offered in the chat: what it is of, then the months and how much is in it. */
+.fms-filewhat {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.fms-filewhat > p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.fms-filewhat > .t-caption {
+  color: var(--ink-2);
+}
+
+/* Its figures close on a line of their own only when something follows them; the rows share one line between two. */
+.fms-filefigures {
+  border-top: 1px solid var(--hairline);
+}
+
 .fms-proposalactions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+}
+
+/* Four of them in the floating chat, too: two and two, never one alone under three. */
+@container thread (max-width: 460px) {
+  .fms-proposalactions--four > .fms-btn {
+    flex: 1 1 calc(50% - var(--space-2));
+  }
 }
 
 .fms-proposalfrom {

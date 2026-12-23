@@ -11,7 +11,7 @@
 import type { ActivityEvent, Via } from "./activity";
 import { factChanges, readRow, type FactChange } from "./activityRead";
 import { MONTH_NAMES, WEEKDAY_NAMES } from "./dates";
-import { formatMoney, parseAmount, type Centavos } from "./money";
+import { formatMoney, parseAmount, withPesoSigns, type Centavos } from "./money";
 
 export interface EventDetail {
   readonly label: string;
@@ -127,7 +127,7 @@ export function eventDetails(e: ActivityEvent): EventDetail[] {
 }
 
 /** The trail keeps money as "PHP 80.00"; it is read as "₱80.00", like everywhere else. */
-export const withPesos = (text: string): string => text.replace(/\bPHP\s?(?=[\u2212-]?\d)/g, "₱");
+export const withPesos = withPesoSigns;
 
 /** The figure a change was about: the entry's own amount, or the event's. */
 export function entryAmount(e: ActivityEvent): Centavos | null {

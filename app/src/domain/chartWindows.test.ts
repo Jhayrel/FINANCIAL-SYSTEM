@@ -10,7 +10,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { buildChart } from "./charts";
+import { buildChart, windowOf } from "./charts";
 import { costOf, incomeOf } from "./totals";
 import type { Transaction } from "./types";
 
@@ -127,5 +127,42 @@ describe("a range typed with a phone's dash", () => {
     const dash = String.fromCharCode(0x2013);
     const chart = buildChart(`chart spending sep 1${dash}15`, ledger, AS_OF)!;
     expect(chart.total).toBe(spentBetween("2026-09-01", "2026-09-15"));
+  });
+});
+
+/*
+ * The parts of a year or a month, and a number in words (23 December 2026).
+ * "How much did I spend on food in the last three months" was August alone,
+ * "the first half of 2026" the whole year, "until july" July, "15 july" the
+ * month, and "june, july and august" left June out.
+ */
+describe("a period said another way is the days it names", () => {
+  const ON = "2026-08-29";
+  it.each([
+    ["food in the last three months", "2026-06-01", "2026-08-31"],
+    ["food in the last 3 months", "2026-06-01", "2026-08-31"],
+    ["food previous month", "2026-07-01", "2026-07-31"],
+    ["food in june, july and august", "2026-06-01", "2026-08-31"],
+    ["food until july", "2026-01-01", "2026-07-31"],
+    ["food in the second quarter", "2026-04-01", "2026-06-30"],
+    ["food in the first half of 2026", "2026-01-01", "2026-06-30"],
+    ["food the first week of july", "2026-07-01", "2026-07-07"],
+    ["food the last week of july", "2026-07-25", "2026-07-31"],
+    ["food on 15 july", "2026-07-15", "2026-07-15"],
+    ["food 1 to 15 june", "2026-06-01", "2026-06-15"],
+    ["food two months ago", "2026-06-01", "2026-06-30"],
+    ["food since june", "2026-06-01", ON],
+  ])("%s", (said, from, to) => {
+    const w = windowOf(said, ON);
+    expect([w.from, w.to]).toEqual([from, to]);
+  });
+
+  it("the last two weeks are fourteen days, today with them", () => {
+    expect(windowOf("food in the last 2 weeks", ON).from).toBe("2026-08-16");
+  });
+
+  // "Maya" holds "may" and "market" holds "mar": an account and a shop, not a month.
+  it.each(["how much is in maya credit", "my market expenses", "augmented", "decent food", "junk food"])("no month is read inside a word: %s", (said) => {
+    expect(windowOf(said, ON).from).not.toMatch(/-(?:03|05|06|12)-01$/);
   });
 });

@@ -110,6 +110,23 @@ export function dayFromWords(text: string, asOf: IsoDate): IsoDate | null {
   return null;
 }
 
+/**
+ * Days running from one weekday to another or to today: "monday to friday",
+ * "since tuesday", "from last wednesday to now". Null when it names one day
+ * or none. The first is the one before the last, never after it.
+ */
+export function weekdaysIn(text: string, asOf: IsoDate): { readonly from: IsoDate; readonly to: IsoDate } | null {
+  const DAY = String.raw`((?:last\s+week\s+|this\s+past\s+|last\s+|this\s+)?(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday|lunes|martes|miyerkules|huwebes|biyernes|sabado))`;
+  const run = new RegExp(String.raw`\b${DAY}\s*(?:to|until|till|through|thru|up\s+to|hanggang|[-\u2010-\u2015])\s*(?:(today|now|ngayon)\b|${DAY}\b)`, "i").exec(text);
+  const since = run ? null : new RegExp(String.raw`\b(?:since|simula|mula)\s+(?:noong\s+)?${DAY}\b`, "i").exec(text);
+  const first = run?.[1] ?? since?.[1];
+  const from = first ? weekdayIn(first, asOf) : null;
+  if (!from) return null;
+  const to = run?.[3] ? weekdayIn(run[3], asOf) : asOf;
+  if (!to || to === from) return null;
+  return { from: from > to ? shift(from, -7) : from, to };
+}
+
 /** The same words taken out, so "2 days ago" and "the 23rd" are never read as money. */
 export function withoutDayWords(text: string): string {
   return text

@@ -11,7 +11,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { formatMoney, parseAmount, toCentavos } from "./money";
+import { formatMoney, parseAmount, toCentavos, withPesoSigns } from "./money";
 
 describe("a negative typed with something other than a hyphen", () => {
   /*
@@ -64,4 +64,15 @@ describe("a comma groups three digits, or the figure is refused", () => {
   it("refuses a comma in the wrong place rather than guess ten times the money", () => {
     for (const s of ["1,00", "1,0000", "12,34,567.00", "1,000,", "1,2", "10,00.50"]) expect(parseAmount(s), s).toBeNull();
   });
+});
+
+describe("money written as PHP, shown with the peso sign", () => {
+  it("puts the minus before the sign, as everywhere else", () => {
+    // A chart's own words said "PHP −5.00 now" and were shown as the sign first (23 December 2026).
+    expect(withPesoSigns("PHP −93,830.74 now, down PHP 52,714.34")).toBe("−₱93,830.74 now, down ₱52,714.34");
+    expect(withPesoSigns("PHP -5.00")).toBe("−₱5.00");
+    expect(withPesoSigns("−PHP 5.00")).toBe("−₱5.00");
+    expect(withPesoSigns(`${formatMoney(-500)} and PHP 1,250.40`)).toBe("−₱5.00 and ₱1,250.40");
+  });
+  it("leaves the word alone where no figure follows", () => expect(withPesoSigns("in PHP, or US dollars")).toBe("in PHP, or US dollars"));
 });

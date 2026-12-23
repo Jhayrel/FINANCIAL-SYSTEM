@@ -70,15 +70,24 @@ export function saysNewest(text: string): boolean {
 }
 
 const MONTH = `(?:${MONTH_NAMES.join("|")}|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)`;
+const COUNT = String.raw`(?:\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:a\s+)?(?:few|couple(?:\s+of)?))`;
+const NTH = "(?:first|second|third|fourth|last|1st|2nd|3rd|4th)";
 export const PERIOD_WORDS = new RegExp(
   [
     String.raw`\b20\d{2}-\d{2}-\d{2}\b`,
-    String.raw`\b(?:the\s+)?(?:this|last|past|previous|current|whole|entire)\s+(?:\d{1,3}\s+)?(?:days?|weeks?|weekends?|months?|quarter|years?)\b`,
+    // "1 to 15 june".
+    String.raw`\b\d{1,2}(?:st|nd|rd|th)?\s*(?:to|-|until|till|through)\s*\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?${MONTH}\b(?:,?\s+20\d{2}\b)?`,
+    // Part of a year or a month: "the first half of 2026", "the second week of july" (the month is read below).
+    String.raw`\b(?:the\s+)?(?:${NTH}\s+(?:half|week)|week\s+[1-4])\s+(?:of|in)\s+(?:(?:the|this|last|previous)\s+(?:year|month)\b|(?=20\d{2}\b|${MONTH}\b))`,
+    String.raw`\b(?:the\s+)?${NTH}\s+quarter\b(?:\s+of\b(?:\s+(?:the|this|last)\s+year\b)?)?`,
+    String.raw`\b(?:the\s+)?(?:month|year)\s+before\s+last\b`,
+    String.raw`\b(?:the\s+)?(?:this|last|past|previous|current|whole|entire)\s+(?:${COUNT}\s+)?(?:days?|weeks?|weekends?|months?|quarter|years?)\b`,
     String.raw`\b\d{1,3}\s+days?\b`,
     String.raw`\b(?:last\s+week\s+|this\s+|last\s+|on\s+)?(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b`,
-    String.raw`\b\w+\s+(?:days?|weeks?)\s+ago\b`,
+    String.raw`\b\w+\s+(?:days?|weeks?|months?|years?)\s+ago\b`,
     String.raw`\b(?:the\s+)?weekend\b`,
-    String.raw`\b${MONTH}\.?(?:\s+\d{1,2}(?:st|nd|rd|th)?\b)?(?:,?\s+20\d{2}\b)?(?:\s*(?:to|and|-|until|through)\s*\d{1,2}\b)?`,
+    // A month and not the start of another word: "Maya" is an account, "market" a kind.
+    String.raw`\b${MONTH}(?![a-z])\.?(?:\s+\d{1,2}(?:st|nd|rd|th)?\b)?(?:,?\s+20\d{2}\b)?(?:\s*(?:to|and|-|until|through)\s*\d{1,2}\b)?`,
     String.raw`\b(?:the\s+)?\d{1,2}(?:st|nd|rd|th)\b`,
     String.raw`\b(?:today|yesterday|since|ytd|q[1-4]|20\d{2})\b`,
   ].join("|"),

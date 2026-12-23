@@ -5555,7 +5555,7 @@ message goes to the next one and at the end to the model. Tests:
 
 ### 2026-12-23, night: a statement of exactly what is chosen
 
-The owner: "allow also to choose custom / example / Food in cash only in may / Interest in maya only / Interest in savings / Transaction fees only / Chrages in debt / etc overthink everyhting make it clean and sync it to the system to all even in ai ui system etc and makesure its adaptive and overthink the process make it smooth". Released in two parts: the screen, the PDF and the spreadsheet first; the chat next.
+The owner: "allow also to choose custom / example / Food in cash only in may / Interest in maya only / Interest in savings / Transaction fees only / Chrages in debt / etc overthink everyhting make it clean and sync it to the system to all even in ai ui system etc and makesure its adaptive and overthink the process make it smooth". Released in two parts: the screen, the PDF and the spreadsheet first; the chat next (below).
 
 - **Custom statement** is second in the list of statements. Three pickers with boxes: What goes in (whole parts, fees and interest, each kind, bill, subscription and income, money moved, debt), Which accounts (with All savings accounts), and Which debts once something of a debt is chosen. A whole part can have something taken out of it: All spending except Food.
 - **One definition**, `domain/customStatement.ts`: what a row answers to (`claimsOf`), how much of it counts (all of it, only its fee, or all but its fee), which columns it gives (`lensOf`) and what it is called (`customName`). The screen, the PDF, the spreadsheet and the counts beside each box read it, so they cannot disagree. The choice that names a row most exactly decides: All spending without bills can still have Water ticked.
@@ -5566,6 +5566,18 @@ The owner: "allow also to choose custom / example / Food in cash only in may / I
 - **Someone on both sides** (owes the owner and is owed by them) is two debts with one name: lists said "Dan" twice and either press opened the first. They are told apart by side and by kind (`debtNamesApart`), on the Debt statement, On behalf and Custom.
 - Money held for someone that they let the owner keep is filed under the kind picked for it; it read "Transaction Fee" (`kindOf`).
 - Checked against the owner's backup, counts only: 56 months, 5,610 comparisons with the existing sheets (balances after every row, spending, income, bills, each account, each debt, every cut the Show picker offers). The one difference is by design: Money Send typed as spending on the oldest rows is on "Money sent to others", and was never on the Transfers sheet.
+
+### 2026-12-23, late: the same statement by chat
+
+- **"Food in cash only in may statement", "interest in savings as pdf", "transaction fees only as a spreadsheet", "Chrages in debt pdf"** each make exactly that. The first had made everything in Cash, the fees the whole system as a spreadsheet, and "expense statement without food" the food and nothing else. The reader is `domain/customAsk.ts`; where one of the other statements says what was asked, that one is made (`asStatement`), for it has a balance on every row.
+- **"Make a custom statement"** asks what goes in, with up to four this ledger can make as buttons (`customExamples`).
+- **The card** says which statement, what it is of, its months, how many entries and its figures as rows, then Save as PDF, Spreadsheet, **Open it** (Statements at the same type, choice and months: `statementPlace`, `StatementPlace`) and Not now. The figures over the rows on Statements, on the card and in the reply are one list (`domain/sheetFigures.ts`), with one rule for their colour (`features/sheetTones.ts`).
+- **Replies keep the rest**: "only food", then "from cash", "what about june?", "and transport", "as a spreadsheet". Also after it was saved or put away, in words that change a file (`changesAFile`). "Print my june statement" under the gifts is another statement, not the gifts for June. The budget alone can be asked for by chat ("export my budget for july").
+- **An empty one says where there is some**: "Every account together has 32: say "all accounts"".
+- **Periods, for every reader** (`periodIn.ts`, `windowOf`): "the last three months", "june, july and august", "until july", "the first half of 2026", "the first week of july", "15 july", "previous month". "How much did I spend on food in the last three months" had answered August alone. "Maya" was read as May and "market" as March (`PERIOD_WORDS`).
+- **The plans' statement reads ahead** (`aheadIn`): "my plans for january" said in December was last January, with nothing in it, and "this week" stopped at today.
+- **Two faults in what was live**: a custom statement of everything except charges kept the charges with no figure beside them, and a chart's own words wrote a balance below zero with the minus after the peso sign.
+- Checked: the 30 requests and 20 periods asked of the version before, in a browser, and every month of the owner's backup by counts.
 
 ## 6. What the owner has to do
 

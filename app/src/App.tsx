@@ -85,7 +85,9 @@ import { settleLine, type Settlement } from "./domain/settleLine";
 import { systemToCsv } from "./domain/csv";
 import { sheetRequestOf, trailOf, type ExportAsk } from "./domain/exportAsk";
 import { saveTrail, trailFor } from "./features/trailFile";
-import { buildStatementBetween, statementFilename, statementToCsv } from "./domain/statements";
+import { budgetToCsv, buildStatementBetween, statementFilename, statementToCsv } from "./domain/statements";
+import type { StatementPlace } from "./domain/statementPeriod";
+import type { StatementPart } from "./pdf/statementPdf";
 import { buildSheet } from "./domain/statementSheet";
 import { browserSettingsStore, type SettingsStore } from "./data/settingsStore";
 import {
@@ -332,6 +334,9 @@ export default function App() {
   const [allocationFocus, setAllocationFocus] = useState<number | null>(null);
   /** The month a statement or the chat opened Budget at. */
   const [budgetAt, setBudgetAt] = useState<{ readonly month: string; readonly at: number } | null>(null);
+  /** The statement its card in the chat opened, and a number that makes the screen anew for each one opened, never for a press on the menu. */
+  const [statementAt, setStatementAt] = useState<StatementPlace | null>(null);
+  const [statementNo, setStatementNo] = useState(0);
   /** The part of the Bin, and the thing in it, another screen sent the owner to ("2 removed plans are in the bin"). */
   const [binFocus, setBinFocus] = useState<{ readonly section: BinSection; readonly key?: string | undefined; readonly at: number } | null>(null);
   /** The floating chat on a computer: open now, and mounted since it was first opened. */
@@ -2366,14 +2371,23 @@ export default function App() {
       debts: settings.credits,
       wallet: request.wallet,
       only: request.only,
+      custom: request.custom,
     });
     const count = statement.rows.length;
+    // What the file holds, as Export on Statements works it out: a period with no budget has only the entries.
+    const budget = sheet.budget && sheet.budget.months.length > 0 ? sheet.budget : null;
+    const holds: StatementPart = budget ? (ask.part ?? "both") : "statement";
+    const named = (format: "csv" | "pdf"): string => `${holds === "budget" ? "budget-" : ""}${statementFilename(statement, format, sheet.subject)}`;
+    const note = (format: "csv" | "pdf"): string => sheetSavedNote(sheet, format, { part: holds, from: "chat" });
+    const budgetSaved = (as: string): string => `Saved the budget as ${as}: ${budget?.months.length ?? 0} ${budget?.months.length === 1 ? "month" : "months"}.`;
     if (ask.format === "csv") {
-      download(statementFilename(statement), statementToCsv(statement, sheet.budget), "text/csv;charset=utf-8", sheetSavedNote(sheet, "csv", { part: sheet.budget ? "both" : "statement", from: "chat" }));
+      download(named("csv"), holds === "budget" && budget ? budgetToCsv(budget) : statementToCsv(statement, holds === "both" ? budget : null), "text/csv;charset=utf-8", note("csv"));
       flash(
-        count === 0
-          ? "That period has no entries, so the sheet has only its headings."
-          : `Saved ${count.toLocaleString()} ${count === 1 ? "entry" : "entries"} as a spreadsheet.`,
+        holds === "budget"
+          ? budgetSaved("a spreadsheet")
+          : count === 0
+            ? "That period has no entries, so the sheet has only its headings."
+            : `Saved ${count.toLocaleString()} ${count === 1 ? "entry" : "entries"} as a spreadsheet.`,
       );
       return;
     }
@@ -2381,13 +2395,15 @@ export default function App() {
     // The same PDF the Statements screen makes, with the name it last used.
     const issued = issuedNow();
     void import("./pdf/statementPdf")
-      .then(({ statementPdf }) => statementPdf({ sheet, issuedTo: issued.to, issuedBy: issued.by, issuedAt: new Date() }))
+      .then(({ statementPdf }) => statementPdf({ sheet, issuedTo: issued.to, issuedBy: issued.by, issuedAt: new Date(), part: holds }))
       .then((bytes) => {
-        if (download(statementFilename(statement, "pdf"), bytes as BlobPart, "application/pdf", sheetSavedNote(sheet, "pdf", { from: "chat" })) === "waiting") return;
+        if (download(named("pdf"), bytes as BlobPart, "application/pdf", note("pdf")) === "waiting") return;
         flash(
-          count === 0
-            ? "That period has no entries, so the statement says so and nothing follows."
-            : `Saved the statement as a PDF: ${sheet.lines.length.toLocaleString()} ${sheet.lines.length === 1 ? "entry" : "entries"}.`,
+          holds === "budget"
+            ? budgetSaved("a PDF")
+            : count === 0
+              ? "That period has no entries, so the statement says so and nothing follows."
+              : `Saved the statement as a PDF: ${sheet.lines.length.toLocaleString()} ${sheet.lines.length === 1 ? "entry" : "entries"}.`,
         );
       })
       .catch((e: unknown) => flash(`The PDF could not be made (${(e as Error).message}). Statements on the menu can save the same rows as CSV.`));
@@ -3010,6 +3026,7 @@ export default function App() {
     setPlanFocus(null);
     setAllocationFocus(null);
     setBudgetAt(null);
+    setStatementAt(null);
     setBinFocus(null);
     setSettingsOpenTab(undefined);
     // Leaving the form ends a correction: coming back to Add is a new entry, not the old row.
@@ -3047,6 +3064,10 @@ export default function App() {
     if (!place) return;
     if (place.bin) setBinFocus({ section: place.bin, at: Date.now() });
     if (place.plan) openPlan(place.plan, false);
+    if (place.statement) {
+      setStatementAt(place.statement);
+      setStatementNo((n) => n + 1);
+    }
     if (place.tab) setSettingsOpenTab({ tab: place.tab, at: Date.now(), edit: place.edit });
     if (place.screen === "database") setDbFilter(place.review ? "flagged" : "all");
     if (place.month) setInsightsAt({ to: { period: { kind: "month", year: Number(place.month.slice(0, 4)), month: Number(place.month.slice(5, 7)) } }, at: Date.now() });
@@ -3670,6 +3691,8 @@ export default function App() {
           )}
           {screen === "statements" && (
             <Statements
+              key={statementNo}
+              openAt={statementAt ?? undefined}
               transactions={transactions}
               reference={reference}
               accounts={settings.accounts}

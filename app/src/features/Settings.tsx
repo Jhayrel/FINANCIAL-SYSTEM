@@ -90,7 +90,7 @@ import {
   type AppSettings,
   type ThemePreference,
 } from "../domain/settings";
-import { formatAmount, formatMoney, type Centavos } from "../domain/money";
+import { formatAmount, formatMoney, withPesoSigns, type Centavos } from "../domain/money";
 import { chatStore } from "../data/chatStore";
 import { keepInMind } from "../domain/memory";
 import { aiLogHealth, aiLogStore } from "../data/aiLogStore";
@@ -5571,7 +5571,7 @@ function AiMemoryGroup({ uid, transactions }: { uid: string | null; transactions
     return block
       .split("\n")
       .filter((l) => l.startsWith("- "))
-      .map((l) => l.slice(2).replace(/\bPHP\s?(?=\d)/g, "₱"));
+      .map((l) => withPesoSigns(l.slice(2)));
   }, [saved, asOf, transactions]);
   return (
     <Group title="What it remembers" hint="Worked out from what you typed in the chat, and sent with every question">

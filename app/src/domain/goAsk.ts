@@ -14,6 +14,7 @@
  */
 
 import type { BinSection } from "./binItems";
+import type { StatementPlace } from "./statementPeriod";
 
 export type GoScreen = "dashboard" | "add" | "database" | "debt" | "insights" | "budget" | "planner" | "statements" | "bin" | "activity" | "settings";
 
@@ -39,6 +40,8 @@ export interface GoPlace {
   readonly bin?: BinSection;
   /** The Planner only: the plan to open there. */
   readonly plan?: string;
+  /** Statements only: the statement to open there, as its card in the chat describes it. */
+  readonly statement?: StatementPlace;
   /** Settings only: the name to open there, with its Rename box open or its Remove dialog up. Nothing changes until it is confirmed there. */
   readonly edit?: SettingsEdit;
   /** What it is called, for "Opened Budget." and "Open Budget". */

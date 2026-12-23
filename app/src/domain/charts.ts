@@ -20,8 +20,8 @@
  * wrong bar is a wrong figure drawn large.
  */
 
-import { weekendIn } from "./dayWords";
-import { spanIn } from "./periodIn";
+import { dayFromWords, weekdaysIn, weekendIn } from "./dayWords";
+import { partIn, plainPeriod, spanIn } from "./periodIn";
 import { toPesos } from "./money";
 import { editsBetween } from "./nearly";
 import { costOf, incomeOf, writtenOffAsSpending } from "./totals";
@@ -474,7 +474,7 @@ export function windowOf(
   question0: string,
   asOf: IsoDate,
 ): { readonly from: IsoDate; readonly to: IsoDate; readonly name: string } {
-  const question = wholeOverPart(question0);
+  const question = plainPeriod(wholeOverPart(question0));
   const year = asOf.slice(0, 4);
 
   /**
@@ -516,6 +516,8 @@ export function windowOf(
    */
   const weekend = weekendIn(question, asOf);
   if (weekend) return { ...weekend, name: `the weekend of ${short(weekend.from)} to ${short(weekend.to)}` };
+  const weekdays = weekdaysIn(question, asOf);
+  if (weekdays) return { ...weekdays, name: `${short(weekdays.from)} to ${short(weekdays.to)} ${weekdays.to.slice(0, 4)}` };
 
   /*
    * Across years: "dec 2025 to feb 2026", "march 2024 to june 2025", and
@@ -570,7 +572,7 @@ export function windowOf(
   }
 
   // "from the 1st to the 15th", this month.
-  const ofThisMonth = /\b(?:from\s+)?the\s+(\d{1,2})(?:st|nd|rd|th)\s*(?:to|until|till|through|[-\u2010-\u2015])\s*(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)?\b/i.exec(question);
+  const ofThisMonth = /\b(?:from\s+)?(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)\s*(?:to|until|till|through|[-\u2010-\u2015])\s*(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)?\b/i.exec(question);
   if (ofThisMonth?.[1] && ofThisMonth[2]) {
     const ym = monthOf(asOf);
     const [a, b] = [`${ym}-${ofThisMonth[1].padStart(2, "0")}`, `${ym}-${ofThisMonth[2].padStart(2, "0")}`].sort() as [IsoDate, IsoDate];
@@ -583,7 +585,7 @@ export function windowOf(
    * for one day, because each end of a range is one: "march 2026 to today"
    * drew today alone (28 September 2026).
    */
-  const span = spanIn(question, asOf);
+  const span = spanIn(question, asOf) ?? partIn(question, asOf);
   if (span) return span;
 
   // One day: "on sept 20", "sep 20", "2026-09-20".
@@ -616,8 +618,9 @@ export function windowOf(
   if (quarter) {
     const nowQ = Math.floor((Number(asOf.slice(5, 7)) - 1) / 3) + 1;
     let q = quarter[2] ? Number(quarter[2]) : nowQ;
-    // "q2 2025" is that year's, not this one's.
-    let y = Number(/\b(20\d{2})\b/.exec(question)?.[1] ?? year);
+    // "q2 2025" is that year's, not this one's; one that has not begun is last year's, as a month is.
+    const lastYear = /\b(?:last|previous)\s+year\b/i.test(question);
+    let y = Number(/\b(20\d{2})\b/.exec(question)?.[1] ?? (lastYear || (q > nowQ && !/\bthis\s+year\b/i.test(question)) ? Number(year) - 1 : year));
     if (quarter[1] && /last|previous/i.test(quarter[1])) {
       q -= 1;
       if (q === 0) {
@@ -665,7 +668,8 @@ export function windowOf(
     if (/week/i.test(back[2] ?? "")) {
       const to = asOf;
       const from = new Date(`${asOf}T00:00:00Z`);
-      from.setUTCDate(from.getUTCDate() - n * 7);
+      // Today is one of them: "the last 2 weeks" is fourteen days, as "the last 7 days" is seven.
+      from.setUTCDate(from.getUTCDate() - (n * 7 - 1));
       return {
         from: from.toISOString().slice(0, 10),
         to,
@@ -795,6 +799,10 @@ export function windowOf(
     const mm = String(named + 1).padStart(2, "0");
     return { from: `${y}-${mm}-01`, to: lastDay(`${y}-${mm}`), name: monthName(`${y}-${mm}`) };
   }
+
+  // "Last friday", "3 days ago", "on the 23rd", "this morning": one day, which drew the whole month.
+  const dayNamed = dayFromWords(question, asOf);
+  if (dayNamed) return { from: dayNamed, to: dayNamed, name: short(dayNamed) };
 
   // A year on its own, "2025" or "in 2024", is that whole year. It drew this month.
   const bareYear = /\b(20\d{2})\b/.exec(question);

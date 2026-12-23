@@ -39,7 +39,8 @@ import { formatMoney } from "../domain/money";
 import { accountGroups, type Account } from "../domain/accounts";
 import type { Debt } from "../domain/debt";
 import { debtNamesApart } from "../domain/debtForms";
-import { buildSheet, periodLabel, sheetMode, type SheetLine, type SheetMode } from "../domain/statementSheet";
+import { buildSheet, periodLabel, sheetMode, type SheetLine } from "../domain/statementSheet";
+import { budgetFigures, sheetFigures } from "../domain/sheetFigures";
 import { buildPlanSheet, planSheetCsv, planSheetFilename } from "../domain/planSheet";
 import { sheetSavedNote } from "../domain/savedNote";
 import { NO_DATE, type Plan } from "../domain/planner";
@@ -53,12 +54,14 @@ import {
   monthsIn,
   periodChoices,
   spanId,
+  spanWithin,
   spanWords,
   withFirstMonth,
   withFirstYear,
   withLastYear,
   yearSpan,
   type MonthSpan,
+  type StatementPlace,
 } from "../domain/statementPeriod";
 import { cashWallet } from "../domain/withdrawal";
 import type { StatementPart } from "../pdf/statementPdf";
@@ -77,24 +80,10 @@ import {
 import type { Budgets, IsoDate, ReferenceLists, Transaction } from "../domain/types";
 import { screenNotes } from "../domain/statementBudget";
 import { CustomPickers } from "./CustomPickers";
+import { figureTone, SHEET_TONES } from "./sheetTones";
 import { useReportScreen } from "./screenReport";
 import { StatementBudget } from "./StatementBudget";
 import { useMediaQuery } from "./useMediaQuery";
-
-/*
- * Colour says which way the money went (rule D3), and nothing else does: a move
- * between your own wallets is grey, what is borrowed amber, and a plan has not
- * moved anything yet.
- */
-const FLOW: Record<SheetMode, { inTone: string; outTone: string }> = {
-  held: { inTone: "var(--flow-revenue-text)", outTone: "var(--flow-spending-text)" },
-  income: { inTone: "var(--flow-revenue-text)", outTone: "var(--ink)" },
-  cost: { inTone: "var(--ink)", outTone: "var(--flow-spending-text)" },
-  bills: { inTone: "var(--ink)", outTone: "var(--flow-spending-text)" },
-  transfers: { inTone: "var(--flow-transfer-text)", outTone: "var(--flow-spending-text)" },
-  owed: { inTone: "var(--flow-debt-text)", outTone: "var(--ink)" },
-  plans: { inTone: "var(--ink)", outTone: "var(--ink)" },
-};
 
 /** The last custom statement on this device: "Interest in savings" is asked for again next month. */
 const CUSTOM_KEY = "fms.statement.custom";
@@ -132,6 +121,7 @@ export function Statements({
   plans = [],
   ownerName = "",
   budgets,
+  openAt,
   onOpenPlan,
   onOpenBudget,
 }: {
@@ -150,6 +140,8 @@ export function Statements({
   ownerName?: string;
   /** The budgets, for the budget part of the account, expense and bills statements (`statementBudget.ts`). */
   budgets?: Budgets | undefined;
+  /** The statement to open on, from its card in the chat. Read once: each one opened is a new screen (its `key` in App). */
+  openAt?: StatementPlace | undefined;
   /** A plan on the Planner, for a row of the Plans statement. */
   onOpenPlan?: ((planId: string) => void) | undefined;
   /** A month ("2026-08") on the Budget screen, from the budget's table. */
@@ -157,7 +149,7 @@ export function Statements({
 }) {
   const phone = useMediaQuery("(max-width: 639px)");
   const peek = useContext(EntryPeekContext);
-  const [type, setTypeState] = useState<StatementType>("account");
+  const [type, setTypeState] = useState<StatementType>(openAt?.type ?? "account");
   /*
    * Only the months the ledger has. Every month of every year was offered,
    * so a statement could be asked for a period with nothing in it and came
@@ -195,7 +187,15 @@ export function Statements({
     const newest = [...months.keys()].sort((a, b) => b - a)[0] ?? initialYear;
     return yearSpan(months, months.has(initialYear) ? initialYear : newest) ?? { year: initialYear, from: 1, toYear: initialYear, to: 12 };
   };
-  const [span, setSpan] = useState<MonthSpan>(() => opening(ledgerMonths));
+  /** Plans open on the first month with an open plan or this month, whichever is earlier, through the last month planned. */
+  const openingPlans = (): MonthSpan => {
+    const all = [...planMonths.entries()].flatMap(([y, ms]) => [...ms].map((m) => y * 12 + m - 1)).sort((a, b) => a - b);
+    const open = plans.filter((p) => p.status === "open" && p.due !== NO_DATE).map((p) => Number(p.due.slice(0, 4)) * 12 + Number(p.due.slice(5, 7)) - 1);
+    const first = Math.min(...open, Number(now.slice(0, 4)) * 12 + Number(now.slice(5, 7)) - 1);
+    const last = all.at(-1) ?? first;
+    return { year: Math.floor(first / 12), from: (first % 12) + 1, toYear: Math.floor(last / 12), to: (last % 12) + 1 };
+  };
+  const [span, setSpan] = useState<MonthSpan>(() => (openAt?.span ? spanWithin(openAt.span, kept) : null) ?? (openAt?.type === "plans" ? openingPlans() : opening(ledgerMonths)));
   /** Month by month, once "Choose the months" is picked. */
   const [choosing, setChoosing] = useState(false);
   const choicesOfMonths = useMemo(() => periodChoices(kept, now), [kept, now]);
@@ -207,9 +207,8 @@ export function Statements({
 
   /*
    * Into or out of the Plans statement, the months change: plans are mostly
-   * ahead, the ledger's months are behind. Plans open on the first month with
-   * an open plan or this month, whichever is earlier, through the last month
-   * planned; the ledger as it opens, this year's months.
+   * ahead, the ledger's months are behind, and the ledger opens on this
+   * year's.
    */
   const setType = (next: StatementType): void => {
     // Custom starts from what is on the screen, or, from everything, from the last one made here.
@@ -221,15 +220,7 @@ export function Statements({
     setTypeState(next);
     if ((next === "plans") === (type === "plans")) return;
     setChoosing(false);
-    if (next !== "plans") {
-      setSpan(opening(ledgerMonths));
-      return;
-    }
-    const all = [...planMonths.entries()].flatMap(([y, ms]) => [...ms].map((m) => y * 12 + m - 1)).sort((a, b) => a - b);
-    const open = plans.filter((p) => p.status === "open" && p.due !== NO_DATE).map((p) => Number(p.due.slice(0, 4)) * 12 + Number(p.due.slice(5, 7)) - 1);
-    const first = Math.min(...open, Number(now.slice(0, 4)) * 12 + Number(now.slice(5, 7)) - 1);
-    const last = all.at(-1) ?? first;
-    setSpan({ year: Math.floor(first / 12), from: (first % 12) + 1, toYear: Math.floor(last / 12), to: (last % 12) + 1 });
+    setSpan(next === "plans" ? openingPlans() : opening(ledgerMonths));
   };
 
   // Every wallet the settings list or the year's rows name, the everyday ones first.
@@ -243,13 +234,14 @@ export function Statements({
     }
     return accountGroups([...named], accounts, reference);
   }, [reference, accounts, transactions, year, toYear]);
-  const [wallet, setWallet] = useState(reference.wallets[0] ?? "");
+  const [wallet, setWallet] = useState(openAt?.wallet || (reference.wallets[0] ?? ""));
   /*
    * The debt with the newest movement first: the first on the list opened a
    * PNB loan with nothing in it, all zeros, beside a Maya Credit in use
    * (4 November 2026).
    */
   const [debtId, setDebtId] = useState(() => {
+    if (openAt?.debtId) return openAt.debtId;
     const latest = new Map<string, string>();
     for (const t of transactions) if (t.debtId && (latest.get(t.debtId) ?? "") < t.date) latest.set(t.debtId, t.date);
     return [...debts].sort((a, b) => (latest.get(b.id) ?? "").localeCompare(latest.get(a.id) ?? ""))[0]?.id ?? "";
@@ -275,18 +267,19 @@ export function Statements({
    * went to nothing and the budget could not be scrolled (owner's
    * screenshot). A switch gives each the whole scrolling area in turn.
    */
-  const [view, setView] = useState<"entries" | "budget">("entries");
+  const [view, setView] = useState<"entries" | "budget">(openAt?.part === "budget" ? "budget" : "entries");
   /*
    * What a download holds: the entries and the budget, the entries only, or
    * the budget only (owner, 10 November 2026: "allow in statement to export
    * budget only and statement only and combine").
    */
-  const [part, setPart] = useState<StatementPart>("both");
+  const [part, setPart] = useState<StatementPart>(openAt?.part ?? "both");
   const [failed, setFailed] = useState("");
   const [exporting, setExporting] = useState(false);
 
+  const ctx = useMemo(() => customContext(reference, debts), [reference, debts]);
   /** What a custom statement is made of, and the rows of the period it is chosen from. */
-  const [custom, setCustomState] = useState<CustomPick>(EVERYTHING);
+  const [custom, setCustomState] = useState<CustomPick>(() => (openAt?.type !== "custom" ? EVERYTHING : (openAt.custom ?? stillThere(readCustom(), transactions, wallets.options, ctx))));
   const setCustom = (next: CustomPick): void => {
     setCustomState(next);
     try {
@@ -295,7 +288,6 @@ export function Statements({
       /* Private browsing: it is simply not remembered. */
     }
   };
-  const ctx = useMemo(() => customContext(reference, debts), [reference, debts]);
   const debtNames = useMemo(() => debtNamesApart(debts), [debts]);
   const periodRows = useMemo(() => {
     const asked = rangeOf({ year, month: from }, { year: toYear, month: to });
@@ -315,7 +307,7 @@ export function Statements({
    * other statements). It offers what the period holds, and a pick the
    * period no longer has falls back to everything.
    */
-  const [only, setOnly] = useState("");
+  const [only, setOnly] = useState(openAt?.only ?? "");
   const choices = useMemo(
     () =>
       canFilter(type)
@@ -394,7 +386,7 @@ export function Statements({
   };
 
   const mode = sheetMode(type, custom);
-  const { inTone, outTone } = FLOW[mode];
+  const { inTone, outTone } = SHEET_TONES[mode];
   const signedCell = (value: number, tone: string) =>
     value === 0 ? <span className="t-num-s" style={{ color: "var(--ink-3)" }}>-</span> : <Money value={value} size="s" tone={tone} />;
 
@@ -484,22 +476,9 @@ export function Statements({
   ];
 
   const typeLabel = STATEMENT_LABEL[type];
-  // The two tracks, as the PDF totals them: a limit and an allocation are parts of one.
-  const tracks = (sheet.budget?.totals ?? []).filter((p) => p.kind === "spending" || p.kind === "bills");
-  const budgeted = tracks.reduce((a, p) => a + p.budget, 0);
-  const spent = tracks.reduce((a, p) => a + p.spent, 0);
-  const budgetFigures: { label: string; value: number; tone?: string }[] = [
-    { label: "Budgeted", value: budgeted },
-    { label: "Spent", value: spent },
-    ...(budgeted > 0 ? [{ label: spent > budgeted ? "Over" : "Left", value: Math.abs(budgeted - spent), ...(spent > budgeted ? { tone: "var(--over)" } : {}) }] : []),
-  ];
-  const figures: { label: string; value: number; tone?: string }[] = [
-    ...(sheet.broughtForward !== null ? [{ label: "Brought forward", value: sheet.broughtForward }] : []),
-    ...(sheet.headings.moneyIn ? [{ label: sheet.headings.moneyIn, value: sheet.totalIn, tone: inTone }] : []),
-    ...(sheet.headings.moneyOut ? [{ label: sheet.headings.moneyOut, value: sheet.totalOut, tone: outTone }] : []),
-    // "Total so far" ends on the total beside it: only what is held, owed, left to pay or left after both sides says more.
-    ...(sheet.broughtForward !== null || mode === "plans" ? [{ label: sheet.headings.balance, value: sheet.closing }] : sheet.net ? [{ label: "Net", value: sheet.closing }] : []),
-  ];
+  // The same figures the chat's card and reply have (`sheetFigures.ts`).
+  const figures = sheetFigures(sheet).map((f) => ({ ...f, tone: figureTone(f, mode) }));
+  const budgetTotals = (sheet.budget ? budgetFigures(sheet.budget) : []).map((f) => ({ ...f, tone: figureTone(f, mode) }));
   const rowsWords = `${sheet.lines.length.toLocaleString("en-US")} ${sheet.lines.length === 1 ? "row" : "rows"}`;
 
   /** The budget as it stands on the screen, a line a month, so "which month was the worst here?" is about these figures. */
@@ -676,7 +655,7 @@ export function Statements({
             ))}
           </div>
           <dl className="fms-stmtfigs">
-            {(showBudget ? budgetFigures : figures).map((f) => (
+            {(showBudget ? budgetTotals : figures).map((f) => (
               <div key={f.label}>
                 <dt className="t-caption">{f.label}</dt>
                 <dd>

@@ -21,7 +21,7 @@ import { Fragment, useContext, type ReactNode } from "react";
 
 import { barsOf, figureCell, placeCharts, shownByChart, tableItems, type AnswerBars, type BarNames } from "../domain/answerPicture";
 import type { Chart } from "../domain/charts";
-import { formatAmount } from "../domain/money";
+import { formatAmount, withPesoSigns } from "../domain/money";
 import { readRich, type Segment } from "../domain/richText";
 import { EntryPeekContext, EntryRow, RefText, useEntryLine } from "./EntryRefs";
 
@@ -32,7 +32,7 @@ import { EntryPeekContext, EntryRow, RefText, useEntryLine } from "./EntryRefs";
  * ledger are left as they came.
  */
 export function withPeso(text: string): string {
-  return text.replace(/\bPHP\s?(?=[\u2212-]?\d)/g, "₱");
+  return withPesoSigns(text);
 }
 
 /** A run of words, bold where it was written bold, with each entry it names a button. */

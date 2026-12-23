@@ -13,6 +13,7 @@
 import { describe, expect, it } from "vitest";
 
 import { asksAboutAFile, readExportAsk, sheetRequestOf, statementBrief, statementWords, withSheet } from "./exportAsk";
+import { spanWithin, type MonthsKept } from "./statementPeriod";
 import { buildSheet, fitPeriod } from "./statementSheet";
 import type { ReferenceLists, Transaction } from "./types";
 
@@ -119,6 +120,16 @@ describe("\"Give me account statement all 2022 to today\"", () => {
   it("keeps whole months as months when nothing was cut", () => {
     const past = buildSheet(ledger, sheetRequestOf(readExportAsk("account statement for 2023", ASOF)!, ASOF), reference);
     expect(past.period).toBe("January to December 2023");
+  });
+});
+
+describe("the months a statement opens on, kept to the ones there are", () => {
+  const kept: MonthsKept = new Map([[2025, new Set([11, 12])], [2026, new Set([1, 3, 8])]]);
+  it("cuts a stretch to what is recorded, and a stretch of nothing to none", () => {
+    expect(spanWithin({ year: 2026, from: 3, toYear: 2026, to: 8 }, kept)).toEqual({ year: 2026, from: 3, toYear: 2026, to: 8 });
+    expect(spanWithin({ year: 2025, from: 1, toYear: 2026, to: 12 }, kept)).toEqual({ year: 2025, from: 11, toYear: 2026, to: 8 });
+    expect(spanWithin({ year: 2026, from: 4, toYear: 2026, to: 7 }, kept)).toBeNull();
+    expect(spanWithin({ year: 2024, from: 1, toYear: 2024, to: 12 }, kept)).toBeNull();
   });
 });
 

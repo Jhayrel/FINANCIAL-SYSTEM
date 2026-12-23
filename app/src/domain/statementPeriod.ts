@@ -14,8 +14,10 @@
  * "show onlt the available date, like match it with the database").
  */
 
+import type { CustomPick } from "./customStatement";
 import { MONTH_NAMES } from "./dates";
 import { periodLabel } from "./statementSheet";
+import type { StatementType } from "./statements";
 import type { IsoDate } from "./types";
 
 /** The first and the last month, each in its own year. */
@@ -97,6 +99,34 @@ export function eachMonth(kept: MonthsKept, listed: readonly PeriodChoice[]): (P
     .sort((a, b) => b - a)
     .flatMap((y) => [...monthsIn(kept, y)].reverse().map((m) => ({ id: spanId(oneMonth(y, m)), label: `${nameOf(m)} ${y}`, span: oneMonth(y, m), group: `Months of ${y}` })))
     .filter((c) => !have.has(c.id));
+}
+
+/** A stretch asked for elsewhere, cut to the months there are; null when it has none of them. */
+export function spanWithin(span: MonthSpan, kept: MonthsKept): MonthSpan | null {
+  const at = (y: number, m: number): number => y * 12 + m - 1;
+  const inside = [...kept.entries()]
+    .flatMap(([y, months]) => [...months].map((m) => at(y, m)))
+    .filter((n) => n >= at(span.year, span.from) && n <= at(span.toYear, span.to))
+    .sort((a, b) => a - b);
+  const [first, last] = [inside[0], inside[inside.length - 1]];
+  return first === undefined || last === undefined ? null : { year: Math.floor(first / 12), from: (first % 12) + 1, toYear: Math.floor(last / 12), to: (last % 12) + 1 };
+}
+
+/**
+ * One statement on the Statements screen, for a link that opens it there: the
+ * card the chat offers a file on (23 December 2026). What is left out opens as
+ * it does from the menu.
+ */
+export interface StatementPlace {
+  readonly type: StatementType;
+  readonly wallet?: string | undefined;
+  readonly debtId?: string | undefined;
+  readonly only?: string | undefined;
+  /** A custom statement's choice; left out, the last one made on the screen. */
+  readonly custom?: CustomPick | undefined;
+  readonly span?: MonthSpan | undefined;
+  /** What its file holds; "budget" also opens on the budget. */
+  readonly part?: "statement" | "budget" | undefined;
 }
 
 /** A stretch in words: its own name in the list, or its months. */

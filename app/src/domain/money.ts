@@ -188,6 +188,12 @@ export function formatMoney(c: Centavos, options: FormatOptions = {}): string {
       : `${MINUS}${body}`;
 }
 
+/**
+ * "PHP 1,250.40" as the app writes money everywhere else, "₱1,250.40", with a
+ * minus before the sign: "PHP −5.00" was shown as "₱−5.00" (23 December 2026).
+ */
+export const withPesoSigns = (text: string): string => text.replace(/\bPHP\s?([\u2212-]?)(?=\d)/g, (_, minus: string) => `${minus ? "−" : ""}₱`);
+
 /** Format without the symbol: for table cells that carry it in the header. */
 export function formatAmount(c: Centavos): string {
   return formatMoney(c, { symbol: false });

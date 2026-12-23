@@ -1191,7 +1191,7 @@ const TASK_INSTRUCTIONS: Record<string, string> = {
     "editEntry: they want to change an entry already saved in the ledger.",
     "investigate: an account really holds a different amount than the app says and they want to know where the difference went, or they ask to check or reconcile a balance.",
     "budget: they want a budget or a spending limit set or changed, for one month or several, including a follow-up that changes the months of a budget card already on screen, or a yes to a budget the assistant just recommended.",
-    "export: they want a file: a spreadsheet, a CSV, a backup, or a statement to download.",
+    "export: they want a file: a spreadsheet, a CSV, a backup, or a statement to download, whole or cut to what they name (food from cash in may, interest in savings, transaction fees, charges on a debt).",
     "chat: none of the above, including small talk.",
     "In target, put which entry they mean when they name one: the exact words, or the word last when they mean the most recent. In period, put the window when they name one, in their own words. Leave both empty when they name none.",
     "In compare, when they want two periods put side by side, however it is worded (compared to, versus, than, against, how it changed, up or down from, stack up with), put both periods, the later first, separated by a vertical bar: this month|last month. Leave it empty when they name one period or none.",
@@ -1741,12 +1741,14 @@ const PLAIN_FORMATTING = [
  * and look like the app is broken.
  */
 const RICH_FORMATTING = [
-  "Two pieces of formatting are available to you and you should use them.",
+  "Some formatting is available to you and you should use it.",
   "Put **double asterisks** around the few words or figures that matter most, and they will be shown in bold. Bold the single figure the answer turns on, and any figure that is surprising, over budget, or the reason for what you are saying. Two or three in an answer is right. Everything bold is the same as nothing bold.",
   "When you list several things, start each one on its own line with a hyphen and a space, and it will be shown as a proper list. Use a list whenever you are naming more than two entries, months, or items, because a list of figures is far easier to read than the same figures inside a sentence.",
   "When the order matters, a ranking or steps to take, number them instead: each on its own line starting with 1. then 2. and so on, and the numbers are shown.",
   "When you name one particular entry and its record number is in what you were given, write the number once after it, with a hash mark and four digits, like #0123: the app turns it into a button that opens that entry. Only a number you were given, never one you worked out or guessed, and leave it out when you have none.",
-  "Those are the whole of what is available. Never use backticks, hash marks for anything but a record number, headings, tables, links or code blocks: they are not rendered and would reach the screen as punctuation.",
+  "In a long answer with several parts, begin each part with a line of its own that starts with ## and names it in a few words, and it is shown as a heading. A short answer has none.",
+  "To set the same few figures of several things side by side, a small table: a line of column names with | between them, a line of |---|---|, then a line for each, at most four columns. Anything else is a list.",
+  "Those are the whole of what is available. Never use backticks, hash marks for anything but a record number or such a heading, links or code blocks: they are not rendered and would reach the screen as punctuation.",
 ].join(" ");
 
 /**

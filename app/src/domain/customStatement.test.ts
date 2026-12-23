@@ -210,6 +210,19 @@ describe("leaving something out", () => {
     expect(s.subject).toBe("All spending except transaction fees");
   });
 
+  it("a charge or an interest left out is not listed with nothing beside it", () => {
+    // "Everything except charges" kept 18 rows where 8 were asked for, the charges among them with no figure (23 December 2026).
+    const none = may(pick(["spending"], { except: ["charges"] }));
+    expect(none.totalOut).toBe(286_400 - 13_500);
+    expect(none.lines.every((l) => l.moneyOut > 0)).toBe(true);
+    const interest = may(pick(["spending"], { except: ["interest-out"] }));
+    expect(interest.totalOut).toBe(286_400 - 4_000);
+    expect(interest.lines.every((l) => l.moneyOut > 0)).toBe(true);
+    // Of everything, a charge leaves no account and is said in words, unless it is the one left out.
+    const words = (except: readonly string[]): number => may(pick([], { except })).lines.filter((l) => l.description.includes("added to what you owe")).length;
+    expect([words(["kind:Food"]), words(["charges"])]).toEqual([2, 0]);
+  });
+
   it("without bills, but with one of them ticked again", () => {
     const p = togglePick(togglePick(pick(["spending"]), "bills"), "bill:Water");
     expect(tickOf(p, "bills")).toBe("off");

@@ -25,12 +25,20 @@ import { daysPeriod } from "./activityFilter";
 import { windowOf } from "./charts";
 import { formatMedium, getMonth, getYear, monthName } from "./dates";
 import { describeRange } from "./dayRange";
+import { PERIOD_WORDS } from "./ledgerList";
 import { formatMoney } from "./money";
 import type { SheetRequest, StatementSheet } from "./statementSheet";
-import { spanIn } from "./periodIn";
+import { aheadIn, partIn, plainPeriod, spanIn } from "./periodIn";
 import type { Debt } from "./debt";
+import { editsBetween } from "./nearly";
+import { amendPick, asStatement, COMMON, namesNothing, readChoice, samePick, wordsOf, type ChoiceLists } from "./customAsk";
+import { pickFrom } from "./customFrom";
+import { customContext, EVERYTHING as EVERY_ROW, type CustomPick } from "./customStatement";
+import { budgetFigures, sheetFigures, type SheetFigure } from "./sheetFigures";
+import { hasBudget, type SheetBudget } from "./statementBudget";
 import { canFilter, filterChoices } from "./statementFilter";
-import { belongsIn, type StatementType } from "./statements";
+import type { StatementPlace } from "./statementPeriod";
+import { belongsIn, STATEMENT_LABEL, type StatementType } from "./statements";
 import { WHOLE_TRAIL, type TrailDetail, type TrailFilter } from "./trailFilter";
 import type { IsoDate, ReferenceLists, Transaction } from "./types";
 import { cashWallet } from "./withdrawal";
@@ -78,6 +86,20 @@ export interface ExportAsk {
   readonly only?: string;
   /** Wallet statements only: the wallet. */
   readonly wallet?: string;
+  /** A custom statement: exactly what goes in it (`customStatement.ts`). */
+  readonly custom?: CustomPick;
+  /** What it is of, as its sheet says it: "Food from Cash". */
+  readonly subject?: string;
+  /** What the total is made of, when it is several things: "Withdrawals ₱144.00 (8), Transfers ₱120.00 (8)." */
+  readonly parts?: string;
+  /** What it ends on, for the card: the same figures the Statements screen has over its rows. */
+  readonly figures?: readonly SheetFigure[];
+  /** The budget alone, or the entries without it; both when neither is said, as Export on Statements offers them. */
+  readonly part?: "statement" | "budget";
+  /** The days asked for are not whole months, which is all the Statements screen can show. */
+  readonly byDays?: boolean;
+  /** One sentence for the reply, when part of what was asked cannot be followed ("paypal" is nobody's): said once, never kept. */
+  readonly aside?: string;
   /**
    * The activity trail only: which changes, with the days written out, so a
    * card pressed tomorrow still makes the file it described. Cards kept from
@@ -94,6 +116,8 @@ export const trailOf = (ask: ExportAsk): TrailFilter => ask.trail ?? { ...WHOLE_
 // A statement is always a file here, so asking for one is asking for a file.
 const EXPORTING = /\b(export|exports|exported|download|save|backup|back\s?up|csv|spreadsheet|excel|copy|file|pdf|print|document|statement|statements)\b/i;
 
+/** Every year there is, however it is said. */
+const ALL_TIME = /\ball[\s-]?time\b|\ball\s+(?:the\s+)?years\b|\bevery\s+year\b|\bsince\s+(?:the\s+)?(?:start|beginning|my\s+first\s+entry|i\s+(?:started|began))\b|\bfrom\s+the\s+(?:start|beginning)(?!\s+of)\b|\bever(?!\s*y)\b/i;
 /** Words that mean the whole thing rather than a period. */
 const EVERYTHING = /\b(everything|all|whole|entire|full|complete|lahat)\b/i;
 
@@ -150,15 +174,21 @@ const MONTHS = [
   "july", "august", "september", "october", "november", "december",
 ];
 
+const BUWAN = ["enero", "pebrero", "marso", "abril", "mayo", "hunyo", "hulyo", "agosto", "setyembre", "oktubre", "nobyembre", "disyembre"];
+/** Whether a word is a month: its name, its short one, or its name with a slip in it. "Market" is not March, nor "separate" September. */
+function monthOf(word: string): number | null {
+  const at = Math.max(BUWAN.indexOf(word), MONTHS.findIndex((name) => word === name || word === name.slice(0, 3) || (name === "september" && word === "sept")));
+  if (at >= 0) return at + 1;
+  const near = word.length < 5 ? -1 : MONTHS.findIndex((name) => name.length >= 5 && name.startsWith(word.slice(0, 2)) && editsBetween(word, name, 2) <= (name.length >= 7 ? 2 : 1));
+  return near >= 0 ? near + 1 : null;
+}
+
 /** A month named in the sentence, as 1 to 12. */
 function monthIn(text: string): number | null {
-  const lower = text.toLowerCase();
-  for (const [i, name] of MONTHS.entries()) {
-    // "Maya" and "Maya Bank" are accounts, not May (12 October 2026 audit, A16).
-    const word = name === "may" ? "\\bmay\\b(?!\\s*bank)(?!\\s+(?:i|you|we|be|have)\\b)" : `\\b${name.slice(0, 3)}[a-z]*\\b`;
-    if (new RegExp(word, "i").test(lower)) return i + 1;
-  }
-  return null;
+  // "Maya" and "Maya Bank" are accounts, not May (12 October 2026 audit, A16).
+  const lower = text.toLowerCase().replace(/\bmay\b(?=\s*bank|\s+(?:i|you|we|be|have)\b)/g, " ");
+  const found = (lower.match(/[a-z]+/g) ?? []).map(monthOf).filter((m): m is number => m !== null);
+  return found.length > 0 ? Math.min(...found) : null;
 }
 
 /**
@@ -202,6 +232,38 @@ export function asksAboutAFile(said: string): boolean {
   return POINTS_BACK.test(text) && ASKS_ABOUT.test(text) && !WANTS_A_FILE.test(text);
 }
 
+/** "Print the gifts I bought this year": a file of what the owner's own lists know, which the words alone do not say. */
+export function printNamed(said: string, asOf: IsoDate, lists: ChoiceLists): ExportAsk | null {
+  if (!/^\s*(?:(?:please|pls|plz|now|kindly|can\s+you|could\s+you)\s+)*print\b/i.test(said) || namesNothing(readChoice(said, lists).pick)) return null;
+  const ask = readExportAsk(`${said} statement`, asOf);
+  return ask ? { ...ask, said } : null;
+}
+
+/** "Statement only", "just the entries": the rows without the budget. */
+const ENTRIES_ALONE = /\b(?:the\s+)?(?:statement|entries)\s+(?:only|alone)\b|\b(?:only|just)\s+the\s+(?:statement|entries)\b/;
+/** "With the statement too", "and the entries": the rows beside the budget. */
+const ENTRIES_TOO = /\b(?:with|and|plus|including|include|add|also)\s+(?:the\s+|my\s+)?(?:statement|entries)(?:\s+(?:too|also|as\s+well))?\b|\b(?:the\s+)?(?:statement|entries)\s+(?:too|also|as\s+well)\b/;
+const WITHOUT = String.raw`without|no|not|except|excluding|minus|remove|drop|skip|hide|leave\s+out|take\s+(?:out|off)`;
+const NAMES_BUDGET = String.raw`(?:(?:monthly|spending|yearly)\s+)?(?:budgets?|allocations?)`;
+/** The words about the budget in a statement: "without the budget", "with my budget", "budget only". */
+const ABOUT_BUDGET = new RegExp(
+  String.raw`\b(?:(?:${WITHOUT}|with|and|plus|including|include|add|also|only|just)\s+)?(?:the\s+|my\s+|any\s+|a\s+)?${NAMES_BUDGET}(?:\s+(?:only|alone|too|also|part|included))?\b|${ENTRIES_ALONE.source}|${ENTRIES_TOO.source}`,
+  "gi",
+);
+/**
+ * Which part of the file: "export my budget for july" is the budget alone,
+ * "statement without the budget" the entries alone, "with my budget" both,
+ * which is also what is made when nothing is said (owner, 10 November 2026:
+ * "allow in statement to export budget only and statement only and combine").
+ */
+function budgetPart(said: string): "statement" | "budget" | "both" | null {
+  const budget = new RegExp(String.raw`\b${NAMES_BUDGET}\b`, "i");
+  if (!budget.test(said)) return new RegExp(ENTRIES_ALONE.source, "i").test(said) ? "statement" : null;
+  if (new RegExp(String.raw`\b(?:${WITHOUT})\s+(?:the\s+|my\s+|any\s+|a\s+)?${NAMES_BUDGET}\b`, "i").test(said)) return "statement";
+  if (new RegExp(String.raw`(?:\b(?:with|and|plus|including|include|also|add)|&|\+)\s+(?:the\s+|my\s+|a\s+)?${NAMES_BUDGET}\b|\b${NAMES_BUDGET}\s+(?:too|also|included|and|plus|with|&|\+)\b`, "i").test(said) && !/\bonly\b/i.test(said)) return "both";
+  return "budget";
+}
+
 /** The sheet a statement request asks for, fitted to what is recorded by `asOf`. */
 export function sheetRequestOf(ask: ExportAsk, asOf: IsoDate): SheetRequest {
   return {
@@ -215,6 +277,7 @@ export function sheetRequestOf(ask: ExportAsk, asOf: IsoDate): SheetRequest {
     asOf,
     ...(ask.only ? { only: ask.only } : {}),
     ...(ask.wallet ? { wallet: ask.wallet } : {}),
+    ...(ask.custom ? { custom: ask.custom } : {}),
   };
 }
 
@@ -234,7 +297,7 @@ const namedIn = (text: string, name: string, all: readonly string[]): boolean =>
   if (bare !== name && says(text, bare) && all.filter((n) => n.replace(/\s*\([^)]*\)\s*$/, "").trim().toLowerCase() === bare.toLowerCase()).length === 1) return true;
   const first = bare.split(/\s+/)[0] ?? "";
   // A word every sentence about money uses never names a kind on its own: "my transactions as pdf" was cut to Transaction Fee (4 November 2026).
-  if (first.length < 4 || first === bare || /^(?:transactions?|money|payments?|online|other|random|bank|interest)$/i.test(first)) return false;
+  if (first.length < 4 || first === bare || COMMON.test(first)) return false;
   const sharing = all.filter((n) => (n.split(/\s+/)[0] ?? "").toLowerCase() === first.toLowerCase());
   return sharing.length === 1 && says(text, first);
 };
@@ -252,11 +315,41 @@ const SHEET_WORD = /^(?:account|statement|revenue|income|expense|spending|bills?
  *
  * A statement named only by its period ("statement for October") stays the
  * account statement. One that names a bill, a kind of spending or income, a
- * lender or a wallet becomes that statement, cut to it.
+ * lender or a wallet becomes that statement, cut to it. One that names more
+ * than any of them can show ("Food in cash only in may", 23 December 2026) is
+ * a custom statement of exactly that (`customAsk.ts`).
  */
 export function withCut(ask: ExportAsk, transactions: readonly Transaction[], reference: ReferenceLists, debts: readonly Debt[]): ExportAsk {
-  if (ask.kind !== "statement") return ask;
-  const text = ask.said;
+  // A budget is for the whole month, never for one part of what was spent.
+  if ((ask.kind !== "statement" && ask.kind !== "csv") || ask.type === "plans" || ask.part === "budget") return ask;
+  const lists: ChoiceLists = { transactions, reference, debts };
+  const { pick, everything, aside } = readChoice(ask.said, lists);
+  if (ask.kind === "csv") {
+    // "Export my food as csv" is that part of the ledger; "export everything" is every sheet of it.
+    if (everything || namesNothing(pick)) return ask;
+    return { kind: "statement", year: ask.year, fromMonth: 1, toMonth: 12, format: AS_SPREADSHEET.test(ask.said) ? "csv" : "pdf", said: ask.said, ...asStatement(pick, lists), ...(aside ? { aside } : {}) };
+  }
+  // "Export everything, including my debts": all of it, the debts an example. A PDF is one statement, so that one stays.
+  if (everything && ask.type !== "account" && !/\b(?:pdf|statements?)\b/i.test(ask.said)) return { kind: "csv", year: ask.year, said: ask.said };
+  const found = onOneSheet(ask, transactions, reference, debts);
+  // "All my food as pdf" is all of the food this year, as "my food" is; every year only when that is said.
+  const now = found.year === 2000 && !everything && !namesNothing(pick) && !ALL_TIME.test(ask.said) ? { ...found, year: found.toYear ?? found.year, fromMonth: 1, toMonth: 12 } : found;
+  const said = aside ? { ...now, aside } : now;
+  if (namesNothing(pick)) return /\bcustom(?:i[sz]e[ds]?)?\b/i.test(ask.said) && now.type === "account" ? { ...said, type: "custom", custom: EVERY_ROW } : said;
+  // Every fee there was, not only those with a line of their own: the expense sheet has a delivery's fee under Food.
+  const have = now.only === "kind:Transaction Fee" ? null : (pickFrom(now.type ?? "account", now, transactions, customContext(reference, debts)) ?? EVERY_ROW);
+  return have && samePick(have, pick) ? said : { ...withoutCut(said), ...asStatement(pick, lists) };
+}
+
+/** A request with what it was cut to taken off, for another to be put on. */
+function withoutCut(ask: ExportAsk): ExportAsk {
+  const { type: _type, only: _only, wallet: _wallet, custom: _custom, ...rest } = ask;
+  return rest;
+}
+
+/** The statement asked for, cut once: the one that holds what was named. */
+function onOneSheet(ask: ExportAsk, transactions: readonly Transaction[], reference: ReferenceLists, debts: readonly Debt[]): ExportAsk {
+  const text = wordsOf(ask.said);
   const savings = new Set(reference.savings);
   const cash = cashWallet(reference.wallets);
   const type = ask.type ?? "account";
@@ -321,46 +414,126 @@ export function withCut(ask: ExportAsk, transactions: readonly Transaction[], re
 
 /** "3,885 entries: money in ₱2,297,460.93, money out ₱2,284,625.34, balance ₱12,835.59 at the end". */
 function holds(sheet: StatementSheet): string {
+  if (sheet.lines.length === 0) return "no entries in this period";
+  // A level (what is held, what is owed) ends somewhere; a running total is the total above.
+  const parts = sheetFigures(sheet)
+    .filter((f) => !(f.of === "start" && f.value === 0) && !(f.of === "end" && sheet.type === "plans"))
+    .map((f) => `${lower(f.label)} ${formatMoney(f.value)}${f.of === "end" && sheet.broughtForward !== null ? " at the end" : ""}`);
+  return `${entriesOf(sheet)}: ${parts.join(", ")}`;
+}
+
+const lower = (s: string): string => s.charAt(0).toLowerCase() + s.slice(1);
+const entriesOf = (sheet: StatementSheet): string => {
   const n = sheet.lines.length;
-  if (n === 0) return "no entries in this period";
-  const lower = (s: string): string => s.charAt(0).toLowerCase() + s.slice(1);
-  const parts = [
-    ...(sheet.broughtForward ? [`brought forward ${formatMoney(sheet.broughtForward)}`] : []),
-    ...(sheet.headings.moneyIn ? [`${lower(sheet.headings.moneyIn)} ${formatMoney(sheet.totalIn)}`] : []),
-    ...(sheet.headings.moneyOut ? [`${lower(sheet.headings.moneyOut)} ${formatMoney(sheet.totalOut)}`] : []),
-    // A level (what is held, what is owed) ends somewhere; a running total is the total above.
-    ...(sheet.broughtForward !== null ? [`${lower(sheet.headings.balance)} ${formatMoney(sheet.closing)} at the end`] : []),
-  ];
-  return `${n.toLocaleString("en-US")} ${n === 1 ? "entry" : "entries"}: ${parts.join(", ")}`;
+  return `${n.toLocaleString("en-US")} ${sheet.type === "plans" ? (n === 1 ? "plan" : "plans") : n === 1 ? "entry" : "entries"}`;
+};
+
+/** The budget of the months it covers, when it has one to give. */
+const budgetOf = (sheet: StatementSheet): SheetBudget | null => (sheet.budget && sheet.budget.months.length > 0 ? sheet.budget : null);
+
+/** "Budgeted ₱15,000.00, spent ₱11,291.37, left ₱3,708.63", or that none was set. */
+function budgetWords(budget: SheetBudget): string {
+  const figures = budgetFigures(budget);
+  const set = figures.some((f) => f.of === "start" && f.value > 0);
+  return set ? figures.map((f) => `${lower(f.label)} ${formatMoney(f.value)}`).join(", ") : `no budget was set, and ${formatMoney(figures.find((f) => f.label === "Spent")?.value ?? 0)} was spent`;
 }
 
 /** "Wallet statement for Maya"; a cut one says its part: "Bills and subscriptions, Subscriptions only". */
-function sheetName(sheet: StatementSheet): string {
-  if (!sheet.subject) return sheet.title;
-  return sheet.type === "wallet" || sheet.type === "debt" ? `${sheet.title} for ${sheet.subject}` : `${sheet.title}, ${sheet.subject}`;
+function nameOf(type: StatementType, title: string, subject: string): string {
+  if (!subject) return title;
+  if (type === "custom") return `${title}: ${subject}`;
+  return type === "wallet" || type === "debt" ? `${title} for ${subject}` : `${title}, ${subject}`;
 }
+const sheetName = (sheet: StatementSheet): string => nameOf(sheet.type, sheet.title, sheet.subject);
 
 /** The period, said to the day, and "(today)" when it ends today. */
 function spanOf(sheet: StatementSheet): string {
   return `${sheet.period}${sheet.fitted?.endsToday ? " (today)" : ""}`;
 }
 
-/**
- * The reply when a statement is offered: which one, the exact days, and what
- * is in it. "Can you be specific?" (the owner, 4 October 2026).
- */
-export function statementWords(sheet: StatementSheet, format: "pdf" | "csv" = "pdf"): string {
-  const name = sheetName(sheet);
-  const starts = sheet.fitted?.startsLater ? ` Nothing is recorded before ${formatMedium(sheet.from)}, so it starts there.` : "";
-  return `${name}, ${spanOf(sheet)}, as ${format === "csv" ? "a spreadsheet" : "a PDF"}. ${holds(sheet).replace(/^./, (c) => c.toUpperCase())}.${starts}`;
+/** Which statement, for which days, and as what. */
+function offerLine(sheet: StatementSheet, format: "pdf" | "csv", part?: "statement" | "budget"): string {
+  const as = format === "csv" ? "a spreadsheet" : "a PDF";
+  if (part === "budget" && budgetOf(sheet)) return `Your ${sheet.type === "bills" ? "budget for bills and subscriptions" : "budget"}, ${spanOf(sheet)}, as ${as}.`;
+  return `${sheetName(sheet)}, ${spanOf(sheet)}${part === "statement" && budgetOf(sheet) ? ", without the budget" : ""}, as ${as}.`;
 }
+const startsWords = (sheet: StatementSheet): string => (sheet.fitted?.startsLater ? ` Nothing is recorded before ${formatMedium(sheet.from)}, so it starts there.` : "");
+
+/**
+ * The statement offered, in words: which one, the exact days, and what is in
+ * it. "Can you be specific?" (the owner, 4 October 2026).
+ */
+export function statementWords(sheet: StatementSheet, format: "pdf" | "csv" = "pdf", part?: "statement" | "budget"): string {
+  const budget = part === "budget" ? budgetOf(sheet) : null;
+  return `${offerLine(sheet, format, part)} ${(budget ? budgetWords(budget) : holds(sheet)).replace(/^./, (c) => c.toUpperCase())}.${startsWords(sheet)}`;
+}
+
+/** The same over its card, which has the figures in a column under it: only what the card does not say. */
+export function statementReply(sheet: StatementSheet, format: "pdf" | "csv" = "pdf", part?: "statement" | "budget"): string {
+  const none = part === "budget" && budgetOf(sheet) ? "" : sheet.lines.length === 0 ? " No entries in this period." : "";
+  return `${offerLine(sheet, format, part)}${none}${startsWords(sheet)}`;
+}
+
+/**
+ * What to say when nothing is in it: the same in every account, or in other
+ * months. Counted first, so it never sends the owner to another empty one.
+ */
+export function emptyHint(ask: ExportAsk, asOf: IsoDate, count: (ask: ExportAsk) => number): string {
+  if (ask.custom && ask.custom.accounts.length > 0) {
+    const n = count({ ...ask, custom: { ...ask.custom, accounts: [] } });
+    if (n > 0) return ` Every account together has ${n.toLocaleString("en-US")}: say "all accounts".`;
+  }
+  const { fromDate: _from, toDate: _to, byDays: _byDays, ...rest } = ask;
+  const n = count({ ...rest, year: 2000, fromMonth: 1, toYear: getYear(asOf), toMonth: getMonth(asOf) });
+  return n > 0 ? ` There ${n === 1 ? "is 1" : `are ${n.toLocaleString("en-US")}`} in other months: say "all time".` : "";
+}
+
+/** Which file it is, for the trail and the chat's own record of the card: "Custom statement: Food from Cash, May 2026, 17 entries". */
+export function fileTitle(ask: ExportAsk): string {
+  if (ask.kind !== "statement" || !ask.summary) return ask.said;
+  const type = ask.type ?? "account";
+  return `${ask.part === "budget" ? "Budget" : nameOf(type, STATEMENT_LABEL[type], ask.subject ?? "")}, ${ask.summary.replace(" \u00b7 ", ", ")}`;
+}
+
+/** What it ends on, in words: "expense \u20b13,710.00". Empty when it was kept from before figures were. */
+export const fileFigures = (ask: ExportAsk): string => (ask.figures ?? []).map((f) => `${lower(f.label)} ${formatMoney(f.value)}`).join(", ");
+
+/** Where Statements opens to show this one; null when it is of days that are not whole months, which that screen does not have. */
+export function statementPlace(ask: ExportAsk): StatementPlace | null {
+  if (ask.kind !== "statement" || ask.byDays) return null;
+  const type = ask.type ?? "account";
+  return {
+    type,
+    ...(ask.wallet ? { wallet: ask.wallet } : {}),
+    ...(ask.only ? { only: ask.only } : {}),
+    ...(ask.custom && !namesNothing(ask.custom) ? { custom: ask.custom } : {}),
+    // Plans with no months said are every month there is a plan in, as the screen opens them.
+    ...(type === "plans" && ask.fromMonth === undefined ? {} : { span: { year: ask.year, from: ask.fromMonth ?? 1, toYear: ask.toYear ?? ask.year, to: ask.toMonth ?? 12 } }),
+    ...(ask.part ? { part: ask.part } : {}),
+  };
+}
+
+/** A custom statement with nothing said to go in it yet: a question, not a file. */
+export const asksWhatGoesIn = (ask: ExportAsk): boolean => ask.kind === "statement" && ask.type === "custom" && (!ask.custom || namesNothing(ask.custom));
 
 /** The offered statement, with the days it was fitted to kept, so the file made later is the one described. */
 export function withSheet(ask: ExportAsk, sheet: StatementSheet): ExportAsk {
-  const n = sheet.lines.length;
-  const summary = `${spanOf(sheet)} · ${n.toLocaleString("en-US")} ${n === 1 ? "entry" : "entries"}`;
+  const budget = budgetOf(sheet);
+  const alone = ask.part === "budget" && budget !== null;
+  const months = budget?.months.length ?? 0;
+  const held = alone ? `${months} ${months === 1 ? "month" : "months"}` : `${entriesOf(sheet)}${budget && ask.part !== "statement" ? " and the budget" : ""}`;
+  const summary = `${spanOf(sheet)} · ${held}`;
   const fitted = sheet.fitted && (sheet.fitted.startsLater || sheet.fitted.endsToday);
-  return { ...ask, ...(fitted ? { fromDate: sheet.from, toDate: sheet.to } : {}), summary };
+  const { aside: _aside, subject: _subject, parts: _parts, figures: _figures, ...rest } = ask;
+  return {
+    ...rest,
+    ...(ask.byDays || ask.fromDate ? { byDays: true } : {}),
+    ...(fitted ? { fromDate: sheet.from, toDate: sheet.to } : {}),
+    summary,
+    figures: alone && budget ? budgetFigures(budget) : sheetFigures(sheet).filter((f) => !(f.of === "start" && f.value === 0)),
+    ...(sheet.subject && !alone ? { subject: sheet.subject } : {}),
+    ...(sheet.custom && sheet.lines.length > 1 && sheet.notes[0] ? { parts: sheet.notes[0] } : {}),
+  };
 }
 
 /**
@@ -368,7 +541,7 @@ export function withSheet(ask: ExportAsk, sheet: StatementSheet): ExportAsk {
  * each year, and the largest movements each way. The app adds them up; the
  * model says what it thinks of them.
  */
-export function statementBrief(sheet: StatementSheet, forTheOwner = false): string {
+export function statementBrief(sheet: StatementSheet, forTheOwner = false, part?: "statement" | "budget"): string {
   const years = new Map<string, { into: number; out: number; count: number }>();
   for (const l of sheet.lines) {
     const y = l.date.slice(0, 4);
@@ -385,6 +558,7 @@ export function statementBrief(sheet: StatementSheet, forTheOwner = false): stri
       .slice(0, 3)
       .map((l) => `${formatMoney(pick(l))} on ${formatMedium(l.date)}, ${l.description || l.kind} (#${String(l.recordNumber).padStart(4, "0")})`)
       .join("; ");
+  const budgeted = part === "statement" ? null : budgetOf(sheet);
   const largestIn = sheet.headings.moneyIn ? top((l) => l.moneyIn) : "";
   const largestOut = sheet.headings.moneyOut ? top((l) => l.moneyOut) : "";
   return [
@@ -398,6 +572,10 @@ export function statementBrief(sheet: StatementSheet, forTheOwner = false): stri
       : "",
     largestIn ? `Largest ${sheet.headings.moneyIn.toLowerCase()}: ${largestIn}.` : "",
     largestOut ? `Largest ${sheet.headings.moneyOut.toLowerCase()}: ${largestOut}.` : "",
+    budgeted ? `${part === "budget" ? "The file is the budget alone" : "The budget is in it too"}: ${budgetWords(budgeted)}.` : "",
+    ...(budgeted && budgeted.months.length > 1
+      ? budgeted.months.slice(-12).map((m) => `${m.label}: ${m.parts.filter((p) => p.kind === "spending" || p.kind === "bills").map((p) => `${p.label.toLowerCase()} ${formatMoney(p.spent)}${p.budget > 0 ? ` of ${formatMoney(p.budget)}` : ", no budget set"}`).join("; ")}.`)
+      : []),
     ...sheet.notes,
   ]
     .filter(Boolean)
@@ -405,6 +583,16 @@ export function statementBrief(sheet: StatementSheet, forTheOwner = false): stri
 }
 
 export function readExportAsk(said: string, asOf: IsoDate): ExportAsk | null {
+  const ask = readFile(said, asOf);
+  const part = ask && (ask.kind === "statement" || ask.kind === "csv") && ask.type !== "plans" ? budgetPart(said) : null;
+  if (!ask || !part || part === "both") return ask;
+  if (part === "statement") return ask.kind === "statement" ? { ...ask, part } : ask;
+  // The budget is on three statements; on its own it is everything's.
+  const whole = { kind: "statement" as const, year: ask.year, fromMonth: ask.fromMonth ?? 1, toMonth: ask.toMonth ?? 12, format: AS_SPREADSHEET.test(said) ? ("csv" as const) : ("pdf" as const), said: ask.said };
+  return { ...whole, ...(ask.kind === "statement" ? ask : {}), type: ask.type && hasBudget(ask.type) ? ask.type : "account", part };
+}
+
+function readFile(said: string, asOf: IsoDate): ExportAsk | null {
   const text = said.trim();
   if (!text || !EXPORTING.test(text)) return null;
   if (asksAboutAFile(text)) return null;
@@ -426,9 +614,16 @@ export function readExportAsk(said: string, asOf: IsoDate): ExportAsk | null {
     return { kind: "activity", year: yearIn(text) ?? getYear(asOf), ...(days ? { fromDate: days.from, toDate: days.to } : {}), format: "pdf", said: text };
   }
 
-  const year = yearIn(text) ?? getYear(asOf);
   const month = monthIn(text);
   const type = typeIn(text);
+  if (type === "plans") {
+    // Its own way of reading months, for plans are ahead. None said: every month something is planned in (`planSheetForAsk`).
+    const due = aheadIn(text, asOf);
+    const format = AS_SPREADSHEET.test(text) ? "csv" : "pdf";
+    return due ? { kind: "statement", type, ...monthsOf(due), format, said: text } : { kind: "statement", type, year: getYear(asOf), format, said: text };
+  }
+  // A month that has not begun is last year's, as in every answer: a statement is of what is recorded.
+  const year = yearIn(text) ?? getYear(asOf) - (month !== null && month > getMonth(asOf) ? 1 : 0);
 
   if (BACKUP.test(text) && !CSV.test(text)) {
     return { kind: "backup", year, said: text };
@@ -439,7 +634,7 @@ export function readExportAsk(said: string, asOf: IsoDate): ExportAsk | null {
    * 2026" made a statement for January alone: the first month named was
    * taken as the whole period (28 September 2026).
    */
-  const span = spanIn(text, asOf);
+  const span = spanIn(text, asOf) ?? partIn(text, asOf);
   if (span && (month !== null || type !== null || /\b20\d{2}\b/.test(text))) {
     const lastOf = (iso: string): string => new Date(Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)), 0)).toISOString().slice(0, 10);
     // Up to today counts as whole months, said "so far": the statement runs to the end of this one.
@@ -480,8 +675,10 @@ export function readExportAsk(said: string, asOf: IsoDate): ExportAsk | null {
     };
   }
 
-  // The plans with no period said: every month something is planned in (`planSheetForAsk`).
-  if (type === "plans" && month === null) return { kind: "statement", type, year, format: AS_SPREADSHEET.test(text) ? "csv" : "pdf", said: text };
+  // "All my food ever", "since I started": everything on record, whichever statement it is.
+  if (month === null && !/\b20\d{2}\b/.test(text) && ALL_TIME.test(text)) {
+    return { kind: "statement", type: type ?? "account", year: 2000, fromMonth: 1, toMonth: getMonth(asOf), toYear: getYear(asOf), format: AS_SPREADSHEET.test(text) ? "csv" : "pdf", said: text };
+  }
 
   // A named month or a named sheet makes it a statement for that period.
   if (month !== null || type !== null) {
@@ -516,18 +713,21 @@ export function readExportAsk(said: string, asOf: IsoDate): ExportAsk | null {
   return { kind: "csv", year, said: text };
 }
 
-/** "Last month", "this month", "this year", "last year", "this week", "last week", "today", "yesterday": the days, or null. */
-function relativeIn(text: string, asOf: IsoDate): { readonly from: IsoDate; readonly to: IsoDate } | null {
-  if (!/\b(?:this|last|past|previous|nakaraang|ngayong)\s+(?:week|month|year|linggo|buwan|taon)\b|\b(?:today|yesterday|ytd|so far this year)\b/i.test(text)) return null;
-  const w = windowOf(
-    text
-      .replace(/\bnakaraang\s+buwan\b/gi, "last month")
-      .replace(/\bngayong\s+buwan\b/gi, "this month")
-      .replace(/\bnakaraang\s+taon\b/gi, "last year")
-      .replace(/\bngayong\s+taon\b/gi, "this year"),
-    asOf,
-  );
+/** "Last month", "the last three months", "this year", "last week", "q2", "yesterday", "since monday": the days, or null. */
+function relativeIn(said: string, asOf: IsoDate): { readonly from: IsoDate; readonly to: IsoDate } | null {
+  const text = plainPeriod(said);
+  const named =
+    /\b(?:this|last|previous)\s+(?:weekend|week|month|quarter|year)\b|\b(?:last|past|previous|recent)\s+\d{1,3}\s+(?:days?|weeks?|months?|years?)\b|\bq[1-4]\b|\b(?:past\s+week|today|yesterday|ytd|so far this year)\b|\b(?:sun|mon|tues|wednes|thurs|fri|satur)day\b|\b(?:days?|weeks?)\s+ago\b|\bthe\s+\d{1,2}(?:st|nd|rd|th)\b/i;
+  if (!named.test(text)) return null;
+  const w = windowOf(text, asOf);
   return w.from < "1000" ? null : { from: w.from, to: w.to };
+}
+
+/** Days as a request holds them: as months when they are whole ones, and the days themselves when not. */
+function monthsOf(span: { readonly from: IsoDate; readonly to: IsoDate }): Pick<ExportAsk, "year" | "fromMonth" | "toMonth" | "toYear" | "fromDate" | "toDate"> {
+  const [y, m] = [Number(span.to.slice(0, 4)), Number(span.to.slice(5, 7))];
+  const whole = span.from.endsWith("-01") && span.to === monthDays(m, y).to;
+  return { year: Number(span.from.slice(0, 4)), fromMonth: Number(span.from.slice(5, 7)), toMonth: m, toYear: y, ...(whole ? {} : { fromDate: span.from, toDate: span.to }) };
 }
 
 /** A named month's first and last day. */
@@ -569,34 +769,89 @@ export function fileOfAnswer(said: string, previous: string | undefined, asOf: I
   return ask?.kind === "statement" ? { ...ask, format, said: `${previous} (${text})` } : null;
 }
 
-const KIND_WORDS: Partial<Record<StatementType, string>> = { account: "account", revenue: "revenue", expense: "expense", bills: "bills", transfers: "transfers", savings: "savings", debt: "debt" };
+const WHAT_ABOUT = /^\s*(?:(?:and|or|so|ok(?:ay)?)[\s,]+)*(?:(?:what|how)\s+about|paano(?:\s+(?:naman|kung))?)\s+(?:if\s+)?/i;
+const ASKS_FOR_IT = new RegExp(String.raw`${WHAT_ABOUT.source}|^\s*(?:(?:and|or|so|ok(?:ay)?|pls|please)[\s,]+)*(?:(?:can|could|will|would)\s+(?:you|i|we)|pwede|puwede|and|or)\b`, "i");
+
+/** "Open budget" is a screen, not a file of the budget. */
+const ELSEWHERE = /^\s*(?:(?:please|pls|ok(?:ay)?|now|then)[\s,]+)*(?:open|go\s+(?:back\s+)?to|take\s+me|bring\s+me|switch\s+to|back\s+to|punta(?:\s+sa)?)\b/i;
+/** Nothing but when: "june?", "last month?". */
+const ONLY_WHEN = (text: string): boolean =>
+  text.replace(new RegExp(PERIOD_WORDS.source, "gi"), " ").replace(/\b(?:in|for|from|to|the|of|and|only|just|instead|lang)\b/gi, " ").trim() === "";
+
+/** Words that say a file already made is to be made again another way: "only food", "for june too", "as a spreadsheet". */
+export const changesAFile = (said: string): boolean =>
+  /\b(?:only|just|instead|too|also|add|include|without|except|exclude|remove|take\s+out|leave\s+out|same|again|version|statement|pdf|csv|excel|spread\s?sheet|make\s+it|change\s+it|lang)\b|^\s*(?:and|now|then|for|from|with|or|(?:what|how)\s+about)\b/i.test(said);
+
+/** "It", "that one", "the same", "too": the file already there, and not another. */
+const THE_SAME_ONE = /\b(?:only|just|instead|too|also|add|include|without|except|exclude|remove|same|again|version|it|this|that|these|those|lang|din|rin)\b/i;
 
 /**
- * A short reply to a statement's card: "as a spreadsheet", "only june",
- * "expenses only". The same statement with that part changed; null when any
- * word is about something else. "As a spreadsheet" under July's statement
- * offered the whole system instead (23 December 2026 sweep).
+ * Why a short reply cannot change the plans' statement, or null. "Only food"
+ * under it asked how much the food was.
  */
-export function amendFile(ask: ExportAsk, said: string, asOf: IsoDate): ExportAsk | null {
-  const text = said.trim().replace(/[\s.!]+$/, "");
-  if (ask.kind !== "statement" || !text || /\?$|\n/.test(text) || text.split(/\s+/).length > 9) return null;
+export function cannotCut(ask: ExportAsk, said: string, lists: ChoiceLists): string | null {
+  if (ask.kind !== "statement" || ask.type !== "plans" || !changesAFile(said) || !amendPick(EVERY_ROW, said, lists)?.named) return null;
+  return `The plans' statement holds every plan due in its months, so it is not cut by kind or account. Its months can change: say "next month" or "for january".`;
+}
+
+/** Days that have not come, which only plans have: "next month", "the coming 2 weeks", "tomorrow". */
+const AHEAD_WORDS = /\b(?:next|coming|following|susunod\s+na)\s+(?:[a-z\d]+\s+)?(?:days?|weeks?|weekend|months?|years?|linggo|buwan|taon)\b|\b(?:tomorrow|bukas)\b/gi;
+
+const NO_LISTS: ChoiceLists = { transactions: [], reference: { wallets: [], savings: [], bills: [], subscriptions: [], revenueCategories: [], spendingTypes: [] }, debts: [] };
+
+/**
+ * A short reply to a statement's card: "as a spreadsheet", "only june", "from
+ * cash", "without food", "add transport". The same statement with that part
+ * changed and the rest as it was; null when any word is about something else.
+ * "As a spreadsheet" under July's statement offered the whole system instead,
+ * and "only food" asked how much it was (23 December 2026).
+ */
+export function amendFile(ask: ExportAsk, said: string, asOf: IsoDate, lists: ChoiceLists = NO_LISTS): ExportAsk | null {
+  // "What about june?", "can you make it only food?" ask for the change; any other question is a question.
+  const text = said.trim().replace(/[\s.!?]+$/, "").replace(WHAT_ABOUT, "");
+  const asked = /\?\s*$/.test(said) && !ASKS_FOR_IT.test(said) && !ONLY_WHEN(text);
+  if (ask.kind !== "statement" || !text || asked || ELSEWHERE.test(text) || /\n/.test(text) || text.split(/\s+/).length > 14) return null;
   const now = ask.format ?? "pdf";
-  if (asksForFileOnly(text)) {
-    const format = AS_SPREADSHEET.test(text) ? "csv" : "pdf";
-    return format === now ? null : { ...ask, format };
-  }
-  const plain = ` ${text.toLowerCase().replace(/[^a-z0-9\s-]/g, " ")} `;
-  const month = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
-  const when = new RegExp(`\\b(?:${month}|(?:this|last|past|previous|the\\s+whole|whole)\\s+(?:\\d{1,2}\\s+)?(?:months?|years?|weeks?)|20\\d{2}|\\d{1,2}|to|until|till|and|through|-)\\b`, "g");
-  const rest = plain.replace(when, " ").replace(/\b(?:ok(?:ay)?|no|only|just|make|it|that|the|for|in|from|of|be|should|instead|please|pls|po|lang|change|statement|not|actually|with|show|then|but|a|as)\b/g, " ").replace(/-/g, " ").trim();
-  const type = rest ? typeIn(rest) : null;
-  if (rest && (!type || rest.replace(/s$/, "").split(/\s+/).length > 1 || !KIND_WORDS[type])) return null;
-  if (!rest && !new RegExp(when.source).test(plain)) return null;
-  const said1 = new RegExp(`\\b(?:${month}|month|months|year|week|weeks|20\\d{2})\\b`).test(plain);
-  if (!said1) return type && type !== ask.type ? { ...ask, type } : null;
-  const read = readExportAsk(`${KIND_WORDS[type ?? ask.type ?? "account"] ?? "account"} statement ${text} as ${now === "csv" ? "csv" : "pdf"}`, asOf);
-  if (read?.kind !== "statement") return null;
-  return { ...read, type: type ?? ask.type ?? read.type ?? "account", format: now, ...(ask.only && !type ? { only: ask.only } : {}), ...(ask.wallet ? { wallet: ask.wallet } : {}) };
+  const format = AS_SPREADSHEET.test(text) ? "csv" : /\bpa?-?pdf\b/i.test(text) ? "pdf" : now;
+  const type = ask.type ?? "account";
+  const part = type === "plans" ? null : (budgetPart(text) ?? (ask.part === "budget" && new RegExp(ENTRIES_TOO.source, "i").test(text) ? "both" : null));
+  // The days a card was fitted to belong to what it held. Another choice, or other months, are fitted again.
+  const { fromDate, toDate, byDays, summary: _summary, subject: _subject, parts: _parts, figures: _figures, part: had, ...kept } = ask;
+  const days = byDays && fromDate && toDate ? { fromDate, toDate, byDays } : {};
+  if (!part && asksForFileOnly(text)) return format === now ? null : { ...kept, ...(had ? { part: had } : {}), ...days, format };
+  const rest = part ? text.replace(ABOUT_BUDGET, " ") : text;
+  const have = ask.custom ?? pickFrom(type, ask, lists.transactions, customContext(lists.reference, lists.debts)) ?? EVERY_ROW;
+  // "Next month" is a period for plans alone: an entry is never dated ahead of a statement.
+  const plain = type === "plans" ? rest.replace(AHEAD_WORDS, "january") : rest;
+  const change = amendPick(have, plain, lists);
+  // The plans are not entries: only their months can change.
+  if (!change || (type === "plans" && change.named)) return null;
+
+  const period = new RegExp(PERIOD_WORDS.source, "i").test(plain) || ALL_TIME.test(rest) ? readFile(`${type === "plans" ? "plans" : "account"} statement ${rest} as ${format}`, asOf) : null;
+  if (!period && !change.named && !part && format === now) return null;
+  // "Print my july statement" under the gifts: a statement and its months, and nothing of this one, is another statement.
+  const cut = type !== "account" && type !== "plans";
+  if (cut && period && !change.named && !part && /\bstatements?\b/i.test(text) && !THE_SAME_ONE.test(text.replace(new RegExp(PERIOD_WORDS.source, "gi"), " "))) return null;
+  // Each reply is kept beside the first words; a long run of them keeps the first and the last.
+  const chain = `${ask.said} (${text})`;
+  const base: ExportAsk = { ...kept, format, said: chain.length <= 240 ? chain : `${ask.said.slice(0, 120).trim()} (${text})` };
+  const chosen = change.named ? { ...withoutCut(base), ...asStatement(change.pick, lists) } : base;
+  // "Only food" under the budget is asking for the food, which a budget alone does not show.
+  const holds = part ?? (had === "budget" && change.named ? undefined : had);
+  // A budget belongs to the whole month: asked for beside one kind, it is everything's.
+  const made: ExportAsk = holds === "budget" ? { ...chosen, ...(chosen.type && hasBudget(chosen.type) ? {} : { type: "account" }), part: holds } : holds === "statement" ? { ...chosen, part: holds } : chosen;
+  if (!period) return { ...made, ...days };
+  const months = { year: period.year, fromMonth: period.fromMonth ?? 1, toMonth: period.toMonth ?? 12, toYear: period.toYear ?? period.year };
+  if (period.fromDate && period.toDate) return { ...made, ...months, fromDate: period.fromDate, toDate: period.toDate };
+  // "June too" beside May is both. Beside the whole year, which has June, it is one of June as well.
+  if (!change.adds || change.named || byDays) return { ...made, ...months };
+  const at = (y: number, m: number): number => y * 12 + m - 1;
+  const from = at(ask.year, ask.fromMonth ?? 1);
+  const to = at(ask.toYear ?? ask.year, ask.toMonth ?? 12);
+  const first = Math.min(from, at(months.year, months.fromMonth));
+  const last = Math.max(to, at(months.toYear, months.toMonth));
+  if (first === from && last === to) return { ...made, ...months };
+  return { ...made, year: Math.floor(first / 12), fromMonth: (first % 12) + 1, toYear: Math.floor(last / 12), toMonth: (last % 12) + 1 };
 }
 
 function yearIn(text: string): number | null {
@@ -633,6 +888,7 @@ export function exportWords(ask: ExportAsk, asOf: IsoDate): string {
     transfers: "every transfer, with what each cost",
     savings: "everything touching a savings account",
     debt: "every debt movement, with a running balance",
+    custom: "exactly what was chosen",
     borrowed: "every loan and credit line you owe, with the total owed",
     credit: "the credit lines, with the total owed",
     lent: "money you lent, with what is still owed to you",

@@ -41,7 +41,7 @@ export function chartsAnswer(): string {
     "- **Balances**: each account now, or one over time. \"how much is in each account\", \"chart my maya balance\".",
     "- **What is owed**: a credit line or loan over time. \"chart my maya credit\".",
     "- **A trip or a place**, found in your descriptions: \"spending on my abra trip\".",
-    "- **Tables as files**: a statement as a PDF (account, wallet, income, expenses, debt) over any span, a spreadsheet of entries, or a full backup. \"account statement for september\", \"export october as a spreadsheet\".",
+    "- **Tables as files**: a statement as a PDF or a spreadsheet (account, wallet, income, expenses, debt, the budget) over any span, or a custom one of exactly what you name, and a full backup. \"account statement for september\", \"food from cash in may as a pdf\", \"transaction fees only as a spreadsheet\".",
     "Each chart comes with a sentence saying what it shows: the biggest part, the high and low, and how two periods differ.",
   ].join("\n");
 }
@@ -184,7 +184,7 @@ export function capabilitiesAnswer(): string {
     "- **Draw charts** over any window, as bars, a pie or a line: \"chart today\", \"this week's trend\", \"last 10 days\", \"since august\", \"sep 1 to sep 15\", \"this quarter\", \"daily spending in august\", \"income vs spending this year\". Also spending against the budget (\"budget vs actual this year\"), balances (\"chart my maya balance\", \"how much is in each account\") and what is owed (\"chart my maya credit\"). A question that a chart answers better (\"where did my money go this month?\", \"is my food going up?\") gets one beside the answer.",
     "- **On behalf of someone**, apart from debt: an advance for a friend who pays you back, money sent that your mother repays, money you hold for someone. Paid for them, paid you back, let it go (it becomes spending); received for them, given to them, kept as yours (it becomes income): \"I paid Carlo's food 180 cash, he will pay me back\", \"Carlo will not pay, write it off\". A line paid past zero or with a little left is cleared in one step: \"clear Carlo\", \"keep the 1 peso from Carlo\".",
     "- **Debt** is banks, credit lines and loans, yours or with a person: \"I borrowed 1000 from kuya\", \"I lent 500 to Juan\", \"I paid my credit\".",
-    "- **Give you a file**: \"export everything\", \"make me a backup\", \"export september as a spreadsheet\", \"download my debt statement\". It goes to this device and nowhere else.",
+    "- **Give you a file**: \"export everything\", \"make me a backup\", \"export september as a spreadsheet\", \"download my debt statement\", \"statement of interest in savings\", \"make a custom statement\". It goes to this device and nowhere else.",
     "- **Budget from your money**: \"set November to 14000\" (the whole month, bills inside it), \"set November spending to 12000 and bills to 2000\", \"base my budget on my 10k income, save 20%\", \"lower my budget to my money\".",
     "- **Find and total**: \"search Framelink\", \"how much have I earned since 2022\", \"bills only statement for October\", \"518 is what's left of my cash, all on travel\".",
     "- **Summaries your way**: ask for a summary or the details and it is written; say pie, bars or trend and it is drawn.",

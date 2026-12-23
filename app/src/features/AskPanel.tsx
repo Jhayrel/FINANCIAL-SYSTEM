@@ -254,12 +254,39 @@ import {
   type Clue,
   type StatementLine,
 } from "../domain/investigate";
-import { buildSheet } from "../domain/statementSheet";
+import { buildSheet, sheetMode, type StatementSheet } from "../domain/statementSheet";
+import { STATEMENT_LABEL } from "../domain/statements";
+import { asStatement, customExamples } from "../domain/customAsk";
+import { readPick as readCustomPick, type CustomPick } from "../domain/customStatement";
+import { figureTone } from "./sheetTones";
 import { asksToAddTheDifference, differenceNextStep, namedForTheDifference, spreadForTheDifference } from "../domain/differenceFollowUp";
 import { withoutFalseDenial } from "../domain/aiText";
 import { ownFile, ownFileWords } from "../domain/ownFile";
 import { planSheetForAsk } from "../domain/planSheet";
-import { amendFile, asksAboutAFile, asksForFileOnly, exportWords, fileOfAnswer, readExportAsk, sheetRequestOf, statementBrief, statementWords, trailOf, withCut, withSheet, type ExportAsk } from "../domain/exportAsk";
+import {
+  amendFile,
+  asksAboutAFile,
+  asksForFileOnly,
+  asksWhatGoesIn,
+  cannotCut,
+  changesAFile,
+  emptyHint,
+  exportWords,
+  fileFigures,
+  fileOfAnswer,
+  fileTitle,
+  printNamed,
+  readExportAsk,
+  sheetRequestOf,
+  statementBrief,
+  statementPlace,
+  statementReply,
+  statementWords,
+  trailOf,
+  withCut,
+  withSheet,
+  type ExportAsk,
+} from "../domain/exportAsk";
 import { readInvestigateAsk, type InvestigateAsk } from "../domain/investigateAsk";
 import { affordAnswer, followsUpDecision, goesByBalance, isAffordQuestion, readAffordAsk, recurringLaterAnswer, recurringNamed, usualCost } from "../domain/affordAsk";
 import {
@@ -1260,7 +1287,10 @@ function turnFromCard(card: StoredCard): Turn {
   if (card.kind === "export") {
     const ask = data["ask"] as ExportAsk | undefined;
     if (!ask || typeof ask.kind !== "string") return { kind: "assistant", text: "A file was offered here.", from: "this device" };
-    return { kind: "export", ask, state: settled(card.state), cardId: card.id };
+    // What goes in it is read again, so nothing kept from before is taken for a choice it is not.
+    const { custom, ...rest } = ask;
+    const pick = custom ? readCustomPick(custom) : null;
+    return { kind: "export", ask: pick ? { ...rest, custom: pick } : rest, state: settled(card.state), cardId: card.id };
   }
 
   if (card.kind === "debt") {
@@ -1480,7 +1510,8 @@ function cardWords(turn: Turn, state: StoredCard["state"]): string {
     return `${state === "applied" ? "Changed" : state === "discarded" ? "Left as it was" : "A change to saved entries"}${words ? `${state === "discarded" ? ". Not applied" : ""}: ${words}` : "."}`;
   }
   if (isBudgeting(turn)) return `${state === "applied" ? "Budget set" : state === "discarded" ? "Budget left as it was. Not applied" : "Budget change"}: ${turn.plan.words}`;
-  if (isExporting(turn)) return `${state === "applied" ? "File saved" : state === "discarded" ? "File not saved" : "File offered"}: ${turn.ask.said}`;
+  // Which file and its figures, so "what was the total on it?" is about something the model was told.
+  if (isExporting(turn)) return `${state === "applied" ? "File saved" : state === "discarded" ? "File not saved" : "File offered"}: ${fileTitle(turn.ask)}${fileFigures(turn.ask) ? `: ${fileFigures(turn.ask)}` : ""}`;
   if (isSettling(turn) && turn.planner) return `${state === "applied" ? "Planner, done" : state === "discarded" ? "Planner left as it was. Not applied" : "Planner"}: ${turn.words}`;
   if (isSettling(turn) && turn.allocation) return `${state === "applied" ? "Allocation, done" : state === "discarded" ? "Allocation left as it was. Not applied" : "Allocation"}: ${turn.words}`;
   if (isSettling(turn) && turn.category) return `${state === "applied" ? "Category added" : state === "discarded" ? "Category not added" : "A new category, not added yet"}: ${turn.category.rows.map((r) => r.value).join(", ")}.`;
@@ -6821,7 +6852,7 @@ export function AskPanel({
 
   /** The words on a card's own button, for a reply that says them. */
   const actOf = (t: Turn): string =>
-    isOffer(t) || isDebt(t) ? "Add to ledger" : isBudgeting(t) ? "Apply" : isChanging(t) ? "Apply the change" : isSettling(t) ? t.action : isExporting(t) ? (t.ask.format === "csv" ? "Save the spreadsheet" : "Save as PDF") : isFound(t) ? (t.action === "bin" ? "Move to bin" : t.action === "restore" ? "Restore" : "Edit") : "";
+    isOffer(t) || isDebt(t) ? "Add to ledger" : isBudgeting(t) ? "Apply" : isChanging(t) ? "Apply the change" : isSettling(t) ? t.action : isExporting(t) ? fileButton(t.ask) : isFound(t) ? (t.action === "bin" ? "Move to bin" : t.action === "restore" ? "Restore" : "Edit") : "";
 
   /** Safe to spend now, the Dashboard's, for a card that says where a change leaves it. */
   const safeNow = (): number | undefined => monthBrief({ transactions: reportRows, reference, budgets, debts, year: Number(asOf.slice(0, 4)), month: Number(asOf.slice(5, 7)), asOf }).safe?.safe;
@@ -6883,6 +6914,16 @@ export function AskPanel({
       if (fact === "wallet") return wallet ? `${entry.flow === "Transfer" ? `From **${wallet}**` : `${into ? "Into" : "From"} **${wallet}**`}.${waits}` : `The card does not say which account yet. Say it, such as "from ${reference.wallets[0] ?? "Cash"}".`;
       if (fact === "kind") return kind ? `**${kind}**.${waits}` : `The card does not say what it was for yet. Say it, such as "food".`;
       return `${nameOfCard(t).replace(/^t/, "T")}, dated ${formatMedium(entry.date)}${wallet ? `, ${into ? "into" : "from"} ${wallet}` : ""}.${waits}`;
+    }
+    if (isExporting(t)) {
+      const { ask } = t;
+      if (ask.kind !== "statement" || !ask.summary) return null;
+      if (asksWhatGoesIn(ask)) return `Nothing is chosen for it yet. Say what goes in it, such as "food from cash", or press one on the card above.`;
+      const accounts = ask.wallet ? [ask.wallet] : (ask.custom?.accounts ?? []);
+      if (fact === "when") return `It covers **${ask.summary.split(" \u00b7 ")[0] ?? ""}**.${waits}`;
+      if (fact === "wallet") return `${accounts.length > 0 ? `**${accounts.join(", ")}**` : "Every account"}.${waits}`;
+      const figures = (ask.figures ?? []).map((f) => `${f.label} **${formatMoney(f.value)}**`).join(", ");
+      return fact === "amount" ? (figures ? `${figures}.${waits}` : null) : `${fileTitle(ask)}${figures ? `: ${figures}` : ""}.${waits}`;
     }
     if (isBudgeting(t) && (fact === "when" || fact === "amount" || fact === "what")) return `${t.plan.words.replace(/[.]?$/, ".")}${waits}`;
     const plan = isSettling(t) ? (t.planner?.save?.plan ?? t.planner?.pay?.plan) : undefined;
@@ -6952,7 +6993,7 @@ export function AskPanel({
   const cardReply = (typed: string): (() => Promise<void>) | null => {
     if (pending !== null || asking !== null || clarifying.current !== null || namingAsk.current !== null || whichAccount.current !== null) return null;
     const waits = waitingCard();
-    if (!waits) return null;
+    if (!waits) return fileAgain(typed);
     /*
      * "Make the food 600" with an allocation for Food and one for Transport
      * open: the one named, as "make it 600" is said of the last. Plans the
@@ -7099,7 +7140,7 @@ export function AskPanel({
               ? `Thrown away, all ${gone.size}.`
               : "Thrown away."
             : isExporting(card)
-              ? "Not saved."
+              ? FILE_LEFT
               : newPlan
                 ? "Not added."
                 : "Left as it was.";
@@ -7120,7 +7161,9 @@ export function AskPanel({
               : isFound(card)
                 ? `${card.action === "bin" ? "Nothing was moved to the bin." : card.action === "restore" ? "Nothing was restored." : "Nothing was changed."} Which entry did you mean? Say its number, or the day and what it was for.`
                 : isExporting(card)
-                  ? `Not saved. What should it hold? Say the months, such as "last month", or "as a spreadsheet". ${drops}`
+                  ? card.ask.kind === "statement"
+                    ? `Not saved. What should it hold? Say what goes in it, such as "only food" or "from cash", the months, such as "last month", or "as a spreadsheet". ${drops}`
+                    : `Not saved. What should it hold? Say it, such as "last month" or "as a spreadsheet". ${drops}`
                   : newPlan
                     ? `Not added. What should change? Say it, such as "make it 3500" or "move it to the 15th". ${drops}`
                     : isSettling(card) && card.allocation
@@ -7287,17 +7330,44 @@ export function AskPanel({
 
     // "As a spreadsheet", "only june", "expenses only" under a statement's card: that statement, put right.
     if (isExporting(card) && last) {
-      const ask = amendFile(card.ask, note, asOf);
+      const ask = amendFile(card.ask, note, asOf, { transactions, reference, debts });
+      const why = ask ? null : cannotCut(card.ask, note, { transactions, reference, debts });
+      if (why) return async () => answer(why);
       if (!ask) return null;
       return async () => {
-        const closed = closedCard(card);
-        if (closed) recordCard(closed);
-        setTurns((prev) => prev.filter((_, i) => i !== at));
-        offerFileFor(note, ask);
+        replaceFile(at, note, ask);
         cleared();
       };
     }
     return null;
+  };
+
+  /** A file card put right: the card as it was gives way to the one that says it. */
+  const replaceFile = (at: number, note: string, ask: ExportAsk): void => {
+    const card = turns[at];
+    const closed = card ? closedCard(card) : null;
+    if (closed) recordCard(closed);
+    setTurns((prev) => prev.filter((_, i) => i !== at));
+    offerFileFor(note, ask, true);
+  };
+
+  /**
+   * "Only food", "for june too", "as a spreadsheet" after a statement was
+   * saved or put away: another like it, and the first stays as it was. Only
+   * in words that change a file, so "food" alone is still the food.
+   */
+  const fileAgain = (note: string): (() => Promise<void>) | null => {
+    const shown = turns.filter((t) => !("ephemeral" in t && t.ephemeral));
+    // "Not now", and the line that says no file was made, are still about the file.
+    const end = shown[shown.length - 1];
+    const last = end?.kind === "assistant" && end.text.startsWith(FILE_LEFT) ? shown[shown.length - 3] : end;
+    if (!last || !isExporting(last) || last.ask.kind !== "statement" || !changesAFile(note)) return null;
+    const ask = amendFile(last.ask, note, asOf, { transactions, reference, debts });
+    if (!ask) return null;
+    return async () => {
+      offerFileFor(note, ask, true);
+      setDraftState((now) => (now.trim() === note ? "" : now));
+    };
   };
 
   /**
@@ -7432,25 +7502,34 @@ export function AskPanel({
    * say January" (the owner, 4 October 2026, of a statement that began four
    * months before the first entry).
    */
-  const offerFileFor = (note: string, read: ExportAsk): void => {
-    // "Subscriptions only", "Netflix", "cash withdrawals": the part of the statement named (`withCut`).
-    const exportAsked = withCut(read, transactions, reference, debts);
-    // The plans are laid out from the Planner, never the ledger: "pdf of my plans" was said to hold 0 entries (4 November 2026).
-    const offeredSheet =
-      exportAsked.kind === "statement"
-        ? exportAsked.type === "plans"
-          ? planSheetForAsk(settings.plans ?? [], { transactions, accounts: settings.accounts, asOf }, exportAsked)
-          : buildSheet(transactions, sheetRequestOf(exportAsked, asOf), reference, debts, budgets)
-        : null;
-    const askedToExport = offeredSheet ? withSheet(exportAsked, offeredSheet) : exportAsked;
-    const words = offeredSheet ? statementWords(offeredSheet, askedToExport.format) : exportWords(askedToExport, asOf);
+  const offerFileFor = (note: string, read: ExportAsk, ready = false): void => {
+    // "Food from cash", "Netflix", "without bills": what it is cut to (`withCut`). A card put right has been already.
+    const { aside = "", ...cut } = ready ? read : withCut(read, transactions, reference, debts);
+    const sheet = cut.kind === "statement" ? sheetFor(cut) : null;
+    // "Make a custom statement": what goes in it is asked, with what this ledger has to choose from.
+    const asks = asksWhatGoesIn(cut);
+    const ask: ExportAsk = !sheet ? cut : asks ? { ...cut, summary: sheet.period } : withSheet(cut, sheet);
+    const unknown = /^Nothing here is called "[^"]+"/.exec(aside)?.[0];
+    const empty = sheet && sheet.lines.length === 0 && ask.part !== "budget";
+    const words = asks
+      ? `${unknown ? `${unknown}. ` : ""}What should go in it? Say it, such as "food from cash" or "everything except transfers", or press one below.`
+      : sheet
+        ? `${statementReply(sheet, ask.format, ask.part)}${aside ? ` ${aside}` : ""}${empty ? emptyHint(ask, asOf, (a) => sheetFor(a).lines.length) : ""}`
+        : exportWords(ask, asOf);
     // Said and cleared like every other message: it stayed in the box, unsent-looking (28 September 2026).
     setDraft("");
     say({ kind: "you", text: note });
     say({ kind: "assistant", text: asksToSendFile(note) ? `${CANNOT_SEND} ${words}` : words, from: "this device" });
-    say({ kind: "export", ask: askedToExport, state: "open" });
-    log(aiEvent("answered", "statements", { text: words, model: "this device" }));
+    say({ kind: "export", ask, state: "open" });
+    // The trail keeps the figures in words; in the chat they are on the card.
+    log(aiEvent("answered", "statements", { text: sheet && !asks ? statementWords(sheet, ask.format, ask.part) : words, model: "this device" }));
   };
+
+  /** The plans are laid out from the Planner, never the ledger: "pdf of my plans" was said to hold 0 entries (4 November 2026). */
+  const sheetFor = (ask: ExportAsk): StatementSheet =>
+    ask.type === "plans"
+      ? planSheetForAsk(settings.plans ?? [], { transactions, accounts: settings.accounts, asOf }, ask)
+      : buildSheet(transactions, sheetRequestOf(ask, asOf), reference, debts, budgets);
 
   const sendAbout = async (note: string, rows: readonly Transaction[], question: string, missing: readonly number[]): Promise<void> => {
     setDraftState((now) => (now.trim() === note ? "" : now));
@@ -7804,7 +7883,10 @@ export function AskPanel({
       (confirmsProposal(ruled) || /^\s*(?:ok(?:ay)?|k|apply(?:\s+it)?|confirm(?:ed)?|save(?:\s+it)?|go|go\s+ahead|sige|oo|g)\s*[.!]*\s*$/i.test(ruled))
     ) {
       const button = actOf(yesCard);
-      const words = `${button ? `Press ${button} on the card above` : "Press the button on the card above"} to go ahead, or ${isSettling(yesCard) ? "Not now" : "Discard"} to drop it. A reply alone changes nothing, so nothing was done.`;
+      const words =
+        isExporting(yesCard) && asksWhatGoesIn(yesCard.ask)
+          ? `Say what goes in it first, such as "food from cash", or press one on the card above.`
+          : `${button ? `Press ${button} on the card above` : "Press the button on the card above"} to go ahead, or ${isSettling(yesCard) || isExporting(yesCard) ? "Not now" : "Discard"} to drop it. A reply alone changes nothing, so nothing was done.`;
       setDraft("");
       emptyBox();
       say({ kind: "you", text: note });
@@ -13642,12 +13724,12 @@ export function AskPanel({
       : undefined;
     if (aboutAFile && lastStatement) {
       setDraft("");
-      const sheetOf = buildSheet(transactions, sheetRequestOf(lastStatement, asOf), reference, debts, budgets);
-      await askQuestion(note, true, { text: statementBrief(sheetOf), fallback: statementBrief(sheetOf, true) });
+      const sheetOf = sheetFor(lastStatement);
+      await askQuestion(note, true, { text: statementBrief(sheetOf, false, lastStatement.part), fallback: statementBrief(sheetOf, true, lastStatement.part) });
       return;
     }
 
-    const readAsked = as || aboutAFile ? null : fileOfAnswer(ruled, fileSubject(), asOf) ?? readExportAsk(ruled, asOf) ?? (routed?.intent === "export" ? readExportAsk(`export ${ruled}`, asOf) : null);
+    const readAsked = as || aboutAFile ? null : fileOfAnswer(ruled, fileSubject(), asOf) ?? readExportAsk(ruled, asOf) ?? printNamed(ruled, asOf, { transactions, reference, debts }) ?? (routed?.intent === "export" ? readExportAsk(`export ${ruled}`, asOf) : null);
     const offerFile = (read: ExportAsk): void => offerFileFor(note, read);
     if (readAsked) {
       offerFile(readAsked);
@@ -17167,8 +17249,24 @@ export function AskPanel({
               onSave={(format) => {
                 const ask: ExportAsk = format ? { ...turn.ask, format } : turn.ask;
                 sink.exportFile(ask);
-                log(aiEvent("accepted", ask.kind === "activity" ? "dashboard" : "statements", { entry: ask.said }));
+                log(aiEvent("accepted", ask.kind === "activity" ? "dashboard" : "statements", { entry: fileTitle(ask) }));
                 exported(i, ask);
+              }}
+              onOpen={
+                sink.go && statementPlace(turn.ask)
+                  ? () => {
+                      const statement = statementPlace(turn.ask);
+                      if (statement) sink.go?.({ screen: "statements", label: "Statements", statement });
+                    }
+                  : undefined
+              }
+              examples={() => {
+                const made = sheetFor(turn.ask);
+                return customExamples({ transactions, reference, debts }, made.from, made.to);
+              }}
+              onExample={(name, pick) => {
+                const { custom: _nothing, ...rest } = turn.ask;
+                replaceFile(i, name, { ...rest, ...asStatement(pick, { transactions, reference, debts }) });
               }}
               onFilters={turn.ask.kind === "activity" ? () => setTrailSheet({ at: i, ask: turn.ask }) : undefined}
               onDiscard={() => decide(i, "discarded")}
@@ -19143,10 +19241,21 @@ function SettleCard({
   );
 }
 
+/** How the line begins that says a file was put away, by which the next words can still be about it. */
+const FILE_LEFT = "Not saved.";
+/** A statement and the trail come as a PDF or a spreadsheet; the one asked for is the main button. */
+const inTwoFormats = (ask: ExportAsk): boolean => ask.kind === "statement" || ask.kind === "activity";
+const FORMAT_WORDS = { pdf: "Save as PDF", csv: "Spreadsheet" } as const;
+/** The words on a file card's main button, so a line that names it names the button that is there. */
+const fileButton = (ask: ExportAsk): string => (inTwoFormats(ask) ? FORMAT_WORDS[ask.format === "csv" ? "csv" : "pdf"] : "Save the file");
+
 function ExportCard({
   turn,
   onSave,
   onFilters,
+  onOpen,
+  examples,
+  onExample,
   onDiscard,
 }: {
   turn: Exporting;
@@ -19154,15 +19263,64 @@ function ExportCard({
   onSave: (format?: "pdf" | "csv") => void;
   /** The activity trail's: the export sheet, starting from this card. */
   onFilters?: (() => void) | undefined;
+  /** A statement's: the same one on the Statements screen. */
+  onOpen?: (() => void) | undefined;
+  /** For a custom statement with nothing chosen yet: what this ledger has to choose from. */
+  examples: () => readonly { readonly name: string; readonly pick: CustomPick }[];
+  onExample: (name: string, pick: CustomPick) => void;
   onDiscard: () => void;
 }) {
   const { ask, state } = turn;
+  const type = ask.type ?? "account";
   const what =
-    ask.kind === "backup" ? "Backup file" : ask.kind === "csv" ? "Spreadsheet of everything" : ask.kind === "activity" ? "Activity trail" : "Statement";
-  // A statement and the trail come as a PDF or a spreadsheet; the one asked for is the main button.
-  const both = ask.kind === "statement" || ask.kind === "activity";
+    ask.kind === "backup" ? "Backup file" : ask.kind === "csv" ? "Spreadsheet of everything" : ask.kind === "activity" ? "Activity trail" : ask.part === "budget" ? "Budget" : STATEMENT_LABEL[type];
+  const both = inTwoFormats(ask);
   const first = ask.format === "csv" ? "csv" : "pdf";
-  const FORMAT_WORDS = { pdf: "Save as PDF", csv: "Spreadsheet" } as const;
+  const asks = asksWhatGoesIn(ask);
+  // Worked out once a card: the ledger is read through for them.
+  const offers = useMemo(() => (asks && state === "open" ? examples() : []), [asks, state, ask]); // eslint-disable-line react-hooks/exhaustive-deps
+  const figures = asks ? [] : (ask.figures ?? []);
+
+  if (asks) {
+    return (
+      <div className="fms-proposal">
+        <div className="fms-proposalhead">
+          <span className="t-label" style={{ color: "var(--ink-2)" }}>
+            {what}
+          </span>
+          <span className="t-micro" style={{ color: "var(--ink-3)" }}>
+            {state === "open" ? "nothing is chosen yet" : "not saved"}
+          </span>
+        </div>
+        {ask.summary && (
+          <p className="t-body" style={{ margin: 0 }}>
+            {ask.summary}
+          </p>
+        )}
+        {offers.length > 0 && (
+          <div className="fms-planner-chips" role="group" aria-label="What goes in">
+            {offers.map((o) => (
+              <Button key={o.name} size="sm" onClick={() => onExample(o.name, o.pick)}>
+                {o.name}
+              </Button>
+            ))}
+          </div>
+        )}
+        {state === "open" && (
+          <div className="fms-proposalactions">
+            {onOpen && (
+              <Button size="sm" variant="primary" onClick={onOpen}>
+                Open Statements
+              </Button>
+            )}
+            <Button size="sm" onClick={onDiscard}>
+              Not now
+            </Button>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="fms-proposal">
@@ -19174,9 +19332,27 @@ function ExportCard({
           {state === "applied" ? `saved to this device${both ? ` as ${first === "csv" ? "a spreadsheet" : "a PDF"}` : ""}` : state === "discarded" ? "not saved" : "nothing is saved yet"}
         </span>
       </div>
-      {ask.summary && (
-        <p className="t-body" style={{ margin: 0 }}>
-          {ask.summary}
+      {(ask.subject || ask.summary) && (
+        <div className="fms-filewhat">
+          {ask.subject && <p className="t-body-strong">{ask.subject}</p>}
+          {ask.summary && <p className={ask.subject ? "t-caption" : "t-body"}>{ask.summary}</p>}
+        </div>
+      )}
+      {figures.length > 0 && (
+        <dl className="fms-rowfacts fms-filefigures">
+          {figures.map((f) => (
+            <div key={f.label}>
+              <dt className="t-caption">{f.label}</dt>
+              <dd>
+                <Money value={f.value} size="s" tone={figureTone(f, sheetMode(type, ask.custom))} />
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {ask.parts && (
+        <p className="t-caption" style={{ margin: 0, color: "var(--ink-2)" }}>
+          {ask.parts}
         </p>
       )}
       {ask.kind === "activity" && (
@@ -19190,7 +19366,7 @@ function ExportCard({
         </p>
       )}
       {state === "open" && (
-        <div className={onFilters ? "fms-proposalactions fms-proposalactions--four" : "fms-proposalactions"}>
+        <div className={onFilters || onOpen ? "fms-proposalactions fms-proposalactions--four" : "fms-proposalactions"}>
           <Button size="sm" variant="primary" onClick={() => onSave(both ? first : undefined)}>
             {both ? FORMAT_WORDS[first] : "Save the file"}
           </Button>
@@ -19202,6 +19378,11 @@ function ExportCard({
           {onFilters && (
             <Button size="sm" onClick={onFilters}>
               Filters
+            </Button>
+          )}
+          {onOpen && (
+            <Button size="sm" onClick={onOpen} title="The same statement on Statements">
+              Open it
             </Button>
           )}
           <Button size="sm" onClick={onDiscard}>
