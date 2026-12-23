@@ -328,7 +328,9 @@ describe("a category said outright", () => {
     expect(read.draft).toMatchObject({ item: "Transport", category: "Spending", amount: 25000, fromWallet: "Cash" });
     expect(read.draft.description).not.toMatch(/under/i);
     expect(read.because).toContain("Filed under Transport, as you said.");
-    expect(readEntry("250 pet food cash", ledger, reference, ASOF).draft.item).toBe("Food");
+    // Unsaid, pet food goes to a kind for pets when they have one (23 December 2026), and to Food when they do not.
+    expect(readEntry("250 pet food cash", ledger, reference, ASOF).draft.item).toBe("Pets");
+    expect(readEntry("250 pet food cash", ledger, { ...reference, spendingTypes: reference.spendingTypes.filter((k) => k.name !== "Pets") }, ASOF).draft.item).toBe("Food");
   });
 
   it("waits for a category that is asked for in the same message", () => {

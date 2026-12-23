@@ -23,6 +23,8 @@
  * and nothing that reads as asking.
  */
 
+import { everydayVerbs } from "./everydayVerbs";
+
 export type Intent = "ask" | "log";
 
 /**
@@ -76,8 +78,21 @@ const HAPPENED =
 
 /** Says money has already moved: "paid", "bought", "received", "nagbayad". */
 export function saysItHappened(text: string): boolean {
-  return HAPPENED.test(text);
+  // "took a jeep 15", "got lunch 120": said with a verb that means many things, and read by what follows it (`everydayVerbs.ts`).
+  return HAPPENED.test(text) || HAPPENED.test(everydayVerbs(text));
 }
+
+/**
+ * "Had lunch 120 cash", "had a haircut 150": something done, opening with a
+ * word that also asks. In the chat it was sent to the model as a question
+ * (23 December 2026 sweep). It is an entry only when what they had is a thing
+ * and it has its price; "had I paid it" and "has Netflix been paid" still ask.
+ */
+const toldWhatTheyHad = (t: string): boolean =>
+  /^(?:had|have)\s+(?!i\b|we\b|you\b|he\b|she\b|they\b|it\b)/i.test(t) && !/\?\s*$|\b(?:been|paid|added|recorded|logged)\b/i.test(t) && /\d/.test(t) && everydayVerbs(t) !== t;
+
+/** Opens as a question does, and is one. */
+const asks = (t: string): boolean => ASKING.test(t) && !toldWhatTheyHad(t);
 
 /** What this message most likely wants. */
 /**
@@ -120,7 +135,7 @@ export function detectIntent(text: string): Intent {
 
   // An explicit question is a question, whatever else is in it.
   if (trimmed.endsWith("?") || askedThenSaid(trimmed)) return "ask";
-  if (ASKING.test(trimmed)) return "ask";
+  if (asks(trimmed)) return "ask";
   if (ASKING_ANYWHERE.test(trimmed)) return "ask";
   // Asking why, or what to do: "help me why i spent this" is not an entry (10 November 2026).
   if (isAdvice(trimmed) || talksRate(trimmed)) return "ask";
@@ -138,7 +153,7 @@ export function detectIntent(text: string): Intent {
   if (isPlan(trimmed)) return "ask";
 
   // Something done: an entry, whether or not the figure was mentioned.
-  if (HAPPENED.test(trimmed)) return "log";
+  if (saysItHappened(trimmed)) return "log";
 
   // Otherwise it takes both: a figure, and a verb that moves it.
   return AMOUNT.test(trimmed) && MOVING.test(trimmed) ? "log" : "ask";
@@ -281,7 +296,7 @@ export function isBudgetCommand(text: string): boolean {
   const said = text.trim();
   if (!said || said.length > 120) return false;
   if (!BUDGET_WORD.test(said)) return false;
-  if (said.endsWith("?") || ASKING.test(said) || REQUESTING.test(said) || ADVICE.test(said)) return false;
+  if (said.endsWith("?") || asks(said) || REQUESTING.test(said) || ADVICE.test(said)) return false;
   return BUDGET_VERB.test(said);
 }
 
@@ -446,7 +461,7 @@ const NOT_YET = /\b(?:will|shall|gonna|going\s+to|want|need|should|could|would|c
 export function plainlyDone(text: string): boolean {
   const t = text.trim();
   return (
-    (MOVED.test(t) || (DOING.test(t) && !PLANNED.test(t) && !NOT_YET.test(t))) &&
+    (MOVED.test(t) || MOVED.test(everydayVerbs(t)) || (DOING.test(t) && !PLANNED.test(t) && !NOT_YET.test(t))) &&
     /\d/.test(t) &&
     t.split(/\s+/).length <= 14 &&
     !isQuestion(t) &&
@@ -487,7 +502,7 @@ export function isQuestion(text: string): boolean {
   return (
     trimmed.endsWith("?") ||
     askedThenSaid(trimmed) ||
-    ASKING.test(trimmed) ||
+    asks(trimmed) ||
     REQUESTING.test(trimmed) ||
     ADVICE.test(trimmed) ||
     ASKING_ANYWHERE.test(trimmed) ||

@@ -18,7 +18,7 @@ import { daysIn } from "./readEntry";
 import { addDays, dayInWords, formatMedium } from "./dates";
 import { dayFromWords } from "./dayWords";
 import { formatMoney, type Centavos } from "./money";
-import { itemHintIn } from "./filipino";
+import { itemHintIn, kindForHint } from "./filipino";
 import { costOf } from "./totals";
 import { isNeedRow } from "./spendNote";
 import type { IsoDate, SpendingType, Transaction } from "./types";
@@ -140,7 +140,8 @@ function readSpendAskOf(said: string, items: readonly string[], asOf: IsoDate): 
     .sort((a, b) => b.length - a.length)
     .find((name) => new RegExp(`\\b${name.trim().toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}s?\\b`).test(lower));
   const hint = itemHintIn(text);
-  const byHint = hint ? items.find((name) => name.trim().toLowerCase() === hint) : undefined;
+  // "On jeep" is Travel, or Transport on a list that calls it that (`kindForHint`).
+  const byHint = hint ? items.find((name) => name.trim().toLowerCase() === hint) ?? (kindForHint(hint, items.map((name) => ({ name, remark: "" })), text) || undefined) : undefined;
   const item = byName ?? byHint ?? null;
   if (!ASKS.test(text) && !item && !periodSummary) return null;
   const pointed = !byName && byHint && after?.[1] ? after[1].trim().toLowerCase() : "";

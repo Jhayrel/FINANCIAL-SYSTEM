@@ -28,7 +28,7 @@ import { dayFromWords } from "./dayWords";
 import { walletBalance } from "./balances";
 import { debtWalletDirection, itemsFor, needs, type Draft, type Flow } from "./entry";
 import { figuresIn } from "./money";
-import { itemHintIn } from "./filipino";
+import { itemHintIn, kindForHint, weakHintIn } from "./filipino";
 import { matchExact, readMoney } from "./proposal";
 import type { IsoDate, ReferenceLists, Transaction } from "./types";
 
@@ -1045,19 +1045,14 @@ export function matchItem(
    * English word would be, so this can only ever find an item they already
    * have. A word with no match falls through unchanged.
    */
-  const hint = itemHintIn(said);
-  if (hint) {
+  for (const hint of [itemHintIn(said), weakHintIn(said)]) {
+    if (!hint) continue;
     const named = matchExact(hint, known) || known.find((name) => wholeWord(hint, name));
     if (named) return { item: named, matched: true };
 
-    if (flow === "Spending") {
-      for (const type of reference.spendingTypes) {
-        if (!known.includes(type.name)) continue;
-        if (type.remark.toLowerCase().includes(hint)) {
-          return { item: type.name, matched: true };
-        }
-      }
-    }
+    // By the note beside a kind, or another common name for it: "jeep" where the kind is Transport.
+    const meant = flow === "Spending" ? kindForHint(hint, reference.spendingTypes.filter((type) => known.includes(type.name)), said) : "";
+    if (meant) return { item: meant, matched: true };
   }
 
   /**

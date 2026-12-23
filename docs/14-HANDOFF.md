@@ -5481,6 +5481,35 @@ with 99; every kind opened, asked about, restored and undone; about a hundred
 bin messages in the chat. The live site and the AI model cannot be reached
 from the sandbox.
 
+### 2026-12-23, later: how a typed entry is read
+
+"it should not be trigger in ai by certain keyword only by scenario": the same
+verb means different things by what follows it, so that is what is read.
+
+- **The verb by its object** (`domain/everydayVerbs.ts`): "took a jeep 15" is
+  a fare, "took 500 from maya" a withdrawal, "had lunch 120" a meal, "got ana
+  a gift 300" a purchase, "got 500 from ana" money in, "atm fee 18 maya" and
+  "the bank charged me 10" a charge. Only the verb is rewritten, into a word
+  the reader already knew, and nothing is rewritten when it is unsure.
+- **Lists as people type them** (`entryRuns.ts`, `entryShared.ts`): no commas
+  ("lunch 60 jeep 15 water 20 cash"), a day or a wallet said once for all of
+  them, headings ("Aug 5:" or "gcash:" over lines), one price from two
+  wallets ("paid 300 gcash and 200 cash for shoes" is an entry from each), a
+  price and its shipping or tip as one. A wallet at the end of a line stays on
+  that line.
+- **Whose wallet**: "sent 500 to ana gcash" is money out to Ana from the
+  owner's Gcash, never money into it. The card says how it was read.
+- **Kinds by their meaning** (`filipino.ts`, `kindForHint`): a jeep is Travel,
+  or Transport on a list that calls it that; dog food is Pets when there is
+  such a kind; a bottle of water is food and not the water bill.
+- **A bill at a fraction of what it costs** is not that bill
+  (`notTheBill.ts`): "water 20" is filed as food and says why; "internet 50"
+  asks. "Paid back dan 200" is money to Dan, with how to record a debt.
+
+All of it is held by `everydayVerbs.test.ts`. For an entry the device's
+reading wins over the model's (`reconcile.ts`), so these hold with AI on and
+off alike.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

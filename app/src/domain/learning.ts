@@ -92,6 +92,8 @@ const TELLING = new Set([
   "add", "put", "please", "pls", "plz", "spnt", "spen", "spnd", "spendt", "spended", "apid", "piad",
   "bougth", "boght", "nakalimutan", "sabihin", "ilagay",
   "about", "around", "roughly", "approximately", "everything", "mga", "not", "days", "day", "week", "weeks", "ago", "another",
+  // How it was got rather than what it was: "took a jeep 15" is a jeep (23 December 2026 sweep).
+  "took", "take", "rode", "hailed", "caught", "had", "have", "grabbed", "booked", "both", "lahat", "puro", "went", "papunta", "pauwi", "pabalik",
 ]);
 
 /**
@@ -100,7 +102,7 @@ const TELLING = new Set([
  */
 export function describedAs(said: string, reference: ReferenceLists): string {
   // "Mark home internet as paid" and "idagdag mo": how it was told, not what it was (22 December 2026 sweep).
-  return lessonKey((saidUnder(said, reference)?.text ?? said).replace(/\b(?:mark|set|tag)\b(.{2,40}?)\bas\s+paid\b/i, "$1").replace(/\b(?:i?dagdag|ilista|isulat)(?:\s+(?:mo|ko))?\b/gi, " "), reference)
+  return lessonKey((saidUnder(said, reference)?.text ?? said).replace(/\b(?:mark|set|tag)\b(.{2,40}?)\bas\s+paid\b/i, "$1").replace(/\b(?:i?dagdag|ilista|isulat)(?:\s+(?:mo|ko))?\b/gi, " ").replace(/\b(paid|payed|gave|sent|returned)\s+back\b/gi, "$1").replace(/\b(?:topped|top|picked|gassed|filled|fuell?ed|cashed|set|put)\s+(?:up|in|out|aside)\b/gi, " "), reference)
     .split(" ")
     .filter((w) => w !== "" && !TELLING.has(w))
     .join(" ");

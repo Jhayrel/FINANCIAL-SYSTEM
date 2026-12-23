@@ -33,7 +33,10 @@ import { withDayWordsFixed } from "./typos";
 import { formatMedium } from "./dates";
 import { namesMoney, withoutCounts, withoutTotals } from "./entryTotals";
 import { cashAndFee, cashWallet } from "./withdrawal";
-import { daysBackIn, itemHintIn } from "./filipino";
+import { paidTwoWays, splitRun } from "./entryRuns";
+import { accountAtEnd, isJustName, oneAccount, oneDay, underHeadings, withoutOpeningDay } from "./entryShared";
+import { everydayVerbs, NOT_A_NAME, paidBackSomeone } from "./everydayVerbs";
+import { daysBackIn, itemHintIn, kindForHint, kindMeant, waterToDrink, weakHintIn } from "./filipino";
 import { emptyDraft, itemsFor, withDebtEffect, type Draft, type Flow } from "./entry";
 import { WAIVE, actsAsDebt, payBackClauseAt, readBehalf, readDebtSentence, readPassThrough } from "./debtSentence";
 import type { Blank } from "./capture";
@@ -202,7 +205,7 @@ const CREDITED_MYSELF = /\b(?:i|we)\s+(?:just\s+|already\s+|also\s+)?(?:credited
  * opinion about it.
  */
 const SOMEONE_ELSE =
-  /\b(friend|friends|freind|freinds|frend|frends|fren|frnd|bestfriend|bff|tropa|jowa|gf|bf|kaibigan|barkada|mother|mom|mama|nanay|father|dad|papa|tatay|sister|ate|brother|kuya|cousin|pinsan|tita|tito|aunt|auntie|uncle|lola|lolo|grandma|grandpa|classmate|schoolmate|officemate|roommate|neighbou?r|landlord|landlady|teacher|driver|boss|seller|shop|store|vendor|rider|courier|girlfriend|boyfriend|wife|husband|someone|somebody|him|her|them|his|hers|their|theirs)\b/i;
+  /\b(friend|friends|freind|freinds|frend|frends|fren|frnd|bestfriend|bff|tropa|jowa|gf|bf|kaibigan|barkada|mother|mom|mama|nanay|father|dad|papa|tatay|sister|ate|brother|kuya|cousin|pinsan|tita|tito|aunt|auntie|uncle|lola|lolo|grandma|grandpa|classmate|schoolmate|officemate|roommate|neighbou?r|landlord|landlady|teacher|driver|boss|seller|shop|store|vendor|rider|courier|girlfriend|boyfriend|wife|husband|someone|somebody|him|her|them|his|hers|their|theirs|beggars?|pulubi|homeless|stranger|church|charity|guard|waiter|waitress|barber|helper|yaya|nurse|priest|pastor|kid|kids|child|children)\b/i;
 
 /**
  * A possessive that is not yours: "mama's gcash", "Jhayrel's maya".
@@ -249,6 +252,7 @@ const PURPOSE =
  * phrases are tested before the moving ones.
  */
 function flowOf(text: string): Flow | null {
+  // "Had 50 off": a discount is no money at all (`everydayVerbs.ts` says it with "had").
   if (GOT.test(text)) return "Revenue";
   // Sold or found, with nothing bought in the same breath: "bought from a shop that sold it for 500" is still a purchase.
   if (SOLD_OR_FOUND.test(text) && !SPENT.test(text)) return "Revenue";
@@ -830,6 +834,29 @@ function sourceOf(text: string, accounts: readonly string[], sentToSomeone = fal
   return walletIn(went ? left.replace(went, " ") : left, accounts);
 }
 
+/** Words that can stand between "to" and an account and say nothing about whose it is. */
+const NOT_WHOSE = new Set("own other others old main same personal extra second first wallet account acct bank ewallet e-wallet app card savings digital mobile phone buy pay load reload top fund cash".split(" "));
+
+/**
+ * Somebody named right before an account, with no apostrophe: "sent 500 to
+ * ana gcash", "gave 300 to carl cash". Read as the owner's own account, the
+ * first was money moved into their GCash and the second money put into their
+ * Cash, so neither was spent and a balance went up instead of down
+ * (23 December 2026 sweep). The person's name, or "".
+ */
+function somebodyBefore(toClause: string, accounts: readonly string[]): string {
+  const m = /^(?:my\s+)?([a-z][a-z'-]{1,20})\s+(\S.*)$/i.exec(toClause.trim());
+  const name = m?.[1] ?? "";
+  if (!m || !name || walletIn(m[2] ?? "", accounts) === "") return "";
+  const w = name.toLowerCase();
+  if (NOT_A_NAME.has(w) || NOT_WHOSE.has(w) || walletIn(name, accounts) !== "" || PURPOSE.test(toClause)) return "";
+  // A word of one of their own accounts' names: "to savings bank", "to reserved fund".
+  if (accounts.some((a) => a.toLowerCase().split(/[^a-z0-9]+/).includes(w))) return "";
+  // The account has to come straight after the name: "to ana for gcash load" is about what it was for.
+  const next = (m[2] ?? "").split(/\s+/).slice(0, 4);
+  return next.some((_, i) => i < 4 && walletIn(next.slice(0, i + 1).join(" "), accounts) !== "" && !/\b(?:for|from|via|using|with)\b/i.test(next.slice(0, i + 1).join(" "))) ? name : "";
+}
+
 /** Words that mark where money came from, and where it went. */
 /**
  * "galing" is Filipino for "from". "nagpadala ako 300 sa nanay ko galing
@@ -926,16 +953,7 @@ export function pricedFromWallet(text: string, accounts: readonly string[]): boo
 }
 
 /** One of the owner's kinds of spending that an everyday word in the sentence names, or "". */
-function kindByWord(text: string, reference: ReferenceLists): string {
-  const hint = itemHintIn(text);
-  if (!hint) return "";
-  const kinds = reference.spendingTypes.filter((t) => t.name.trim() !== "");
-  return (
-    kinds.find((t) => t.name.toLowerCase() === hint)?.name ??
-    kinds.find((t) => t.remark.toLowerCase().includes(hint))?.name ??
-    ""
-  );
-}
+const kindByWord = (text: string, reference: ReferenceLists): string => kindMeant(text, reference.spendingTypes);
 
 export function readEntry(
   message: string,
@@ -974,7 +992,17 @@ function readWhole(
   const worked = workedEntry(withoutPlanClause(message.replace(/^\s*(?:please\s+|pls\s+)?(?:mark|set|tag)\s+(?:the\s+|my\s+)?(.{2,40}?)\s+as\s+paid\b/i, "paid $1")));
   const { text: pesosOnly, said: foreign } = withoutForeign(withoutRange(worked.text));
   const range = rangeIn(worked.text);
-  const text = swapSaid(pesosOnly, [...reference.wallets, ...reference.savings]) ?? pesosOnly;
+  /*
+   * And its everyday verb said as what happened: "took a grab 180 cash" is a
+   * fare and "got groceries 800" a purchase, where "took 500 from gcash" is
+   * money moved and "got 500 from mom" money in (`everydayVerbs.ts`).
+   */
+  const inPlainVerbs = everydayVerbs(
+    swapSaid(pesosOnly, [...reference.wallets, ...reference.savings]) ?? pesosOnly,
+    [...reference.wallets, ...reference.savings],
+    (words) =>
+      reference.spendingTypes.some((t) => t.name.trim() !== "" && namesCredit(words, t.name)) || recurringIn(words, [...reference.bills, ...reference.subscriptions]) !== "",
+  );
   /**
    * A named credit line makes the sentence about debt, whatever verb it uses.
    *
@@ -990,8 +1018,16 @@ function readWhole(
    */
   const people = reference.onBehalf ?? [];
   const creditNamed = (reference.credits ?? []).find(
-    (name) => name.trim() !== "" && !people.some((p) => p.name === name) && namesCredit(text, name),
+    (name) => name.trim() !== "" && !people.some((p) => p.name === name) && namesCredit(inPlainVerbs, name),
   );
+  const backTo = creditNamed || people.some((p) => namesCredit(inPlainVerbs, p.name)) ? null : paidBackSomeone(inPlainVerbs);
+  /*
+   * Dog food is for the dog. With a kind for pets on their list, "food" in it
+   * is not the kind Food (23 December 2026 sweep).
+   */
+  const petKind = kindForHint("pets", reference.spendingTypes);
+  const forPet = /\b(?:dog|cat|pet|puppy|kitten|fish|bird)\s*(?:food|treats?)\b/gi;
+  const text = petKind ? (backTo?.text ?? inPlainVerbs).replace(forPet, petKind) : (backTo?.text ?? inPlainVerbs);
 
   /**
    * Someone else's money, known from the ledger. "paid globe postpaid 599"
@@ -1025,7 +1061,11 @@ function readWhole(
   const namesSavings = walletIn(text, reference.savings) !== "";
   const earnsInterest =
     (INTEREST_EARNED.test(text) ||
-      (/\binterest\b/i.test(text) && (namesSavings || /\b(?:revenue|income|added|earned|credited|kita)\b/i.test(text)))) &&
+      (/\binterest\b/i.test(text) &&
+        (namesSavings ||
+          /\b(?:revenue|income|added|earned|credited|kita)\b/i.test(text) ||
+          // "Interest 4.02 maya", "maya gave me 4.02 interest": an account of theirs gives interest, and only a payment or a loan takes it.
+          (walletIn(text, [...reference.wallets, ...reference.savings]) !== "" && !/\b(?:pay|paid|payed|paying|payment|charged?|bayad|nagbayad|binayaran|due|billed|with|plus|and)\b|\+/i.test(text))))) &&
     !/\b(credit|loan|utang|debt|owe)\b/i.test(text);
   const withoutIncome = (earnsInterest ? text.replace(/\b(bank )?interest\b/gi, " ") : text).replace(/\bbank interest\b/gi, " ");
 
@@ -1299,7 +1339,8 @@ function readWhole(
    *            assistant asks.
    */
   const toClause = firstClause(text, TO_WORDS);
-  const theirs = SOMEONE_ELSE.test(toClause) || THEIR_POSSESSIVE.test(toClause);
+  const whose = flow === "Transfer" ? somebodyBefore(toClause, accounts) : "";
+  const theirs = SOMEONE_ELSE.test(toClause) || THEIR_POSSESSIVE.test(toClause) || whose !== "";
   const mine = !theirs && MINE.test(toClause);
   /*
    * "I put 1000 in my savings bank from wallet b": after put, deposit or
@@ -1394,11 +1435,14 @@ function readWhole(
 
   const settled: Blank[] = leftYourAccounts ? ["toWallet"] : [];
   if (leftYourAccounts) {
+    const name = whose ? `${whose.charAt(0).toUpperCase()}${whose.slice(1)}` : "";
     because.push(
-      theirs
+      theirs && !whose
         ? "That account is somebody else's, so it left your accounts and the whole amount counts as spending."
-        : "It left your accounts, so the whole amount counts as spending.",
+        : `It went to ${name || backTo?.who || "someone else"}, so it left your accounts and the whole amount counts as spending.`,
     );
+    if (backTo) because.push(`${backTo.who} is not one of your debts. If you borrowed this from ${backTo.who}, record the borrowing first, then this pays it back.`);
+    if (whose && !stated && source && source !== cashWallet(reference.wallets)) because.push(`Read as sent from your ${source}. If ${source} is where ${name} got it, pick the account it came from.`);
   }
 
   /**
@@ -1440,13 +1484,13 @@ function readWhole(
   const statesAnItem = recurringNamed !== "" || kindsHere.length > 0;
   const hint = statesAnItem ? "" : itemHintIn(text);
   const filipinoItem =
-    hint && (flow === "Spending" || flow === "Revenue")
-      ? (itemsFor(flow, flow === "Revenue" ? "Revenue" : "Spending", reference).find(
-          (name) => name.toLowerCase() === hint,
-        ) ??
-        reference.spendingTypes.find((t) => t.remark.toLowerCase().includes(hint))?.name ??
-        "")
-      : "";
+    hint && flow === "Spending"
+      ? kindForHint(hint, reference.spendingTypes, text)
+      : hint && flow === "Revenue"
+        ? (itemsFor(flow, "Revenue", reference).find((name) => name.toLowerCase() === hint) ??
+          reference.spendingTypes.find((t) => t.remark.toLowerCase().includes(hint))?.name ??
+          "")
+        : "";
 
   /*
    * Interest earned lands in the savings account the sentence means. "maya
@@ -1546,7 +1590,15 @@ function readWhole(
    * a named destination is still your money and only the fee is spending; a
    * blank one means it left your accounts and the whole amount is.
    */
-  const { draft: guessed, because: guessedWhy } = inferFromHistory(base, transactions, reference, text);
+  const fromRows = inferFromHistory(base, transactions, reference, text);
+  /*
+   * The owner's entries said nothing about the thing, and it has an everyday
+   * word: "laundry 150", "fixed my bike 200" (`weakHintIn`). Last, so what
+   * they did with the word before always comes first, and said on the card.
+   */
+  const nearest = flow === "Spending" && !fromRows.draft.item.trim() ? kindForHint(weakHintIn(text), reference.spendingTypes, text) : "";
+  const guessed = nearest ? { ...fromRows.draft, item: nearest } : fromRows.draft;
+  const guessedWhy = nearest ? [...fromRows.because, `Booked as ${nearest}, the nearest of your kinds. Check it.`] : fromRows.because;
   /*
    * "Spent 50 on food from paypal": an account the owner does not have. It
    * was booked from Cash, where most food came from, with "paypal" left in
@@ -1757,7 +1809,7 @@ const JOINS =
  * words the owner did not write.
  */
 function leadingVerb(part: string): string {
-  const match = /^([a-z' ]{2,40}?)\s*(?=(?:₱|php\s*)?\d)/i.exec(part.trim());
+  const match = /^([a-z' ]{2,40}?)\s*(?=(?:₱|php\s*)?\d)/i.exec(withoutOpeningDay(part).trim());
   const lead = match?.[1]?.trim();
   if (!lead) return "";
   const words = lead.split(/\s+/);
@@ -1873,7 +1925,46 @@ function figuresIn(text: string): Set<string> {
  */
 const REMARK_ON_IT = /^(?:it'?s|its|it\s+(?:is|was)|that'?s|thats|that\s+(?:is|was)|this\s+(?:is|was)|because|coz|cause|since|kasi|para\s+sa)\b(?![^]*\d)/i;
 
-export function splitEntries(text: string): string[] {
+/** The lists `splitEntries` needs to know an account and an income by name. */
+type SplitLists = Pick<ReferenceLists, "wallets" | "savings" | "revenueCategories">;
+
+/** Income by the kind alone, with no verb: "salary 9000", "allowance 500". */
+const INCOME_KIND = /\b(?:salary|sweldo|sahod|allowance|baon|bonus|commission|cash\s?back|refund|dividends?|pension|freelance|honorarium\s+received)\b/i;
+
+export function splitEntries(said: string, lists?: SplitLists): string[] {
+  const accounts = lists ? [...lists.wallets, ...lists.savings] : [];
+  const named = (words: string): string => (accounts.length > 0 ? walletIn(words, accounts) : "");
+  // A day or an account over a list, one to a line, is said for every line under it (`entryShared.ts`).
+  const text = underHeadings(said, named);
+  const wayOf = (part: string): string => {
+    const flow = flowOf(everydayVerbs(part, accounts));
+    if (flow) return flow;
+    return INCOME_KIND.test(part) || kindsNamed(part, lists?.revenueCategories ?? []).some((k) => k.exact) ? "Revenue" : "Spending";
+  };
+  const lines = text.split("\n");
+  const twoWays = accounts.length > 0 ? lines.map((line) => paidTwoWays(line, named, cashWallet(lists?.wallets ?? []), (part) => wayOf(part) === "Revenue")) : [];
+  // "paid 300 gcash and 200 cash for shoes": one purchase out of two accounts, an entry from each (`entryRuns.ts`).
+  if (twoWays.some((w) => w !== null)) {
+    // "Shoes 500: 300 gcash 200 cash" has no verb, and each half of it is still money paid.
+    const paid = (part: string): string => (wayOf(part) === "Spending" && flowOf(everydayVerbs(part, accounts)) === null ? `paid for ${part}` : part);
+    return lines.flatMap((line, i) => twoWays[i]?.map(paid) ?? (line.trim() ? splitUp(line) : []));
+  }
+  const pieces = splitUp(text);
+  if (pieces.length < 2 || accounts.length === 0) return pieces;
+  const rows = lines.filter((line) => line.trim() !== "");
+  const last = rows[rows.length - 1] ?? "";
+  // One to a line, a wallet at the end of the last line is that line's own: "lunch 60", then "groceries 800 gcash". On a line by itself, or said of all of them, it is everyone's.
+  const alone = rows.length > 1 && !/\d/.test(last) && named(last) !== "" && isJustName(last.replace(/^\s*(?:(?:all|both|everything|lahat|puro)\s+)?(?:(?:paid\s+)?(?:in|from|using|via|with|by|sa|gamit(?:\s+ang)?)\s+)?(?:my\s+)?/i, "").replace(/[\s.!]+$/, ""), named(last));
+  if (alone) return oneAccount([...pieces.slice(0, pieces[pieces.length - 1]?.trim() === last.trim() ? -1 : undefined), `x ${last.trim()}`], named, wayOf).slice(0, -1);
+  if (rows.length > 1 && !accountAtEnd(last, named)?.ofAll) {
+    const each = rows.map(splitUp);
+    const flat = each.flat();
+    return flat.length === pieces.length && flat.every((p, i) => p === pieces[i]) ? each.flatMap((line) => oneAccount(line, named, wayOf)) : pieces;
+  }
+  return oneAccount(pieces, named, wayOf);
+}
+
+function splitUp(text: string): string[] {
   /*
    * A sum in words is one entry: "paid 500 for food and got 120 change" was
    * cut into 500 of food and 120 of income, and "my share is 300" into a
@@ -1921,12 +2012,24 @@ function splitWorked(text: string): string[] {
    * (29 September 2026). A point inside a figure is followed by a digit,
    * not a space, so "1,000.50" is never cut.
    */
+  const isMoneyIn = (part: string): ((value: number) => boolean) => {
+    const money = figuresIn(withoutShopNumbers(part, text));
+    return (value) => money.has(String(value));
+  };
   const parts = lines.flatMap((line) =>
     line
       .split(/(?<=[.!?])\s+(?=\S)/)
-      .flatMap((sentence) => sentence.split(JOINS))
-      .map((part) => part.trim().replace(/^(?:and|also|plus)\s+/i, ""))
-      .flatMap(splitOnAnd)
+      .flatMap((sentence) =>
+        oneDay(
+          sentence
+            .split(JOINS)
+            .map((part) => part.trim().replace(/^(?:and|also|plus)\s+/i, ""))
+            .flatMap(splitOnAnd)
+            // "lunch 60 jeep 15 water 20": things and prices with nothing between them (`entryRuns.ts`).
+            .flatMap((part) => splitRun(part, isMoneyIn(part))),
+          (part) => VERB_PHRASE.test(part),
+        ),
+      )
       // "food 100, 50 and 25": the 50 is two letters long and money all the same. It was dropped without a word.
       .filter((part, _, all) => part.length > 2 || (all.length > 1 && /\d/.test(part)))
       // A fee cut off on its own, by ", and" or a full stop, goes back on the entry it was charged on.
@@ -1981,6 +2084,8 @@ function splitWorked(text: string): string[] {
      * have lunch", a transfer to nobody (owner's screenshot, 2 December 2026).
      */
     if (/^(?:i|we|ako|kami|tayo)\b/i.test(part)) return part;
+    // "nag jeep 15", "nag-lunch 95": the Filipino verb is made from the thing, so there is nothing to borrow.
+    if (/^nag(?:pa)?[- ]?[a-z]{3,}/i.test(part)) return part;
     return nearest ? `${nearest} ${part}` : part;
   });
 
@@ -2165,7 +2270,13 @@ export function recurringIn(
 ): string {
   const flat = (v: string): string => ` ${v.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()} `;
   const said = flat(text);
-  const listed = [...new Set(names.map((n) => n.trim()).filter(Boolean))];
+  /*
+   * Water bought to drink is never the water bill: "bili ng tubig 25" and
+   * "refilled water 35" were filed under the bill, whose budget line and due
+   * date then thought it was paid (23 December 2026 sweep).
+   */
+  const toDrink = waterToDrink(text);
+  const listed = [...new Set(names.map((n) => n.trim()).filter(Boolean))].filter((n) => !toDrink || !/^(?:(?:my|the)\s+)?(?:water|tubig)(?:\s+(?:bill|bills))?$/i.test(n));
   const whole = listed.filter((n) => said.includes(flat(n))).sort((a, b) => b.length - a.length)[0];
   if (whole) return whole;
   const saysBill = /\b(?:bill|bills|subscription)\b/i.test(text);
@@ -2193,7 +2304,7 @@ export function recurringIn(
    * the provider and the plan (owner, 21 December 2026). Only when exactly
    * one of their bills or subscriptions is of that kind.
    */
-  const family = BILL_FAMILIES.find((f) => f.said.test(text));
+  const family = BILL_FAMILIES.find((f) => f.said.test(text) && !(toDrink && f.name.test("water")));
   if (family) {
     const ofKind = listed.filter((name) => family.name.test(name));
     if (ofKind.length === 1) return ofKind[0] ?? "";

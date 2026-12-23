@@ -38,6 +38,7 @@
  * not overrule you.
  */
 
+import { waterToDrink } from "./filipino";
 import { itemsFor } from "./entry";
 import type { Draft, Flow } from "./entry";
 import type { ReferenceLists, Transaction, TransactionCategory, TransactionStatus } from "./types";
@@ -403,11 +404,12 @@ export function inferFromHistory(
      * A thing bought is never the bill it shares a word with: "electric fan
      * 1500 cash" and "wifi router 1200" were filed as the electric and wifi
      * bills, because past bill rows say "electric" and "wifi" (21 December
-     * 2026). Only a match by words; a bill named outright still counts.
+     * 2026). Only a match by words; a bill named outright still counts, but
+     * for water, which is drunk far more often than it is billed.
      */
     const recurring = new Set([...reference.bills, ...reference.subscriptions].map((n) => n.trim().toLowerCase()));
     const match =
-      found && found.how === "pattern" && recurring.has(found.item.trim().toLowerCase()) && BOUGHT_NOT_BILL.test(hint)
+      found && recurring.has(found.item.trim().toLowerCase()) && ((found.how === "pattern" && BOUGHT_NOT_BILL.test(hint)) || (/\b(?:water|tubig)\b/i.test(found.item) && waterToDrink(hint)))
         ? null
         : found;
     if (forgotWhat) {
@@ -692,8 +694,11 @@ function namedInLists(
     ...(flow === "Spending" ? [...reference.bills, ...reference.subscriptions] : []),
   ];
 
+  // Water bought to drink names no bill, whatever the bill is called.
+  const drink = waterToDrink(hint);
   return (
     [...new Set(allowed)]
+      .filter((name) => !drink || !reference.bills.includes(name) || !/\b(?:water|tubig)\b/i.test(name))
       .sort((a, b) => b.length - a.length)
       .find((name) => namesIt(hint, name)) ?? ""
   );

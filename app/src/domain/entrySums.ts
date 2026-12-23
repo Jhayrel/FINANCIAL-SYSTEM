@@ -15,6 +15,7 @@
  * Integer centavos throughout. A sentence that does not fit exactly is left
  * alone: a wrong sum looks as ordinary as a right one.
  */
+import { figuresAt as figures, splitRun } from "./entryRuns";
 import { formatMoney } from "./money";
 import { readMoney } from "./proposal";
 
@@ -34,10 +35,14 @@ const PART = String.raw`(tip|shipping|delivery|service charge)`;
 const EACH = new RegExp(String.raw`\b${COUNT}\s+((?:[a-z][a-z'-]*\s+){0,4})(?:at|for|@|worth)?\s*${FIG}\s*(?:each|apiece|per\s+(?:piece|pc|order|cup|kilo|pack|box|bottle|head|person|one)|(?:ang\s+|ka)?isa)\b`, "i");
 const TIMES = new RegExp(String.raw`(?<![\d.,/])${FIG}\s*[x×*]\s*${FIG}`, "i");
 const PLUS = new RegExp(String.raw`\s*(?:,\s*)?(?:plus|\+|and|with|&)\s+(?:an?\s+)?${FIG}\s+(?:for\s+(?:the\s+)?)?${PART}\b(?!\s*fee)`, "i");
+/** "shoes 500 shipping 50": the part named first, its figure after. */
+const PART_AFTER = new RegExp(String.raw`\s*(?:,\s*)?(?:(?:plus|\+|and|with|&)\s+)?(?:the\s+)?\b${PART}\s+(?:of\s+|was\s+)?${FIG}(?!\s*(?:for|to|from)\b)`, "i");
 const PERCENT = /[\s,]*(?:\(?(?:with|less|minus|at|after|and)\s+)?(?:an?\s+)?(\d{1,2})\s*%\s*(?:off|discount(?:ed)?|less)\)?/i;
 const LESS = new RegExp(String.raw`[\s,]*(?:(?:less|minus)\s+(?:an?\s+)?${FIG}(?:\s*(?:off|discount|voucher|coupon))?|(?:with|using)\s+(?:an?\s+)?${FIG}\s*(?:off|discount|voucher|coupon))\b`, "i");
 const CHANGE = new RegExp(String.raw`[\s,]*(?:(?:and|with|then|but|tapos)\s+)?(?:i\s+)?(?:(?:got|received|had|gave\s+me|they\s+gave\s+me)\s+)?(?:back\s+)?(?:${FIG}\s*(?:back\s+)?(?:(?:in|as|of|na)\s+)?(?:change|sukli)|(?:the\s+)?(?:change|sukli)\s*(?:of|was|is|ay|ko)?\s*${FIG})(?:\s+back)?\b`, "i");
 const SHARE = new RegExp(String.raw`[\s,;]*(?:(?:and|but|so)\s+)?(?:my|akin(?:g)?)\s+(?:own\s+)?(?:share|part|half|portion|hati)\s*(?:of\s+it\s+)?(?:is|was|came\s+to|ay|=|:)?\s*(?:only\s+)?${FIG}`, "i");
+/** "split dinner 600 with 3 friends", "split the 900 bill 3 ways", "split lunch 300 with ana". */
+const SPLIT_WITH = new RegExp(String.raw`\b(?:split|hati(?:an)?|naghati(?:an)?)\b[^.!?]*?\b(?:(?:with|between|among|by|kasama)\s+(?:my\s+)?${COUNT}\s*(friends?|people|persons?|others?|classmates?|officemates?|cousins?|kami|of\s+us)?|${COUNT.replace("(\\d{1,3}", "(?:\\d{1,3}")}\s+ways?|with\s+(?!my\s+share)(?:my\s+)?[a-z]+)\b`, "i");
 /** "I paid 100 for food but Ana paid half of it": theirs is not the owner's spending. */
 const HALF_THEIRS = /[\s,;]*(?:(?:but|and|then|tapos)\s+)?\b(?!i\b|we\b|you\b|they\b|it\b|have\b|only\b|just\b)([a-z][a-z'-]+)\s+(?:paid|covered|shouldered|split)\s+(?:for\s+)?(?:the\s+other\s+)?half(?:\s+of\s+(?:it|that|the\s+bill))?\b(?!\s+(?:of\s+)?(?:the\s+)?\d)/i;
 const SPENT = /\b(?:paid|pay|bought|buy|spent|spend|ordered|purchased|split|bumili|binili|nagbayad|binayaran|gumastos)\b/i;
@@ -45,15 +50,6 @@ const SPENT = /\b(?:paid|pay|bought|buy|spent|spend|ordered|purchased|split|bumi
 const c = (raw: string | undefined): number => readMoney(raw ?? "") ?? 0;
 /** Written so the reader takes it back exactly: no commas, centavos only when there are any. */
 const written = (v: number): string => (v % 100 === 0 ? String(v / 100) : `${Math.floor(v / 100)}.${String(v % 100).padStart(2, "0")}`);
-
-/** The figures written in a text, dates and percentages apart. */
-function figures(text: string): { at: number; len: number; value: number }[] {
-  const plain = text
-    .replace(/\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?\b/gi, (m) => " ".repeat(m.length))
-    .replace(/\b\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\b/gi, (m) => " ".repeat(m.length))
-    .replace(/\b\d{1,4}[/-]\d{1,2}(?:[/-]\d{2,4})?\b/g, (m) => " ".repeat(m.length));
-  return [...plain.matchAll(/(?:₱|php\s*)?(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(?![\d%])/gi)].map((m) => ({ at: m.index, len: m[0].length, value: c(m[1]) }));
-}
 
 /** "12o", "1oo", "15O": the letter o typed for a zero. "12o" was booked as 12 without a word. */
 const LETTER_O = /(?<![\w.,])(\d[\d,]*)[oO]+(?![\w])/g;
@@ -80,9 +76,27 @@ function sumIn(message: string): SaidSum {
   const notes: string[] = [];
   let text = message;
   // A thousand said as k is written out first, so a sum over one is not read a thousand times too small.
-  if (/\d\s*%|\beach\b|\bapiece\b|\bper\s+\w+|\bisa\b|\d\s*[x×*]\s*\d|\bplus\b|\+|\bless\b|\bminus\b|\boff\b|discount|voucher|coupon|\bchange\b|\bsukli\b|\bshare\b|\bpart\b|\bhati\b|\bhalf\b|\bbut\s+(?:i|we)\b|\bx\s?\d|\bkalahati\b|\btwice\b|\btimes\b/i.test(text)) {
+  if (/\d\s*%|\beach\b|\bapiece\b|\bper\s+\w+|\bisa\b|\d\s*[x×*]\s*\d|\bplus\b|\+|\bless\b|\bminus\b|\boff\b|discount|voucher|coupon|\bchange\b|\bsukli\b|\bsplit\b|\bhatian?\b|\bnaghati|\bshare\b|\bpart\b|\bhati\b|\bhalf\b|\bbut\s+(?:i|we)\b|\bx\s?\d|\bkalahati\b|\btwice\b|\btimes\b|\btip\b|\bshipping\b|\bdelivery\b|\bservice charge\b/i.test(text)) {
     text = text.replace(/(\d+(?:\.\d+)?)k\b/gi, (_, n: string) => written(Math.round(Number(n) * 100_000)));
   } else return { text: message, notes };
+
+  /*
+   * "split dinner 600 with 3 friends": what was paid is the entry, and 600
+   * may be the whole bill. Which it was is the owner's to say, so the card
+   * keeps the figure and gives the share beside it.
+   */
+  const between = SPLIT_WITH.exec(text);
+  if (between && !SHARE.test(text)) {
+    const whole = figures(text).filter((f) => f.value >= 1000);
+    const said = (between[1] ?? "").toLowerCase();
+    const count = COUNTS[said] ?? (Number(said) || 0);
+    const ways = between[1] ? (between[2] || /\b(?:with|kasama)\b/i.test(between[0]) ? count + (/\bof\s+us\b|\bways?\b|\bkami\b/i.test(between[0]) ? 0 : 1) : count) : 2;
+    if (whole.length === 1 && whole[0] && ways > 1 && ways <= 30) {
+      const mine = Math.round(whole[0].value / ways);
+      notes.push(`${formatMoney(whole[0].value)} is read as what you paid. If that was the whole bill for ${ways}, your share is ${mine * ways === whole[0].value ? "" : "about "}${formatMoney(mine)}: say "make it ${written(mine)}".`);
+      return { text: message, notes };
+    }
+  }
 
   // "split a 900 dinner with two friends, my share is 300": what they spent is their share.
   const share = SHARE.exec(text);
@@ -237,13 +251,20 @@ function sumIn(message: string): SaidSum {
       put(price.at, price.len, price.value + more);
     }
   }
-  const plus = PLUS.exec(text);
-  if (plus && SPENT.test(text) || (plus && total !== null)) {
+  /*
+   * "shoes 500 plus 50 shipping gcash", "lunch 200 tip 20": the shipping is
+   * part of what the shoes cost, with or without a verb. Never on money sent
+   * or lent, where a figure beside it is a fee or another payment.
+   */
+  const plus = PLUS.exec(text) ?? PART_AFTER.exec(text);
+  if (plus && (SPENT.test(text) || total !== null || !/\b(?:sent|send|transfer\w*|gave|give|lent|lend|borrow\w*|withdr[ae]w|deposit\w*|moved?|padala|nagpadala)\b/i.test(text))) {
     const price = priceBefore(plus!.index, plus![0].length);
-    const more = c(plus![1]);
+    const partFirst = /^\D*$/.test(plus![1] ?? "");
+    const more = c(partFirst ? plus![2] : plus![1]);
+    const partName = ((partFirst ? plus![1] : plus![2]) ?? "").toLowerCase();
     if (price && more > 0) {
       if (working.length === 0) working.push(formatMoney(price.value));
-      working.push(`plus ${formatMoney(more)} ${(plus![2] ?? "").toLowerCase()}`);
+      working.push(`plus ${formatMoney(more)} ${partName}`);
       text = `${text.slice(0, plus!.index)}${text.slice(plus!.index + plus![0].length)}`;
       put(price.at, price.len, price.value + more);
     }
@@ -262,11 +283,12 @@ function sumIn(message: string): SaidSum {
  * nothing that does not add up is rearranged.
  */
 export function brokenDown(text: string): string[] | null {
-  const m = new RegExp(String.raw`^\s*((?:i\s+|we\s+)?(?:spent|paid|used|gumastos|nagastos)(?:\s+ko)?(?:\s+(?:a\s+)?total(?:\s+of)?)?)\s+${FIG}([^:\n]{0,50}):\s*(.+)$`, "i").exec(text);
+  // "500 cash: 200 food 300 gas" too, with no verb: the list has to come to the figure either way.
+  const m = new RegExp(String.raw`^\s*((?:i\s+|we\s+)?(?:spent|paid|used|gumastos|nagastos)(?:\s+ko)?(?:\s+(?:a\s+)?total(?:\s+of)?)?\s+|(?:total\s+(?:of\s+)?)?)${FIG}([^:\n]{0,50}):\s*(.+)$`, "i").exec(text);
   if (!m) return null;
   const total = c(m[2]);
   const context = (m[3] ?? "").trim();
-  const items = (m[4] ?? "").split(/\s*(?:,|;)\s*(?:and\s+)?(?!\d{3}\b)|\s+and\s+(?=\d|(?:the\s+)?rest\b)/i).map((x) => x.trim().replace(/[.!]+$/, "")).filter(Boolean);
+  const items = (m[4] ?? "").split(/\s*(?:,|;)\s*(?:and\s+)?(?!\d{3}\b)|\s+and\s+(?=\d|(?:the\s+)?rest\b)/i).map((x) => x.trim().replace(/[.!]+$/, "")).filter(Boolean).flatMap((x) => splitRun(x));
   if (total <= 0 || items.length < 2 || items.length > 20) return null;
   let sum = 0;
   let restAt = -1;

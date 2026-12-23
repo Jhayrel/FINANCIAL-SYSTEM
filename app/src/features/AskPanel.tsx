@@ -397,6 +397,7 @@ import { chatHistory, earlierSessions, keepInMind } from "../domain/memory";
 import { alikeKey, answerCard, cardAnswerNote, cardQuestion, confirmsIncome, keepTheMoney, looksLikeAnswer, pendingChoices, SKIP_CARD, STOP_ASKING, whatChanged, type CardToAsk, type LineToName } from "../domain/cardQuestions";
 import { discardedWords } from "../domain/discarded";
 import { outlookFor } from "../domain/outlook";
+import { notTheBill } from "../domain/notTheBill";
 import { withCommandWordsFixed } from "../domain/typos";
 import { asksForWrongRows, asksWhetherToDelete, flaggedRows } from "../domain/integrity";
 import { consistentRow, reviewFixes } from "../domain/reviewFixes";
@@ -3420,7 +3421,7 @@ export function AskPanel({
     return null;
   };
   /** The entries in a message, without a sentence that only names their kind ("Just make it random", `entryAside.ts`). */
-  const entriesIn = (note: string): string[] => splitEntries(withoutAside(note, reference.spendingTypes.map((t) => t.name)).rest);
+  const entriesIn = (note: string): string[] => splitEntries(withoutAside(note, reference.spendingTypes.map((t) => t.name)).rest, reference);
   /** A reading filed under the kind the owner said they all were, saying so. */
   const fileAsSaid = <R extends { draft: Draft; because: readonly string[] }>(read: R, item: string | null, aside = false): R => {
     const filed = withSaidItem(read, item);
@@ -3913,19 +3914,15 @@ export function AskPanel({
      * marked the month's wifi paid. Left for the owner to say what it was.
      */
     const billed = ready.draft;
-    if ((billed.category === "Bills" || billed.category === "Subscriptions") && billed.item.trim() && billed.amount !== null) {
-      const usual = usualAmountFor(billed, transactions);
-      if (usual !== null && usual >= billed.amount * 3) {
-        ready = {
-          ...ready,
-          draft: { ...billed, item: "", category: "Spending" },
-          confidence: "low",
-          adjustments: [
-            ...ready.adjustments,
-            `${formatMoney(billed.amount)} is far below what ${billed.item} costs (usually ${formatMoney(usual)}), so it was not filed as that ${billed.category === "Bills" ? "bill" : "subscription"}. Say what it was for.`,
-          ],
-        };
-      }
+    const off = notTheBill(billed, billed.category === "Bills" || billed.category === "Subscriptions" ? usualAmountFor(billed, transactions) : null, ready.said ?? hint, reference.spendingTypes);
+    if (off) {
+      ready = {
+        ...ready,
+        draft: off.draft,
+        confidence: "low",
+        // What put it under the bill is not true of it any more.
+        adjustments: [...ready.adjustments.filter((a) => !/^(?:Filed under|Booked as)\b/.test(a)), off.note],
+      };
     }
 
     // Money sent with no destination: placed from the ledger and the other cards before anyone is asked (`destination.ts`).

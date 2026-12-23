@@ -26,6 +26,7 @@
  *   and the small words between. One word left over ("for mom", "split
  *   with Ana") and the model reads it, as before.
  */
+import { itemHintIn, kindForHint } from "./filipino";
 import { isPlan, isQuestion } from "./intent";
 import { readEntry, splitEntries } from "./readEntry";
 import type { IsoDate, ReferenceLists, Transaction } from "./types";
@@ -35,6 +36,7 @@ const VERBS = new Set(
   (
     "buy buys bought purchase purchased spend spends spent pay pays paid receive receives received recieved got get gets earned earn " +
     "send sends sent transfer transfers transferred withdraw withdrew withdrawn deposit deposited cashed ate eat " +
+    "took take rode ride grabbed had have hailed caught tipped shopped " +
     "bili bumili binili bumibili bayad nagbayad binayaran gastos nagastos ginastos gumastos natanggap tanggap nagpadala padala"
   ).split(" "),
 );
@@ -87,6 +89,8 @@ export function certainEntry(text: string, transactions: readonly Transaction[],
   const own = new Set([...words(d.item), ...words(d.fromWallet), ...words(d.toWallet), ...words(d.category), ...joined, ...(d.fee > 0 ? ["fee", "fees"] : [])]);
   const sameKind = transactions.filter((r) => r.item.trim().toLowerCase() === d.item.trim().toLowerCase()).map((r) => ` ${words(`${r.description} ${r.notes}`).join(" ")} `);
   const usedForIt = (w: string): boolean => w.length >= 3 && sameKind.filter((s) => s.includes(` ${w} `)).length >= 2;
-  const left = all.filter((w) => !/^\d/.test(w) && !VERBS.has(w) && !FILLER.has(w) && !own.has(w) && !usedForIt(w));
+  // The everyday word that names the kind is the kind said: "jeep" for Travel, "lunch" for Food (`filipino.ts`).
+  const saysKind = (w: string): boolean => d.flow === "Spending" && kindForHint(itemHintIn(w), reference.spendingTypes, w) === d.item;
+  const left = all.filter((w) => !/^\d/.test(w) && !VERBS.has(w) && !FILLER.has(w) && !own.has(w) && !usedForIt(w) && !saysKind(w));
   return left.length === 0;
 }

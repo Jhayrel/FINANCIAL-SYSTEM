@@ -29,6 +29,14 @@
  */
 
 import { merchantHintIn } from "./merchants";
+import type { SpendingType } from "./types";
+
+/**
+ * Everything ridden for a fare, as part of a pattern. "Took a jeep" and "got
+ * a grab" are fares whatever the verb does elsewhere (`everydayVerbs.ts`).
+ */
+export const RIDES =
+  String.raw`jeep(?:ney)?s?|traysikel|tricycles?|trike|pedicab|padyak|habal[- ]?habal|bus(?:es)?|taxi|cab|grab(?:[ -]?(?:car|bike|taxi))?|angkas|joy\s?ride|move\s?it|uber|train|lrt|mrt|pnr|ferry|roro|van|uv(?:\s?express)?|p2p|carousel|shuttle|flight|plane|ride`;
 
 /**
  * A thing bought, in Filipino, and the English word it answers to.
@@ -47,10 +55,13 @@ const THINGS: readonly (readonly [RegExp, string])[] = [
    */
   [/\b(turon|banana ?cue|kwek ?kwek|fishballs?|siopao|siomai|balot|balut|taho|lugaw|goto|lumpia)\b/i, "food"],
   [/\b(tricycle|traysikel|jeep|jeepney|bus|taxi|grab|angkas|pamasahe|pasahe|biyahe|byahe)\b/i, "travel"],
+  // The rest of the rides, found missing on 23 December 2026: "train 25 cash", "cab 200 cash".
+  [/\b(jeeps|tricycles|buses|trike|cab|train|van|uv(?:\s?express)?|habal[- ]?habal|pedicab|padyak|ferry|roro|uber|shuttle|carousel|flight|plane\s+tickets?|toll(?:\s+(?:fee|gate))?|tollgate)\b/i, "travel"],
   [/\b(gasolina|krudo|diesel|gasoline)\b/i, "gas"],
   [/\b(tuition|matrikula|proyekto|project|libro|notebook|papel|eskwela|paaralan)\b/i, "school"],
   [/\b(gamot|doktor|ospital|check ?up|bakuna)\b/i, "health"],
   [/\b(load|reload|prepaid|data|internet|wifi)\b/i, "load"],
+  [/\b(?:nag|mag|nagpa|magpa|pa)-?load\b/i, "load"],
   [/\b(sabon|shampoo|gupit|barbero|parlor)\b/i, "self care"],
   [/\b(bilihin|grocery|groseri|palengke|ulam sa bahay|gamit sa bahay)\b/i, "home needs"],
   [/\b(inuman|lakwatsa|sine|sineh|gala|laro|libangan)\b/i, "fun"],
@@ -109,6 +120,111 @@ export function itemHintIn(text: string): string {
   }
   return "";
 }
+
+/**
+ * Words found missing on 23 December 2026, looked at only after the owner's
+ * own entries have said nothing: "laundry 150", "got shoes 2000", "fixed my
+ * bike 200". The list above names a kind before the ledger is read, because
+ * each of its words is filed one way every time. These are not so settled
+ * ("gym" is Fun for one person and Self Care for another), so what the owner
+ * did with the word before always comes first.
+ */
+const MORE_THINGS: readonly (readonly [RegExp, string])[] = [
+  [/\b(?:(?:dog|cat|pet|puppy|kitten|fish|bird)\s*(?:food|treats?|litter|toys?|groom\w*|vitamins?)|vet|veterinar\w+|kibble)\b/i, "pets"],
+  [/\b(doctor|dentist|dermatologist|derma|hospital|laborator(?:y|ies)|lab\s+tests?|x-?ray|consultation|bandages?|paracetamol|biogesic|antibiotics?|eyeglasses|braces)\b/i, "health"],
+  [/\b(repairs?|repaired|repairing|fix(?:ed|ing)?(?!\s+(?:deposit|cost|rate|income|expense))|vulcani[sz]\w*|tune[- ]?up|pa-?ayos|pinaayos|nagpaayos|mechanic|mekaniko|talyer|spare\s+parts?|change\s+oil|oil\s+change|welding|plumber|tubero|electrician|car\s?wash)\b/i, "repairs"],
+  [/\b(shoes?|sneakers|slippers|tsinelas|sandals|t-?shirts?|shirts?|polo|pants|jeans|shorts|dress(?:es)?|skirt|jacket|hoodie|socks|underwear|clothes|clothing|damit|sapatos|pantalon|uniform|outfit|ukay(?:-ukay)?)\b/i, "clothes"],
+  [/\b(laundry|laundromat|labada|nagpalaba|pa-?laba|dry\s?clean\w*)\b/i, "laundry"],
+  [/\b(church|offering|tithes?|donat\w+|charity|abuloy|limos|alms|beggar|pulubi)\b/i, "donation"],
+  [/\b(gym|fitness|workout|yoga|zumba|crossfit)\b/i, "fitness"],
+  [/\b(billiards?|bowling|badminton|basketball|volleyball|tennis|pickle\s?ball|court|swimming|resort|concert|museum|zoo|videoke|hiking|escape\s+room|laser\s+tag)\b/i, "fun"],
+  [/\b(lunches|dinners|breakfasts|brunches|merienda|meryendas|juice|sodas?|beers?|cakes?|donuts?|chips|cand(?:y|ies)|chocolates?|noodles|ramen|sushi|samgyup\w*|shawarma|sandwich(?:es)?|salad|barbecue|bbq|isaw|street\s?food|canteen|carinderia|karinderya|fruits?|gulay|vegetables?|eggs?|itlog|karne|meat|isda|manok|baboy|bigas|buffet|water\s+(?:refill|bottle)|(?:mineral|bottled?|drinking|purified)\s+(?:of\s+)?water)\b/i, "food"],
+  [/\b(market|supermarket|palengke|namalengke|shampoo|toilet\s+paper|trash\s?bags?|batter(?:y|ies)|light\s?bulbs?|bulb)\b/i, "home needs"],
+  [/\b(thesis|xeroxed|photocopied|printed|print|school\s+project|enrol(?:l|led|lment|ment)|seminar|field\s?trip)\b/i, "school"],
+  [/\b(haircuts?|trim|manicure|pedicure|nails|massage|spa|facial|perfume|make-?up|pagupit|gupit)\b/i, "self care"],
+  [/\b(tank)\b/i, "gas"],
+  [/\b(flowers|bouquet|souvenirs?|presents?)\b/i, "treat"],
+];
+
+/** Water by the bottle, the glass or the gallon, and the words that say it is the bill after all. */
+const WATER_TO_DRINK =
+  /\b(?:bought|buy|buys|buying|drank|drink|got|bumili|bumuli|binili|bibili|bili|uminom|refill(?:ed|ing)?|gallons?|galon|bottled?|mineral|purified|distilled)\b(?:\s+[a-z]+){0,3}?\s+(?:water|tubig)\b|\b(?:water|tubig)\s+(?:refill(?:ing)?|gallons?|galon|bottles?|jug|station)\b/i;
+const WATER_BILL = /\b(?:bills?|bayarin|maynilad|manila\s+water|water\s+district|due|paid|pay)\b/i;
+
+/** Whether the water in a sentence is a drink, so never the water bill. */
+export const waterToDrink = (text: string): boolean => WATER_TO_DRINK.test(text) && !WATER_BILL.test(text);
+
+/** The same, for the words above, or empty. Asked only after the ledger. */
+export function weakHintIn(text: string): string {
+  if (waterToDrink(text)) return "food";
+  return MORE_THINGS.find(([pattern]) => pattern.test(text))?.[1] ?? "";
+}
+
+/**
+ * What else a list may call the kind a hint means.
+ *
+ * Every hint is the word one ledger used, and the kinds are the owner's to
+ * name: with a kind called "Transport", or Travel renamed to it in Settings,
+ * "jeep 15" found nothing and the chat said the AI was not working (23
+ * December 2026 sweep). Longest-standing names first. Only ever chooses a
+ * kind that is on the list.
+ */
+const ALSO_CALLED: Readonly<Record<string, readonly string[]>> = {
+  travel: ["transport", "transportation", "transpo", "transit", "commute", "commuting", "fare", "fares", "pamasahe", "rides", "travels", "trips"],
+  food: ["foods", "meals", "meal", "food and drinks", "food & drinks", "dining", "eating out", "pagkain", "snacks"],
+  gas: ["fuel", "gasoline", "petrol", "gas and fuel", "motor", "vehicle", "car"],
+  school: ["education", "studies", "study", "school supplies", "tuition", "eskwela"],
+  health: ["medical", "medicine", "medicines", "healthcare", "health care", "health and wellness", "wellness"],
+  load: ["prepaid load", "mobile load", "phone load", "mobile", "phone", "data"],
+  "self care": ["self-care", "selfcare", "personal care", "personal", "grooming", "beauty", "hygiene", "toiletries"],
+  "home needs": ["groceries", "grocery", "household", "household needs", "home supplies", "home", "house"],
+  fun: ["entertainment", "leisure", "recreation", "hobbies", "hobby", "games", "hangouts", "going out"],
+  treat: ["treats", "gifts", "gift", "gifts and treats", "presents", "libre"],
+  parking: ["parking fee", "parking fees", "parking and toll"],
+  bills: ["utilities", "utility"],
+  unknown: ["others", "other", "misc", "miscellaneous", "uncategorised", "uncategorized"],
+  "online buy": ["online shopping", "online purchases", "online", "shopping"],
+  repairs: ["repair", "maintenance", "repairs and maintenance", "car maintenance", "motor maintenance"],
+  clothes: ["clothing", "clothes and shoes", "apparel", "fashion", "shopping"],
+  laundry: ["laundry and cleaning", "home needs", "household", "self care", "personal care"],
+  donation: ["donations", "charity", "giving", "church", "offering", "tithes"],
+  fitness: ["gym", "sports", "sport", "exercise", "health", "self care"],
+  pets: ["pet", "pet care", "dog", "cat"],
+};
+
+/** A trip away rather than a ride across town, for a list that keeps the two apart. */
+const RIDE_ACROSS_TOWN = new RegExp(String.raw`\b(?:${RIDES}|pamasahe|pasahe|fare|commut\w+|toll)\b`, "i");
+
+/**
+ * The owner's kind that a hint means, or empty: by its own name, by the note
+ * they keep beside it, by another common name for the same thing, then by a
+ * name that has the word in it when only one does.
+ */
+export function kindForHint(hint: string, kinds: readonly Pick<SpendingType, "name" | "remark">[], said = ""): string {
+  if (!hint) return "";
+  const named = kinds.filter((k) => k.name.trim() !== "");
+  const lower = (v: string | undefined): string => (v ?? "").trim().toLowerCase();
+  const called = (name: string): string => named.find((k) => lower(k.name) === name)?.name ?? "";
+  // A list with both Travel and Transport: a jeep is Transport, a vacation is Travel.
+  if (hint === "travel" && RIDE_ACROSS_TOWN.test(said)) {
+    const across = ["transport", "transportation", "transpo", "commute", "fare"].map(called).find(Boolean);
+    if (across) return across;
+  }
+  const exact = called(hint);
+  if (exact) return exact;
+  const noted = named.find((k) => lower(k.remark).includes(hint));
+  if (noted) return noted.name;
+  for (const other of ALSO_CALLED[hint] ?? []) {
+    const found = called(other);
+    if (found) return found;
+  }
+  const holds = named.filter((k) => ` ${lower(k.name).replace(/[^a-z0-9]+/g, " ")} `.includes(` ${hint} `));
+  return holds.length === 1 ? holds[0]!.name : "";
+}
+
+/** The owner's kind an everyday word in the sentence means, from either list of words, or empty. */
+export const kindMeant = (text: string, kinds: readonly Pick<SpendingType, "name" | "remark">[]): string =>
+  kindForHint(itemHintIn(text), kinds, text) || kindForHint(weakHintIn(text), kinds, text);
 
 /**
  * When it happened, in Filipino.

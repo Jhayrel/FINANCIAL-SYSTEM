@@ -250,7 +250,7 @@ export function clauseFor(said: string, amount: number | null, reference?: Refer
    * the lunch card said "You wrote PHP 1,000.00" (29 September 2026). The
    * older, finer split still runs inside each piece, for figures in words.
    */
-  const parts = splitEntries(text).flatMap(clausesIn);
+  const parts = splitEntries(text, reference).flatMap(clausesIn);
   // One clause, or nothing to match on: the message is the sentence, as before.
   if (parts.length <= 1 || amount === null || amount <= 0) return text;
 
