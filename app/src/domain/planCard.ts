@@ -15,7 +15,7 @@ import { lastOfMonth, MONTH_NAMES } from "./dates";
 import { onDayWords } from "./monthPlan";
 import { formatMoney, type Centavos } from "./money";
 import { dueFor, NO_DATE, planKinds, whenOf, type DueKind, type PlanInput } from "./planner";
-import { NO_DAY, sumIn, whenFor } from "./plannerAsk";
+import { NO_DAY, sameMonthDay, sumIn, whenFor } from "./plannerAsk";
 import type { IsoDate, ReferenceLists } from "./types";
 
 /** "What do you think?", "is it okay?", "any advice before I add it?": an opinion on the plan on the card. */
@@ -83,6 +83,35 @@ function amountIn(text: string): Centavos | null {
   return amount !== null && amount > 0 ? amount : null;
 }
 
+/** The words a change to a card is made of: its amount, day, wallet, kind and whether it counts. */
+const CHANGING = new RegExp(
+  String.raw`\b(?:${MONTHS}|payday|paycheck|salary|sweldo|sahod|allowance|mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:rs(?:day)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?|today|tomorrow|tonight|bukas|days?|weeks?|weekend|months?|years?|quarter|next|this|last|end|start|beginning|middle|mid|early|late|of|sometime|later|earlier|sooner|before|after|from\s+now|` +
+    "make|making|change|changing|move|moving|set|put|push|pull|bring|postpone|delay|reschedule|raise|lower|increase|decrease|reduce|cut|bump|update|edit|down|up|back|it|its|it's|that|that's|this|the|date|deadline|due|day|by|on|in|for|to|into|as|until|till|at|from|using|via|pay|paying|paid|with|without|my|a|an|is|are|was|be|been|should|shall|will|would|can|could|might|may|must|has|have|get|let|let's|lets|you|we|me|please|pls|i|i'm|im|i'll|think|thinks|guess|want|wants|wanted|need|needs|like|just|only|actually|but|and|or|so|then|ok|okay|no|not|yes|yeah|yep|wait|sorry|oops|instead|rather|better|probably|likely|maybe|around|about|roughly|approximately|approx|lang|na|nalang|po|sa|ng|ang|mga|siguro|muna|also|too|already|now|again|already|save|saved|saving|safe|spend|spending|count|counted|counting|include|included|including|aside|reserve|reserved|keep|leave|take|out|don't|dont|do|does|doesn't|never|wag|huwag|yet|any|specific|amount|price|cost|costs|total|budget|plan|planned|planning|card|kind|category|type|file|filed|under|call|called|name|title|mark|marked|remove|clear|add|when|sure|if|possible|what|how|php|pesos?|peso|k|m|st|nd|rd|th|one|two|three|four|five|six" +
+    String.raw`)\b`,
+  "gi",
+);
+
+/**
+ * Whether a message names something that is not the card: "plan a bag on
+ * December 20 for 900", "lunch 120 cash", "pay water on the 5th". A day or
+ * an amount alone was enough to change the card, so a second plan typed
+ * under the first changed the first one's date and was never made (23
+ * December 2026 sweep).
+ */
+function namesAnotherThing(text: string, input: PlanInput, accounts: readonly string[]): boolean {
+  if (/\b(?:call|name|rename|title)\s+it\b/i.test(text)) return false;
+  let rest = ` ${text.toLowerCase().replace(/[’`]/g, "'")} `;
+  // A kind only counts as the card's when the words file it: "it's food", "under food".
+  const filed = /\b(?:kind|category|type|under|file|put\s+it\s+(?:as|in))\b|^\s*(?:it'?s|its|it\s+is)\s/i.test(text);
+  for (const name of [...accounts, ...(filed ? [] : [input.item]), input.title].filter((n) => n.trim().length > 1)) rest = rest.split(name.toLowerCase()).join(" ");
+  if (filed) return false;
+  const own = new Set(`${input.title} ${input.item} ${accounts.join(" ")}`.toLowerCase().split(/[^a-z0-9ñ]+/));
+  return rest
+    .replace(CHANGING, " ")
+    .split(/[^a-zñ']+/)
+    .some((w) => w.replace(/'/g, "").length > 2 && !own.has(w));
+}
+
 /** A change to the plan on the card, said in words. Null when the message changes nothing on it. */
 export function readPlanCardChange(
   text: string,
@@ -93,6 +122,8 @@ export function readPlanCardChange(
   if (!t || t.split(" ").length > 18) return null;
   // A question is asked, not applied, unless it asks for the change: "can you make it 8k?".
   if (/\?\s*$/.test(t) && !/^(?:can|could|pls|please)\s+(?:you\s+)?(?:make|change|set|move|lower|raise|put|call|rename|count|include)\b/i.test(t)) return null;
+
+  if (namesAnotherThing(t, input, [...ctx.reference.wallets, ...ctx.reference.savings])) return null;
 
   let next: PlanInput = { ...input };
   const changed: string[] = [];
@@ -139,13 +170,14 @@ export function readPlanCardChange(
     }
   } else {
     // A date said on its own is the card's date too: "this november" went to the month's summary (3 November 2026 replay).
-    const when = /\b(?:on|by|in|for|to|until|before|move|date|sa)\b|\b20\d{2}\b/i.test(t) || t.split(" ").length <= 3 ? whenFor(t, ctx.asOf) : null;
+    const inMonth = sameMonthDay(t, input.due, ctx.asOf);
+    const when = inMonth ? { due: inMonth, kind: "day" as const } : /\b(?:on|by|in|for|to|until|before|move|date|sa)\b|\b20\d{2}\b/i.test(t) || t.split(" ").length <= 3 ? whenFor(t, ctx.asOf) : null;
     if (when && when.due >= ctx.asOf) {
       const kind: DueKind = when.kind;
       const due = dueFor(kind, when.due);
       if (due !== input.due || kind !== (input.dueKind ?? "day")) {
         next = { ...next, due, dueKind: kind };
-        changed.push(whenOf({ due, dueKind: kind }).replace(/^S/, "s"));
+        changed.push(whenOf({ due, dueKind: kind }).replace(/^Sometime/, "sometime"));
       }
     }
   }
@@ -247,7 +279,7 @@ export function planOpinion(
   } = {},
 ): string {
   const amount = saved ? saved.left : (plan.amount ?? 0);
-  const when = plan.due === NO_DATE ? "with no date yet" : whenOf({ due: plan.due, dueKind: plan.dueKind }).replace(/^S/, "s");
+  const when = plan.due === NO_DATE ? "with no date yet" : whenOf({ due: plan.due, dueKind: plan.dueKind }).replace(/^Sometime/, "sometime");
   const late = plan.due !== NO_DATE && plan.due < f.asOf;
   const lines: string[] = [
     ...(opts.readAs ? [opts.readAs] : []),
@@ -392,7 +424,7 @@ export function planOpinion(
  */
 export function wishOpinion(plan: PlanInput, f: PlanOpinionFacts, hint = "", opts: { readonly readAs?: string } = {}): string {
   const undated = plan.due === NO_DATE;
-  const when = undated ? "with no date yet" : whenOf({ due: plan.due, dueKind: plan.dueKind }).replace(/^S/, "s");
+  const when = undated ? "with no date yet" : whenOf({ due: plan.due, dueKind: plan.dueKind }).replace(/^Sometime/, "sometime");
   const thisMonth = !undated && plan.due.slice(0, 7) <= f.asOf.slice(0, 7);
   const monthName = undated ? "a usual month" : (MONTH_NAMES[Number(plan.due.slice(5, 7)) - 1] ?? "that month");
   const lines: string[] = [...(opts.readAs ? [opts.readAs] : []), `**${plan.title}, ${when}.** You did not say the price, so here is what ${thisMonth ? "this month" : monthName} can take.`];

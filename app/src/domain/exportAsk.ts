@@ -569,6 +569,36 @@ export function fileOfAnswer(said: string, previous: string | undefined, asOf: I
   return ask?.kind === "statement" ? { ...ask, format, said: `${previous} (${text})` } : null;
 }
 
+const KIND_WORDS: Partial<Record<StatementType, string>> = { account: "account", revenue: "revenue", expense: "expense", bills: "bills", transfers: "transfers", savings: "savings", debt: "debt" };
+
+/**
+ * A short reply to a statement's card: "as a spreadsheet", "only june",
+ * "expenses only". The same statement with that part changed; null when any
+ * word is about something else. "As a spreadsheet" under July's statement
+ * offered the whole system instead (23 December 2026 sweep).
+ */
+export function amendFile(ask: ExportAsk, said: string, asOf: IsoDate): ExportAsk | null {
+  const text = said.trim().replace(/[\s.!]+$/, "");
+  if (ask.kind !== "statement" || !text || /\?$|\n/.test(text) || text.split(/\s+/).length > 9) return null;
+  const now = ask.format ?? "pdf";
+  if (asksForFileOnly(text)) {
+    const format = AS_SPREADSHEET.test(text) ? "csv" : "pdf";
+    return format === now ? null : { ...ask, format };
+  }
+  const plain = ` ${text.toLowerCase().replace(/[^a-z0-9\s-]/g, " ")} `;
+  const month = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
+  const when = new RegExp(`\\b(?:${month}|(?:this|last|past|previous|the\\s+whole|whole)\\s+(?:\\d{1,2}\\s+)?(?:months?|years?|weeks?)|20\\d{2}|\\d{1,2}|to|until|till|and|through|-)\\b`, "g");
+  const rest = plain.replace(when, " ").replace(/\b(?:ok(?:ay)?|no|only|just|make|it|that|the|for|in|from|of|be|should|instead|please|pls|po|lang|change|statement|not|actually|with|show|then|but|a|as)\b/g, " ").replace(/-/g, " ").trim();
+  const type = rest ? typeIn(rest) : null;
+  if (rest && (!type || rest.replace(/s$/, "").split(/\s+/).length > 1 || !KIND_WORDS[type])) return null;
+  if (!rest && !new RegExp(when.source).test(plain)) return null;
+  const said1 = new RegExp(`\\b(?:${month}|month|months|year|week|weeks|20\\d{2})\\b`).test(plain);
+  if (!said1) return type && type !== ask.type ? { ...ask, type } : null;
+  const read = readExportAsk(`${KIND_WORDS[type ?? ask.type ?? "account"] ?? "account"} statement ${text} as ${now === "csv" ? "csv" : "pdf"}`, asOf);
+  if (read?.kind !== "statement") return null;
+  return { ...read, type: type ?? ask.type ?? read.type ?? "account", format: now, ...(ask.only && !type ? { only: ask.only } : {}), ...(ask.wallet ? { wallet: ask.wallet } : {}) };
+}
+
 function yearIn(text: string): number | null {
   const match = /\b(20\d{2})\b/.exec(text);
   return match ? Number(match[1]) : null;

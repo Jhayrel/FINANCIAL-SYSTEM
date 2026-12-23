@@ -22,6 +22,8 @@ import type { IsoDate, ReferenceLists, Transaction } from "./types";
 export type PlannerAsk =
   /** What is on the Planner: open by default, or the paid, skipped, removed or overdue ones. */
   | { readonly kind: "list"; readonly which?: "done" | "skipped" | "removed" | "overdue" | undefined }
+  /** "Which plan is next?", "what's my next plan": the one to pay first, and the one after it. */
+  | { readonly kind: "next" }
   /** "Link #3933 to the tuition plan", "I already paid it": an entry already in the ledger counted as its payment. */
   | { readonly kind: "link"; readonly plan: Plan; readonly records: readonly number[] }
   /** "Unlink #3933 from the tuition plan": that entry no longer counted as its payment. */
@@ -145,6 +147,23 @@ export function whenFor(text: string, asOf: IsoDate): { readonly due: IsoDate; r
   if (dayish && !NO_DAY.test(t)) return { due, kind: "day" };
   if (!new RegExp(String.raw`\b${MONTH_RE}\b|\bnext\s+month\b|\bthis\s+month\b|\bin\s+\w+\s+months?\b`).test(t) && /\b(?:next\s+year|20\d{2})\b/.test(t)) return { due: dueFor("year", due), kind: "year" };
   return { due: dueFor("month", due), kind: "month" };
+}
+
+/**
+ * "Move it to the 22nd", "on the 15th", of a plan that has a month: that day
+ * of its own month. Counted from today, "the 22nd" of a December plan became
+ * September 22 (23 December 2026 sweep). Null when a month, a year or a day
+ * from today is said, or the day is over.
+ */
+export function sameMonthDay(text: string, due: IsoDate, asOf: IsoDate): IsoDate | null {
+  const t = text.toLowerCase();
+  if (due === NO_DATE || due < asOf || new RegExp(String.raw`\b${MONTH_RE}\b|\b20\d{2}\b|\b(?:this|next|same)\s+(?:month|week|year)\b`).test(t.replace(/\bmay\s+(?:be|i|we)\b/g, " "))) return null;
+  const nth = /\b(?:the|on|to|by|sa)\s+(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)\b/.exec(t);
+  const day = Number(nth?.[1] ?? 0);
+  const last = lastOfMonth(Number(due.slice(0, 4)), Number(due.slice(5, 7)));
+  if (day < 1 || day > Number(last.slice(8, 10))) return null;
+  const at = `${due.slice(0, 7)}-${String(day).padStart(2, "0")}`;
+  return at >= asOf ? at : null;
 }
 
 /** "No idea when", "the date is unknown", "not sure when", "no date yet", "someday". */
@@ -322,6 +341,26 @@ export function planStatusWords(v: PlanView, linked: readonly Transaction[], asO
   ];
   void asOf;
   return lines.filter(Boolean).join("\n");
+}
+
+/** The open plan to pay first, as the Planner orders them: overdue ones, then by day. One with no date is last. */
+export function nextPlans(views: readonly PlanView[]): PlanView[] {
+  return views.filter((v) => v.plan.status === "open" && v.left > 0).sort((a, b) => a.plan.due.localeCompare(b.plan.due) || b.left - a.left);
+}
+
+/** "Which plan is next?": the first to pay and where it stands, then the one after it. */
+export function nextPlanWords(views: readonly PlanView[], asOf: IsoDate): string {
+  const [first, second, ...rest] = nextPlans(views);
+  if (!first) return "No plan is open, so nothing is next. To add one, say \"plan shoes 1500 on the 30th\".";
+  const one = (v: PlanView): string => `${formatMoney(v.left)}${v.left < v.plan.amount ? ` left of ${formatMoney(v.plan.amount)}` : ""}, ${v.plan.due === NO_DATE ? "with no date yet" : `${byWhen(v.plan)}${nearWords(v.plan.due, asOf)}`}`;
+  return [
+    `**${first.plan.title} is next**: ${one(first)}. ${first.counts ? "Safe to spend holds it back already." : "Safe to spend does not hold it back this month."}`,
+    second ? `After it, ${second.plan.title}: ${one(second)}${rest.length > 0 ? `, and ${rest.length} more on the Planner` : ""}.` : "It is the only one open.",
+  ].join("\n");
+}
+function nearWords(due: IsoDate, asOf: IsoDate): string {
+  const days = Math.round((Date.parse(`${due}T00:00:00Z`) - Date.parse(`${asOf}T00:00:00Z`)) / 86_400_000);
+  return days === 0 ? ", today" : days === 1 ? ", tomorrow" : days < 0 ? `, ${-days} ${days === -1 ? "day" : "days"} late` : days <= 60 ? `, in ${days} days` : "";
 }
 
 const esc = (v: string): string => v.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -522,6 +561,16 @@ export function readPlannerAsk(
     if (which && /\bplans\b|\bplan\s+list\b|\bplanner\b/i.test(t) && /\b(?:what|which|show|list|any|see|my|ilan|ano)\b/i.test(t) && !/\b(?:add|move|skip\s+the|remove\s+the|delete\s+the|link|unlink)\b/i.test(t)) return { kind: "list", which };
   }
 
+  // "Which plan is next?", "what's my next plan", "what plan do I pay first": before the list, which it was given or nothing at all.
+  if (
+    /\b(?:what|which|when|ano|alin|show)\b[^.?!]{0,30}\b(?:next|first|nearest|soonest|susunod|unang)\b[^.?!]{0,20}\bplan\b|\b(?:what|which|ano|alin)\s+(?:is\s+)?(?:the\s+|my\s+)?plan\b[^.?!]{0,30}\b(?:next|first|soonest|nearest|susunod)\b/i.test(t) &&
+    !/\bnext\s+(?:month|week|year|payday)\b/i.test(t) &&
+    !/\b(?:add|move|skip|remove|delete|make|set|change|data|phone|health|insurance)\b/i.test(t) &&
+    !/\d/.test(t)
+  ) {
+    return { kind: "next" };
+  }
+
   // "What's planned?", "show my planner", "what plans are due this week?"
   if ((/\b(?:what(?:'s| is| do i have)?|show|list|any|see|check)\b[^.?!]{0,30}\b(?:planned|planner|plans)\b/i.test(t) || /\b(?:may|meron|merong|ano(?:ng)?|ilan(?:g)?)\b[^.?!]{0,20}\bplano\b/i.test(t)) && !/\b(?:add|move|skip|remove|delete|pay|paid)\b/i.test(t)) {
     return { kind: "list" };
@@ -623,12 +672,31 @@ export function readPlannerAsk(
     const plan = planAskedAbout(t, plans);
     if (plan) return { kind: "opinion", plan };
   }
+  /*
+   * "Move groceries to the 28th", "postpone the trip to friday": a plan by
+   * its whole name and a day still to come, with nothing of an entry's, whose
+   * day is gone. Without the word "plan" it went to the model (23 December
+   * 2026 sweep).
+   */
+  if (!plannerSaid && !pointsAt && !/\?\s*$|#\s*\d|\b(?:entry|entries|transactions?|records?|allocations?|budget|limit|money)\b/i.test(t)) {
+    const moving = /^\s*(?:(?:please|pls|can\s+you|could\s+you)\s+)*(?:move|push|postpone|resched\w*|delay)\s+(?:the\s+|my\s+)?(.{2,40}?)\s+(?:back\s+)?(?:to|until|till|by|on|for|sa)\s+.{2,30}$/i.exec(t)?.[1]?.toLowerCase().trim();
+    const plan = moving ? plans.find((p) => p.status === "open" && p.title.toLowerCase().trim() === moving) : undefined;
+    const inMonth = plan ? sameMonthDay(t, plan.due, asOf) : null;
+    const when = plan ? (inMonth ? { due: inMonth, kind: "day" as const } : whenFor(t, asOf)) : null;
+    if (plan && when && when.due >= asOf) return { kind: "move", plan, to: when.due, toKind: when.kind };
+    // "Skip groceries": the same, when nothing recurring has that name.
+    const skipped = /^\s*(?:(?:please|pls|let'?s|i'?ll)\s+)*skip\s+(?:the\s+|my\s+)?(.{2,40}?)(?:\s+(?:na|muna|for\s+now|this\s+time))?\s*[.!]*$/i.exec(t)?.[1]?.toLowerCase().trim();
+    const off = skipped && ![...reference.bills, ...reference.subscriptions].some((b) => b.toLowerCase() === skipped) ? plans.find((p) => p.status === "open" && p.title.toLowerCase().trim() === skipped) : undefined;
+    if (off) return { kind: "skip", plan: off };
+  }
   if (!plannerSaid && !pointsAt) return null;
   /*
    * Where a plan stands: "how is the save into maya bank plan?" was answered
    * with the month's summary (3 November 2026).
    */
-  if (STATUS.test(t) && !OPINION.test(t)) {
+  // "How much is the groceries plan?", "when is it due", "is it set aside?": where it stands says all of those.
+  const asksOfIt = /^\s*(?:so\s+|and\s+|ok\s+)?(?:how\s+much\s+(?:is|was|are|do\s+i\s+(?:still\s+)?(?:need|have\s+to\s+pay|owe))\b|when\s+(?:is|are|do\s+i\s+pay)\b|(?:is|was)\s+[^?]{2,40}\b(?:set\s+aside|counted|held\s+back|due|overdue|late)\b|magkano\b|kailan\b)/i.test(t) && !/\b(?:if|save|saving\s+a|per\s+month|a\s+month|a\s+week|should|can|could|afford)\b/i.test(t);
+  if ((STATUS.test(t) || asksOfIt) && !OPINION.test(t)) {
     const plan = named(plans, ["open", "done", "skipped", "removed"]);
     if (plan) return { kind: "status", plan };
   }
@@ -703,7 +771,8 @@ export function readPlannerAsk(
   if (changesDay || /\b(?:move|extend|push|postpone|resched\w*|delay|change\s+the\s+date|later\s+to)\b/i.test(t)) {
     const plan = named(open, ["open"]);
     // "Move the trip plan to december" is a month; "... to no date yet" takes the date away. "Today" is today.
-    const when = NO_DAY.test(t) ? null : saysToday ? { due: asOf, kind: "day" as const } : whenFor(t, asOf);
+    const inMonth = plan && !saysToday ? sameMonthDay(t, plan.due, asOf) : null;
+    const when = NO_DAY.test(t) ? null : saysToday ? { due: asOf, kind: "day" as const } : inMonth ? { due: inMonth, kind: "day" as const } : whenFor(t, asOf);
     if (plan && NO_DAY.test(t)) return { kind: "move", plan, to: NO_DATE, toKind: "none" };
     return plan && when ? { kind: "move", plan, to: when.due, toKind: when.kind } : plan ? null : closedNamed(t, plans);
   }
@@ -799,10 +868,10 @@ export function plannedMonthWords(
 ): string {
   const { name, asOf } = input;
   // Plans to save or move money: said apart, never in the budget's figure (P11).
-  const saves = planned.savingViews.map((v) => `- ${v.plan.title}: ${formatMoney(v.left)} into ${v.plan.into}, ${whenOf(v.plan).replace(/^S/, "s")}${v.plan.due < asOf ? " (overdue)" : ""}`);
+  const saves = planned.savingViews.map((v) => `- ${v.plan.title}: ${formatMoney(v.left)} into ${v.plan.into}, ${whenOf(v.plan).replace(/^Sometime/, "sometime")}${v.plan.due < asOf ? " (overdue)" : ""}`);
   const savesWords = saves.length > 0 ? [`**${formatMoney(planned.saving)} to save or move** in ${name}, apart from spending:`, ...saves] : [];
   // Payments planned on a loan or credit line (P12): apart from spending too.
-  const repays = planned.debtViews.map((v) => `- ${v.plan.title}: ${formatMoney(v.left)}, ${whenOf(v.plan).replace(/^S/, "s")}${v.plan.due < asOf ? " (overdue)" : ""}`);
+  const repays = planned.debtViews.map((v) => `- ${v.plan.title}: ${formatMoney(v.left)}, ${whenOf(v.plan).replace(/^Sometime/, "sometime")}${v.plan.due < asOf ? " (overdue)" : ""}`);
   if (repays.length > 0) savesWords.push(`**${formatMoney(planned.debt)} to pay on debts** in ${name}, apart from spending:`, ...repays);
   if (planned.views.length === 0)
     return savesWords.length > 0 ? [`Nothing to spend is planned in ${name}.`, ...savesWords].join("\n") : `Nothing is planned in ${name} that is still to pay. Say "plan tuition 9000 on nov 15" to add one, or open the Planner.`;
@@ -812,7 +881,7 @@ export function plannedMonthWords(
       v.paid > 0 ? `${formatMoney(v.paid)} paid` : "",
       v.plan.goalId ? "from its goal" : !v.plan.setAside ? "not in safe to spend" : "",
     ].filter(Boolean);
-    return `- ${v.plan.title}: ${formatMoney(v.left)}, ${whenOf(v.plan).replace(/^S/, "s")}${notes.length > 0 ? ` (${notes.join(", ")})` : ""}`;
+    return `- ${v.plan.title}: ${formatMoney(v.left)}, ${whenOf(v.plan).replace(/^Sometime/, "sometime")}${notes.length > 0 ? ` (${notes.join(", ")})` : ""}`;
   });
   const setAside = planned.views.filter((v) => v.plan.setAside && !v.plan.goalId && v.plan.due.slice(0, 7) <= asOf.slice(0, 7)).reduce((s, v) => s + v.left, 0);
   const out = [

@@ -116,3 +116,20 @@ describe("record numbers", () => {
   ])("%s", (said, want) => expect(recordNumbersIn(said)).toEqual(want));
   it.each([["show me entry 40", [40]], ["what was #0045", [45]], ["how much did I spend on #0045", [45]], ["open 0238, 0231 the data", [238, 231]], ["show 3", null], ["what was #0045 for in my budget", null]])("shown: %s", (said, want) => expect(readRecordsShown(said)).toEqual(want));
 });
+
+/** Said the short way: the period as an owner, no verb, or only what is wrong with them (23 December 2026 sweep). */
+describe("a list with its period said as an owner, or with no verb", () => {
+  it.each(["show last month's food entries", "last month's food entries", "food entries last month", "last months food entries", "my food entries in july", "july\u2019s food entries"])("lists July's food for: %s", (said) => expect(numbers(said)).toEqual([2]));
+  it("lists a kind of movement in a period, and an account's", () => {
+    expect(numbers("this month's transfers")).toEqual([4]);
+    expect(numbers("transfers from Cash")).toEqual([4]);
+    expect(list("yesterday's entries")).toContain("no entries yesterday");
+  });
+  it("lists the entries said to be wrong, so the one can be pressed", () => expect(numbers("my food entries are wrong")).toEqual([3, 2]));
+  it.each(["add food entries", "i made 3 entries", "no entries today", "new entries", "my entries", "that entry is wrong", "transfers"])("lists nothing for: %s", (said) => expect(readListAsk(said, lists, asOf)).toBeNull());
+  it("gives the newest of one kind of movement", () => {
+    expect(numbers("my last purchase")).toEqual([6]);
+    expect(numbers("last food entry")).toEqual([3]);
+    expect(numbers("show my last transfers")).toEqual([4]);
+  });
+});

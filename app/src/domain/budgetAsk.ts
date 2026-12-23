@@ -20,7 +20,7 @@ import { monthLock, revisionSummary, saveLimit, saveTracks, type SaveOutcome } f
 import type { PlanScope } from "./budgetView";
 import { MONTH_NAMES } from "./dates";
 import { limitable } from "./kinds";
-import { formatMoney, type Centavos } from "./money";
+import { formatMoney, parseAmount, type Centavos } from "./money";
 import type { Budgets, IsoDate, ReferenceLists } from "./types";
 
 export type BudgetAsk = (
@@ -345,6 +345,14 @@ export function swappedMonthIn(said: string, card: { readonly year: number; read
   return only ?? null;
 }
 
+/** The months a message names, laid over a card's ask, so "September to December" moves the card rather than making a new one. */
+export function overMonths(ask: BudgetAsk, s: BudgetSpan): BudgetAsk {
+  const { toMonth: _dropped, ...rest } = ask as BudgetAsk & { readonly toMonth?: number };
+  // "make it long term" says how long, not when it starts: the card keeps its own first month.
+  const start = s.anchored === false ? { year: ask.year, month: ask.month } : { year: s.year, month: s.month };
+  return { ...rest, ...start, scope: s.scope, ...(s.toMonth && s.toMonth > start.month ? { toMonth: s.toMonth } : {}) } as BudgetAsk;
+}
+
 export function spanIn(said: string, asOf: IsoDate): BudgetSpan | null {
   const text = notTheMonth(said).toLowerCase();
   const year = Number(asOf.slice(0, 4));
@@ -387,6 +395,28 @@ export function spanIn(said: string, asOf: IsoDate): BudgetSpan | null {
       const cut = first.month + n - 1 - 12;
       const past = cut > 0 ? { cut } : {};
       return last > first.month ? { ...first, toMonth: last, scope: "month", anchored: isAnchored, ...past } : { ...first, scope: "month", anchored: isAnchored, ...past };
+    }
+  }
+
+  /*
+   * "until november", "up to next month": where it ends, from this month or
+   * the card's own. It set November alone, and "until march" said in August
+   * set the March already gone (23 December 2026 sweep). A month past
+   * December is next year's budget: said on the card, never dropped silently.
+   */
+  const upTo = new RegExp(String.raw`\b(?:until|till|up\s+to|hanggang)\s+(?:(?:the\s+)?end\s+of\s+)?(?:${MONTH_WORD}\b(?:\s+(20\d{2}))?|(this|next)\s+month\b)`, "i").exec(text);
+  if (upTo) {
+    const before = `${text.slice(0, upTo.index)} ${text.slice(upTo.index + upTo[0].length)}`;
+    const own = new RegExp(String.raw`\b${MONTH_WORD}\b|\b(?:this|next)\s+month\b`, "i").test(before);
+    const first = own ? monthIn(before, asOf) : { year, month: now };
+    const end = upTo[1] ? monthNumber(upTo[1]) : upTo[3]?.toLowerCase() === "next" ? now + 1 : now;
+    const endYear = upTo[2] ? Number(upTo[2]) : upTo[1] && end < first.month ? first.year + 1 : first.year;
+    const last = (endYear - first.year) * 12 + end;
+    if (last >= first.month) {
+      const cut = last > 12 ? { cut: Math.min(12, last - 12) } : {};
+      if (last === 12 && upTo[1]) return { ...first, scope: "rest", anchored: own };
+      const toMonth = Math.min(12, last);
+      return { ...first, ...(toMonth > first.month ? { toMonth } : {}), scope: "month", anchored: own, ...cut };
     }
   }
 
@@ -694,6 +724,108 @@ export function limitKinds(reference: Pick<ReferenceLists, "spendingTypes">, kno
   return [...new Set(all.map((k) => k.trim()).filter((k) => k && limitable(k)))];
 }
 
+/**
+ * "Food budget 2000", "my budget is 9000", "budget 2000 for food until
+ * november": a budget's own words and a figure, with no verb and nothing else
+ * said. With no "set" in it, it was read as ₱2,000.00 spent on food (23
+ * December 2026 sweep). "Food budget 120 cash", "budget 500 for a new phone"
+ * have a word of something else, so they are not this.
+ */
+function onlyABudget(text: string, kinds: readonly string[], asOf: IsoDate): boolean {
+  if (/\?\s*$/.test(text) || /^\s*(?:is|was|are|do|does|did|what|how|why|when|if|can|should)\b/i.test(text) || !new RegExp(NUM, "i").test(text)) return false;
+  // "Food budget 2026", "budget 2026": that year's, never ₱2,026.00.
+  const years = [...text.matchAll(/(?<![\d,.₱])20\d{2}(?![\d,.]\d|\d)/g)].map((m) => Number(m[0]));
+  const now = Number(asOf.slice(0, 4));
+  if (years.some((y) => Math.abs(y - now) <= 5) && !new RegExp(NUM, "i").test(text.replace(/(?<![\d,.₱])20\d{2}(?![\d,.]\d|\d)/g, " "))) return false;
+  return besideABudget(text, kinds) === "";
+}
+
+const kindAt = (kind: string): RegExp => new RegExp(String.raw`(?<![a-z0-9])${kind.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().replace(/ /g, "\\s+")}(?:e?s)?(?![a-z0-9])`, "g");
+const plainly = (text: string): string => ` ${text.toLowerCase().replace(/[^a-z0-9.,₱']+/g, " ")} `;
+
+/** What a budget sentence holds beside its kinds, figures, months and own words: "" when it is only a budget. */
+function besideABudget(text: string, kinds: readonly string[]): string {
+  let rest = plainly(text);
+  for (const k of [...kinds].sort((a, b) => b.length - a.length)) rest = rest.replace(kindAt(k), " ");
+  return rest
+    .replace(new RegExp(NUM, "gi"), " ")
+    .replace(new RegExp(String.raw`\b${MONTH_TOKEN}\b`, "gi"), " ")
+    .replace(/\b(?:budgets?|limits?|cap|spending|bills?|subscriptions?|subs|and|month(?:ly|s)?|year|week|next|this|every|each|per|rest|now|on|onwards?|until|till|up|hanggang|from|starting|to|through|for|of|at|is|be|should|will|sa|ang|my|the|a|an|i|want|need|have|give|set|make|put|php|pesos?|only|just|please|pls|po|new|total|ok|okay|so|lang)\b/g, " ")
+    .replace(/[^a-z0-9]+/g, "");
+}
+
+/**
+ * "My food budget is 2000 but I spent 1500 already": the limit, and what
+ * they say has gone from it, apart. Read whole it was ₱2,000.00 spent on
+ * food (23 December 2026 sweep). Null when nothing is said to be spent.
+ */
+export function spentSoFarSaid(said: string): { readonly order: string; readonly spent: Centavos } | null {
+  const m = /^(.*\b(?:budget|limit|cap)\b.*?\d.*?)[\s,;]+(?:but|and|pero|kaso|though)\s+(?:i|we)(?:\s+have|['’]ve)?\s+(?:already\s+)?(?:spent|used|gone\s+through)\s+(?:about\s+|around\s+|like\s+)?((?:₱|php\s*)?\d[\d,.]*\s*k?)\s*(?:pesos?\s*)?(?:already|so\s+far|na|of\s+it|by\s+now)?(?:\s+(?:this\s+month|already))?\s*[.!]*$/i.exec(said.trim());
+  if (!m?.[1] || !m[2]) return null;
+  const figure = parseAmount(m[2].replace(/php|k\s*$/gi, "").trim());
+  const spent = figure === null ? 0 : /k\s*$/i.test(m[2]) ? figure * 1000 : figure;
+  return spent > 0 ? { order: m[1].trim(), spent } : null;
+}
+
+/**
+ * "Remove all limits", "clear my limits": every kind with a limit from this
+ * month on, each to be taken off. It searched the entries for one called
+ * "all limits" (23 December 2026 sweep). Null when something else is asked,
+ * and an empty list when there are none.
+ */
+export function everyLimitOff(said: string, reference: ReferenceLists, asOf: IsoDate, budgets: Budgets): BudgetAsk[] | null {
+  if (!/^\s*(?:(?:please|pls|ok(?:ay)?|now|also|and|can\s+you)\b[\s,]*)*(?:remove|delete|clear|drop|take\s+(?:off|away)|get\s+rid\s+of|cancel)\s+(?:(?:all|every(?:\s+one)?)\s+(?:of\s+)?(?:my\s+|the\s+)?(?:spending\s+|category\s+|budget\s+)?limits?|(?:my|the)\s+(?:spending\s+|category\s+|budget\s+)?limits)(?:\s+(?:please|pls|po|now))?\s*[.!]*\s*$/i.test(said)) return null;
+  const month = Number(asOf.slice(5, 7));
+  const set = Object.entries(budgets[asOf.slice(0, 4)]?.categories ?? {}).filter(([, months]) => months.some((v, i) => i + 1 >= month && v > 0));
+  const known = set.map(([kind]) => kind);
+  return known.map((kind) => readBudgetAsk(`remove the ${kind} limit`, reference, asOf, known)).filter((a): a is BudgetAsk => a?.kind === "limit");
+}
+
+/**
+ * "Limit food to 2000 and transport to 1000", "food budget 2000, transport
+ * 1000 until november": a limit for each, in the order said. They became one
+ * limit, on the longest name with the first figure (23 December 2026 sweep).
+ * Null unless two kinds or more each have a figure of their own and nothing
+ * else is said.
+ */
+export function severalLimits(said: string, reference: ReferenceLists, asOf: IsoDate, known: readonly string[] = []): BudgetAsk[] | null {
+  const text = respell(said);
+  if (asksRatherThanTells(said) || /\?\s*$/.test(said) || !/\b(?:budgets?|limits?|cap)\b/i.test(text)) return null;
+  const all = limitKinds(reference, known).sort((a, b) => b.length - a.length);
+  // "Remove the food and transport limits": each of them taken off.
+  const off = /^\s*(?:(?:please|pls|ok(?:ay)?|now|also|and)\b[\s,]*)*(?:remove|delete|clear|drop|take\s+(?:off|away))\b/i.exec(text);
+  if (off && !new RegExp(NUM, "i").test(text)) {
+    const rest = text.slice(off[0].length);
+    const words = plainly(rest);
+    const kinds = all.map((kind) => ({ kind, at: words.search(kindAt(kind)) })).filter((k) => k.at >= 0).sort((a, b) => a.at - b.at);
+    if (kinds.length < 2 || besideABudget(rest, all) !== "") return null;
+    const asks = kinds.map((k) => readBudgetAsk(`remove the ${k.kind} limit`, reference, asOf, known));
+    return asks.every((a): a is BudgetAsk => a?.kind === "limit") ? asks : null;
+  }
+  if (besideABudget(text, all) !== "") return null;
+  let left = plainly(text);
+  const marks: { readonly at: number; readonly kind?: string; readonly figure?: string }[] = [];
+  const blank = (m: RegExpMatchArray): void => {
+    left = `${left.slice(0, m.index)}${" ".repeat(m[0].length)}${left.slice((m.index ?? 0) + m[0].length)}`;
+  };
+  for (const kind of all) for (const m of [...left.matchAll(kindAt(kind))]) (marks.push({ at: m.index, kind }), blank(m));
+  // Counts of months and years are when, not how much.
+  const dated = left.replace(new RegExp(String.raw`\b${MONTH_TOKEN}\s+20\d{2}\b|\b\d{1,2}\s+months?\b`, "gi"), (w) => " ".repeat(w.length));
+  for (const m of [...dated.matchAll(new RegExp(NUM, "gi"))]) (marks.push({ at: m.index, figure: m[0].trim() }), blank(m));
+  marks.sort((a, b) => a.at - b.at);
+  const kinds = marks.filter((m) => m.kind !== undefined);
+  const figures = marks.filter((m) => m.figure !== undefined);
+  if (kinds.length < 2 || new Set(kinds.map((k) => k.kind)).size !== kinds.length) return null;
+  // Months of its own for each ("food 2000 for october and transport 1000 for november"): each is an order by itself.
+  if ((left.match(new RegExp(String.raw`\b(?:for|in|from|until|till|starting)\s+(?:the\s+)?(?:next\s+month|this\s+month|${MONTH_TOKEN})`, "gi")) ?? []).length > 1 && !new RegExp(String.raw`\bfrom\s+${MONTH_TOKEN}`, "i").test(left)) return null;
+  const when = left.replace(/\b(?:budgets?|limits?|cap|set|make|put|and|my|the)\b/g, " ").replace(/\s+/g, " ").trim();
+  // "Limit food and transport to 1000": a limit is of one kind, so the one figure is for each.
+  const each = figures.length === 1 ? figures[0]!.figure : undefined;
+  if (each === undefined && (figures.length !== kinds.length || marks.some((m, i) => (i % 2 === 0) !== ((m.kind === undefined) === (marks[0]!.kind === undefined))))) return null;
+  const asks = kinds.map((k, i) => readBudgetAsk(`limit ${k.kind!} to ${each ?? figures[i]!.figure!} ${when.replace(/\b(?:each|both)\b(?!\s+month)/g, " ")}`, reference, asOf, known));
+  return asks.every((a): a is BudgetAsk => a?.kind === "limit") ? asks : null;
+}
+
 export function readBudgetAsk(said: string, reference: ReferenceLists, asOf: IsoDate, known: readonly string[] = []): BudgetAsk | null {
   if (asksRatherThanTells(said)) return null;
   // "add buget same as last month": the misspellings that came in, read as the word.
@@ -713,8 +845,11 @@ export function readBudgetAsk(said: string, reference: ReferenceLists, asOf: Iso
    * budget. Both went to the entry editor and offered to change a saved
    * row's amount (13 October 2026 audit). Never when a row is named.
    */
-  const lineCommand = namesLine && /^\s*(?:please\s+)?(?:set|make|put|change|update)\b/i.test(text) && !/#\s*\d|\b(?:entry|entries|row|record|paid|spent|bought|received)\b/i.test(text);
-  if (!form && !monthOnly && !lineCommand && (!/\b(budget|limit|cap)\b/i.test(text) || !(SET.test(text) || /\badd\b/i.test(text) || (namesLine && /\bbudget\b/i.test(text))))) return null;
+  const lineCommand = namesLine && /^\s*(?:please\s+)?(?:set|make|put|change|update|raise|increase|lower|reduce|decrease|cut)\b/i.test(text) && !/#\s*\d|\b(?:entry|entries|row|record|paid|spent|bought|received)\b/i.test(text);
+  // "Add 500 to my food budget", "take 200 off it", "500 more": the same. "Add 500 to my budget" made the whole month ₱500.00 (23 December 2026 sweep).
+  const added = new RegExp(String.raw`\b(?:add|plus|dagdag(?:an)?)\s+(?:another\s+|an?\s+extra\s+)?${NUM}\s*(?:pesos?\s+)?(?:more\s+)?(?:to|on|onto|into|sa)\s+(?:[a-z][\w']*\s+){0,5}(?:budget|limit|cap)\b|\b${NUM}\s*(?:pesos?\s+)?(?:more|extra)\b`, "i").test(text);
+  const taken = new RegExp(String.raw`\b(?:take|cut|remove|deduct|subtract|minus|trim|bawas(?:an)?)\s+${NUM}\s*(?:pesos?\s+)?(?:off|from|out\s+of|sa)\s+(?:[a-z][\w']*\s+){0,5}(?:budget|limit|cap)\b|\b${NUM}\s*(?:pesos?\s+)?less\b`, "i").test(text);
+  if (!form && !monthOnly && !lineCommand && (!/\b(budget|limit|cap)\b/i.test(text) || !(SET.test(text) || /\badd\b/i.test(text) || (namesLine && /\bbudget\b/i.test(text)) || onlyABudget(text, limitKinds(reference, known), asOf) || added || taken))) return null;
   const span = spanIn(text, asOf);
   const { year, month } = span ?? monthIn(text, asOf);
   const scope = span?.scope ?? scopeIn(text);
@@ -739,6 +874,8 @@ export function readBudgetAsk(said: string, reference: ReferenceLists, asOf: Iso
    */
   const withoutDates = text
     .replace(/\b20\d{2}\b/g, (y: string, at: number, whole: string) => {
+      // "Food budget 2026 is 3000": with another figure there, this year is the year, not ₱2,026.00.
+      if (Math.abs(Number(y) - Number(asOf.slice(0, 4))) <= 2 && !/₱|\bphp\s*$/i.test(whole.slice(Math.max(0, at - 5), at)) && new RegExp(NUM, "i").test(`${whole.slice(0, at)} ${whole.slice(at + 4)}`.replace(/\b20\d{2}\b|\b\d{1,2}\s+months?\b/gi, " "))) return " ";
       const before = whole.slice(Math.max(0, at - 14), at);
       const money = /(?:\bto|\bat|\ba|₱|\bphp|\blimit(?: of)?|\bcap(?: of)?|\bbudget(?: of)?|\bby)\s*$/i.test(before);
       const dated = new RegExp(String.raw`\b${MONTH_TOKEN}\s*$`, "i").test(before);
@@ -746,9 +883,13 @@ export function readBudgetAsk(said: string, reference: ReferenceLists, asOf: Iso
     })
     .replace(/\b\d{1,2}\s+months?\b/gi, " ")
     .replace(new RegExp(String.raw`\b${MONTH_TOKEN}\s+\d{1,2}\b`, "gi"), " ");
-  const value = figure(withoutDates);
+  // "Food budget: 2000", "my food budget is 2000": the only figure there, with nothing before it that dates it, is the money.
+  const loose = /(?<!\b(?:in|of|for|since|year|during)\s)(?<!\d)20\d{2}(?!\d)/i.exec(text.replace(new RegExp(String.raw`\b${MONTH_TOKEN}\s+20\d{2}\b`, "gi"), " "));
+  const value = figure(withoutDates) ?? (loose ? figure(loose[0]) : null);
   // "raise spending by 1000", "cut bills by 200": a change to what is there, not a new figure.
-  const by = /\bby\s+(?:₱|php\s*)?\d/i.test(text) ? (/\b(lower|reduce|cut|decrease|less|minus|bawas)\w*/i.test(text) ? -1 : /\b(increase|raise|add|more|plus|dagdag)\w*/i.test(text) ? 1 : 0) : 0;
+  const by = /\bby\s+(?:₱|php\s*)?\d/i.test(text)
+    ? (/\b(lower|reduce|cut|decrease|less|minus|bawas)\w*/i.test(text) ? -1 : /\b(increase|raise|add|more|plus|dagdag)\w*/i.test(text) ? 1 : 0)
+    : taken ? -1 : added ? 1 : 0;
   /*
    * "set food budget to 3000" is a limit on Food: it replaced the month's
    * whole spending budget with PHP 3,000.00 (7 October 2026 limits audit).
@@ -757,14 +898,17 @@ export function readBudgetAsk(said: string, reference: ReferenceLists, asOf: Iso
   const kindBudget =
     kind !== undefined &&
     !/\b(spending|bills?|subscriptions?)\s+budget\b/i.test(text) &&
-    (flat.includes(` ${kindWords} budget `) || flat.includes(` ${kindWords}s budget `) || new RegExp(String.raw`\bbudget (?:for|on|of|sa) (?:my |the )?${kindWords}\b`).test(flat));
+    (flat.includes(` ${kindWords} budget `) ||
+      flat.includes(` ${kindWords}s budget `) ||
+      // "Set a budget of 2000 for food", "give food a budget of 2000": the figure between. It became the whole month's budget (23 December 2026 sweep).
+      new RegExp(String.raw`\bbudget (?:(?:of|at|to|is|php) )*(?:[\dk]+ ){0,4}(?:(?:pesos?|php) )?(?:(?:a|per|each|every) month |monthly )?(?:for|on|of|sa) (?:my |the |ang )?${kindWords}\b|\b${kindWords}s? an? (?:monthly )?(?:[\dk]+ ){0,4}budget\b|\bbudget ${kindWords} \d|\b${kindWords}s? (?:[\dk]+ ){1,4}(?:pesos? )?(?:more |extra |less )?budget\b`).test(flat));
 
   if ((/\b(limit|cap)\b/i.test(text) || kindBudget) && kind) {
     // A question about a limit is answered, never made into a card: "did I go over my 3000 food limit?"
     const polite = /\b(?:can|could|would|will) you\b|\bplease\b|\bpls\b/i.test(said);
     if ((/\?\s*$/.test(said) || /^\s*(?:did|am|is|are|was|were|how|what|do|does|have|has|why|when|which)\b/i.test(said)) && !polite) return null;
     // Remove means remove, whatever figure the sentence also names: "remove the 3000 limit on food".
-    const removing = /\b(remove|clear|no limit|delete|take off|drop)\b/i.test(text);
+    const removing = !taken && /\b(remove|clear|no limit|delete|take off|drop)\b/i.test(text);
     if (value === null && !removing) return null;
     /*
      * With no months said, a limit is set, or taken off, from this month to
@@ -822,6 +966,58 @@ export function readBudgetAsk(said: string, reference: ReferenceLists, asOf: Iso
   // A budget with no line named is the whole month, bills inside it, as "set November to 9000" is (13 October 2026 audit).
   if (by === 0) return { kind: "tracks", year, month, total: value, scope, ...(toMonth ? { toMonth } : {}) };
   return { kind: "tracks", year, month, spending: by < 0 ? -value : value, by: true, scope, ...(toMonth ? { toMonth } : {}) };
+}
+
+const isBy = (value: Centavos, was: Centavos, way: 1 | -1): boolean => (way === 1 ? value <= was : value >= was || value * 2 < was);
+
+/**
+ * "Increase my budget 500", "lower the food limit 200": raised or lowered,
+ * with neither "by" nor "to" said. Against what is set, only one of them can
+ * be meant: a raise to less than there is now is a raise by it. It set the
+ * whole month to ₱500.00 (23 December 2026 sweep). Lowered to less than half
+ * of it is taken as by it too: "lower the food limit 200" of ₱3,000.00. Left
+ * as "to" otherwise, or when nothing is set yet; the card shows both figures.
+ */
+export function byItsVerb(ask: BudgetAsk, said: string, budgets: Budgets): BudgetAsk {
+  if (ask.kind === "copy" || ask.by) return ask;
+  const verb = new RegExp(String.raw`\b(increase|raise|higher|up|dagdagan|taasan|lower|reduce|cut|decrease|bawasan|babaan)\b(?!.*\b(?:to|at|by|=)\s+(?:₱|php\s*)?\d)[^\d]{0,60}\d`, "i").exec(respell(said))?.[1]?.toLowerCase();
+  if (!verb) return ask;
+  const way = /^(?:increase|raise|higher|up|dagdagan|taasan)$/.test(verb) ? 1 : -1;
+  if (ask.kind === "limit") {
+    const was = budgetForYear(budgets, ask.year).categories?.[ask.name]?.[ask.month - 1] ?? 0;
+    return was > 0 && isBy(ask.value, was, way) ? { ...ask, value: way * ask.value, by: true } : ask;
+  }
+  const now = budgetForMonth(budgets, ask.year, ask.month);
+  const line = ask.total !== undefined ? "total" : ask.billsSubs !== undefined && ask.spending === undefined ? "billsSubs" : ask.spending !== undefined && ask.billsSubs === undefined ? "spending" : null;
+  if (!line) return ask;
+  const was = line === "total" ? now.spending + now.billsSubs : now[line];
+  const value = ask[line] ?? 0;
+  if (was <= 0 || !isBy(value, was, way)) return ask;
+  const { total: _t, spending: _s, billsSubs: _b, billsHint: _h, ...rest } = ask;
+  return { ...rest, by: true, ...(line === "billsSubs" ? { billsSubs: way * value } : { spending: way * value }) };
+}
+
+/**
+ * "Lower the food limit 200", "take 200 off my food budget" with nothing set:
+ * there is nothing to lower, and the card it made set ₱200.00 where there was
+ * no limit. Said instead, with what to say to set one. Null when there is
+ * something to lower, or a new figure was given ("lower it to 2000").
+ */
+export function nothingToLower(ask: BudgetAsk, said: string, budgets: Budgets): string | null {
+  if (ask.kind === "copy") return null;
+  const lowers = /\b(?:lower|reduce|cut|decrease|bawasan|babaan|take|remove|minus|less)\b/i.test(respell(said)) && !new RegExp(String.raw`\b(?:to|at|=)\s+(?:₱|php\s*)?\d`, "i").test(respell(said));
+  if (!lowers) return null;
+  const month = `${MONTH_NAMES[ask.month - 1] ?? ""} ${ask.year}`;
+  if (ask.kind === "limit") {
+    const was = budgetForYear(budgets, ask.year).categories?.[ask.name]?.[ask.month - 1] ?? 0;
+    // The whole of it taken off is a removal, which the plan answers in its own words (`planBudget`).
+    if (ask.by === undefined && ask.value === 0) return null;
+    return was > 0 ? null : `${ask.name} has no limit in ${month}, so there is nothing to lower. To set one, say "limit ${ask.name.toLowerCase()} to" and the figure.`;
+  }
+  const now = budgetForMonth(budgets, ask.year, ask.month);
+  const bills = ask.billsSubs !== undefined && ask.spending === undefined;
+  if ((bills ? now.billsSubs : now.spending + now.billsSubs) > 0) return null;
+  return `No ${bills ? "budget for bills and subscriptions" : "budget"} is set for ${month}, so there is nothing to lower. To set one, say "set my ${bills ? "bills" : "budget"} to" and the figure.`;
 }
 
 /** The figures typed on a budget card, a month. */

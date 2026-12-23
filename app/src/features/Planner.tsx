@@ -576,7 +576,7 @@ export function Planner(props: PlannerProps) {
           onClose={() => setMoving(null)}
           onMove={(to, kind) => {
             const next = movePlan(moving, to, asOf, kind);
-            props.onChange(next, "plan.move", `Moved "${moving.title}" from ${whenOf(moving).replace(/^S/, "s")} to ${whenOf(next).replace(/^S/, "s")}.`);
+            props.onChange(next, "plan.move", `Moved "${moving.title}" from ${whenOf(moving).replace(/^Sometime/, "sometime")} to ${whenOf(next).replace(/^Sometime/, "sometime")}.`);
             setMoving(null);
           }}
         />
@@ -1993,7 +1993,7 @@ function MoveSheet(props: { plan: Plan; view?: PlanView | undefined; asOf: IsoDa
   return (
     <Sheet
       title={`Move "${plan.title}"`}
-      subtitle={late ? `It was due ${whenOf(plan).replace(/^S/, "s")}, which has passed${props.view?.state === "overdue" || plan.status === "open" ? ", so it shows as overdue" : ""}. Pick today or a later day; Cancel keeps it as it is.` : `Now ${byWhen(plan)}. Each date change is kept in its history.`}
+      subtitle={late ? `It was due ${whenOf(plan).replace(/^Sometime/, "sometime")}, which has passed${props.view?.state === "overdue" || plan.status === "open" ? ", so it shows as overdue" : ""}. Pick today or a later day; Cancel keeps it as it is.` : `Now ${byWhen(plan)}. Each date change is kept in its history.`}
       onClose={props.onClose}
       dialog={props.dialog}
       actions={

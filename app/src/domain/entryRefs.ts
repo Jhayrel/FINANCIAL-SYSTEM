@@ -41,6 +41,9 @@ export function refParts(text: string): RefPart[] {
  * the rest are only compared with it, so that one is the subject. An answer
  * that gives no number but one entry's exact amount and day names it too.
  */
+/** An answer's first sentence, its bold marks aside. */
+export const openingOf = (text: string): string => text.replace(/\*/g, "").trim().split(/\n|(?<=[a-z)\d][.!?])\s+(?=[A-Z])/)[0] ?? "";
+
 export function entriesTold(text: string, transactions: readonly Transaction[]): Transaction[] {
   const named = (part: string): Transaction[] => {
     const numbers = [...new Set(refParts(part).flatMap((p) => ("record" in p ? [p.record] : [])))];
@@ -48,7 +51,7 @@ export function entriesTold(text: string, transactions: readonly Transaction[]):
   };
   const all = named(text);
   if (all.length > 1) {
-    const opening = named(text.trim().split(/\n|(?<=[a-z)*\d][.!?])\s+(?=[A-Z])/)[0] ?? "");
+    const opening = named(openingOf(text));
     return opening.length === 1 ? opening : all;
   }
   if (all.length === 1) return all;

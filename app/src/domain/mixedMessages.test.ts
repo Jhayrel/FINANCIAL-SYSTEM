@@ -350,3 +350,35 @@ describe("the activity trail beside something else", () => {
     for (const said of ["show my activity trail and summarize it", "generate my activity trail this week and save it as pdf"]) expect(kinds(said), said).toBeNull();
   });
 });
+
+describe("a limit beside something else", () => {
+  const parts = (said: string, together = false): string[] | null =>
+    messageParts(said, { accounts: ["Cash", "Wallet A", "Wallet B"], kinds: ["Food", "Transport", "Pets"], together })?.map((p) => `${p.kind}: ${p.text}`) ?? null;
+
+  it("is one part, and the entry another, whichever is said first", () => {
+    expect(parts("food budget 2000 and lunch 120 cash")).toEqual(["limit: food budget 2000", "entry: lunch 120 cash"]);
+    expect(parts("i spent 120 on food and limit food to 2000")).toEqual(["entry: i spent 120 on food", "limit: limit food to 2000"]);
+    expect(parts("limit food to 2000 and transport to 1000 and lunch 120 cash")).toEqual(["limit: limit food to 2000 and transport to 1000", "entry: lunch 120 cash"]);
+    expect(parts("set food limit 2000, add 150 water cash and show my july entries")).toEqual(["limit: set food limit 2000", "entry: add 150 water cash", "question: show my july entries"]);
+  });
+
+  it("the next one of the same order takes its verb", () => {
+    expect(parts("allocate 500 for food and 300 for transport")).toEqual(["limit: allocate 500 for food", "limit: allocate 300 for transport"]);
+    expect(parts("allocate 300 a week for food, 200 a week for transport")).toEqual(["limit: allocate 300 a week for food", "limit: allocate 200 a week for transport"]);
+    expect(parts("raise food limit by 500 and lower transport by 200")).toEqual(["limit: raise food limit by 500", "limit: lower the transport limit by 200"]);
+    expect(parts("set my budget for october to 9000 and november to 8000")).toEqual(["limit: set my budget for october to 9000", "limit: set my budget for november to 8000"]);
+    expect(parts("limit food to 2000 for october and transport 1000 for november")).toEqual(["limit: limit food to 2000 for october", "limit: limit transport to 1000 for november"]);
+  });
+
+  it("two orders with a verb each are two", () => {
+    expect(parts("limit transport to 500 and remove the food limit")).toEqual(["limit: limit transport to 500", "limit: remove the food limit"]);
+    expect(parts("set my budget to 9000 and limit food to 2000")).toEqual(["limit: set my budget to 9000", "limit: limit food to 2000"]);
+  });
+
+  it("stays whole when one reader takes all of it, or when it is only entries", () => {
+    expect(parts("limit food to 2000 and transport to 1000", true)).toBeNull();
+    expect(parts("food 120 cash and transport 50 cash")).toBeNull();
+    // What is said to be spent already is about the limit, not a payment made now.
+    expect(parts("my food budget is 2000 but i spent 1500 already")).toBeNull();
+  });
+});

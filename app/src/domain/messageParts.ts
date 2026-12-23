@@ -52,6 +52,9 @@ const SWAP = /^(?:swap|switch|exchange|interchange|reverse|flip)\b/i;
 const AGAIN = /^(?:same\s+as|repeat|duplicate|copy|(?:add|enter|log|record)\s+(?:again\s+)?(?:the\s+same\s+as\s+)?)\s*(?:entry\s+)?#\s*\d/i;
 const PLAN = /^(?:plan\b|(?:add|make|create|put)\s+(?:an?\s+|the\s+|new\s+)*(?:[\w'-]+\s+){0,4}plan\b|i\s+(?:plan|am\s+planning|'m\s+planning)\s+to\b|(?:move|skip|remove|delete|push|postpone)\s+(?:the\s+|my\s+)?(?:[\w'-]+\s+){1,4}plan\b)/i;
 const LIMIT = /^(?:set|raise|lower|increase|decrease|make|change|cut|put|add|allocate|remove|delete)\b.*\b(?:budget|limit|allocations?|allocate)\b|^allocate\b/i;
+/** "Limit food to 2000", "cap transport at 1000", and a budget with no verb: "food budget 2000", "my food budget is 2000 until november". */
+const LIMITS_IT = /^(?:limit|cap)\s+(?:my\s+|the\s+)?(?:[a-z][\w&'-]*\s+){1,4}(?:(?:to|at|on)\s+)?(?:₱|php\s*)?\d/i;
+const BUDGET_IS = /^(?:my\s+|the\s+)?(?:[a-z][\w&'-]*\s+){0,3}(?:budget|limit)\s*(?:is|=|:|to|of|should\s+be)?\s*(?:₱|php\s*)?\d[\d,.]*k?\s*(?:(?:until|till|for|from|this|next|every|each|a|per|starting)\b.*)?$/i;
 /** A list of entries asked for whole, with what narrows it: it stands by itself after another question. */
 const LISTS = /^(?:show|list|give|see|view)\b.*\b(?:entries|transactions|records)\b.*\b(?:over|under|above|below|between|in|on|from|this|last|today|yesterday)\b/i;
 /** "Chart them" after a list. */
@@ -67,7 +70,7 @@ const ADDS = /^(?:add|record|log|enter|put|book|save|idagdag|ilagay)\s+(?:an?\s+
 const TALK = /\b(?:expect\w*|need\w*|want\w*|plan\w*|will|would|gonna|going\s+to|should|could|have|has|had|saved|owe[sd]?|budget|worth|says?|safe|per\s+day|a\s+day|only|not|never|always|usually|every|(?:this|last|next)\s+(?:month|year)|by\s+the)\b/i;
 const BARE = /^(?!(?:i|we|my|its?|it'?s|the|this|that|there|like|but|actually|about|around|only|also|just|maybe|because|so|if|for|of|to|in|on|at|from|with|his|her|their|she|he|they|you)\b)[a-zñ][a-zñ'-]*(?:\s+[a-zñ][a-zñ'-]*){0,3}\s+(?:₱|php\s*)?\d[\d,.]*k?(?:\s+(?!is\b|was\b|are\b)[a-zñ][a-zñ0-9'-]*){0,5}$/i;
 /** A figure that is a measure, a day, a time or a share, never an amount on its own. */
-const MEASURED = /\b(?:20\d{2}|\d{1,2}(?:st|nd|rd|th|am|pm)|\d{1,3}\s*(?:%|days?|weeks?|months?|years?|hours?|minutes?|am|pm|times|km|kg|entries|payments?|installments?)|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2})\b/gi;
+const MEASURED = /\b(?:20[1-3]\d|\d{1,2}(?:st|nd|rd|th|am|pm)|\d{1,3}\s*(?:%|days?|weeks?|months?|years?|hours?|minutes?|am|pm|times|km|kg|entries|payments?|installments?)|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2})\b/gi;
 /** Asks for a balance to be worked out, or tells of one: read whole by its own reader. */
 const WHOLE = /\b(?:my\s+(?:real|current|new|actual)\s+balance|balance\s+(?:is|was|of|now|in)|in\s+my\s+(?:real\s+)?wallet|whats?\s+left\s+of|interest|summary\s*:|undo|instead\s+of\s+that)\b/i;
 
@@ -91,6 +94,7 @@ function kindOf(raw: string, accounts: readonly string[] = []): { readonly kind:
   if (RESTORE.test(t) && numbered) return { kind: "restore", whole: true };
   if (PLAN.test(t) && (hasAmount(t) || /^(?:move|skip|remove|delete|push|postpone)/i.test(t))) return { kind: "plan", whole: true };
   if (LIMIT.test(t) && !numbered) return { kind: "limit", whole: hasAmount(t) || /^(?:remove|delete)/i.test(t) };
+  if ((LIMITS_IT.test(t) || BUDGET_IS.test(t.replace(/[.!]+$/, ""))) && !numbered) return { kind: "limit", whole: true };
   if (WH.test(t) && !(EDIT_VERB.test(t) || ADDS.test(t))) return { kind: "question", whole: true };
   if (EDIT_VERB.test(t) && (numbered || (IT.test(t) && VALUE.test(t)) || /^(?:make|change)\s+(?:it|that)\s+\S/i.test(t))) {
     const after = numbered ? t.slice((NUM.exec(t)?.index ?? 0) + (NUM.exec(t)?.[0].length ?? 0)) : t;
@@ -102,6 +106,52 @@ function kindOf(raw: string, accounts: readonly string[] = []): { readonly kind:
   const plain = t.replace(/[.!]+$/, "");
   if (!numbered && hasAmount(t) && !/^\s*but\b/i.test(raw) && !TALK.test(plain) && (HAPPENED.test(t) || ADDS.test(t) || BARE.test(plain) || FIGURE_FIRST(plain, accounts))) return { kind: "entry", whole: true };
   return none;
+}
+
+const MONTH_SAID = String.raw`(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)(?:\s+20\d{2})?`;
+const PER = String.raw`(?:\s+(?:a|per|each|every)\s+(?:day|week|month)|\s+(?:daily|weekly|monthly))?`;
+const FIG = String.raw`(?:₱|php\s*)?\d[\d,.]*k?`;
+/** "Transport to 1000", "300 a week for gas", "november to 8000": the next of the same order, with no verb of its own. */
+const NEXT_ONE = new RegExp(String.raw`^(?:for\s+)?(?:the\s+|my\s+)?([a-z][\w&' -]{1,40}?)\s+(?:(?:to|at|=)\s*)?(${FIG})(${PER})\s*[.!]*$`, "i");
+const NEXT_MOVED = new RegExp(String.raw`^(raise|increase|lower|reduce|decrease|cut|set|make|change)\s+(?:the\s+|my\s+)?([a-z][\w&' -]{1,40}?)\s+((?:by|to|at)\s+)?(${FIG})\s*[.!]*$`, "i");
+/** The months of one limit of several: "food 2000 for october and transport 1000 for november". */
+const ITS_MONTHS = new RegExp(String.raw`\s+((?:for|in|from|until|till|starting)\s+(?:next\s+month|this\s+month|${MONTH_SAID}).*)$`, "i");
+const NEXT_FOR = new RegExp(String.raw`^(${FIG})(${PER})\s+(?:for|to|on|sa)\s+(?:the\s+|my\s+)?([a-z][\w&' -]{1,40}?)\s*[.!]*$`, "i");
+const TAKES_OFF = /^(?:remove|delete|clear|drop)\b/i;
+
+/**
+ * What carries on from an order about a limit, a budget or an allocation:
+ * words to add to it, or an order of its own in the same words. Null when it
+ * is about something else, as "lunch 120" after "limit food to 2000" is.
+ */
+function carriesOn(order: string, said: string, kinds: readonly string[]): { readonly add: true } | { readonly text: string } | null {
+  const is = (name: string): boolean => kinds.some((k) => [k.toLowerCase(), `${k.toLowerCase()}s`].includes(name.trim().toLowerCase()));
+  if (TAKES_OFF.test(order)) {
+    const name = /^(?:the\s+|my\s+)?(.+?)(?:'s)?\s+(?:limits?|budgets?|allocations?)\s*[.!]*$/i.exec(said)?.[1];
+    return name && is(name) ? { text: `${TAKES_OFF.exec(order)![0]} the ${name} ${/allocation/i.test(order) ? "allocation" : "limit"}` } : null;
+  }
+  // "Raise the food limit by 500 and lower transport by 200".
+  const moved = NEXT_MOVED.exec(said);
+  if (moved && is(moved[2]!) && !/^allocate\b/i.test(order)) return { text: `${moved[1]} the ${moved[2]} limit ${moved[3] ?? "to "}${moved[4]}` };
+  const own = ITS_MONTHS.exec(said);
+  if (own && ITS_MONTHS.test(order)) {
+    const first = NEXT_ONE.exec(said.slice(0, own.index)) ?? null;
+    if (first && is(first[1]!)) return { text: /^allocate\b/i.test(order) ? `allocate ${first[2]}${first[3] ?? ""} for ${first[1]} ${own[1]}` : `limit ${first[1]} to ${first[2]} ${own[1]}` };
+  }
+  const one = NEXT_ONE.exec(said);
+  const turned = one ? null : NEXT_FOR.exec(said);
+  const [name, figure, per] = one ? [one[1]!, one[2]!, one[3] ?? ""] : turned ? [turned[3]!, turned[1]!, turned[2] ?? ""] : ["", "", ""];
+  if (!name) return null;
+  const month = new RegExp(`\\b${MONTH_SAID}\\b`, "i");
+  // "Set my budget for october to 9000 and november to 8000".
+  if (new RegExp(`^${MONTH_SAID}$`, "i").test(name) && month.test(order)) {
+    const figures = [...order.replace(month, (w) => " ".repeat(w.length)).matchAll(new RegExp(FIG, "gi"))];
+    const last = figures[figures.length - 1];
+    return last ? { text: `${order.slice(0, last.index)}${figure}${order.slice(last.index + last[0].length)}`.replace(month, name) } : null;
+  }
+  if (!is(name)) return null;
+  // Allocations are made one at a time, each on its card; limits said together are read together.
+  return /^allocate\b/i.test(order) ? { text: `allocate ${figure}${per} for ${name}` } : { add: true };
 }
 
 interface Atom {
@@ -139,10 +189,15 @@ export interface PartsContext {
   readonly accounts?: readonly string[];
   /** A card is waiting to be added, so "make it yesterday" has something to be about. */
   readonly open?: boolean;
+  /** The kinds of spending, so "and transport 1000" after a limit is the next limit, and "and lunch 120" is not. */
+  readonly kinds?: readonly string[];
+  /** The whole of it is limits or budget lines one reader takes together ("limit food to 2000 and transport to 1000"), or it is not. */
+  readonly together?: boolean;
 }
 
-export function messageParts(said: string, { accounts = [], open = false }: PartsContext = {}): MessagePart[] | null {
+export function messageParts(said: string, { accounts = [], open = false, kinds: named = [], together }: PartsContext = {}): MessagePart[] | null {
   const text = said.trim();
+  if (together) return null;
   if (text.length < 12 || text.length > 400 || /^\s*\/\//.test(text) || WHOLE.test(text) || /["“”]/.test(text)) return null;
   // "Add a category called Pets and log 250 pet food cash": the entry waits for the category, so it can be filed under it.
   if (readAddKindAsk(text)?.then) return null;
@@ -164,6 +219,17 @@ export function messageParts(said: string, { accounts = [], open = false }: Part
     if (before?.kind === "question" && !a.opens && kind === "entry" && !ADDS.test(bare)) kind = null;
     // "Described as lunch 120 and snacks 50": the words are the description's until something is plainly ordered.
     if (before?.describes && !a.opens && kind === "entry" && !explicit) kind = null;
+    // "I spent 1500 already": how much so far, for the order beside it, not a payment made now.
+    if (kind === "entry" && /^(?:i\s+|we\s+)?(?:have\s+|'ve\s+)?(?:already\s+)?(?:spent|used|paid)\s+(?:about\s+|around\s+)?(?:₱|php\s*)?\d[\d,.]*k?\s*(?:already|so\s+far|na|by\s+now)?\s*[.!]*$/i.test(bare) && (/\b(?:already|so\s+far|na|by\s+now)\b/i.test(bare) || parts.some((p) => p.kind === "limit"))) kind = null;
+    // "Limit food to 2000 and transport to 1000, and lunch 120 cash": the next limit is the order's, the lunch is not.
+    if (before?.kind === "limit" && before.whole && (kind === null || kind === "entry") && !explicit) {
+      const next = carriesOn(before.text.replace(POLITE, "").trim(), bare, named);
+      if (next) {
+        if ("add" in next) before.text += a.joint + a.text;
+        else parts.push({ text: next.text, kind: "limit", whole: true, describes: false });
+        continue;
+      }
+    }
     // Still waiting for its new value: "change #0045 and #0046 to 130".
     if (before && !before.whole) {
       before.text += a.joint + a.text;
@@ -179,7 +245,9 @@ export function messageParts(said: string, { accounts = [], open = false }: Part
       const what = before.text.replace(POLITE, "").replace(SHOW, "").replace(/^\s*(?:me|us)\b/i, "").replace(/[?.!]+$/, "").trim();
       return atoms.length === 2 ? [{ text: `${/^\w+/.exec(bare)?.[0] ?? "delete"} ${what}`, kind: "bin" }] : null;
     }
-    if (kind === null || (!listed && kind === before?.kind && kind !== "edit" && kind !== "bin" && kind !== "kind" && kind !== "swap")) {
+    // Two orders about limits stand on their own when nothing reads them together: "limit gas to 500 and remove the food limit".
+    const ordered = kind === "limit" && together === false && before?.kind === "limit" && before.whole;
+    if (kind === null || (!listed && !ordered && kind === before?.kind && kind !== "edit" && kind !== "bin" && kind !== "kind" && kind !== "swap")) {
       if (before) before.text += a.joint + a.text;
       else parts.push({ text: a.text, kind, whole: read.whole, describes: false });
       continue;
@@ -204,10 +272,10 @@ export function messageParts(said: string, { accounts = [], open = false }: Part
 
   if (loose > 9 || parts.length < 2 || parts.length > 6 || parts.some((p) => p.kind === null || !p.whole)) return null;
   const kinds = new Set(parts.map((p) => p.kind));
-  // Entries and a plan have a reader that keeps them together; so do limits, and questions.
+  // Entries and a plan have a reader that keeps them together; so do questions, and limits when it can take them all.
   // "List the entries over 400 and chart them": the chart is of that list, so it stays a part of its own.
   const lists = parts.every((p) => p.kind === "question") && parts.some((p) => LISTS.test(p.text.replace(POLITE, "")));
-  if (kinds.size === 1 && ((kinds.has("question") && !lists) || kinds.has("entry") || kinds.has("plan") || kinds.has("limit"))) return null;
+  if (kinds.size === 1 && ((kinds.has("question") && !lists) || kinds.has("entry") || kinds.has("plan") || (kinds.has("limit") && together !== false))) return null;
   if (kinds.size === 2 && kinds.has("entry") && kinds.has("plan") && parts[0]?.kind === "entry") return null;
 
   const done = parts.map((p, i): MessagePart => {

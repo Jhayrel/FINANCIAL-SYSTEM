@@ -643,7 +643,9 @@ function amendAsSaid(
   const described =
     /^(?:please\s+)?(?:change|set|make|update|put|edit|rename)?\s*(?:the\s+|its\s+|it'?s\s+)?(?:description|desc|note|details?|label|title|product\s+name)\s*(?:to|as|into|:|=|should be|is)\s+(.{1,160})$/i.exec(trimmed) ??
     // "call it Reed diffuser", "rename it to Reed diffuser", "title it ..."
-    /^(?:please\s+)?(?:call|name|rename|title|label)\s+(?:it|this|that)\s+(?:to\s+|as\s+)?(.{1,160})$/i.exec(trimmed);
+    /^(?:please\s+)?(?:call|name|rename|title|label)\s+(?:it|this|that)\s+(?:to\s+|as\s+)?(.{1,160})$/i.exec(trimmed) ??
+    // "note it as bus to school", "describe it as lunch with Ana"
+    /^(?:please\s+)?(?:note|describe)\s+(?:it|this|that)\s+(?:down\s+)?(?:as\s+|to\s+be\s+)?(.{1,160})$/i.exec(trimmed);
   if (described?.[1]) {
     const words = described[1].trim().replace(/^["'“”]+|["'“”.]+$/g, "").trim();
     if (words) return { draft: { ...draft, description: words }, what: `Description set to "${words}".` };

@@ -148,3 +148,23 @@ describe("a kind misspelled by one key (owner's chat, 1 November 2026)", () => {
     expect(readSpendAsk("how much did i spend on grab this month", ["Food", "Gas"], "2026-11-01")?.word).toBe("grab");
   });
 });
+
+/** A thing and a time, with no word for having spent (23 December 2026 sweep: these went to the model). */
+describe("how much a thing was, in a time", () => {
+  const items = ["Food", "Self Care", "Water"];
+  const read = (said: string) => {
+    const a = readSpendAsk(said, items, "2026-08-29");
+    return a ? `${a.item ?? "all"} ${a.from} ${a.to}` : null;
+  };
+  it.each([
+    ["how much was food last month", "Food 2026-07-01 2026-07-31"],
+    ["how much was food in july", "Food 2026-07-01 2026-07-31"],
+    ["food last month?", "Food 2026-07-01 2026-07-31"],
+    ["what was self care in july", "Self Care 2026-07-01 2026-07-31"],
+    ["total food last month", "Food 2026-07-01 2026-07-31"],
+    ["what's my spending today", "all 2026-08-29 2026-08-29"],
+    ["show me my spending this week", "all 2026-08-24 2026-08-29"],
+    ["what's my food spending this month", "Food 2026-08-01 2026-08-31"],
+  ])("%s", (said, want) => expect(read(said)).toBe(want));
+  it.each(["how much is the laptop this month", "food last month", "how much was my income last month", "how much is food budget this month", "how much was food 120 last month"])("leaves alone: %s", (said) => expect(read(said)).toBeNull());
+});

@@ -14,9 +14,9 @@
  */
 import type { Chart, ChartRow } from "./charts";
 import { formatMedium } from "./dates";
-import { entryLine, sumsOf } from "./ledgerList";
-import { formatMoney } from "./money";
-import type { Transaction } from "./types";
+import { entryLine, newestFirst, pickedRows, readLedgerSet, readListAsk, rowsIn, setWords, sumsOf } from "./ledgerList";
+import { formatMoney, parseAmount } from "./money";
+import type { IsoDate, ReferenceLists, Transaction } from "./types";
 
 export interface JustShown {
   /** The entries last listed, in the order they were on screen. */
@@ -27,6 +27,8 @@ export interface JustShown {
   readonly subject?: Transaction | undefined;
   /** That entry was the latest answer's one subject, so "that" is it and nothing else. */
   readonly subjectNow?: boolean | undefined;
+  /** It was only named beside a total ("the largest was #0039"), so "make it 2500" is not surely about it. */
+  readonly passing?: boolean | undefined;
   /** The whole ledger, to find what came before or after it. */
   readonly ledger?: readonly Transaction[] | undefined;
   /** The entries were named in an answer's sentences, not listed. */
@@ -45,9 +47,17 @@ export interface JustShown {
   readonly asked: string;
   /** Categories, bills and kinds of income, which name entries of their own. */
   readonly names: readonly string[];
+  /** The last few messages, newest last: "and before that?" is of the kind they were about. */
+  readonly recent?: readonly string[] | undefined;
+  /** To read "only the ones over 350": the lists, and today. */
+  readonly reference?: ReferenceLists | undefined;
+  readonly asOf?: IsoDate | undefined;
 }
 
-export type FollowUp = { readonly text: string; readonly replaces?: boolean } | { readonly say: string; readonly chart?: Chart | undefined };
+export type FollowUp =
+  | { readonly text: string; readonly replaces?: boolean }
+  /** `whole`: every entry the answer is of, when it lists some, so "delete all of them" is never only those on screen. */
+  | { readonly say: string; readonly chart?: Chart | undefined; readonly whole?: readonly Transaction[] | undefined };
 
 const no = (n: number): string => `#${String(n).padStart(4, "0")}`;
 const escaped = (n: string): string => n.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -72,6 +82,57 @@ const AT = String.raw`(?=\s*(?:$|[?.!,])|\s+(?:to|from|into|as|with|should|is|wa
 const ALL = /\b(?:all\s+(?:of\s+)?(?:them|those|these)(?:\s+(?:entries|ones))?|them\s+all|every\s+one\s+of\s+them|both(?:\s+of\s+(?:them|those|these))?|(?:those|these)(?:\s+(?:entries|ones))?|them)\b/i;
 const FIG = String.raw`(?:₱|php\s*)?(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(?:\s*(?:pesos?|php))?`;
 const PERIOD = /^(?:(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+)?20\d{2}$|^(?:this|last|the\s+last)\s/i;
+
+/** How many lines an answer here lists. The rest are counted, and still meant by "all of them". */
+const MOST = 12;
+const listed = (head: string, rows: readonly Transaction[]): { readonly say: string; readonly whole: readonly Transaction[] } => {
+  const sums = rows.length > 1 ? sumsOf(rows) : "";
+  const more = rows.length - Math.min(MOST, rows.length);
+  return { say: [`${head}${sums ? ` In all, ${sums}.` : ""}`, "", ...rows.slice(0, MOST).map(entryLine), ...(more > 0 ? [`\nAnd ${more} more.`] : [])].join("\n"), whole: rows };
+};
+
+/** The list just shown, narrowed: "only the ones over 350", "just food", "which are from Cash?", "without transport". */
+function narrowed(t: string, whole: readonly Transaction[], shown: JustShown): FollowUp | null {
+  const { reference, asOf } = shown;
+  if (!reference || !asOf) return null;
+  const said =
+    new RegExp(String.raw`^${LEAD}(?:(?:show|give|list|keep|filter)(?:\s+(?:me|it|them|by|to))*\s+)?(?:only|just)\s+(?:show\s+(?:me\s+)?|by\s+)?(?:the\s+)?(?:(?:ones?|those|them|entries)\s+)?(.+?)\s*[?.!]*$`, "i").exec(t) ??
+    new RegExp(String.raw`^${LEAD}(?:(?:show|give|list|keep)(?:\s+me)?\s+)?(?:the\s+ones?|those|any(?:thing|\s+of\s+(?:them|those))?|(?:which|how\s+many|what)(?:\s+(?:ones?|of\s+(?:them|those|these)|entries))?\s+(?:are|is|were|was|came|did\s+i\s+pay))\s+(?!the\s+(?:biggest|largest|smallest|cheapest|highest|lowest|oldest|first|last)\b)(.+?)\s*[?.!]*$`, "i").exec(t) ??
+    new RegExp(String.raw`^${LEAD}filter\s+(?:it\s+|them\s+)?(?:by|to|for|on)\s+(.+?)\s*[?.!]*$`, "i").exec(t);
+  const not =
+    new RegExp(String.raw`^${LEAD}(?:show\s+(?:me\s+)?)?(?:(?:all|everything|them|those)\s+)?(?:(?:but\s+)?(?:without|except(?:\s+for)?|excluding|minus|but\s+not|not)|(?:take\s+out|leave\s+out|exclude|remove\s+from\s+(?:the|that)\s+list|hide))\s+(?:the\s+)?(.+?)\s*[?.!]*$`, "i").exec(t);
+  const phrase = not?.[1] ?? said?.[1];
+  if (!phrase || phrase.split(/\s+/).length > 9) return null;
+  // "Only wallet b": its name alone is that account's entries.
+  const account = [...reference.wallets, ...reference.savings].find((a) => a.trim().toLowerCase() === phrase.trim().toLowerCase());
+  const set = readLedgerSet(account ? `from ${account}` : phrase.replace(/\b(?:ones?|too|instead)\b/gi, " "), reference, asOf);
+  if (!set || Object.values(set).every((v) => v === undefined)) return null;
+  const keep = new Set(rowsIn(set, whole).map((r) => r.id));
+  const rows = whole.filter((r) => keep.has(r.id) === !not);
+  const words = setWords(set, true).replace(/^entries\s+/, "");
+  if (rows.length === 0) return { say: `None of the ${whole.length} listed ${not ? "is left without" : "is"} ${not ? `the ${words}` : words.replace(/ entries$/, "")}.` };
+  if (rows.length === whole.length) return { say: `${whole.length === 2 ? "Both" : `All ${whole.length}`} of them are ${not ? "still there: none is " : ""}${words.replace(/ entries$/, "")}.` };
+  // The same rows asked for in full, when the list's own words take the change: the answer then says what it is a list of.
+  const full = not ? null : `${shown.listAsked.replace(/[?.!\s]+$/, "")} ${phrase}`;
+  const ask = full ? readListAsk(full, reference, asOf) : null;
+  if (full && ask && ask.how === "list") {
+    const got = ask.count === null ? rowsIn(ask.set, shown.ledger ?? whole) : pickedRows(ask, shown.ledger ?? whole);
+    if (got.length === rows.length && got.every((r) => keep.has(r.id))) return { text: full };
+  }
+  return listed(`**${rows.length} of the ${whole.length} listed ${rows.length === 1 ? "is" : "are"} ${not ? "not " : ""}${rows.length === 1 ? words.replace(/ entries$/, "") : words}.**`, rows);
+}
+
+/** "Sort by amount", "biggest first", "oldest first": the same entries, in that order. */
+function sorted(t: string, whole: readonly Transaction[]): FollowUp | null {
+  const m = new RegExp(String.raw`^${LEAD}(?:(?:sort|order|arrange|rank|list|show|put)(?:\s+(?:them|it|those|these|me))?\s+)?(?:by\s+(amount|price|size|cost|date|day)|(?:from\s+)?(?:the\s+)?(biggest|largest|highest|most\s+expensive|cheapest|smallest|lowest|newest|latest|oldest|earliest)\s+(?:first|to\s+\w+))(?:\s+(?:please|first))?\s*[?.!]*$`, "i").exec(t);
+  const word = (m?.[1] ?? m?.[2])?.toLowerCase();
+  if (!word) return null;
+  const up = /cheap|small|low/.test(word);
+  const date = /date|day|new|latest|old|earl/.test(word);
+  const old = /old|earl/.test(word);
+  const rows = [...whole].sort(date ? (a, b) => (old ? -1 : 1) * newestFirst(a, b) : (a, b) => (up ? 1 : -1) * (a.total - b.total) || newestFirst(a, b));
+  return listed(`**The ${rows.length} listed, ${date ? (old ? "oldest" : "newest") : up ? "smallest" : "largest"} first.**`, rows);
+}
 
 /** An answer given here about a list, as `readFollowUp` and the line under `listedChart` word it. */
 export const ABOUT_LISTED = /^The \d+ entries listed\b|^(?:Spending|Money in) in the (?:entry|\d+ entries) listed\b/;
@@ -141,10 +202,13 @@ export function readFollowUp(said: string, shown: JustShown): FollowUp | null {
   }
 
   // "What about the one before that?", "delete the previous one": its neighbour, of the same kind when that is what was asked about.
-  const side = /\b(?:the\s+)?(?:(?:one|entry)\s+(before|after)\s+(?:that|it|this)(?:\s+one)?|(previous|prior|next)\s+(?:one|entry))\b/i.exec(t);
+  const side =
+    /\b(?:the\s+)?(?:(?:one|entry)\s+(before|after)(?:\s+(?:that|it|this)(?:\s+one)?|(?=\s*[?.!]*$))|(previous|prior|next)\s+(?:one|entry))\b/i.exec(t) ??
+    // "And before that?" straight after one entry: its neighbour.
+    (shown.subjectNow ? new RegExp(String.raw`^${LEAD}(?:(?:what|how)\s+about\s+)?(before|after)\s+(?:that|it|this)()\s*[?.!]*$`, "i").exec(t) : null);
   if (side && shown.subject && shown.ledger && !/#\s*\d/.test(t) && t.split(/\s+/).length <= 14) {
     const it = shown.subject;
-    const kind = it.item && [shown.asked, shown.listAsked].some((s) => new RegExp(String.raw`\b${escaped(it.item)}\b`, "i").test(s)) ? it.item : "";
+    const kind = it.item && [shown.asked, shown.listAsked, ...(shown.recent ?? [])].some((s) => new RegExp(String.raw`\b${escaped(it.item)}\b`, "i").test(s)) ? it.item : "";
     const line = shown.ledger.filter((x) => !x.partOf && (!kind || x.item === kind)).sort((a, b) => a.date.localeCompare(b.date) || a.recordNumber - b.recordNumber);
     const at = line.findIndex((x) => x.id === it.id);
     const earlier = /before|previous|prior/i.test(side[1] ?? side[2] ?? "");
@@ -170,6 +234,8 @@ export function readFollowUp(said: string, shown: JustShown): FollowUp | null {
       const chart = listedChart(whole, /\b(?:pie|donut)\b/i.test(t));
       return chart ? { say: `${chart.title}: ${formatMoney(chart.total)}. ${chart.rows.length > 1 ? `The largest is ${[...chart.rows].sort((a, b) => b.value - a.value)[0]!.label}, ${formatMoney(Math.max(...chart.rows.map((r) => r.value)))}.` : ""}`.trim(), chart } : null;
     }
+    const only = narrowed(t, whole, shown) ?? sorted(t, whole);
+    if (only) return only;
     // "Now food" after a list of transport: the same list, of that kind.
     const swap = /^(?:(?:ok(?:ay)?|and|now|then|next|how\s+about|what\s+about|same\s+(?:thing\s+)?(?:for|with))\b[\s,]*)+(?:for\s+)?(?:my\s+|the\s+)?(.+?)(?:\s+(?:instead|too|entries))?\s*[?.!]*$/i.exec(t)?.[1];
     const named = swap ? shown.names.find((n) => n.trim().toLowerCase() === swap.trim().toLowerCase()) : undefined;
@@ -180,6 +246,16 @@ export function readFollowUp(said: string, shown: JustShown): FollowUp | null {
         const row = pick(whole)[0];
         return row ? { say: `**Of the ${whole.length} listed, that is this one:**\n${entryLine(row)}` } : null;
       }
+    }
+  }
+
+  // "The second one", "what about the third?": that entry, opened up.
+  if (rows.length > 0) {
+    const which = new RegExp(String.raw`^${LEAD}(?:(?:what|how)\s+about\s+|(?:i\s+meant?|it'?s)\s+)?(?:the\s+)?(.+?)\s*[?.!]*$`, "i").exec(t)?.[1] ?? "";
+    const bare = [...ORDINALS, ["last", (r: readonly Transaction[]) => r.slice(-1)] as const].find(([words]) => new RegExp(String.raw`^(?:${words})(?:\s+(?:one|entry|row|record|transaction))(?:\s+(?:on|in|of|from)\s+(?:the\s+|that\s+)?(?:list|them|those|these|that))?$`, "i").test(which)) ?? (/\b(?:what|how)\s+about\s+the\b/i.test(t) ? ORDINALS.slice(0, 5).find(([words]) => new RegExp(String.raw`^(?:${words})$`, "i").test(which)) : undefined);
+    if (bare && (rows.length > 1 || /first|last|top/.test(bare[0]))) {
+      const row = bare[1](/first|second|third|fourth|fifth|bottom|last/.test(bare[0]) ? rows : whole)[0];
+      return row ? { text: `show ${no(row.recordNumber)}` } : { say: `The list above has only ${rows.length} entries, so there is no such one on it. Say its record number, or press the entry.` };
     }
   }
 
@@ -214,6 +290,11 @@ export function readFollowUp(said: string, shown: JustShown): FollowUp | null {
    */
   if (rows.length > 1 && shown.fresh && new RegExp(String.raw`^${LEAD}${VERB}\s+(?:it|that|this)(?:\s+(?:one|entry))?\b`, "i").test(t)) {
     return { say: `Which one? ${shown.told ? "That answer was about" : "The list has"} ${whole.length} entries. Say "the first one" or its number, or press it here:\n${rows.slice(0, 5).map(entryLine).join("\n")}` };
+  }
+  // "Make it 2500" after "You spent ₱1,392.00 on Food. The largest was #0039": the total cannot change, and the entry may not be meant.
+  if (rows.length === 1 && shown.passing) {
+    const figure = new RegExp(String.raw`^${LEAD}(?:(?:no|actually|sorry)[\s,]+)*(?:make|set|change|raise|lower|increase|reduce|put)\s+(?:it|that|this)\s+(?:to\s+|at\s+)?${FIG}\s*[.!]*$`, "i").exec(t);
+    if (figure?.[1]) return { say: `Make what ${formatMoney(parseAmount(figure[1]) ?? 0)}? The answer above is a total, worked out from your entries. To change the entry it names, say "change ${no(rows[0]!.recordNumber)} to ${figure[1]}". To hold a category to that figure, say "limit ${rows[0]!.item || "food"} to ${figure[1]}".` };
   }
   // "Delete it" after one entry was shown in an answer.
   if (rows.length === 1 && shown.fresh && /\b(?:it|that|this)(?:\s+(?:one|entry))?\b/i.test(t)) return { text: t.replace(/\b(?:it|that|this)(?:\s+(?:one|entry))?\b/i, no(rows[0]!.recordNumber)) };

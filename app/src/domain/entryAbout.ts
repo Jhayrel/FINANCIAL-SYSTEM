@@ -85,6 +85,8 @@ export function asksAboutThat(said: string): boolean {
   // "Tell me more", "explain", "why?": nothing named, so it is what was just said.
   if (new RegExp(String.raw`^(?:${TELL}|why|why\s+(?:so|that|not)(?:\s+(?:high|much|low|expensive|big|cheap))?|what\s+for|what\s+happened)$`, "i").test(bare) && !/^(?:what\s+(?:is|was)|what'?s|how\s+about|about)$/i.test(bare)) return true;
   if (/\bthat(?:'s|\s+is|\s+was)?\s+(?:all|it)\b/i.test(bare)) return false;
+  // "What about the one before that?" is about its neighbour, never about it (followUps.ts; 23 December 2026 sweep).
+  if (/\b(?:before|after)\s+(?:that|it|this)\b|\b(?:previous|prior|next)\s+(?:one|entry)\b/i.test(bare)) return false;
   if (new RegExp(String.raw`^${TELL}\s+(?:it|that|this)(?:\s+(?:one|entry|record|transaction))?(?:\s+(?:for|about|exactly|again|more))*$`, "i").test(bare)) return true;
   // A question with "it" or "that" standing alone, not "that trip" or "this month".
   return (

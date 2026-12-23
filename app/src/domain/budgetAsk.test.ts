@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { asksRatherThanTells, editedAsk, limitTalk, isBudgetForm, namesBudgetCommand, namesMoneyFigure, planBudget, tracksIn, proposedBudgetIn, proposedMonthIn, readBudgetAsk, readBudgetTotal, respell, saysMoneyMoved, spanIn, swappedMonthIn } from "./budgetAsk";
+import { asksRatherThanTells, byItsVerb, everyLimitOff, spentSoFarSaid, type BudgetAsk, editedAsk, limitTalk, isBudgetForm, namesBudgetCommand, namesMoneyFigure, nothingToLower, overMonths, planBudget, tracksIn, proposedBudgetIn, proposedMonthIn, readBudgetAsk, readBudgetTotal, respell, saysMoneyMoved, severalLimits, spanIn, swappedMonthIn } from "./budgetAsk";
 import type { Budgets, ReferenceLists } from "./types";
 
 const reference: ReferenceLists = {
@@ -350,5 +350,115 @@ describe("the whole, then a line after its word (14 December 2026 chat run)", ()
   it("keeps each figure with the label after it when both are labelled that way", () => {
     expect(readBudgetAsk("budget 12000 spending 2000 bills", reference, "2026-08-29")).toMatchObject({ spending: 1_200_000, billsSubs: 200_000 });
     expect(readBudgetAsk("budget 10k spending 2k bills", reference, "2026-08-29")).toMatchObject({ spending: 1_000_000, billsSubs: 200_000 });
+  });
+});
+
+/** Budget phrases said the short way, and several in one message (23 December 2026 sweep). */
+describe("budget words with no verb, and what they are over", () => {
+  const lists: ReferenceLists = {
+    ...reference,
+    bills: ["Water"],
+    subscriptions: ["Disney"],
+    spendingTypes: ["Food", "Transport", "Self Care", "Pets"].map((name) => ({ name, remark: "" })),
+  };
+  const read = (said: string) => readBudgetAsk(said, lists, ASOF);
+  const set: Budgets = { "2026": { spending: twelve(700_000), billsSubs: twelve(200_000), categories: { Food: twelve(300_000) } } };
+  const said = (words: string) => {
+    const ask = read(words);
+    return ask ? byItsVerb(ask, words, set) : null;
+  };
+
+  it("runs to the month named, and says when that is next year", () => {
+    expect(read("limit food to 3000 until november")).toMatchObject({ kind: "limit", name: "Food", month: 9, toMonth: 11, value: 300_000 });
+    expect(read("limit food to 3000 until december")).toMatchObject({ month: 9, scope: "rest" });
+    expect(spanIn("limit food to 3000 until march", ASOF)).toMatchObject({ month: 9, toMonth: 12, cut: 3 });
+    expect(read("set my budget to 9000 until next month")).toMatchObject({ kind: "tracks", month: 9, toMonth: 10, total: 900_000 });
+  });
+
+  it.each([
+    ["food budget 2000", { kind: "limit", name: "Food", value: 200_000 }],
+    ["my food budget is 2000", { kind: "limit", name: "Food", value: 200_000 }],
+    ["food budget: 2000", { kind: "limit", name: "Food", value: 200_000 }],
+    ["food budget 2026 is 3000", { kind: "limit", name: "Food", value: 300_000 }],
+    ["set a budget of 2000 for food", { kind: "limit", name: "Food", value: 200_000 }],
+    ["give food a budget of 2000", { kind: "limit", name: "Food", value: 200_000 }],
+    ["budget 2000 for food until november", { kind: "limit", name: "Food", value: 200_000, toMonth: 11 }],
+    ["my budget is 9000", { kind: "tracks", total: 900_000 }],
+    ["add 500 to my food budget", { kind: "limit", name: "Food", value: 50_000, by: true }],
+    ["give food 500 more budget", { kind: "limit", name: "Food", value: 50_000, by: true }],
+    ["take 200 off my food budget", { kind: "limit", name: "Food", value: -20_000, by: true }],
+    ["increase spending 500", { kind: "tracks", spending: 50_000 }],
+    ["lower bills 200", { kind: "tracks", billsSubs: 20_000 }],
+  ])("reads %s", (words, want) => expect(read(words)).toMatchObject(want));
+
+  it.each(["food budget 2026", "is my food budget 2000", "food budget 120 cash", "budget 500 for a new phone", "i have a budget of 500 for shoes", "my budget for the trip is 5000"])("makes no limit of: %s", (words) =>
+    expect(read(words)).toBeNull(),
+  );
+
+  it("raises or lowers by the figure when neither to nor by is said, and only one of them can be meant", () => {
+    expect(said("increase my budget 500")).toMatchObject({ spending: 50_000, by: true });
+    expect(said("increase my budget to 9500")).toMatchObject({ total: 950_000 });
+    expect(said("lower the food limit 200")).toMatchObject({ value: -20_000, by: true });
+    // More than half of what is set: the new figure, as it reads.
+    expect(said("lower food limit 2000")).toMatchObject({ value: 200_000 });
+    expect(said("raise the food limit 4000")).toMatchObject({ value: 400_000 });
+    expect(said("lower bills 200")).toMatchObject({ billsSubs: -20_000, by: true });
+  });
+
+  it("says there is nothing to lower, instead of setting a limit", () => {
+    const none = (words: string) => {
+      const ask = read(words);
+      return ask ? nothingToLower(ask, words, set) : null;
+    };
+    expect(none("lower the transport limit 200")).toContain("Transport has no limit in September 2026, so there is nothing to lower");
+    expect(none("lower the food limit 200")).toBeNull();
+    expect(none("lower the transport limit to 2000")).toBeNull();
+    expect(none("limit transport to 2000")).toBeNull();
+    const ask = read("lower bills 200");
+    expect(ask && nothingToLower(ask, "lower bills 200", {})).toContain("No budget for bills and subscriptions is set");
+    // A limit taken off is not one lowered: that there was none is said as a removal.
+    const off = read("remove the limit on food");
+    expect(off && nothingToLower(off, "remove the limit on food", {})).toBeNull();
+  });
+
+  it("holds a limit for each kind named, with its own figure", () => {
+    const each = (words: string) => severalLimits(words, lists, ASOF)?.map((a) => (a.kind === "limit" ? `${a.name} ${a.value / 100} ${a.month}${a.toMonth ? `-${a.toMonth}` : ""}` : a.kind)) ?? null;
+    expect(each("limit food to 2000 and transport to 1000")).toEqual(["Food 2000 9", "Transport 1000 9"]);
+    expect(each("food budget 2000 transport budget 1000")).toEqual(["Food 2000 9", "Transport 1000 9"]);
+    expect(each("set 2000 budget for food and 1000 for transport")).toEqual(["Food 2000 9", "Transport 1000 9"]);
+    expect(each("limits: food 2000, transport 1000, self care 300")).toEqual(["Food 2000 9", "Transport 1000 9", "Self Care 300 9"]);
+    expect(each("food budget 2000, transport 1000 until november")).toEqual(["Food 2000 9-11", "Transport 1000 9-11"]);
+    expect(each("limit food and transport to 1000")).toEqual(["Food 1000 9", "Transport 1000 9"]);
+    // One kind, an entry beside it, a whole budget beside it, or no word of a limit: not this.
+    for (const words of ["limit food to 2000", "limit food to 2000 and pay water 150", "food 2000 transport 1000", "set budget 9000 and limit food to 2000", "limit food to 2000 and food to 1000", "is my food limit 2000 and transport 1000?"]) expect(each(words)).toBeNull();
+  });
+
+  it("moves a card over the months it is told, and keeps its own first month for a length alone", () => {
+    const ask = read("limit food to 3000");
+    const until = spanIn("until november", ASOF);
+    expect(ask && until && overMonths(ask, until)).toMatchObject({ kind: "limit", month: 9, toMonth: 11, value: 300_000 });
+    const october = spanIn("only for october", ASOF);
+    expect(ask && october && overMonths(ask, october)).toMatchObject({ month: 10, scope: "month" });
+  });
+
+  it("takes off the ones named, or every one there is", () => {
+    const names = (asks: readonly BudgetAsk[] | null) => asks?.map((a) => (a.kind === "limit" ? `${a.name} ${a.value}` : a.kind)) ?? null;
+    expect(names(severalLimits("remove the food and transport limits", lists, ASOF))).toEqual(["Food 0", "Transport 0"]);
+    expect(names(severalLimits("remove the food limit and the transport limit", lists, ASOF))).toEqual(["Food 0", "Transport 0"]);
+    expect(severalLimits("remove the food limit", lists, ASOF)).toBeNull();
+    expect(severalLimits("delete the food and transport entries", lists, ASOF)).toBeNull();
+    const none = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] as const;
+    const limited: Budgets = { "2026": { spending: twelve(0), billsSubs: twelve(0), categories: { Food: [0, 0, 0, 0, 0, 0, 0, 0, 0, 200_000, 0, 0], Transport: [100_000, ...none.slice(1)] as unknown as typeof none } } };
+    // Transport's was for January alone, so there is nothing of it left to take off.
+    expect(names(everyLimitOff("remove all my limits", lists, ASOF, limited))).toEqual(["Food 0"]);
+    expect(everyLimitOff("remove all limits", lists, ASOF, {})).toEqual([]);
+    for (const words of ["remove the food limit", "remove all entries", "delete my limit entries"]) expect(everyLimitOff(words, lists, ASOF, limited), words).toBeNull();
+  });
+
+  it("reads what is said to be spent beside the limit, apart from it", () => {
+    expect(spentSoFarSaid("my food budget is 2000 but i spent 1500 already")).toEqual({ order: "my food budget is 2000", spent: 150_000 });
+    expect(spentSoFarSaid("limit food to 2k and i've used 1.5k so far")).toEqual({ order: "limit food to 2k", spent: 150_000 });
+    expect(spentSoFarSaid("limit food to 2000 and lunch 120 cash")).toBeNull();
+    expect(spentSoFarSaid("i spent 1500 already")).toBeNull();
   });
 });

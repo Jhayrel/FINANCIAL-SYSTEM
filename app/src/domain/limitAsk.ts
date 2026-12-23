@@ -66,10 +66,14 @@ export function asksAboutLimit(text: string, kinds: readonly string[] = []): boo
   const flat = ` ${t.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
   const kindBudget = kinds.some((k) => {
     const w = k.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-    return w.length > 0 && (flat.includes(` ${w} budget `) || flat.includes(` ${w}s budget `));
+    // "Food budget", and "my budget for food", "the budget on food" (23 December 2026 sweep: it recommended a whole month's).
+    return w.length > 0 && (flat.includes(` ${w} budget `) || flat.includes(` ${w}s budget `) || new RegExp(` budget (?:for|on|of|sa) (?:my |the )?${w}s? $`).test(flat));
   });
   if (!/\b(?:limits?|cap)\b/i.test(t) && !kindBudget) return false;
   if (/\b(?:set|make|change|raise|lower|remove|delete|clear|increase|decrease|cut)\b/i.test(t) && !/\b(?:did|have|has)\b/i.test(t)) return false;
+  // "Food budget 2026", "my food limit": a kind's name and a year, no figure. It was ₱2,026.00 spent on food (23 December 2026 sweep).
+  const short = /^ (?:(?:my|the|show|see) )*(.+?)s? (?:budget|limit|cap)(?: (?:for |in )?(?:20[1-3]\d|this (?:month|year)|today))? $/.exec(flat)?.[1];
+  if (short && kinds.some((k) => k.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim() === short)) return true;
   return /\?\s*$/.test(t) || /^\s*(?:please\s+|pls\s+)?(?:show|list|view|see|display|check|review)\s+(?:me\s+)?(?:all\s+)?(?:my\s+|the\s+)?(?:[\w&'-]+\s+){0,3}limits?\b/i.test(t) || /^\s*(?:did|am|is|are|was|were|how|what|which|do|does|have|has)\b/i.test(t) || /\b(?:left|over|remaining|natitira|lagpas)\b/i.test(t);
 }
 

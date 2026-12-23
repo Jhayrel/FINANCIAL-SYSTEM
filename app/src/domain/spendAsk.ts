@@ -97,6 +97,24 @@ const SLIPS: readonly (readonly [RegExp, string])[] = [
 const ASKS =
   /\bwhat (?:did|have) i (?:spend|spent|buy|bought|purchase|pay for)\b|\b(?:how much|magkano|what did i spend|what have i spent|total (?:spending|spent|expenses?))\b[^?.!]*\b(?:spent|spend|spending|nagastos|ginastos|gastos|nagastusan|gastusin|used|paid|pay)\b|\b(?:magkano|how much)\b[^?.!]*\b(?:nagastos|ginastos|gastos)\b|\bmy (?:total )?spending (?:on|for)\b|^\s*(?:what(?:'s| is| was)\s+)?(?:my\s+)?total (?:spending|spent|expenses?)\b/i;
 
+/**
+ * "How much was food last month", "what's my spending today", "water last
+ * month?": a thing and a time, with no word for having spent. The same
+ * question as "how much did I spend on food last month", and it is read as
+ * that one (23 December 2026 sweep: these went to the model). Only a thing on
+ * the lists, or spending itself, so "how much is the laptop this month" is
+ * still a price.
+ */
+const WHEN_SAID = String.raw`(?:so\s+far(?:\s+this\s+(?:week|month|year))?|today|yesterday|(?:(?:in|for|during|nung|noong)\s+)?(?:(?:last|this|past|previous)\s+(?:week|weekend|month|year)|(?:january|february|march|april|may|june|july|august|september|october|november|december)(?:\s+20\d{2})?|20\d{2})(?:\s+so\s+far)?)`;
+function askedOfThing(text: string, items: readonly string[]): string | null {
+  const m = new RegExp(String.raw`^\s*(?:(?:ok(?:ay)?|and|so|hey|hi|please|pls|then)\b[\s,]*)*((?:how\s+much|magkano|what|total|show(?:\s+me)?|see|give\s+me|tell\s+me)\b)?(?:['\u2019]?s\b|\s+(?:is|was|were|are))?\s*(?:(?:my|the|ang|yung|all|our|total)\s+)*([a-z][\w &'\u2019-]{1,40}?)\s+(${WHEN_SAID})\s*([?.!]*)\s*$`, "i").exec(text);
+  if (!m?.[2] || !m[3] || (!m[1] && !m[4]?.includes("?"))) return null;
+  const thing = m[2].toLowerCase().replace(/\s+(?:spending|expenses?|costs?|gastos|total)$/, "").trim();
+  if (/^(?:spending|expenses?|gastos|gastusin)$/.test(thing)) return `how much did I spend ${m[3]}`;
+  const item = items.find((name) => [name.trim().toLowerCase(), `${name.trim().toLowerCase()}s`].includes(thing));
+  return item ? `how much did I spend on ${item.trim()} ${m[3]}` : null;
+}
+
 /** Asking what it could cost, or whether to, rather than what it did. */
 // "how much money i can spend tommorow?" is a can question, never a past sum (backup of 7 October 2026).
 const NOT_THIS = /\b(afford|should|would|will|could|budget|save|saving|left|remaining|if i|what if|plan|limit|owe|debt|credit)\b|\bhow much (?:money |cash |pesos? )?(?:i )?(?:can|could|may|might|pwede)\b/i;
@@ -119,9 +137,12 @@ export function readSpendAsk(said: string, items: readonly string[], asOf: IsoDa
   return read ? { ...read, ...(wallet ? { wallet } : {}), ...(group ? { group } : {}) } : read;
 }
 
-function readSpendAskOf(said: string, items: readonly string[], asOf: IsoDate): SpendAsk | null {
+function readSpendAskOf(asked: string, items: readonly string[], asOf: IsoDate): SpendAsk | null {
+  // "How much money went out last month": the same as how much was spent.
+  const said = asked.replace(/\b(how\s+much|magkano)\s+(?:money\s+|cash\s+)?(?:went|has\s+gone|goes|lumabas)\s+out\b/i, "$1 did I spend");
   let text = said.trim();
   for (const [slip, word] of SLIPS) text = text.replace(slip, word);
+  text = askedOfThing(text, items) ?? text;
   // "Total summary of school spending": a sum too, once an item on the list is named (13 October 2026).
   /*
    * "Summary of 2026", "summary of october", "recap last month": a period and

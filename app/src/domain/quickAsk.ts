@@ -17,6 +17,7 @@ import type { Debt, NetWorth } from "./debt";
 import { addDays, formatMedium } from "./dates";
 import { lastsWords, type MonthBrief } from "./monthPlan";
 import type { Centavos } from "./money";
+import { inPeriod } from "./pickAsk";
 import { costOf, incomeOf } from "./totals";
 import type { IsoDate, Transaction } from "./types";
 
@@ -34,7 +35,8 @@ export type QuickAsk =
        */
       readonly period?: string | undefined;
     }
-  | { readonly kind: "budget" }
+  /** With the words that name a month gone by, when they do: "how much was left in my budget last month". */
+  | { readonly kind: "budget"; readonly period?: string }
   | { readonly kind: "savings" }
   | { readonly kind: "saved" }
   /** "How much is in my gcash?", "magkano pera ko?": one wallet, or every account. */
@@ -90,14 +92,21 @@ export function readQuickAsk(text: string, kinds: readonly string[] = [], wallet
   if (noFigure) {
     const named = wallets.find((w) => new RegExp(`\\b${w.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(t));
     const asksIn = /\b(?:how\s+much|magkano|what'?s|what\s+is|balance|laman|left)\b/i.test(t) && /\b(?:in|on|sa|my|ng|balance|laman|left|have)\b/i.test(t);
-    if (named && asksIn && !/\b(?:spend|spent|gastos|nagastos|budget|limit|paid|pay|credit|loan|utang)\b/i.test(t)) return { kind: "balance", wallet: named };
+    /*
+     * What an account held in a time gone by is not what it holds now: "how
+     * much did I have in Wallet B in july" was answered with today's balance
+     * (23 December 2026 sweep). `balanceThen.ts` has the day's own.
+     */
+    const now = t.replace(/\b(?:this\s+(?:month|week|year)|(?:right\s+)?now|today|ngayon\w*|as\s+of\s+(?:now|today))\b/gi, " ");
+    const gone = namesWindow(now) || /\b(?:yesterday|kahapon|ago|nakaraang)\b/i.test(now);
+    if (named && asksIn && !gone && !/\b(?:spend|spent|gastos|nagastos|budget|limit|paid|pay|credit|loan|utang)\b/i.test(t)) return { kind: "balance", wallet: named };
     /*
      * "Can you show me the flow where my money went this month" is where it
      * went, not what each account holds: it was answered with Balance by
      * account (owner, 24 November 2026).
      */
-    const wentWhere = /\bwhere\b[^?.!]{0,25}\bmoney\s+(?:go|goes|went|is\s+going)\b|\bflow\b|\bnapunta\b/i.test(t);
-    if (MONEY_NOW.test(t) && !wentWhere && !/\b(?:spend|spent|gastos|nagastos|budget|save|saved|owe|debt|utang|need|credit|loan)\b/i.test(t)) return { kind: "balance", wallet: null };
+    const wentWhere = /\bwhere\b[^?.!]{0,25}\bmoney\s+(?:go|goes|went|is\s+going)\b|\bflow\b|\bnapunta\b|\bmoney\s+(?:went|goes|came|comes)\b/i.test(t);
+    if (MONEY_NOW.test(t) && !wentWhere && !gone && !/\b(?:spend|spent|gastos|nagastos|budget|save|saved|owe|debt|utang|need|credit|loan)\b/i.test(t)) return { kind: "balance", wallet: null };
   }
   if (BUDGET_STATUS.test(t)) return { kind: "budget" };
   const flat = ` ${t.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
@@ -118,7 +127,11 @@ export function readQuickAsk(text: string, kinds: readonly string[] = [], wallet
     const period = !plain && namesWindow(withoutAsides(t)) ? withoutAsides(t) : undefined;
     return { kind: "biggest", month, ...(span ? { span } : {}), ...(breakdown ? { all: true } : {}), ...(period ? { period } : {}) };
   }
-  if (BUDGET.test(t) && !namesKind && !/\b(?:next\s+month|set|make|change|propose|recommend|suggest)\b/i.test(t)) return { kind: "budget" };
+  if (BUDGET.test(t) && !namesKind && !/\b(?:next\s+month|set|make|change|propose|recommend|suggest)\b/i.test(t)) {
+    // Another month's budget is that month's: "last month" was answered with this one's (23 December 2026 sweep).
+    const other = t.replace(/\b(?:this\s+(?:month|week|year)|(?:right\s+)?now|today|ngayon\w*)\b/gi, " ");
+    return namesWindow(other) ? { kind: "budget", period: other } : { kind: "budget" };
+  }
   return null;
 }
 
@@ -137,6 +150,8 @@ export interface QuickFacts {
   readonly wallets?: readonly { readonly name: string; readonly holds: Centavos }[] | undefined;
   /** As the top bar shows it (`netWorth`). */
   readonly worth?: NetWorth | undefined;
+  /** The month is over, so what is left of its budget is not left to spend. */
+  readonly closed?: boolean | undefined;
 }
 
 export function quickAnswer(ask: QuickAsk, f: QuickFacts, money: (c: Centavos) => string): string {
@@ -212,7 +227,7 @@ export function quickAnswer(ask: QuickAsk, f: QuickFacts, money: (c: Centavos) =
     const win = ask.period ? windowOf(ask.period, f.asOf) : null;
     const rows = f.transactions.filter((r) => (win ? r.date >= win.from && r.date <= win.to : from ? r.date >= from : r.date.startsWith(key)) && r.date <= f.asOf);
     const kinds = costByKind(rows, f.debts).slice(0, ask.all ? 20 : 5);
-    const spanName = win ? (win.from < "1000" ? "since your first entry" : `in ${win.name}${win.to >= f.asOf && win.from <= f.asOf ? " so far" : ""}`) : ask.span === "week" ? `this week (since ${formatMedium(weekStart)})` : ask.span === "today" ? "today" : null;
+    const spanName = win ? (win.from < "1000" ? "since your first entry" : `${inPeriod(win.name)}${win.to >= f.asOf && win.from <= f.asOf ? " so far" : ""}`) : ask.span === "week" ? `this week (since ${formatMedium(weekStart)})` : ask.span === "today" ? "today" : null;
     /*
      * The 1st of the month, nothing spent yet: "Show my highest spending in
      * chart" on November 1 was told only that (owner's chat, 1 November
@@ -222,7 +237,8 @@ export function quickAnswer(ask: QuickAsk, f: QuickFacts, money: (c: Centavos) =
       const last = quickAnswer({ ...ask, month: "last" }, f, money);
       return /^Nothing was spent/.test(last) ? `Nothing was spent in ${name} yet, or last month.` : `Nothing was spent in ${name} yet, so here is last month.\n${last}`;
     }
-    if (kinds.length === 0) return `Nothing was spent ${spanName ?? `in ${ask.month === "last" ? "last month" : name}`} yet.`;
+    // "Yet" only of days still running: nothing more can be spent last week.
+    if (kinds.length === 0) return `Nothing was spent ${spanName ?? (ask.month === "last" ? "last month" : `in ${name}`)}${(win && win.to < f.asOf) || (!win && !from && ask.month === "last") ? "" : " yet"}.`;
     const total = rows.reduce((s, r) => s + Math.max(0, costOf(r)), 0);
     // One entry over several days is one entry: its days' shares together (`covers.ts`).
     const entries = new Map<string, { row: Transaction; cost: Centavos }>();
@@ -246,7 +262,7 @@ export function quickAnswer(ask: QuickAsk, f: QuickFacts, money: (c: Centavos) =
       .join("\n");
   }
   if (ask.kind === "budget") {
-    if (t.combined.budget <= 0) return `${name} has no budget set, so nothing to be over or under. ${money(t.combined.spent)} is spent so far. Set one on the Budget screen, or say "set my budget to 20000".`;
+    if (t.combined.budget <= 0) return `${name} has no budget set, so nothing to be over or under. ${money(t.combined.spent)} ${f.closed ? "was spent" : "is spent so far"}. Set one on the Budget screen, or say "set my budget to 20000".`;
     const left = t.combined.remaining;
     const day = brief.safe?.budgetPerDay ?? null;
     const lines = [

@@ -91,6 +91,14 @@ describe("a wallet named once, at the end, belongs to all of them", () => {
     }
   });
 
+  /** "Paid 150 water cash and got 500 from ana": the water was not paid out of Ana. */
+  it("lends no one's name to money that went out", () => {
+    expect(splitEntries("paid 150 water cash and got 500 from ana")).toEqual(["paid 150 water cash", "got 500 from ana"]);
+    expect(splitEntries("bought food 200 cash and borrowed 500 from ben")).toEqual(["bought food 200 cash", "borrowed 500 from ben"]);
+    // Two that came in the same way are hers twice.
+    expect(splitEntries("got 500 and 300 from ana")).toEqual(["got 500 from ana", "got 300 from ana"]);
+  });
+
   /** A sentence that names a source twice, and names two, keeps both. */
   it("does not overwrite a source a part already named", () => {
     const [a, b] = splitEntries(

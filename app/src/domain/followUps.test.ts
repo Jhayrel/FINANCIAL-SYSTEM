@@ -117,3 +117,72 @@ describe("debt sentences read by who acts (19 October 2026 audit)", () => {
     expect(readSettleAsk("clear card credit", [credit], undefined, ["Card"])).toBeNull();
   });
 });
+
+import { readFollowUp, type JustShown } from "./followUps";
+import { LISTS, ROWS, TODAY } from "./smallLedger.testkit";
+
+/* 23 December 2026 sweep: the list just shown, taken further by a few words. */
+describe("a list just shown, taken further", () => {
+  const july = ROWS.filter((t) => t.date.startsWith("2026-07") && t.type === "Spending").reverse();
+  const shown = (over: Partial<JustShown> = {}): JustShown => ({
+    rows: july,
+    whole: july,
+    ledger: ROWS,
+    fresh: true,
+    card: null,
+    chart: null,
+    drawn: false,
+    listAsked: "show my july spending",
+    asked: "show my july spending",
+    names: [...LISTS.spendingTypes.map((k) => k.name), ...LISTS.bills],
+    reference: LISTS,
+    asOf: TODAY,
+    ...over,
+  });
+  /** The record numbers in an answer, in its own order. */
+  const numbers = (words: string): number[] => [...words.matchAll(/^- #(\d{4})/gm)].map((m) => Number(m[1]));
+  const say = (said: string, over: Partial<JustShown> = {}): string => {
+    const got = readFollowUp(said, shown(over));
+    expect(got, said).not.toBeNull();
+    return "say" in got! ? got!.say : `=> ${got!.text}`;
+  };
+
+  it("narrowed: by amount, by kind, by account, or by leaving some out", () => {
+    // The list's own words can take the change, so the question is asked in full.
+    expect(readFollowUp("only the ones over 250", shown())).toEqual({ text: "show my july spending over 250" });
+    // They cannot when they already pick some: the rows on screen are what is kept. 300.00, 411.00 and 999.00.
+    expect(numbers(say("only the ones over 250", { listAsked: "my last 5 july entries please" }))).toEqual([10, 9, 8]);
+    expect(numbers(say("without food"))).toEqual([9, 8, 6]);
+    expect(say("which are from Wallet B?")).toMatch(/#0008|Wallet B/i);
+    // Its name alone is that account's entries, as "from Wallet B" is.
+    expect(numbers(say("only wallet b", { listAsked: "my last 5 july entries please" }))).toEqual([8]);
+    expect(say("only wallet b", { listAsked: "my last 5 july entries please", rows: july.slice(0, 2), whole: july.slice(0, 2) })).toContain("is through Wallet B");
+  });
+
+  it("nothing left is said, never an empty list", () => {
+    expect(say("only the ones over 5000")).toBe("None of the 5 listed is over PHP 5,000.00.");
+  });
+
+  it("sorted the way it was asked", () => {
+    expect(numbers(say("sort by amount"))).toEqual([8, 10, 9, 7, 6]);
+    expect(numbers(say("oldest first"))).toEqual([6, 7, 8, 9, 10]);
+    // 150.00 twice: the newer of the two first.
+    expect(numbers(say("cheapest first"))).toEqual([7, 6, 9, 10, 8]);
+  });
+
+  it("one of them, by its place", () => {
+    expect(readFollowUp("the second one", shown())).toEqual({ text: "show #0009" });
+    expect(say("the fourth one", { rows: july.slice(0, 2), whole: july.slice(0, 2) })).toContain("has only 2 entries, so there is no such one on it");
+  });
+
+  it("a new entry or a question of its own is not about the list", () => {
+    for (const s of ["lunch 120 cash", "how much did I earn in july", "what are my plans", "thanks"]) expect(readFollowUp(s, shown()), s).toBeNull();
+  });
+
+  it("an entry only named beside a total is not what 'make it' means", () => {
+    const one = july.slice(0, 1);
+    const got = say("make it 2500", { rows: one, whole: one, passing: true, told: true });
+    expect(got).toContain("Make what ₱2,500.00?");
+    expect(got).toContain('"change #0010');
+  });
+});

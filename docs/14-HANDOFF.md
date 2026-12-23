@@ -5510,6 +5510,49 @@ All of it is held by `everydayVerbs.test.ts`. For an entry the device's
 reading wins over the model's (`reconcile.ts`), so these hold with AI on and
 off alike.
 
+### 2026-12-23, later: the chat holds a conversation
+
+"Think of scenario like this like following up with the current like an actual
+conversation", and "it should not be trigger in ai by certain keyword only by
+scenario". A short message only means something beside what came before it, so
+that is where it is read. All of it is worked out on the device, so the
+figures are the same with AI on, off or unreachable.
+
+- **A question, then a short one** (`domain/carryOn.ts`): "how much did I
+  spend on food in july", then "and june?", "on transport?", "which was
+  higher", "why", "show me the entries". The short one is put back into the
+  question before it, asked whole, and read back: unless it comes out as the
+  same kind of question, nothing is carried and it goes on as typed.
+  "Pay him 100" and "how much does she still owe" take the person named last.
+- **A card is waiting** (`waitingCard.ts`, `cardReply` in `AskPanel.tsx`):
+  "make it 200", "the second one", "from gcash", "not food, transport",
+  "save the first and drop the rest" change or press the card. With two cards
+  open that both could take it, it asks which, by name. A question asked while
+  a card waits is answered and the card stays.
+- **Several things in one message** (`messageParts.ts`): entries, limits,
+  allocations, plans and questions each get their own card or answer, in the
+  order said. "Raise food by 500 and lower transport by 200" is two limits;
+  "my food budget is 2000 but I spent 1500 already" is one, with what the
+  entries themselves say was spent.
+- **Limits as they are said** (`budgetAsk.ts`): several at once, with months
+  of their own, "remove all my limits", "until november", "only for
+  september". A limit there is none of is said, never made up.
+- **Figures asked in plain words** (`figureAsk.ts`): how many times, on
+  average, what share, which month was the most, how much a bill is, was it
+  paid.
+- **A day gone by** (`balanceThen.ts`): what an account, the savings or
+  everything held, and what was owed, "at the end of July" or "when August
+  began", with what came in and went out over those days and what it is today.
+  It was today's figure said as if it were July's.
+- **A period said as an owner** (`periodPhrase.ts`): "last month's food",
+  "july's spending".
+
+A reader is strict on purpose: every word has to be accounted for, or the
+message goes to the next one and at the end to the model. Tests:
+`carryOn`, `waitingCard`, `shortReplies`, `figureAsk`, `balanceThen`,
+`periodPhrase`, and the "beside something else" parts of `mixedMessages`.
+`smallLedger.testkit.ts` is the invented ledger they share.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

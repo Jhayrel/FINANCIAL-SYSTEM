@@ -126,7 +126,10 @@ export function amendKindAdd(message: string, open: { readonly list: KindList; r
   const text = message.trim().replace(/\s+/g, " ");
   const START = String.raw`^(?:(?:no|wait|actually|sorry|oops|ok(?:ay)?|please|pls|can\s+you)\b[\s,]*)*`;
   const list = new RegExp(String.raw`${START}(?:make|put|add|move|set)\s+(?:it|that)\s+(?:(?:as|to|in|into|on|under)\s+)?(?:(?:my|the|a|an)\s+)?(bills?|subscriptions?|subs|(?:spending|expense|income|revenue)(?:\s+(?:category|type|kind))?)(?:\s+(?:instead|list))?\s*[.!]*$`, "i").exec(text);
-  if (list?.[1]) return { name: open.name, list: listOf(list[1]), listSaid: true, then: "" };
+  // "As a bill", "no, a subscription", "under bills": the card itself says to say it so.
+  const bare = new RegExp(String.raw`${START}(?:(?:as|to|in|into|on|under|sa)\s+(?:(?:my|the|a|an)\s+)?|(?:it'?s|it\s+is|it\s+should\s+be)\s+(?:(?:my|the|a|an)\s+)?|(?:a|an)\s+)(bills?|subscriptions?|subs|(?:spending|expense|income|revenue)(?:\s+(?:category|type|kind))?)(?:\s+(?:instead|list|please|pls|po))*\s*[.!]*$`, "i").exec(text);
+  const onto = list?.[1] ?? bare?.[1];
+  if (onto) return { name: open.name, list: listOf(onto), listSaid: true, then: "" };
   const named = new RegExp(String.raw`${START}(?:(?:rename|change)\s+(?:it|that|the\s+name|its\s+name)\s+to|call\s+(?:it|that)|name\s+(?:it|that)|(?:it|the\s+name)\s+should\s+be(?:\s+(?:called|named))?)\s+(.+)$`, "i").exec(text);
   const name = named?.[1] ? tidyName(named[1].replace(/\s+instead\s*[.!]*$/i, "")) : "";
   return name && good(name) ? { name, list: open.list, listSaid: true, then: "" } : null;

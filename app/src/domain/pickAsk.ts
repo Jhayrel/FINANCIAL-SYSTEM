@@ -19,7 +19,8 @@ export const asksDearest = (text: string): boolean =>
 
 /** Two of the owner's own kinds set against each other: "more on food or treats", "food vs treat". */
 export function eitherAsked(text: string, kinds: readonly string[]): [string, string] | null {
-  if (!/\b(?:or|vs\.?|versus|than|compared?\s+(?:to|with))\b/i.test(text) || !/\b(?:more|less|most|bigger|higher|which|compare|vs|versus)\b/i.test(text)) return null;
+  // "Compare food and transport" sets two against each other with "and" (23 December 2026 sweep).
+  if (!/\b(?:or|vs\.?|versus|than|compared?\s+(?:to|with))\b|\bcompare\b[^?]*\b(?:and|to|with|&)\b|\bdifference\s+between\b/i.test(text) || !/\b(?:more|less|most|bigger|higher|which|compare|difference|vs|versus)\b/i.test(text)) return null;
   const lower = text.toLowerCase();
   // In the order they were said: "more on food or treats" is Food, then Treat.
   const said = [...kinds]
@@ -48,6 +49,9 @@ export function eitherWords(pair: readonly [string, string], rows: readonly Tran
   return `**More on ${more.kind} in ${w.name}: ${formatMoney(more.amount - less.amount)} more.** ${line(more)}; ${line(less)}.`;
 }
 
+/** "In July 2026", but "last week, Aug 17 to Aug 23" and "yesterday" with no "in" before them. */
+export const inPeriod = (name: string): string => (/^(?:today|yesterday|last\b|this\b|on\b|since\b|the\s+last\b)/i.test(name) ? name : `in ${name}`);
+
 /** The largest entries in a window, three at most, each as the owner saved it. */
 export function dearestWords(rows: readonly Transaction[], w: { readonly from: IsoDate; readonly to: IsoDate; readonly name: string }): string {
   const entries = new Map<string, { cost: number; t: Transaction }>();
@@ -58,8 +62,8 @@ export function dearestWords(rows: readonly Transaction[], w: { readonly from: I
     entries.set(key, { cost: (was?.cost ?? 0) + Math.max(0, costOf(t)), t: was?.t ?? t });
   }
   const top = [...entries.values()].filter((e) => e.cost > 0).sort((a, b) => b.cost - a.cost).slice(0, 3);
-  if (top.length === 0) return `Nothing was spent in ${w.name}.`;
+  if (top.length === 0) return `Nothing is entered as spent ${inPeriod(w.name)}.`;
   const say = (e: (typeof top)[number]): string => `#${String(e.t.recordNumber).padStart(4, "0")} ${e.t.item || e.t.category}${e.t.description ? `, ${e.t.description}` : ""}: ${formatMoney(e.cost)} on ${formatMedium(e.t.date)}`;
   const [first, ...rest] = top;
-  return [`**The most expensive in ${w.name}: ${say(first!)}.**`, ...(rest.length > 0 ? [`Then ${rest.map(say).join("; ")}.`] : [])].join(" ");
+  return [`**The most expensive ${inPeriod(w.name)}: ${say(first!)}.**`, ...(rest.length > 0 ? [`Then ${rest.map(say).join("; ")}.`] : [])].join(" ");
 }

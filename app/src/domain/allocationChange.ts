@@ -426,6 +426,89 @@ function lineRows(l: AllocationLine, ym: string): AllocationCardRow[] {
   ];
 }
 
+const trial = (change: AllocationChange, ctx: ChangeContext): ReturnType<typeof applyAllocationChange> => applyAllocationChange(ctx.lines, change, { ...ctx, newId: () => "preview" } as ApplyContext);
+
+/** The card for a new line. */
+function addCard(change: AllocationChange & { readonly kind: "add" }, ctx: ChangeContext): AllocationRead {
+  const done = trial(change, ctx);
+  if (!done.ok) return { kind: "ask", text: done.why };
+  const line = done.line!;
+  return {
+    kind: "change",
+    change,
+    action: "Add the allocation",
+    words: `Allocate ${lineSummary(line)}.${line.from ? ` It counts from today, ${line.from}: the days before were not in it.` : ""} ${change.month === monthOfDay(ctx.asOf) ? allocationEffect(ctx.lines, done.lines, ctx) : `It holds from ${monthWords(change.month)} 1.`} Nothing is saved until you press Add the allocation.`,
+    rows: lineRows(line, change.month),
+  };
+}
+
+/** The card for a line changed: what it is now, and after. */
+function editCard(l: AllocationLine, change: AllocationChange & { readonly kind: "edit" }, ctx: ChangeContext, ym: string): AllocationRead {
+  const done = trial(change, ctx);
+  if (!done.ok) return { kind: "ask", text: done.why };
+  const after = done.line!;
+  const shown = done.from ?? ym;
+  const paced = (x: AllocationLine): string => {
+    const pace = paceWords({ ...x, times: timesIn(x, shown) });
+    return pace ? ` (${pace})` : "";
+  };
+  return {
+    kind: "change",
+    change,
+    action: "Save the change",
+    words: `Change ${lineName(l)}${done.from ? ` from ${monthWords(done.from)} on (the months before keep what they had)` : ""}: ${money(amountIn(l, shown))}${paced(l)}, ${spanWords(l)}, becomes ${money(amountIn(after, shown))}${paced(after)}, ${spanWords(after)}. ${allocationEffect(ctx.lines, done.lines, ctx)} Nothing is saved until you press Save the change.`,
+    rows: [ROW("Now", lineSummary(l)), ROW("After", lineSummary(after))],
+  };
+}
+
+/** What a short reply may hold beside its amounts, days, counts, months and accounts. */
+const REPLY_WORDS = /\b(?:ok(?:ay)?|no|actually|sorry|please|pls|po|make|set|change|put|turn|raise|lower|increase|reduce|cut|add|bump|let'?s|it|that|this|the|to|at|be|should|for|in|on|only|just|not|but|instead|lang|muna|and|then|by|more|less|until|till|hanggang|from|starting|using|via|paid|pay|every|each|per|a|month|months|week|weeks|weekly|monthly|daily|day|days|time|times|x|whole|year|next|last|end|of|total|twice|once|thrice|now|on|repeat|repeating|pesos?|php|k|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|weekdays?|weekends?|move|switch|my)\b/gi;
+
+/**
+ * The change on an open card, put right by a short reply: "make it 400",
+ * "raise it by 50", "for 3 weeks", "every tuesday", "until december", "only
+ * for september", "from Wallet B". Its pace stays: 400 said of 300 a week is
+ * 400 a week, where reading the message again on its own made it 400 for the
+ * month (23 December 2026 sweep). Null when the reply holds a word of
+ * anything else, so "lunch 120 cash" is still an entry.
+ */
+export function amendAllocation(change: AllocationChange, said: string, ctx: ChangeContext, figure?: { readonly value: Centavos; readonly by?: 1 | -1 | undefined }): AllocationRead | null {
+  if (change.kind !== "add" && change.kind !== "edit") return null;
+  const now = monthOfDay(ctx.asOf);
+  const ym = change.month ?? now;
+  const line = change.kind === "edit" ? ctx.lines.find((l) => l.id === change.id) : undefined;
+  if (change.kind === "edit" && !line) return null;
+  const card = (input: AllocationInput, month: string): AllocationRead => (change.kind === "add" ? addCard({ ...change, month, input }, ctx) : editCard(line!, { ...change, input, month }, ctx, month));
+  const was = change.input;
+  if (figure) {
+    const start = was.each ?? was.amount ?? 0;
+    const value = figure.by ? start + figure.by * figure.value : figure.value;
+    if (value <= 0) return null;
+    return card(was.each ? { ...was, each: value, amount: null } : { ...was, amount: value }, ym);
+  }
+  const t = said.trim().replace(/\s+/g, " ");
+  if (!t || t.length > 90 || /\?\s*$/.test(t)) return null;
+  const accounts = [...ctx.reference.wallets, ...ctx.reference.savings];
+  const left = [...accounts]
+    .sort((a, b) => b.length - a.length)
+    .reduce((rest, a) => rest.replace(new RegExp(`(?<![a-z0-9])${a.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9])`, "gi"), " "), t)
+    .replace(new RegExp(`\\b(?:${MONTH_WORD}|(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:days?)?)\\b`, "gi"), " ")
+    .replace(REPLY_WORDS, " ")
+    .replace(/[\d₱.,!&]+/g, " ")
+    .trim();
+  if (left) return null;
+  // "Only for september": the month it is for, when the reply is about nothing but when.
+  const month = /\b(?:until|till|hanggang)\b/i.test(t) ? null : monthIn(t.replace(/^/, "for "), now);
+  const tried = trial(change, ctx);
+  const current = tried.ok ? (tried.line ?? null) : null;
+  const read = shaped(t, was, month ?? ym, ctx, current);
+  if ("ask" in read) return { kind: "ask", text: read.ask };
+  if (!read.changed && (month === null || month === ym)) return null;
+  // "Only for september": that month and no other, whatever it repeated over before.
+  const alone = month !== null && /\b(?:only|just|lang)\b/i.test(t);
+  return card(alone ? { ...read.input, repeat: false, until: undefined } : read.input, month ?? ym);
+}
+
 /**
  * A change to the allocations said in the chat, as a card to press; a
  * question back when something is missing; or null when the message is not
@@ -612,17 +695,7 @@ export function readAllocationChange(text: string, ctx: ChangeContext): Allocati
       return { kind: "change", change, action: "Add the allocation", words: `${lineName(l)} is for ${monthWords(l.month)} only, so ${monthWords(fromMonth)} gets its own: ${lineSummary(done.line!)}. ${monthWords(l.month)} keeps what it has. Nothing is saved until you press Add the allocation.`, rows: lineRows(done.line!, fromMonth) };
     }
     const change: AllocationChange = { kind: "edit", id: l.id, input: read.input, month: fromMonth ?? ym };
-    const done = apply(change);
-    if (!done.ok) return { kind: "ask", text: done.why };
-    const after = done.line!;
-    const shown = done.from ?? ym;
-    return {
-      kind: "change",
-      change,
-      action: "Save the change",
-      words: `Change ${lineName(l)}${done.from ? ` from ${monthWords(done.from)} on (the months before keep what they had)` : ""}: ${money(amountIn(l, shown))}${paceWords({ ...l, times: timesIn(l, shown) }) ? ` (${paceWords({ ...l, times: timesIn(l, shown) })})` : ""}, ${spanWords(l)}, becomes ${money(amountIn(after, shown))}${paceWords({ ...after, times: timesIn(after, shown) }) ? ` (${paceWords({ ...after, times: timesIn(after, shown) })})` : ""}, ${spanWords(after)}. ${allocationEffect(ctx.lines, done.lines, ctx)} Nothing is saved until you press Save the change.`,
-      rows: [ROW("Now", lineSummary(l)), ROW("After", lineSummary(after))],
-    };
+    return editCard(l, change, ctx, ym);
   }
 
   // ── Add ─────────────────────────────────────────────────────────────
@@ -639,16 +712,7 @@ export function readAllocationChange(text: string, ctx: ChangeContext): Allocati
     if ("ask" in read) return { kind: "ask", text: read.ask };
     if (read.input.amount === null && !read.input.each) return { kind: "ask", text: `How much for ${what.name || what.kind}? Say "1200 for the month", "300 a week", "50 a time, 8 times", or "50 every Tuesday and Thursday".` };
     const change: AllocationChange = { kind: "add", month: ym, input: read.input };
-    const done = apply(change);
-    if (!done.ok) return { kind: "ask", text: done.why };
-    const line = done.line!;
-    return {
-      kind: "change",
-      change,
-      action: "Add the allocation",
-      words: `Allocate ${lineSummary(line)}.${line.from ? ` It counts from today, ${line.from}: the days before were not in it.` : ""} ${ym === now ? allocationEffect(ctx.lines, done.lines, ctx) : `It holds from ${monthWords(ym)} 1.`} Nothing is saved until you press Add the allocation.`,
-      rows: lineRows(line, ym),
-    };
+    return addCard(change, ctx);
   }
 
   // Said "allocation" with no change in it ("my allocations"): a question, for the answers.

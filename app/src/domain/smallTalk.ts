@@ -47,6 +47,25 @@ export function readSmallTalk(text: string): SmallTalk | null {
   return null;
 }
 
+/**
+ * "160 from Wallet B", "500 cash": an amount and an account, and no word of
+ * what it was. The model was asked, and off it nothing was said (23 December
+ * 2026 sweep), when the one thing missing is known. Never "to Wallet B",
+ * which is money coming in or moved.
+ */
+export function figureOnAccount(text: string, accounts: readonly string[]): { readonly amount: Centavos; readonly account: string } | null {
+  let t = ` ${text.trim().replace(/\s+/g, " ")} `;
+  if (t.length > 60 || /[?\n+]|\b(?:to|into|in|for|is|was|has|have|left|now)\b/i.test(t)) return null;
+  const named = [...accounts].filter((n) => n.trim().length > 1).sort((a, b) => b.length - a.length).find((n) => new RegExp(`(?<![a-z0-9])${n.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+")}(?![a-z0-9])`, "i").test(t));
+  if (!named) return null;
+  t = t.replace(new RegExp(named.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+"), "i"), " ");
+  const figure = /(?:₱|php\s*)?(\d[\d,]*(?:\.\d{1,2})?)\s*(k)?(?:\s*(?:pesos?|php))?/i.exec(t);
+  const base = figure?.[1] ? parseAmount(figure[1]) : null;
+  if (!figure || base === null || base <= 0) return null;
+  const left = t.replace(figure[0], " ").replace(/\b(?:from|using|via|with|out\s+of|my|sa|galing|po|spent|paid|gastos)\b/gi, " ").replace(/[^a-z0-9]+/gi, "");
+  return left === "" ? { amount: figure[2] ? base * 1000 : base, account: named } : null;
+}
+
 export function smallTalkAnswer(s: SmallTalk, name = ""): string {
   if (s.kind === "hello")
     return `Hello${name ? `, ${name}` : ""}. Tell me what you spent, like "lunch 150 cash", or ask about your money, like "how much can I spend today?" or "what's planned this month?".`;

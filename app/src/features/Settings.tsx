@@ -1782,7 +1782,7 @@ function GoalRow({
       {plans.length > 0 && (
         <p className="t-caption" style={{ margin: "var(--space-2) 0 0", color: "var(--ink-2)" }}>
           {plans
-            .map((x) => (x.status === "open" ? `Saving for the plan "${x.title}" (${formatMoney(x.amount)}, ${whenOf(x).replace(/^S/, "s")}).` : `Its plan "${x.title}" is ${x.status === "done" ? "paid" : x.status}: Mark done closes the goal when you have finished with it.`))
+            .map((x) => (x.status === "open" ? `Saving for the plan "${x.title}" (${formatMoney(x.amount)}, ${whenOf(x).replace(/^Sometime/, "sometime")}).` : `Its plan "${x.title}" is ${x.status === "done" ? "paid" : x.status}: Mark done closes the goal when you have finished with it.`))
             .join(" ")}
         </p>
       )}
@@ -1793,7 +1793,7 @@ function GoalRow({
         const coming = into.reduce((sum, x) => sum + x.amount, 0);
         return (
           <p className="t-caption" style={{ margin: "var(--space-2) 0 0", color: "var(--ink-2)" }}>
-            {`Planned to go in: ${into.map((x) => `${formatMoney(x.amount)} ${whenOf(x).replace(/^S/, "s").replace(/^No date yet$/, "with no date yet")} ("${x.title}")`).join(", ")}. With ${into.length === 1 ? "it" : "them"}, ${goal.name} holds ${formatMoney(p.saved + coming)}${p.target > 0 ? ` of ${formatMoney(p.target)}${p.saved + coming >= p.target ? ", its target reached" : ""}` : ""}.`}
+            {`Planned to go in: ${into.map((x) => `${formatMoney(x.amount)} ${whenOf(x).replace(/^Sometime/, "sometime").replace(/^No date yet$/, "with no date yet")} ("${x.title}")`).join(", ")}. With ${into.length === 1 ? "it" : "them"}, ${goal.name} holds ${formatMoney(p.saved + coming)}${p.target > 0 ? ` of ${formatMoney(p.target)}${p.saved + coming >= p.target ? ", its target reached" : ""}` : ""}.`}
           </p>
         );
       })()}

@@ -17,6 +17,14 @@ describe("a question about a limit (7 October 2026 limits audit)", () => {
     expect(asksAboutLimit("remove the food limit")).toBe(false);
   });
 
+  it("is about a kind there is, never any word before the word limit", () => {
+    expect(asksAboutLimit("my food limit", ["Food"])).toBe(true);
+    expect(asksAboutLimit("food budget 2026", ["Food"])).toBe(true);
+    // A figure is a limit being set, and the bin's own reader takes a restore.
+    expect(asksAboutLimit("food budget 2000", ["Food"])).toBe(false);
+    expect(asksAboutLimit("restore my food limit", ["Food"])).toBe(false);
+  });
+
   it("answers with the Budget screen's figures", () => {
     const lines = limitLines([food("2026-10-02", 4_691)], budgets, [], 2026, 10);
     expect(limitAnswer("did I go over my 3000 food limit?", lines, 10, "2026-10-06")).toBe("Food: ₱4,691.00 of its ₱3,000.00 limit, ₱1,691.00 over.");

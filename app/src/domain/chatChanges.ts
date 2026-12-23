@@ -17,7 +17,7 @@
  */
 
 import { partOf } from "./debt";
-import { checkDraft, debtWalletDirection, notEditable, transactionToDraft } from "./entry";
+import { checkDraft, debtWalletDirection, notEditable, transactionToDraft, type Draft } from "./entry";
 import type { Debt } from "./debt";
 import { formatMedium } from "./dates";
 import { formatMoney, type Centavos } from "./money";
@@ -527,6 +527,46 @@ function changed(chosen: readonly Transaction[], ask: EditAsk, transactions: rea
     const result = changeRow(row, ask.change, transactions, reference, debts);
     if ("reason" in result) refused.push({ row, reason: result.reason });
     else rows.push({ before: row, after: result });
+  }
+  return { rows, refused };
+}
+
+/**
+ * A card that changes saved entries, put right by a short reply: "actually
+ * 160 and from Wallet B", "yesterday", "cash instead". Every entry on it
+ * takes what was said, on top of what the card already changes. "And from
+ * Wallet B" asked what a new entry was for (23 December 2026 sweep).
+ */
+export function amendChanges(
+  plan: EditPlan,
+  fix: (draft: Draft) => Draft | null,
+  transactions: readonly Transaction[],
+  reference: ReferenceLists,
+  debts: readonly Debt[],
+): EditPlan | null {
+  const rows: ChangedRow[] = [];
+  const refused: { row: Transaction; reason: string }[] = [];
+  for (const { before, after } of plan.rows) {
+    const next = fix(transactionToDraft(after));
+    if (!next) return null;
+    const turned = before.type !== after.type;
+    const wallet = next.fromWallet !== before.fromWallet ? { to: next.fromWallet } : !turned && next.toWallet !== before.toWallet ? { to: next.toWallet, where: true as const } : undefined;
+    const result = changeRow(
+      before,
+      {
+        ...(next.amount !== null && next.amount !== before.amount ? { amount: next.amount } : {}),
+        ...(next.date !== before.date ? { date: next.date } : {}),
+        ...(!turned && next.item !== before.item ? { item: next.item } : {}),
+        ...(next.description !== before.description ? { description: next.description } : {}),
+        ...(wallet ? { wallet } : {}),
+        ...(turned ? { transferTo: next.toWallet } : {}),
+      },
+      transactions,
+      reference,
+      debts,
+    );
+    if ("reason" in result) refused.push({ row: before, reason: result.reason });
+    else rows.push({ before, after: result });
   }
   return { rows, refused };
 }

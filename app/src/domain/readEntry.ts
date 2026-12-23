@@ -2129,9 +2129,19 @@ function splitWorked(text: string): string[] {
   const tail = FROM_TAIL.exec(withVerb[withVerb.length - 1] ?? "");
   const source = tail?.[0]?.trim().replace(/^,\s*/, "");
   if (!source || withVerb.length < 2) return withVerb;
+  /*
+   * "Paid 150 water cash and got 500 from ana": the one money came in from is
+   * who gave it, and the water was not paid out of Ana (23 December 2026
+   * sweep). So it is lent only to another part that came in, or was borrowed,
+   * the same way: "got 500 and 300 from ana" is hers twice.
+   */
+  const borrowed = /\b(?:borrow(?:ed)?|loaned|hiniram|humiram|umutang|nangutang)\b/i;
+  const last = withVerb[withVerb.length - 1] ?? "";
+  const cameInFrom = (part: string): string => (borrowed.test(part) ? "borrowed" : flowOf(part) === "Revenue" ? "came in" : "");
+  const lends = (part: string): boolean => cameInFrom(last) === "" || cameInFrom(part) === cameInFrom(last);
 
   return withVerb.map((part, i) =>
-    i < withVerb.length - 1 && !FROM_WORD.test(part) ? `${part} ${source}` : part,
+    i < withVerb.length - 1 && !FROM_WORD.test(part) && lends(part) ? `${part} ${source}` : part,
   );
 }
 

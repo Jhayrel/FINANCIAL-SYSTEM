@@ -96,11 +96,21 @@ const FILLER =
   /\b(?:please|pls|can|could|you|me|my|mine|the|a|an|all|every|each|any|of|in|on|for|from|with|to|and|between|during|within|that|which|are|is|were|was|i|have|has|had|do|did|made|make|added|add|entered|recorded|logged|saved|paid|pay|spent|spend|where|when|cost|costs|costing|out|up|so|far|now|just|only|there|using|through|via|here|chat|entry|entries|transactions?|records?|rows?|logs?|everything|items?|list|worth|amounts?|than|by|po|yung|mga|ang|sa|ng|ko|purchase|purchases|filed|under|category|kind)\b/gi;
 
 /**
+ * "Last month's", "july's", "yesterday's": the period alone. The "'s" was a
+ * word not understood, so "show last month's food entries" listed nothing (23
+ * December 2026 sweep). "Last months food" is the same with the mark left out.
+ */
+const ofPeriod = (said: string): string =>
+  said
+    .replace(new RegExp(String.raw`\b(${MONTH}|today|yesterday|weekend|month|week|year|(?:sun|mon|tues|wednes|thurs|fri|satur)day|20\d{2})['\u2019]s(?![a-z])`, "gi"), "$1")
+    .replace(/\b(last|this)\s+(month|week|year)s(?=\s+[a-z])/gi, "$1 $2");
+
+/**
  * The set of entries a phrase names, or null when any word of it is not
  * understood. Verbs and counts are taken out by the caller.
  */
 export function readLedgerSet(said: string, reference: ReferenceLists, asOf: IsoDate): LedgerSet | null {
-  let rest = ` ${said.replace(/[?!]+|\.(?!\d)/g, " ")} `;
+  let rest = ` ${ofPeriod(said).replace(/[?!]+|\.(?!\d)/g, " ")} `;
   const set: { -readonly [K in keyof LedgerSet]: LedgerSet[K] } = {};
   const take = (re: RegExp): RegExpExecArray | null => {
     const m = re.exec(rest);
@@ -179,12 +189,14 @@ export function readLedgerSet(said: string, reference: ReferenceLists, asOf: Iso
 
 const OPENS = /^\s*(?:(?:can|could)\s+you\s+|please\s+|pls\s+)?(?:show|list|view|see|display|give|pull\s+up|open|what\s+(?:are|is|were|was)|what'?s|which|ano(?:\s+(?:ang|yung))?|pakita|ipakita|patingin(?:\s+ng)?)\b/i;
 const COUNTS = /^\s*(?:how\s+many|ilan|ilang|count(?:\s+(?:my|the|all))?)\b/i;
+const MAKES = /\b(?:add|adding|make|create|enter|save|log|record|new|another|more|pay|want|need|had|have|has|made|did|no|not|i(?:'m|'ve)?)\b/i;
 const NOT_A_LIST =
   /\b(?:chart|graph|pie|bars?|trend|table|pdf|excel|csv|spreadsheet|export|file|files|print|delete|deleted|remove|bin|restore|edit|change|compare|versus|vs|why|should|average|total|sum|budget|limits?|plans?|planned|due|unpaid|owe|owes|review|wrong|duplicates?|twice|forget|forgot|missing\s+(?:entries|money)|allocat\w*|if|or|but)\b/i;
 
 /** The listing asked for, or null. */
 export function readListAsk(said: string, reference: ReferenceLists, asOf: IsoDate): ListAsk | null {
-  const t = said.trim();
+  // "My food entries are wrong": those entries, so the one that is wrong can be pressed and edited. It asked "How much was it?".
+  const t = ofPeriod(said.trim()).replace(/(\bentr(?:y|ies)|\brecords?|\btransactions?)((?:\s+(?:for|in|on|from|of|last|this)\b[^?.!]*?)?)\s+(?:is|are|looks?|seems?)\s+(?:all\s+)?(?:wrong|incorrect|off|mixed\s+up|messed\s+up|not\s+right|mali)\s*[.!?]*$/i, "$1$2");
   if (!t || t.split(/\s+/).length > 16 || /\n/.test(t)) return null;
   const counting = COUNTS.test(t);
   /*
@@ -196,17 +208,29 @@ export function readListAsk(said: string, reference: ReferenceLists, asOf: IsoDa
     const days = readLedgerSet(bought[1], reference, asOf);
     if (days?.from) return { set: { ...days, type: "Spending" }, count: null, order: "newest", how: "list" };
   }
+  // "Show my last transfers", "my latest purchase", "my last expense": the newest few, or the newest, of one kind of movement.
+  const kind = saysNewest(t) && !counting && !/\d/.test(t) ? /\b(?:last|latest|newest|most\s+recent)\s+(?:few\s+)?(transfer|purchase|expense|spending)(s?)\b(?!\s*(?:limit|budget|categor|type|report|by\b|per\b))/i.exec(t) : null;
+  if (kind?.[1] && !NOUN.test(t)) {
+    const as = `last ${kind[2] ? 5 : 1} ${/^transfer$/i.test(kind[1]) ? "transfer" : "spending"} entries`;
+    const read = readListAsk(t.replace(kind[0], as), reference, asOf);
+    if (read) return read;
+  }
   // "Show me my biggest food": one of a kind, by its size. With no kind named it is where the money went, answered elsewhere.
-  const single = /\b(?:biggest|largest|highest|most\s+expensive)\b(?!\s+(?:\d|expense|spending|purchase|categor))/i.exec(t);
+  const single = /\b(?:biggest|largest|highest|most\s+expensive)\b(?!\s+(?:\d|expense|spending|purchase|categor))/i.exec(t) ?? (saysNewest(t) ? /\b(?:last|latest|newest|most\s+recent)\b(?!\s+(?:\d|days?\b|weeks?\b|weekend\b|months?\b|quarter\b|years?\b|expense|spending|purchase|categor))/i.exec(t) : null);
   if (single && !counting && !new RegExp(String.raw`\b(?:top|${N})\s+${single[0]}`, "i").test(t) && !NOUN.test(t)) {
-    const picked = readListAsk(t.replace(single[0], `1 ${single[0]}`).replace(/\s*[?.!]*\s*$/, " entry"), reference, asOf);
+    const recent = saysNewest(single[0]);
+    const picked = readListAsk(t.replace(single[0], recent ? "last 1" : `1 ${single[0]}`).replace(/\s*[?.!]*\s*$/, " entry"), reference, asOf);
     return picked?.set.item ? picked : null;
   }
   const newest = lastCount(t);
   const bare =
     (/^\s*(?:my\s+|the\s+)?(?:last|latest|newest|recent)\s+/i.test(t) && newest !== null && NOUN.test(t)) ||
+    // "My latest entry", "last food entry": asked for with no verb. One with a figure may be an entry being told.
+    (/^\s*(?:and\s+)?(?:my\s+|the\s+)?(?:very\s+)?(?:last|latest|newest|most\s+recent)\s+(?!(?:month|week|year|night)s?\b)/i.test(t) && NOUN.test(t) && !/\d/.test(t)) ||
     (new RegExp(String.raw`^\s*(?:my\s+|the\s+)?(?:top\s+${N}|${N}\s+(?:biggest|largest))\b`, "i").test(t) && (NOUN.test(t) || /\bpurchases?\b/i.test(t)));
-  if (!counting && !OPENS.test(t) && !bare) return null;
+  // "Food entries last month", "july's transfers": the list itself, with no verb. One that is being added, or told of, is not it.
+  const named = /\b(?:entries|transactions|records|rows|logs|transfers)\b/i.test(t) && t.split(/\s+/).length <= 9 && !MAKES.test(t);
+  if (!counting && !OPENS.test(t) && !bare && !named) return null;
   // "Entries with no item" is a list; the word "missing" on its own is about money that went.
   if (NOT_A_LIST.test(t)) return null;
   const small = /\b(?:cheapest|smallest|lowest|least\s+expensive|pinakamura(?:ng)?)\b/i;
@@ -234,9 +258,10 @@ export function readListAsk(said: string, reference: ReferenceLists, asOf: IsoDa
   } else if (/\b(?:latest|newest|most\s+recent|recent|huling)\b/i.test(body) && NOUN.test(body)) {
     count = /\b(?:entries|transactions|records|rows|mga)\b/i.test(body) ? 5 : 1;
     body = body.replace(/\b(?:latest|newest|most\s+recent|recent|huling)\b/i, " ");
-  } else if (/\blast\s+(?:entry|transaction|record|row)\b/i.test(body)) {
-    count = 1;
-    body = body.replace(/\blast\b/i, " ");
+  } else if (NOUN.test(body) && saysNewest(body)) {
+    // "My last food entry", "the last transfers": the word takes its kind between. "Last month's food entries" is a month.
+    count = /\b(?:entries|transactions|records|rows)\b/i.test(body) ? 5 : 1;
+    body = body.replace(/\blast\b(?!\s+(?:days?|weeks?|weekend|months?|quarter|years?)\b)/i, " ");
   }
   const set = readLedgerSet(body, reference, asOf);
   if (!set) return null;
@@ -246,7 +271,7 @@ export function readListAsk(said: string, reference: ReferenceLists, asOf: IsoDa
    * answer and chart. It is a list when it says entries, a count, an amount,
    * or "list" and "all" of one kind of movement.
    */
-  const says = NOUN.test(t) || (/\b(?:transfers?|purchases?)\b/i.test(t) && /\b(?:all|every|list|show|my)\b/i.test(t)) || (/^\s*(?:please\s+)?list\b/i.test(t) && set.type !== undefined && set.type !== "Debt");
+  const says = NOUN.test(t) || (/\b(?:transfers?|purchases?)\b/i.test(t) && (/\b(?:all|every|list|show|my)\b/i.test(t) || set.from !== undefined || set.wallet !== undefined)) || (/^\s*(?:please\s+)?list\b/i.test(t) && set.type !== undefined && set.type !== "Debt");
   if (!says && count === null && !narrowed) return null;
   // "Show everything" with nothing to narrow it is the Database, which opens by name.
   const nothing = Object.values(set).every((v) => v === undefined);
@@ -413,8 +438,8 @@ export function pickedRows(ask: ListAsk, pool: readonly Transaction[]): Transact
 export function recordNumbersIn(said: string): number[] {
   const m = /(?:\b(?:entry|entries|records?|rows?|transactions?)\s*(?:nos?\.?|numbers?)?\s*|(?=#))((?:#?\s*\d{1,5}\s*(?:,|and|&|\+|at)\s*(?:entry\s+)?)*#?\s*\d{1,5})\b(?!\s*(?:pesos?|php|days?|weeks?|months?|\.\d))/i.exec(said);
   if (!m?.[1]) return [];
-  // "Entry 150 food": a figure with more said after it may be the amount.
+  // "Entry 150 food": a figure with more said after it may be the amount. "Entry 46 to 150", "entry 46 should be 150" is a number and what it becomes.
   const after = said.slice((m.index ?? 0) + m[0].length);
-  if (!/#/.test(m[1]) && !/^\s*(?:[.,!?]|$|please|pls|po\b|from|in|on)/i.test(after)) return [];
+  if (!/#/.test(m[1]) && !/^\s*(?:[.,!?]|$|please|pls|po\b|from|in|on|to|into|as|should|was|is|again|and\s+(?:make|change|move|set|edit|delete|remove)|(?:amount|date|day|category|kind|item|wallet|account|description|notes?|title)\b)/i.test(after)) return [];
   return [...new Set([...m[1].matchAll(/\d{1,5}/g)].map((x) => Number(x[0])))].slice(0, 20);
 }
