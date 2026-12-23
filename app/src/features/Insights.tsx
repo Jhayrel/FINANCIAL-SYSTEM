@@ -76,7 +76,6 @@ import {
   getYear,
   lastOfMonth,
   makeDate,
-  MONTH_NAMES,
   MONTH_NAMES_SHORT,
   monthName,
 } from "../domain/dates";
@@ -87,14 +86,22 @@ import {
   bucketFor,
   incomeBySource,
   kindsAgainst,
+  monthFor,
+  NO_PICK,
   periodWords,
   presetRanges,
+  pressDay,
+  pressRange,
   previousWords,
+  samePick,
+  switchPeriod,
   trendOf,
   windowOf,
   windowWords,
   wholeMonths,
+  type DayPick,
   type Period,
+  type PeriodPlaces,
 } from "../domain/insightWindow";
 import { kindOf } from "../domain/kinds";
 import { formatMoney, type Centavos } from "../domain/money";
@@ -228,9 +235,13 @@ export function Insights({
   useEvenColumns(page);
 
   const [period, setPeriodOnly] = useState<Period>(initial?.period ?? { kind: "month", year: nowYear, month: nowMonth });
-  const [picked, setPicked] = useState<DayRange | null>(initial?.picked ?? null);
+  const [{ picked, anchor }, setPick] = useState<DayPick>({ picked: initial?.picked ?? null, anchor: null });
   const [mode, setMode] = useState<Mode>("day");
-  const [anchor, setAnchor] = useState<IsoDate | null>(null);
+  /** Where Month and Range were last, so going back to one goes back there (`switchPeriod`). */
+  const places = useRef<PeriodPlaces>({
+    month: period.kind === "month" ? period : { year: nowYear, month: nowMonth },
+    range: period.kind === "range" ? windowOf(period) : null,
+  });
   /** A kind of spending or a source of income, whose entries the panel is showing. */
   const [focus, setFocus] = useState<{ name: string; flow: "out" | "in" } | null>(initial?.focus ?? null);
   const [tab, setTab] = useState<PanelTab>(initial?.focus ? "entries" : "where");
@@ -264,12 +275,22 @@ export function Insights({
     });
   };
 
+  const movePeriod = (p: Period): void => {
+    if (p.kind === "month") places.current = { ...places.current, month: { year: p.year, month: p.month } };
+    setPeriodOnly(p);
+  };
+
   /** A new period starts whole: no pick, no half-made range, no kind picked. */
   const setPeriod = (p: Period): void => {
-    setPeriodOnly(p);
-    setPicked(null);
-    setAnchor(null);
+    movePeriod(p);
+    setPick(NO_PICK);
     setFocus(null);
+  };
+
+  /** Two dates the owner chose, kept for the next time Range is pressed. */
+  const setRange = (range: DayRange): void => {
+    places.current = { ...places.current, range };
+    setPeriod({ kind: "range", ...range });
   };
 
   const years = useMemo(() => pickableYears(transactions, Object.keys(budgets), asOf), [transactions, budgets, asOf]);
@@ -563,57 +584,38 @@ export function Insights({
 
   // ── Picking ──────────────────────────────────────────────────────────────
 
-  const pickDay = (date: IsoDate, extend: boolean): void => {
-    const from = anchor ?? (extend && picked ? picked.start : null);
-    if ((mode === "range" || extend) && from) {
-      setPicked(rangeOf(from, date));
-      setAnchor(null);
-    } else {
-      setPicked({ start: date, end: date });
-      setAnchor(mode === "range" ? date : null);
-    }
+  const unpick = (): void => setPick(NO_PICK);
+
+  /** Escape lets go of the pick, from the calendar or the chart. */
+  const onEscape = (e: React.KeyboardEvent): void => {
+    if (e.key === "Escape" && picked) unpick();
   };
 
-  /** A quick pick on the calendar: the calendar moves to where it starts. */
+  /** A quick pick on the calendar, which turns to a month it reaches into. */
   const choose = (range: DayRange): void => {
-    setPicked(range);
-    setAnchor(null);
-    const y = getYear(range.start);
-    const m = getMonth(range.start);
-    if (period.kind !== "month" || y !== period.year || m !== period.month) setPeriodOnly({ kind: "month", year: y, month: m });
+    setPick((was) => pressRange(was, range));
+    if (!samePick(picked, range)) movePeriod({ kind: "month", ...monthFor(range, { year, month }, asOf) });
   };
 
-  /** Switching how the period is chosen keeps what is being looked at. */
+  /** A point on the chart, or its busiest or quietest: everything narrows to it, or lets it go. */
+  const choosePoint = (range: DayRange): void => {
+    setPick((was) => pressRange(was, range));
+    if (!samePick(picked, range)) showPanel();
+  };
+
   const switchKind = (kind: Period["kind"]): void => {
-    if (kind === period.kind) return;
-    if (kind === "month") setPeriod({ kind: "month", year: getYear(sel.start), month: getMonth(sel.start) });
-    else if (kind === "year") setPeriod({ kind: "year", year: getYear(sel.start) });
-    else setPeriod({ kind: "range", start: sel.start, end: sel.end });
+    if (kind !== period.kind) setPeriod(switchPeriod(kind, period, picked, places.current, asOf));
   };
 
   const monday = addDays(asOf, -((dayOfWeek(asOf) + 6) % 7));
-  const monthFallback: DayRange = isThisMonth ? { start: monthStart, end: asOf } : { start: monthStart, end: lastOfMonth(year, month) };
   const quick: { label: string; range: DayRange }[] = [
     { label: "Today", range: { start: asOf, end: asOf } },
     { label: "This week", range: { start: monday, end: asOf } },
     { label: "Last 7 days", range: { start: addDays(asOf, -6), end: asOf } },
     { label: "Next 7 days", range: { start: addDays(asOf, 1), end: addDays(asOf, 7) } },
-    { label: isThisMonth ? "Month so far" : "Whole month", range: monthFallback },
   ];
-  const isQuick = (r: DayRange): boolean => picked !== null && picked.start === r.start && picked.end === r.end;
 
   const presets = useMemo(() => presetRanges(asOf), [asOf]);
-  const periodIsCurrent = frame.start <= asOf && asOf <= frame.end;
-  const wholeWord =
-    period.kind === "month"
-      ? isThisMonth
-        ? "Month so far"
-        : "Whole month"
-      : period.kind === "year"
-        ? periodIsCurrent
-          ? "Year so far"
-          : "Whole year"
-        : "Whole range";
 
   // What the pick is, in time.
   const when = (() => {
@@ -644,8 +646,11 @@ export function Insights({
         : "Not started yet";
 
   const selWords = windowWords(sel);
-  /** A pick that is exactly one month, when the period is a year or a range: it can open on the calendar. */
-  const pickedMonth = period.kind !== "month" && picked ? wholeMonths(picked) : null;
+  /** The month a pick on the year's or a range's chart is of, whole or the part of it the range holds: it opens on the calendar. */
+  const pickedMonth =
+    picked && period.kind !== "month" && (bucket === "month" || wholeMonths(picked)) && picked.start.slice(0, 7) === picked.end.slice(0, 7)
+      ? { year: getYear(picked.start), month: getMonth(picked.start) }
+      : null;
 
   // The chart's busiest and quietest points, among those that have started.
   const trendPast = trend.filter((p) => p.start <= asOf);
@@ -739,10 +744,10 @@ export function Insights({
             years={years}
             active={activeMonths}
             onChange={(y, m) => {
-              setPeriodOnly({ kind: "month", year: y, month: m });
+              movePeriod({ kind: "month", year: y, month: m });
               setFocus(null);
               // A range waiting for its last day keeps its first across the move.
-              if (!anchor) setPicked(null);
+              if (!anchor) unpick();
             }}
             today={{ year: nowYear, month: nowMonth }}
           />
@@ -773,7 +778,7 @@ export function Insights({
                   type="date"
                   className="t-body fms-control"
                   value={period.start}
-                  onChange={(e) => e.target.value && setPeriod({ kind: "range", ...rangeOf(e.target.value, period.end) })}
+                  onChange={(e) => e.target.value && setRange(rangeOf(e.target.value, period.end))}
                 />
               </label>
               <label className="fms-irange-field">
@@ -782,7 +787,7 @@ export function Insights({
                   type="date"
                   className="t-body fms-control"
                   value={period.end}
-                  onChange={(e) => e.target.value && setPeriod({ kind: "range", ...rangeOf(period.start, e.target.value) })}
+                  onChange={(e) => e.target.value && setRange(rangeOf(period.start, e.target.value))}
                 />
               </label>
             </div>
@@ -793,7 +798,7 @@ export function Insights({
                   type="button"
                   className="t-caption fms-ical-pick"
                   aria-pressed={period.start === p.range.start && period.end === p.range.end}
-                  onClick={() => setPeriod({ kind: "range", ...p.range })}
+                  onClick={() => setRange(p.range)}
                 >
                   {p.label}
                 </button>
@@ -807,8 +812,9 @@ export function Insights({
 
   // ── The left of the frame: the calendar, or the chart ───────────────────
 
+  const oneDay = picked !== null && !multi;
   const calendar = (
-    <div className="fms-ical-cal">
+    <div className="fms-ical-cal" onKeyDown={onEscape}>
       <div className="fms-ical-head">
         <div className="fms-ical-title">
           <h2 className="t-display-m">
@@ -816,10 +822,14 @@ export function Insights({
           </h2>
           <span className="t-caption fms-ical-sub">
             {mode === "day"
-              ? "Tap a day to read it"
+              ? oneDay
+                ? "Pick it again to unselect it"
+                : "Pick a day to read it"
               : anchor
-                ? "Now tap the last day, in this month or another"
-                : "Tap the first day of the range"}
+                ? "Now pick the last day, in any month"
+                : picked
+                  ? "Pick a day to start another range"
+                  : "Pick the first day of the range"}
           </span>
         </div>
         <SegmentedControl
@@ -830,19 +840,24 @@ export function Insights({
           value={mode}
           onChange={(m) => {
             setMode(m);
-            setAnchor(null);
+            // One day already picked is the range's first.
+            setPick((was) => ({ picked: was.picked, anchor: m === "range" && oneDay && was.picked ? was.picked.start : null }));
           }}
           label="How days are picked"
         />
       </div>
 
       <div className="fms-ical-quick" role="group" aria-label="Quick picks">
+        {/* What is shown with nothing picked, so it is also the way back to it. */}
+        <button type="button" className="t-caption fms-ical-pick" aria-pressed={picked === null} onClick={unpick}>
+          {isThisMonth ? "Month so far" : "Whole month"}
+        </button>
         {quick.map((q) => (
           <button
             key={q.label}
             type="button"
             className="t-caption fms-ical-pick"
-            aria-pressed={isQuick(q.range)}
+            aria-pressed={samePick(picked, q.range)}
             onClick={() => choose(q.range)}
           >
             {q.label}
@@ -886,7 +901,10 @@ export function Insights({
               aria-label={`${formatMedium(date)}: ${spent > 0 ? `spent ${formatMoney(spent)}` : "nothing spent"}${
                 came > 0 ? `, ${formatMoney(came)} came in` : ""
               }${planned > 0 ? `, ${formatMoney(planned)} planned` : ""}${ahead ? ", still ahead" : ""}`}
-              onClick={(e) => pickDay(date, e.shiftKey)}
+              onClick={(e) => {
+                const extend = e.shiftKey;
+                setPick((was) => pressDay(was, date, mode === "range", extend));
+              }}
             >
               <span className="fms-ical-num">{Number(date.slice(8))}</span>
               {came > 0 && <span aria-hidden className="fms-ical-in" />}
@@ -924,6 +942,8 @@ export function Insights({
     </div>
   );
 
+  const pointAt = trend.findIndex((p) => samePick(picked, p));
+  const pickedPoint = pointAt < 0 ? null : pointAt;
   const trendChart = (height: number | undefined): ReactNode => (
     <AreaChart
       key={`${frame.start}|${frame.end}`}
@@ -943,40 +963,24 @@ export function Insights({
       }}
       onPick={(i) => {
         const p = trend[i];
-        if (!p) return;
-        setPicked({ start: p.start, end: p.end });
-        setAnchor(null);
-        showPanel();
+        if (p) choosePoint({ start: p.start, end: p.end });
       }}
-      pickLabel={(i) => `Show only ${trend[i]?.title ?? ""}`}
+      picked={pickedPoint}
+      pickLabel={(i) => `${i === pickedPoint ? "Unselect" : "Show only"} ${trend[i]?.title ?? ""}`}
     />
   );
 
   const chart = (
-    <div className="fms-ical-cal fms-ical-chart">
+    <div className="fms-ical-cal fms-ical-chart" onKeyDown={onEscape}>
       <div className="fms-ical-head">
         <div className="fms-ical-title">
           <h2 className="t-display-m">{periodWords(period)}</h2>
           <span className="t-caption fms-ical-sub">
-            {wide
-              ? `By ${BUCKET_WORD[bucket]}. Point at one to read it, click to narrow everything to it.`
-              : `By ${BUCKET_WORD[bucket]}. Tap one to read it and narrow everything to it.`}
+            {pickedPoint !== null
+              ? `${trend[pickedPoint]!.title} is selected. ${wide ? "Click" : "Tap"} it again to unselect it.`
+              : `By ${BUCKET_WORD[bucket]}. ${wide ? "Point at one to read it, click to narrow everything to it." : "Tap one to read it."}`}
           </span>
         </div>
-        {/*
-          A month picked on the year's chart opens as the Dashboard opens it:
-          its calendar, its day and range picks and its brief. Here it only
-          narrowed the panel, and the owner found the month's view only by
-          going through the Dashboard (20 October 2026).
-        */}
-        {bucket === "month" && picked && picked.start.slice(0, 7) === picked.end.slice(0, 7) && (
-          <Button
-            size="sm"
-            onClick={() => setPeriod({ kind: "month", year: Number(picked.start.slice(0, 4)), month: Number(picked.start.slice(5, 7)) })}
-          >
-            Open {MONTH_NAMES[Number(picked.start.slice(5, 7)) - 1]} {picked.start.slice(0, 4)}
-          </Button>
-        )}
       </div>
       {/*
         Keyed by the period, so a new one starts with its own series shown:
@@ -988,7 +992,7 @@ export function Insights({
         <div className="fms-ical-stats">
           <div>
             <span className="t-label">Busiest {BUCKET_WORD[bucket]}</span>
-            <button type="button" className="fms-linkbtn" onClick={() => setPicked({ start: busiest.start, end: busiest.end })}>
+            <button type="button" className="fms-linkbtn" aria-pressed={samePick(picked, busiest)} onClick={() => choosePoint({ start: busiest.start, end: busiest.end })}>
               {busiest.title}
             </button>
             <Money value={busiest.spent} size="s" tone="var(--flow-spending-text)" />
@@ -996,7 +1000,7 @@ export function Insights({
           {quietest && (
             <div>
               <span className="t-label">Quietest</span>
-              <button type="button" className="fms-linkbtn" onClick={() => setPicked({ start: quietest.start, end: quietest.end })}>
+              <button type="button" className="fms-linkbtn" aria-pressed={samePick(picked, quietest)} onClick={() => choosePoint({ start: quietest.start, end: quietest.end })}>
                 {quietest.title}
               </button>
               <Money value={quietest.spent} size="s" />
@@ -1026,26 +1030,21 @@ export function Insights({
           </span>
         </div>
         <div className="fms-ical-headlinks">
-          {pickedMonth && pickedMonth.length === 1 && (
-            <button
-              type="button"
-              className="t-caption fms-linkbtn"
-              onClick={() => setPeriod({ kind: "month", year: pickedMonth[0]!.year, month: pickedMonth[0]!.month })}
-            >
-              Open on the calendar
-            </button>
+          {/*
+            A month picked on the year's chart opens as the Dashboard opens it:
+            its calendar, its day and range picks and its brief. Here it only
+            narrowed the panel, and the owner found the month's view only by
+            going through the Dashboard (20 October 2026).
+          */}
+          {pickedMonth && (
+            <Button size="sm" onClick={() => setPeriod({ kind: "month", ...pickedMonth })}>
+              Open {monthName(pickedMonth.month)} {pickedMonth.year}
+            </Button>
           )}
           {picked && (
-            <button
-              type="button"
-              className="t-caption fms-linkbtn"
-              onClick={() => {
-                setPicked(null);
-                setAnchor(null);
-              }}
-            >
-              {wholeWord}
-            </button>
+            <Button size="sm" onClick={unpick}>
+              Unselect
+            </Button>
           )}
         </div>
       </div>
@@ -1478,8 +1477,7 @@ export function Insights({
         onPick={(i) => {
           const p = burn.points[i];
           if (!p) return;
-          setPicked({ start: p.start, end: p.end });
-          setAnchor(null);
+          setPick({ picked: { start: p.start, end: p.end }, anchor: null });
           showPanel();
         }}
         pickLabel={(i) => `Read ${burn.points[i]?.title ?? "that day"}`}

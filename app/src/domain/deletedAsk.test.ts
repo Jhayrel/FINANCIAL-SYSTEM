@@ -5,7 +5,8 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { asksAboutDeleted, binListed, binForModel, deletedRows, deletedWindowIn, deletedWords, onlyAWindow } from "./deletedAsk";
+import { binFollowUp } from "./binAsk";
+import { asksAboutDeleted, binListed, binForModel, deletedRows, deletedWindowIn, deletedWords } from "./deletedAsk";
 import type { DeletedTransaction } from "./types";
 
 const TODAY = "2026-09-29";
@@ -77,10 +78,11 @@ describe("the bin by date", () => {
   });
 
   it("reads a period said on its own as a follow-up, and nothing else", () => {
-    expect(onlyAWindow("last month?", TODAY)?.name).toBe("last month");
-    expect(onlyAWindow("september", TODAY)?.from).toBe("2026-09-01");
-    expect(onlyAWindow("food 150 cash", TODAY)).toBeNull();
-    expect(onlyAWindow("how much did I spend on food last month", TODAY)).toBeNull();
+    const after = (text: string) => binFollowUp(text, { kinds: null, window: null }, TODAY);
+    expect(after("last month?")?.window?.name).toBe("last month");
+    expect(after("september")?.window?.from).toBe("2026-09-01");
+    expect(after("food 150 cash")).toBeNull();
+    expect(after("how much did I spend on food last month")).toBeNull();
   });
 
   it("lists every row when all are asked for, and says so when it lists fewer", () => {
@@ -88,7 +90,7 @@ describe("the bin by date", () => {
     expect(deletedRows(many, null, binListed("restore everything", null))).toHaveLength(14);
     const newest = deletedRows(many, null, binListed("what is in the bin", null));
     expect(newest).toHaveLength(12);
-    expect(deletedWords(newest, many.length, null)).toMatch(/2 older ones are in the Bin too/);
+    expect(deletedWords(newest, many.length, null)).toMatch(/2 older ones are in the bin too/);
   });
   it("says what it found, and what is there when nothing matches", () => {
     expect(deletedWords(deletedRows(bin, null), bin.length, null)).toMatch(/These 4 are in the bin, deleted most recently/);
@@ -132,5 +134,38 @@ describe("restore everything", () => {
     expect(asksAboutDeleted("restore everything in the bin")).toBe(true);
     expect(asksAboutDeleted("restore all from the bin")).toBe(true);
     expect(asksAboutDeleted("restore the gas entry")).toBe(false);
+  });
+});
+
+// 22 December 2026 sweep: "I removed 500 from savings by mistake" was answered with a review of the bin.
+describe("money taken out of a wallet", () => {
+  it("is not something in the bin", () => {
+    for (const said of ["I removed 500 from savings by mistake", "did I remove \u20b11,000 from my savings?", "I took 200 out of cash by accident"]) expect(asksAboutDeleted(said), said).toBe(false);
+    for (const said of ["which entry did I delete by mistake?", "I removed 3 entries by mistake, show me", "what did I delete from the planner?"]) expect(asksAboutDeleted(said), said).toBe(true);
+  });
+});
+
+// 22 December 2026 sweep: "on Aug 12" listed the whole of August, and "in may" nothing.
+describe("a day by its name", () => {
+  const on = (said: string): unknown => {
+    const w = deletedWindowIn(said, "2026-08-29");
+    return w && [w.from, w.to, w.name];
+  };
+  it("is that one day", () => {
+    expect(on("what did I delete on august 12?")).toEqual(["2026-08-12", "2026-08-12", "on August 12, 2026"]);
+    expect(on("deleted 12 aug 2025")).toEqual(["2025-08-12", "2025-08-12", "on August 12, 2025"]);
+    expect(on("deleted on aug 5th, 2026")).toEqual(["2026-08-05", "2026-08-05", "on August 5, 2026"]);
+    // Not come yet this year: last year's.
+    expect(on("deleted on dec 3")).toEqual(["2025-12-03", "2025-12-03", "on December 3, 2025"]);
+    // The 29th was a Saturday.
+    expect(on("what did I delete last friday")).toEqual(["2026-08-28", "2026-08-28", "on August 28, 2026"]);
+    expect(on("deleted 3 days ago")).toEqual(["2026-08-26", "2026-08-26", "on August 26, 2026"]);
+  });
+  it("a month stays a month, and an amount is not a day", () => {
+    expect(on("deleted in august 2026")).toEqual(["2026-08-01", "2026-08-31", "in August 2026"]);
+    expect(on("what did I delete in may?")).toEqual(["2026-05-01", "2026-05-31", "in May 2026"]);
+    expect(on("may binura ba ako")).toBeNull();
+    expect(on("deleted the aug 1,500 one")).toEqual(["2026-08-01", "2026-08-31", "in August 2026"]);
+    expect(on("feb 31")).toEqual(["2026-02-01", "2026-02-28", "in February 2026"]);
   });
 });

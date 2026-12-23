@@ -5383,9 +5383,8 @@ in `docs/04-STYLE-GUIDE.md`.
 
 - **Add** is one screen tall from 1024px, AI on or off, for every kind of
   entry. "After this entry" beside it lists every balance, budget and debt it
-  changes. Measured at ten window sizes: the page never scrolls; at 1280 x 600
-  and 1024 x 640 the "On behalf" form scrolls by up to 33px inside itself. Many bills
-  due at once are chips and a "Due now" dialog.
+  changes. Many bills due at once are chips and a "Due now" dialog. (How the
+  rows stand was put back the next day: see 2026-12-23.)
 - **Dashboard and Insights** are columns that end on one line
   (`components/evenColumns.ts`, tested). Mark a column `data-column`, a list
   `data-fit`, a chart `data-grow`. Never mark a column where cards are stacked
@@ -5429,9 +5428,58 @@ January. The 42 test files that need the workbook give the same results as
 the version before, so no figure moved. The live site and the AI model cannot
 be reached from the sandbox.
 
-**Still open**: one Bin for plans and allocations as well as entries (asked
-for the same day); the AI button at a computer covers a band at the foot of
+**Still open**: the AI button at a computer covers a band at the foot of
 the one-screen lists, and moving it beside the bell is the owner's call.
+
+### 2026-12-23: one Bin, the Add form's buttons back, Statements' budget, Insights
+
+Four pictures from the owner's computer (a maximised window, about 1912 x 995
+inside, AI on: check that size first for anything on a computer).
+
+**One Bin** ("can you put all things removed or deleted here like sections
+like planner etc so all bin is here", "dont touch the settings")
+
+- `domain/binItems.ts` is the one list of what is removed: entries, plans,
+  allocations, limits and a month's budget. Nothing new is stored: each is
+  worked out from where it already was, a budget from the history of its month.
+  It also does the restoring (`restoreItems`), says what that would do
+  (`restoreQuestion`) and undoes it (`undoRestore`).
+- `features/BinParts.tsx` is the one question asked before anything comes
+  back, on the screen and in the chat. App's `askRestore` opens it.
+- Planner and Budget no longer keep a Removed list. Their foot says how many
+  of theirs are in the bin and opens it there.
+- **In the chat** (`domain/binAsk.ts`): what is in the bin, by kind and by
+  day; "restore the gym allocation", "bring back the last thing I removed",
+  "the last 3 things"; "did I delete the salary yesterday?" is looked up and
+  told where it is ("Not yesterday: ..."); "I deleted the salary by accident"
+  offers it back; "undo that" after a restore. A removal, a restore, a budget
+  or a limit done by the chat is on the activity trail as the assistant's.
+- Settings' own archives are as they were.
+
+**Add** ("bring back the old design", "i really want the buttons etc"). The
+release of the night before had spread the rows down the card and drawn the
+buttons as small links. Rows, buttons and the More details bar are as before
+that; the form is still one screen with no scrolling at thirteen window
+sizes from 1024 x 640 to 2560 x 1300, fifteen kinds of entry each. Under
+880px of height the button rows share a line with another field
+(`formPairs.ts`, `formLines`). The panel beside it scrolls inside itself when
+a paid debt has three warnings on a small laptop.
+
+**Statements, Budget** ("this just bad ui in budget"): one table, a line a
+month, both tracks side by side (`features/StatementBudget.tsx`). A month
+opens on Budget. "100% used" means all of it: 99% while anything is left and
+101% from the first peso over, on the screen and in the PDF (`usedPercent`).
+
+**Insights** ("it will go janury when I switch also I cannot un sellect"):
+`insightWindow.ts` keeps where each of Month, Year and Range was
+(`switchPeriod`), and what is picked is let go by pressing it again, Unselect
+or Escape (`pressDay`).
+
+**How it was checked**: every screen above in both themes, on a phone, a
+tablet and up to thirteen window sizes, with the bin empty, with 15 things and
+with 99; every kind opened, asked about, restored and undone; about a hundred
+bin messages in the chat. The live site and the AI model cannot be reached
+from the sandbox.
 
 ## 6. What the owner has to do
 

@@ -21,7 +21,7 @@ import { eventDay, timeOfDay } from "./activityExport";
 import { daysPeriod, matchesSearch } from "./activityFilter";
 import { windowOf } from "./charts";
 import { describeRange } from "./dayRange";
-import { TRAIL_KINDS, whoWords, type TrailFilter, type TrailKind } from "./trailFilter";
+import { isOfKind, TRAIL_KINDS, whoWords, type TrailFilter, type TrailKind } from "./trailFilter";
 import type { IsoDate } from "./types";
 
 export interface ActivityAsk {
@@ -485,7 +485,7 @@ const PLAN_WORD: Readonly<Record<"plan.create" | "plan.update" | "plan.move" | "
   "plan.paid": ["plan payment", "plan payments"],
   "plan.skip": ["plan skipped", "plans skipped"],
   "plan.remove": ["plan removed", "plans removed"],
-  "plan.restore": ["plan put back", "plans put back"],
+  "plan.restore": ["plan restored", "plans restored"],
 };
 
 /** "1 added, 2 plans moved, 1 backup taken". */
@@ -506,7 +506,7 @@ function tallyOf(events: readonly ActivityEvent[]): string[] {
     part("allocation.create", ["allocation added", "allocations added"]),
     part("allocation.update", ["allocation changed", "allocations changed"]),
     part("allocation.remove", ["allocation removed", "allocations removed"]),
-    part("allocation.restore", ["allocation put back", "allocations put back"]),
+    part("allocation.restore", ["allocation restored", "allocations restored"]),
     part("allocation.copy", ["month of allocations copied", "months of allocations copied"]),
     part("settings.update", ["Settings change", "Settings changes"]),
     part("backup.restore", ["backup restored", "backups restored"]),
@@ -524,7 +524,7 @@ export function changesAsked(ask: ActivityAsk, events: readonly ActivityEvent[])
     .filter((e) => ask.kinds.includes("cards") || !e.action.startsWith("ai."))
     .filter((e) => (!ask.from || eventDay(e.at) >= ask.from) && (!ask.to || eventDay(e.at) <= ask.to))
     .filter((e) => (ask.by ? e.actor === ask.by : true))
-    .filter((e) => ask.kinds.length === 0 || ask.kinds.some((id) => TRAIL_KINDS.find((k) => k.id === id)?.test(e.action)))
+    .filter((e) => ask.kinds.length === 0 || ask.kinds.some((id) => isOfKind(id, e.action)))
     .filter((e) => matchesSearch(e, ask.words))
     .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : b.id.localeCompare(a.id)));
 }

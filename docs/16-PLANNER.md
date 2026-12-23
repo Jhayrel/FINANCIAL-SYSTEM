@@ -45,7 +45,7 @@ entries and the wallets, never stored:
 | Part paid | Linked payments are less than the amount |
 | Paid | Done. Early, on time or late is said from the last payment's date against the due date |
 | Skipped | The owner decided not to go ahead |
-| Removed | Taken off the list; kept, restorable |
+| Removed | Taken off the list and in the Bin, under Planner; Restore brings it back |
 
 ## P4. The what-ifs
 
@@ -81,7 +81,7 @@ entries and the wallets, never stored:
    The Planner and the bell ask "Is #3970 the Tuition payment?" with Link and
    Not this one. Never linked by itself.
 10. **Something put in for no reason, no longer wanted.** Remove: off the
-   list, kept under Removed, restorable. Never deleted outright.
+   list and into the Bin, restorable. Never deleted outright.
 11. **Changed mind, but it might come back.** Skip: kept under its own
    Skipped tab, apart from what was paid, with an optional reason. "Plan it again" copies it with a new
    date.
@@ -147,7 +147,8 @@ owner's own choice on each plan. With no plans, every figure is unchanged.
   chips "Usual + plans" and "With plans" for a month ahead (P9).
 - **Insights**: the calendar rings a day with a plan due and says the
   amount; Still ahead lists the plans with Pay now.
-- **Bin**: a binned entry that paid a plan says so in its sheet, and the
+- **Bin**: a removed plan is here, under Planner, and the Planner says how
+  many at the foot of its list. A binned entry that paid a plan says so in its sheet, and the
   plan goes back to unpaid only by what that entry paid.
 - **Bell**: due soon, due today, overdue, short, a payment to link, a goal
   behind.
@@ -246,7 +247,7 @@ head the list. A row: the name and what is left; the day ("Oct 28, in 2
 days"), kind and wallet; one line with an icon only when there is something
 to act on (short of safe to spend, a payment gone, part paid, a goal or what
 it takes a month). A pill only when the state needs one: Due soon and Due
-today amber, Overdue red, Part paid blue, Paid green, Skipped and Removed
+today amber, Overdue red, Part paid blue, Paid green, Skipped
 grey; a plan simply later has none. The sheet lays its facts out as a
 Database row's. The form folds Need or want, the goal, Count it in safe to
 spend and Notes under More details. Kind is grouped as the Add form files
@@ -325,7 +326,8 @@ edit it anymore ... creating, editing, restoring it from delete".
 - **Editing** is never locked: a paid or skipped plan has Edit too (its name,
   kind, note, amount or date), and stays paid or skipped. A past day is no
   news on a closed plan, so its form says nothing about it.
-- **Put back** after its day: open again, overdue, with what to do.
+- **Restored from the Bin** after its day, or a skipped one put back: open
+  again, overdue, with what to do. The question before restoring says so.
 - **Entries**: a payment binned leaves the plan unpaid by that amount and
   says a payment is gone; restoring the entry pays it again. Nothing is
   stored twice: a plan holds the entry's id, and the ledger holds the money.

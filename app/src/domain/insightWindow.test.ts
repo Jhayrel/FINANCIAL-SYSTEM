@@ -14,15 +14,21 @@ import {
   bucketFor,
   incomeBySource,
   kindsAgainst,
+  monthFor,
   monthsIn,
+  NO_PICK,
   periodWords,
   presetRanges,
+  pressDay,
+  pressRange,
   previousWindow,
   previousWords,
+  switchPeriod,
   trendOf,
   windowOf,
   windowWords,
 } from "./insightWindow";
+import type { Period, PeriodPlaces } from "./insightWindow";
 import type { Budgets, ReferenceLists, Transaction } from "./types";
 
 let n = 0;
@@ -226,5 +232,95 @@ describe("ranges said in words", () => {
     expect(presets["ytd"]).toEqual({ start: "2026-01-01", end: "2026-08-29" });
     expect(presets["ly"]).toEqual({ start: "2025-01-01", end: "2025-12-31" });
     expect(presets["12m"]).toEqual({ start: "2025-08-30", end: "2026-08-29" });
+  });
+});
+
+describe("moving between a month, a year and a range", () => {
+  // The owner's own steps: 22 December 2026, Insights open on December.
+  const today = "2026-12-22";
+  const month = (m: number, y = 2026): Period => ({ kind: "month", year: y, month: m });
+  const year = (y: number): Period => ({ kind: "year", year: y });
+  const was = (m: number, y = 2026, range: PeriodPlaces["range"] = null): PeriodPlaces => ({ month: { year: y, month: m }, range });
+
+  it("goes back to the month it was on, never to January", () => {
+    expect(switchPeriod("month", year(2026), null, was(12), today)).toEqual(month(12));
+    expect(switchPeriod("month", year(2026), null, was(3), today)).toEqual(month(3));
+    // January, when January is where it was.
+    expect(switchPeriod("month", year(2026), null, was(1), today)).toEqual(month(1));
+  });
+
+  it("keeps the month when the year was changed", () => {
+    expect(switchPeriod("month", year(2025), null, was(12), today)).toEqual(month(12, 2025));
+    expect(switchPeriod("month", year(2027), null, was(2), today)).toEqual(month(2, 2027));
+  });
+
+  it("goes to what is picked on the year, and to its year from a month", () => {
+    expect(switchPeriod("month", year(2026), { start: "2026-05-01", end: "2026-05-31" }, was(12), today)).toEqual(month(5));
+    expect(switchPeriod("year", month(5), { start: "2026-05-09", end: "2026-05-09" }, was(5), today)).toEqual(year(2026));
+    expect(switchPeriod("year", month(3, 2024), null, was(3, 2024), today)).toEqual(year(2024));
+  });
+
+  it("from a range, takes the month it was on, or this month, or the last one of a range that is over", () => {
+    const lastYear: Period = { kind: "range", start: "2025-12-23", end: "2026-12-22" };
+    expect(switchPeriod("month", lastYear, null, was(12), today)).toEqual(month(12));
+    expect(switchPeriod("month", lastYear, null, was(10), today)).toEqual(month(10));
+    expect(switchPeriod("month", lastYear, null, was(3, 2024), today)).toEqual(month(12));
+    expect(switchPeriod("month", { kind: "range", start: "2024-02-10", end: "2024-04-15" }, null, was(12), today)).toEqual(month(4, 2024));
+    // The last twelve months are read as this year, not as the one they began in.
+    expect(switchPeriod("year", lastYear, null, was(12), today)).toEqual(year(2026));
+  });
+
+  it("opens a range on what is on the screen, or on the one chosen before while it still shows", () => {
+    expect(switchPeriod("range", month(12), null, was(12), today)).toEqual({ kind: "range", start: "2026-12-01", end: today });
+    expect(switchPeriod("range", month(3), null, was(3), today)).toEqual({ kind: "range", start: "2026-03-01", end: "2026-03-31" });
+    expect(switchPeriod("range", month(12), { start: "2026-12-05", end: "2026-12-09" }, was(12), today)).toEqual({ kind: "range", start: "2026-12-05", end: "2026-12-09" });
+    const chosen = { start: "2026-10-01", end: "2026-12-22" };
+    expect(switchPeriod("range", month(12), null, was(12, 2026, chosen), today)).toEqual({ kind: "range", ...chosen });
+    expect(switchPeriod("range", month(3), null, was(3, 2026, chosen), today)).toEqual({ kind: "range", start: "2026-03-01", end: "2026-03-31" });
+  });
+});
+
+describe("the month shown for a quick pick", () => {
+  it("stays where it is when the pick reaches into it, and otherwise comes to this month", () => {
+    const week = { start: "2026-11-30", end: "2026-12-02" };
+    expect(monthFor(week, { year: 2026, month: 12 }, "2026-12-02")).toEqual({ year: 2026, month: 12 });
+    expect(monthFor(week, { year: 2026, month: 11 }, "2026-12-02")).toEqual({ year: 2026, month: 11 });
+    expect(monthFor(week, { year: 2026, month: 3 }, "2026-12-02")).toEqual({ year: 2026, month: 12 });
+    // On the last day of the year, the next seven days are all in the new one.
+    expect(monthFor({ start: "2027-01-01", end: "2027-01-07" }, { year: 2026, month: 12 }, "2026-12-31")).toEqual({ year: 2027, month: 1 });
+  });
+});
+
+describe("a day pressed on the calendar", () => {
+  const day = (d: string) => ({ start: d, end: d });
+
+  it("is picked, and pressed again is let go", () => {
+    const one = pressDay(NO_PICK, "2026-12-18", false, false);
+    expect(one).toEqual({ picked: day("2026-12-18"), anchor: null });
+    expect(pressDay(one, "2026-12-18", false, false)).toEqual(NO_PICK);
+    expect(pressDay(one, "2026-12-19", false, false).picked).toEqual(day("2026-12-19"));
+  });
+
+  it("starts a range, ends it either way round, and a first day pressed again is let go", () => {
+    const first = pressDay(NO_PICK, "2026-12-18", true, false);
+    expect(first).toEqual({ picked: day("2026-12-18"), anchor: "2026-12-18" });
+    expect(pressDay(first, "2026-12-18", true, false)).toEqual(NO_PICK);
+    const both = pressDay(first, "2026-12-11", true, false);
+    expect(both).toEqual({ picked: { start: "2026-12-11", end: "2026-12-18" }, anchor: null });
+    // A press on a finished range starts the next one.
+    expect(pressDay(both, "2026-12-11", true, false)).toEqual({ picked: day("2026-12-11"), anchor: "2026-12-11" });
+  });
+
+  it("stretches with Shift held down", () => {
+    const one = pressDay(NO_PICK, "2026-12-08", false, false);
+    expect(pressDay(one, "2026-12-14", false, true).picked).toEqual({ start: "2026-12-08", end: "2026-12-14" });
+  });
+
+  it("lets go of a quick pick or a point on the chart the same way", () => {
+    const may = { start: "2026-05-01", end: "2026-05-31" };
+    const picked = pressRange(NO_PICK, may);
+    expect(picked).toEqual({ picked: may, anchor: null });
+    expect(pressRange(picked, may)).toEqual(NO_PICK);
+    expect(pressRange(picked, { start: "2026-06-01", end: "2026-06-30" }).picked?.start).toBe("2026-06-01");
   });
 });

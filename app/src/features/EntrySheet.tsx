@@ -10,7 +10,9 @@
  * every screen.
  *
  * Nothing here saves an entry. Edit and Repeat open the form, which saves on
- * Save; Move to bin asks first, and the bin brings it back.
+ * Save; Move to bin asks first, and the bin brings it back. A plan, an
+ * allocation or a limit in the Bin opens the same way, in the Bin's own sheet
+ * (`BinParts.tsx`), so the chat and the Bin show one thing for it.
  */
 
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
@@ -27,12 +29,15 @@ import type { Debt } from "../domain/debt";
 import { ON_BEHALF } from "../domain/debtWords";
 import { notEditable } from "../domain/entry";
 import { besideOthers, planPaidWith, savedWith } from "../domain/entryStory";
+import type { BinContext, BinItem, BinState } from "../domain/binItems";
+import { localDay } from "../domain/dates";
 import { binQuestion, entryNumber, flowSign, rowTitle, toneOf, walletPath } from "../domain/entryWords";
 import { checkIntegrity } from "../domain/integrity";
 import { formatMoney } from "../domain/money";
 import type { Plan } from "../domain/planner";
 import { explainFlag, type FlagExplained } from "../domain/reviewExplain";
 import type { DeletedTransaction, ReferenceLists, Transaction, TransactionType } from "../domain/types";
+import { BinSheet, type BinPlace } from "./BinParts";
 import { useMediaQuery } from "./useMediaQuery";
 
 const TONE: Record<TransactionType, FlowTone> = { Revenue: "revenue", Spending: "spending", Transfer: "transfer", Debt: "debt" };
@@ -66,6 +71,7 @@ export function EntrySheet({
   onEdit,
   onDelete,
   onRestore,
+  onPurge,
   onKeep,
   onRepeat,
   onLike,
@@ -89,6 +95,8 @@ export function EntrySheet({
   onEdit?: ((row: Transaction) => void) | undefined;
   onDelete?: ((row: Transaction) => void) | undefined;
   onRestore?: ((row: Transaction) => void) | undefined;
+  /** Destroys one in the Bin for good. Absent when the ledger is in Firestore, where nothing can be destroyed. */
+  onPurge?: ((row: Transaction) => void) | undefined;
   onKeep?: ((rows: readonly Transaction[]) => void) | undefined;
   onRepeat?: ((row: Transaction) => void) | undefined;
   onLike?: ((words: string) => void) | undefined;
@@ -100,6 +108,7 @@ export function EntrySheet({
   const editable = !binned && !locked && onEdit;
   const keepable = !binned && flagged && flagged.kept.length > 0 && onKeep;
   const plan = planPaidWith(row, plans);
+  const binnedAt = binned ? ((row as DeletedTransaction).deletedAt ?? "") : "";
   const beside = useMemo(() => savedWith(row, transactions), [row, transactions]);
   const story = useMemo(() => (binned ? "" : besideOthers(row, transactions)), [binned, row, transactions]);
   const like = likeWords(row);
@@ -121,10 +130,19 @@ export function EntrySheet({
     </Button>
   ) : null;
   const actions = binned ? (
-    onRestore && (
-      <Button variant="primary" onClick={then(onRestore)}>
-        Restore
-      </Button>
+    (onRestore || onPurge) && (
+      <>
+        {onPurge && (
+          <Button variant="danger" onClick={then(onPurge)}>
+            Delete forever
+          </Button>
+        )}
+        {onRestore && (
+          <Button variant="primary" onClick={then(onRestore)}>
+            Restore
+          </Button>
+        )}
+      </>
     )
   ) : keepable ? (
     // A flagged row: fix it, or keep it as it is, under the thumb (26 October 2026).
@@ -198,7 +216,8 @@ export function EntrySheet({
         {row.category.trim() && <Fact label="Category">{row.category}</Fact>}
         {row.description.trim() && <Fact label="Description">{row.description}</Fact>}
         {row.status.trim() && <Fact label="Status">{row.status}</Fact>}
-        {plan && <Fact label="Pays the plan">{plan.title}</Fact>}
+        {plan && <Fact label={binned ? "Paid the plan" : "Pays the plan"}>{plan.title}</Fact>}
+        {binnedAt && <Fact label="Removed">{entryDay(localDay(binnedAt))}</Fact>}
         {row.notes.trim() && (
           <Fact label="Notes" long={row.notes.trim().length > 40}>
             {row.notes}
@@ -208,6 +227,11 @@ export function EntrySheet({
 
       {story && <p className="t-caption fms-entrystory">{story}</p>}
       {locked && !binned && <p className="t-caption fms-entrystory">{locked}</p>}
+      {binned && (
+        <p className="t-caption fms-entrystory">
+          It counts in no balance and no total while it is here{plan ? `, and "${plan.title}" reads as not ${row.type === "Transfer" ? "moved" : "paid"} by it` : ""}.
+        </p>
+      )}
 
       {beside.length > 0 && (
         <section className="fms-entrybeside" aria-label="Saved with it">
@@ -273,9 +297,12 @@ export function EntryPeekProvider({
   plans,
   reference,
   asOf,
+  bin,
   onEdit,
   onDelete,
   onRestore,
+  onPurge,
+  onGo,
   onKeep,
   onRepeat,
   onLike,
@@ -288,9 +315,15 @@ export function EntryPeekProvider({
   plans: readonly Plan[];
   reference: Pick<ReferenceLists, "wallets" | "savings">;
   asOf: string;
+  /** Everything in the Bin and what it is read against (`domain/binItems.ts`). */
+  bin: { readonly items: readonly BinItem[]; readonly state: BinState; readonly ctx: BinContext };
   onEdit: (row: Transaction) => void;
   onDelete: (id: string) => void;
-  onRestore: (id: string) => void;
+  /** Asks first, with what restoring does (App, `askRestore`). */
+  onRestore: (keys: readonly string[]) => void;
+  onPurge?: ((id: string) => void) | undefined;
+  /** To where something that cannot come back is put right. */
+  onGo: (place: BinPlace) => void;
   onKeep: (rows: readonly Transaction[]) => void;
   onRepeat: (row: Transaction) => void;
   onLike: (words: string) => void;
@@ -312,7 +345,17 @@ export function EntryPeekProvider({
   }, [transactions, deleted]);
 
   const open = useCallback((id: string) => setOpenId(id), []);
-  const peek = useMemo<EntryPeek>(() => ({ find: (n) => byNumber.get(n) ?? null, open, debts }), [byNumber, open, debts]);
+  const [removedKey, setRemovedKey] = useState<string | null>(null);
+  const byKey = useMemo(() => new Map(bin.items.map((i) => [i.key, i] as const)), [bin.items]);
+  const openRemoved = useCallback((key: string) => {
+    if (key.startsWith("entry:")) setOpenId(key.slice("entry:".length));
+    else setRemovedKey(key);
+  }, []);
+  const peek = useMemo<EntryPeek>(
+    () => ({ find: (n) => byNumber.get(n) ?? null, open, debts, findRemoved: (key) => byKey.get(key) ?? null, openRemoved, bin: { items: bin.items, state: bin.state, ctx: bin.ctx } }),
+    [byNumber, open, debts, byKey, openRemoved, bin.items, bin.state, bin.ctx],
+  );
+  const removed = removedKey ? (byKey.get(removedKey) ?? null) : null;
 
   const live = openId ? transactions.find((t) => t.id === openId) : undefined;
   const inBin = openId && !live ? deleted.find((t) => t.id === openId) : undefined;
@@ -328,6 +371,17 @@ export function EntryPeekProvider({
   const askDelete = async (t: Transaction): Promise<void> => {
     const ok = await confirm({ ...binQuestion(t, ledger.current.transactions, debts), confirmLabel: "Move to bin", tone: "danger" });
     if (ok) onDelete(t.id);
+  };
+  /** The number typed first: this is the one thing here that cannot be undone. */
+  const askPurge = async (t: Transaction): Promise<void> => {
+    const ok = await confirm({
+      title: `Delete ${entryNumber(t)} forever?`,
+      body: `${rowTitle(t, debts)}, ${formatMoney(t.total)}, ${entryDay(t.date)}. It leaves the bin and the ledger for good, and nothing brings it back.`,
+      confirmLabel: "Delete forever",
+      tone: "danger",
+      typeToConfirm: entryNumber(t).slice(1),
+    });
+    if (ok) onPurge?.(t.id);
   };
 
   return (
@@ -348,12 +402,16 @@ export function EntryPeekProvider({
           onOpen={(t) => setOpenId(t.id)}
           onEdit={onEdit}
           onDelete={(t) => void askDelete(t)}
-          onRestore={(t) => onRestore(t.id)}
+          onRestore={(t) => onRestore([`entry:${t.id}`])}
+          onPurge={onPurge ? (t) => void askPurge(t) : undefined}
           onKeep={onKeep}
           onRepeat={onRepeat}
           onLike={onLike}
           onAsk={onAsk}
         />
+      )}
+      {removed && !row && (
+        <BinSheet item={removed} state={bin.state} ctx={bin.ctx} dialog={!phone} over onClose={() => setRemovedKey(null)} onRestore={onRestore} onGo={onGo} />
       )}
     </EntryPeekContext.Provider>
   );

@@ -69,7 +69,7 @@ export function reviewRowAnswer(
   context: { readonly wallets: readonly string[]; readonly asOf: IsoDate },
 ): ReviewRowAnswer {
   const row = transactions.find((t) => t.recordNumber === ask.recordNumber);
-  if (!row) return { flagged: false, words: `There is no #${String(ask.recordNumber).padStart(4, "0")} in the ledger. If it was deleted, it is in the Bin.` };
+  if (!row) return { flagged: false, words: `There is no #${String(ask.recordNumber).padStart(4, "0")} in the ledger. If it was deleted, it is in the bin.` };
   const issues: Issue[] = checkIntegrity(transactions, { wallets: context.wallets }).filter((i) => i.severity !== "info" && i.ids.includes(row.id));
   /*
    * Saved twice on one day, as the bell says (`savedTwice`): "keep #N as it

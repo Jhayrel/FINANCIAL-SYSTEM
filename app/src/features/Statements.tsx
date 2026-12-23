@@ -71,7 +71,9 @@ import {
   type StatementType,
 } from "../domain/statements";
 import type { Budgets, IsoDate, ReferenceLists, Transaction } from "../domain/types";
+import { screenNotes } from "../domain/statementBudget";
 import { useReportScreen } from "./screenReport";
+import { StatementBudget } from "./StatementBudget";
 import { useMediaQuery } from "./useMediaQuery";
 
 /** Remembered on this device, so the name is typed once. */
@@ -115,6 +117,7 @@ export function Statements({
   ownerName = "",
   budgets,
   onOpenPlan,
+  onOpenBudget,
 }: {
   transactions: readonly Transaction[];
   reference: ReferenceLists;
@@ -133,6 +136,8 @@ export function Statements({
   budgets?: Budgets | undefined;
   /** A plan on the Planner, for a row of the Plans statement. */
   onOpenPlan?: ((planId: string) => void) | undefined;
+  /** A month ("2026-08") on the Budget screen, from the budget's table. */
+  onOpenBudget?: ((month: string) => void) | undefined;
 }) {
   const phone = useMediaQuery("(max-width: 639px)");
   const peek = useContext(EntryPeekContext);
@@ -457,6 +462,15 @@ export function Statements({
   ];
   const rowsWords = `${sheet.lines.length.toLocaleString("en-US")} ${sheet.lines.length === 1 ? "row" : "rows"}`;
 
+  /** The budget as it stands on the screen, a line a month, so "which month was the worst here?" is about these figures. */
+  const budgetSaid = showBudget && sheet.budget && sheet.budget.months.length > 1
+    ? sheet.budget.months.slice(-24).map((m) => {
+        const said = m.parts
+          .filter((p) => p.kind === "spending" || p.kind === "bills")
+          .map((p) => `${p.label.toLowerCase()} ${formatMoney(p.spent)}${p.budget > 0 ? ` of ${formatMoney(p.budget)}` : ", no budget set"}`);
+        return `${m.label}${m.partial ? ", to date" : ""}: ${said.join("; ")}.`;
+      })
+    : [];
   useReportScreen(
     () => ({
       screen: "Statements",
@@ -466,9 +480,10 @@ export function Statements({
         figures.map((f) => `${f.label} ${formatMoney(f.value)}`).join(", ") + ".",
         ...sheet.notes,
         ...(sheet.budget?.totals ?? []).map((p) => `${p.label}: ${formatMoney(p.spent)} spent${p.budget > 0 ? ` of a ${formatMoney(p.budget)} budget` : ", no budget set"}.`),
+        ...(budgetSaid.length > 0 ? ["The budget is on the screen, month by month:", ...budgetSaid] : []),
       ],
     }),
-    [sheet, type],
+    [sheet, type, showBudget],
   );
 
   const exportButton = (wide: boolean): ReactNode => (
@@ -487,7 +502,7 @@ export function Statements({
         action={
           canExport ? (
             <span className="fms-actactions">
-              <CountChip>{rowsWords}</CountChip>
+              <CountChip>{showBudget && sheet.budget ? `${sheet.budget.months.length} ${sheet.budget.months.length === 1 ? "month" : "months"}` : rowsWords}</CountChip>
               {exportButton(false)}
             </span>
           ) : undefined
@@ -587,12 +602,11 @@ export function Statements({
             </span>
             <span className="t-caption fms-stmthint">{showBudget ? "What was budgeted, and what was spent against it" : STATEMENT_HINT[type]}</span>
             {/* What the PDF says under its totals: what was withdrawn, and any fee folded into a figure. */}
-            {!showBudget &&
-              sheet.notes.map((n) => (
-                <span key={n} className="t-caption">
-                  {n}
-                </span>
-              ))}
+            {(showBudget && sheet.budget ? screenNotes(sheet.budget) : sheet.notes).map((n) => (
+              <span key={n} className="t-caption">
+                {n}
+              </span>
+            ))}
           </div>
           <dl className="fms-stmtfigs">
             {(showBudget ? budgetFigures : figures).map((f) => (
@@ -607,43 +621,7 @@ export function Statements({
         </div>
 
         {showBudget && sheet.budget ? (
-          <div className="fms-stmtbudget-view" role="region" aria-label="Budget for the period">
-            {[...(sheet.budget.months.length > 1 ? [{ key: "all", label: "Whole period", parts: sheet.budget.totals }] : []), ...sheet.budget.months.map((m) => ({ key: m.month, label: `${m.label}${m.partial ? ", to date" : ""}`, parts: m.parts }))].map((m) => (
-              <section key={m.key} className="fms-stmtbudget-month" aria-label={m.label}>
-                <h3 className="t-label">{m.label}</h3>
-                <dl>
-                  {m.parts.map((part) => (
-                    <div key={part.label}>
-                      <dt className="t-body">{part.label}</dt>
-                      <dd>
-                        <span>
-                          <Money value={part.spent} size="s" />
-                          {part.budget > 0 && (
-                            <>
-                              {" of "}
-                              <Money value={part.budget} size="s" />
-                            </>
-                          )}
-                        </span>
-                        <span className="t-caption" style={part.left !== null && part.left < 0 ? { color: "var(--over)" } : undefined}>
-                          {part.budget <= 0 ? "No budget set" : part.left !== null && part.left < 0 ? `${formatMoney(-part.left)} over` : `${formatMoney(part.left ?? 0)} left`}
-                        </span>
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-              </section>
-            ))}
-            {sheet.budget.notes.length > 0 && (
-              <div className="fms-stmtbudget-notes">
-                {sheet.budget.notes.map((n) => (
-                  <p key={n} className="t-caption">
-                    {n}
-                  </p>
-                ))}
-              </div>
-            )}
-          </div>
+          <StatementBudget budget={sheet.budget} onOpenBudget={onOpenBudget} />
         ) : sheet.lines.length === 0 ? (
           <EmptyState
             message={

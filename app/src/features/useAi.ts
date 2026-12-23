@@ -22,6 +22,7 @@ import type { AnswerDepth } from "../domain/answerDepth";
 import { askAi, type AiAnswer, type AiTask } from "../data/aiClient";
 import { buildContext, contextToText } from "../domain/aiContext";
 import { buildChatContext } from "../domain/aiChatContext";
+import type { BinItem } from "../domain/binItems";
 import { figuresIn, saidAsFigures, untracedFigures, untracedNote } from "../domain/aiFigures";
 import { resolveCalcs } from "../domain/aiCalc";
 import { fitNote } from "../domain/dayFit";
@@ -64,8 +65,9 @@ export interface UseAiInput {
    * is nothing to notice.
    */
   readonly asOf?: string;
-  /** The bin, for the chat: what was deleted and when. */
+  /** The bin, for the chat: the entries in it and when each was deleted, and everything in it, the plans, allocations and limits too. */
   readonly deleted?: readonly DeletedTransaction[] | undefined;
+  readonly bin?: readonly BinItem[] | undefined;
 }
 
 export interface UseAi {
@@ -121,6 +123,9 @@ export interface UseAi {
   readonly clear: () => void;
 }
 
+/** Not told the bin: one empty list, so nothing is made again for it on each render. */
+const NO_BIN: readonly BinItem[] = [];
+
 export function useAi({
   settings,
   transactions: ledger,
@@ -129,6 +134,7 @@ export function useAi({
   feature,
   asOf,
   deleted,
+  bin = NO_BIN,
 }: UseAiInput): UseAi {
   // Spending over several days spread over them, so every figure the model is given counts each day's share (`covers.ts`).
   const transactions = useMemo(() => spreadCovered(ledger), [ledger]);
@@ -305,7 +311,8 @@ export function useAi({
               // Every setting and every budget change, in words (`settingsContext.ts`).
               settings,
               now: new Date(),
-              ...(deleted ? { deleted } : {}),
+              // The bin, with the plans, allocations and limits in it (`domain/binItems.ts`).
+              ...(deleted ? { deleted, bin } : {}),
               ...(options.screen ? { screen: options.screen } : {}),
             }).text
           : undefined;
@@ -484,7 +491,7 @@ export function useAi({
       const shown = notes.length === 0 ? answered : { ...answered, text: [answered.text, ...notes].join("\n\n") };
       return revising ? { ...shown, revising: true } : shown;
     },
-    [context, disabled, ai.enabled, ai.tone, ai.provider, ai.model, transactions, asOf, budgets, settings.credits, deleted],
+    [context, disabled, ai.enabled, ai.tone, ai.provider, ai.model, transactions, asOf, budgets, settings.credits, deleted, bin],
   );
 
   const clear = useCallback(() => setAnswer(null), []);

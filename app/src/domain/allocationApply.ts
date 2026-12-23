@@ -22,6 +22,7 @@ import {
   monthWords,
   type AllocationChange,
   type AllocationLine,
+  withoutStop,
 } from "./monthAllocation";
 import type { IsoDate, ReferenceLists, Transaction } from "./types";
 
@@ -121,21 +122,22 @@ export function applyAllocationChange(all: readonly AllocationLine[], change: Al
   }
 
   if (change.kind === "restore") {
-    if (!was.removedOn && !was.stoppedFrom) return { ok: false, why: "That allocation is not removed, so there is nothing to put back." };
-    const why = checkRestore(was, all);
+    if (!was.removedOn && !was.stoppedFrom) return { ok: false, why: "That allocation is not in the bin, so there is nothing to restore." };
+    const why = checkRestore(was, all, reference);
     if (why) return { ok: false, why };
     const unstopped = Boolean(was.stoppedFrom && !was.removedOn);
     // A stop moved earlier goes back to the stop it had before, not to none.
-    const line = unstopped ? (was.laterStop ? { ...without(was, "laterStop"), stoppedFrom: was.laterStop } : without(was, "stoppedFrom")) : without(was, "removedOn");
+    const line = unstopped ? withoutStop(was) : without(was, "removedOn");
     return { ok: true, lines: put(line), was, line, unstopped };
   }
 
   // Remove: a repeating line removed in a later month stops from it; otherwise it is removed whole. Kept either way (A7).
-  if (was.removedOn) return { ok: false, why: "That allocation is removed already. It is under Removed on Budget and in the Bin." };
+  if (was.removedOn) return { ok: false, why: "That allocation is in the bin already, where you can restore it." };
   const from = change.month && change.month > was.month && was.repeat ? change.month : null;
   if (from) {
     if (was.stoppedFrom && was.stoppedFrom <= from) return { ok: false, why: `It is stopped from ${monthWords(was.stoppedFrom)} already.` };
-    const line: AllocationLine = { ...without(was, "laterStop"), stoppedFrom: from, ...(was.stoppedFrom ? { laterStop: was.stoppedFrom } : {}) };
+    const { laterStop: _l, laterStopOn: _o, ...kept } = was;
+    const line: AllocationLine = { ...kept, stoppedFrom: from, stoppedOn: asOf, ...(was.stoppedFrom ? { laterStop: was.stoppedFrom, ...(was.stoppedOn ? { laterStopOn: was.stoppedOn } : {}) } : {}) };
     return { ok: true, lines: put(line), was, line, from };
   }
   const line: AllocationLine = { ...was, removedOn: asOf };

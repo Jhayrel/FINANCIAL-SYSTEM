@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 
 import { makeAllocation } from "./monthAllocation";
-import { budgetCsvRows, hasBudget, statementBudget } from "./statementBudget";
+import { budgetCsvRows, budgetTable, hasBudget, insideWords, screenNotes, statementBudget, usedPercent } from "./statementBudget";
 import type { Budgets, Transaction } from "./types";
 
 let n = 0;
@@ -66,5 +66,68 @@ describe("the budget in a statement", () => {
     const none = statementBudget("account", rows, {}, "2026-11-01", "2026-11-30")!;
     expect(none.notes).toContain("No budget was set for these months. Set one on Budget.");
     expect(JSON.stringify(none).includes(String.fromCharCode(0x2014))).toBe(false);
+  });
+});
+
+describe("the budget as one table", () => {
+  const year = statementBudget("account", rows, budgets, "2026-10-01", "2026-11-09", [gas], "2026-11-09")!;
+
+  it("is a line a month with the tracks side by side, and the whole period under them", () => {
+    const t = budgetTable(year);
+    expect([t.first, ...t.groups]).toEqual(["Month", "Spending", "Bills and subscriptions"]);
+    expect(t.lines.map((l) => [l.label, l.note, l.month])).toEqual([
+      ["October 2026", "", "2026-10"],
+      ["November 2026", "to date", "2026-11"],
+    ]);
+    expect(t.lines[1]!.figures).toEqual([
+      { budget: 1_200_000, spent: 380_000, left: 820_000 },
+      { budget: 200_000, spent: 99_900, left: 100_100 },
+    ]);
+    // Nothing was set for October's bills: no figure is made up for it.
+    expect(t.lines[0]!.figures[1]).toEqual({ budget: 0, spent: 0, left: null });
+    expect(t.total).toMatchObject({ label: "Whole period", month: "" });
+    // The total is the months added up, column by column.
+    for (const g of [0, 1]) {
+      expect(t.total!.figures[g]!.budget).toBe(t.lines.reduce((a, l) => a + l.figures[g]!.budget, 0));
+      expect(t.total!.figures[g]!.spent).toBe(t.lines.reduce((a, l) => a + l.figures[g]!.spent, 0));
+    }
+  });
+
+  it("keeps a month's limits and allocations inside it, under Spending only", () => {
+    const [oct, nov] = budgetTable(year).lines;
+    expect(insideWords(oct!)).toBe("");
+    expect(insideWords(nov!)).toBe("1 limit, 1 allocation");
+    expect(nov!.inside.map((x) => [x.label, x.note])).toEqual([
+      ["Food", "limit"],
+      ["Gas", "allocation"],
+    ]);
+    expect(nov!.inside[0]!.figures).toEqual([{ budget: 300_000, spent: 350_000, left: -50_000 }, null]);
+  });
+
+  it("one month alone is a line a track, with no total to repeat the figures over it", () => {
+    const t = budgetTable(statementBudget("account", rows, budgets, "2026-11-01", "2026-11-30", [gas], "2026-11-30")!);
+    expect([t.first, t.groups.length, t.total]).toEqual(["Part", 1, null]);
+    expect(t.lines.map((l) => l.label)).toEqual(["Spending", "Bills and subscriptions"]);
+    expect(t.lines[0]!.inside).toHaveLength(2);
+    expect(t.lines[1]!.inside).toHaveLength(0);
+  });
+
+  it("the bills statement has the one track", () => {
+    const t = budgetTable(statementBudget("bills", rows, budgets, "2026-10-01", "2026-11-30")!);
+    expect(t.groups).toEqual(["Bills and subscriptions"]);
+    expect(t.lines.every((l) => l.figures.length === 1 && l.inside.length === 0)).toBe(true);
+  });
+
+  it("100% used is all of it, never nearly all or a little over", () => {
+    expect(usedPercent({ budget: 1_500_000, spent: 1_497_000 })).toBe(99);
+    expect(usedPercent({ budget: 1_500_000, spent: 1_500_000 })).toBe(100);
+    expect(usedPercent({ budget: 1_500_000, spent: 1_500_100 })).toBe(101);
+    expect(usedPercent({ budget: 700_000, spent: 1_222_347 })).toBe(175);
+    expect(usedPercent({ budget: 0, spent: 5 })).toBeNull();
+  });
+
+  it("says on the screen what is counted part way, and leaves the definitions to the files", () => {
+    expect(screenNotes(year)).toEqual(["November 2026 is counted up to November 9, 2026, the statement's last day."]);
+    expect(screenNotes(statementBudget("account", rows, {}, "2026-10-01", "2026-10-31")!)).toEqual(["No budget was set for these months. Set one on Budget."]);
   });
 });

@@ -26,6 +26,7 @@ import type { ExportAsk } from "../domain/exportAsk";
 import type { GoPlace } from "../domain/goAsk";
 import type { Plan } from "../domain/planner";
 import type { AllocationChange } from "../domain/monthAllocation";
+import type { Restored } from "../domain/binItems";
 import {
   checkDraft,
   draftToTransactions,
@@ -48,7 +49,6 @@ export interface SinkInput {
   readonly onSave: (rows: Transaction[], by?: Provenance) => void;
   readonly onBin: (id: string) => void;
   readonly onBinMany: (ids: readonly string[]) => void;
-  readonly onRestore: (id: string) => void;
   /** Put a draft in the form, for a correction before saving. */
   readonly onUse: (draft: Draft, cardId?: string) => void;
   /** Replace saved rows: the app's own correction path, which keeps ids and numbers. */
@@ -61,8 +61,10 @@ export interface SinkInput {
   readonly onExport?: ((ask: ExportAsk) => void) | undefined;
   /** Clear what is left on a line in one step (domain/settleLine.ts). */
   readonly onSettle?: ((debtId: string) => void) | undefined;
-  /** Several rows out of the bin at once, as the Bin screen's own Restore does. */
-  readonly onRestoreMany?: ((ids: readonly string[]) => void) | undefined;
+  /** Anything out of the bin by its key, entries and plans and limits alike, after the Bin's own question; null when nothing came back. */
+  readonly onRestoreItems?: ((keys: readonly string[]) => Promise<Restored | null>) | undefined;
+  /** What was just restored, back in the bin as it was there. */
+  readonly onBinAgain?: ((done: Restored) => void) | undefined;
   /** A line's details saved, as the Debt screen's Details form saves them. */
   readonly onUpdateDebt?: ((debt: Debt) => void) | undefined;
   /** Open a screen. Changes nothing. */
@@ -80,6 +82,14 @@ export interface SinkInput {
   /** An allocation changed from the chat, through App's one path; why it was refused, or null (docs/17 A9). */
   readonly onAllocation?: ((change: AllocationChange) => string | null) | undefined;
 }
+
+/**
+ * What the chat may do beyond adding an entry, the same from the floating
+ * chat, the phone's AI tab and the one beside the Add form. The one beside
+ * the form had its own list, and an entry it binned was on the trail as the
+ * owner's own press.
+ */
+export type ChatHands = Omit<SinkInput, "transactions" | "reference" | "debts" | "reserved" | "onSave" | "onUse" | "onUpdate">;
 
 export type PlanAction = "plan.create" | "plan.update" | "plan.move" | "plan.paid" | "plan.skip" | "plan.remove" | "plan.restore";
 
@@ -184,8 +194,8 @@ export function useProposalSink(input: SinkInput): ProposalSink {
       settle: (debtId) => handlers.current.onSettle?.(debtId),
       bin: (id) => handlers.current.onBin(id),
       binMany: (ids) => handlers.current.onBinMany(ids),
-      restore: (id) => handlers.current.onRestore(id),
-      restoreMany: (ids) => (handlers.current.onRestoreMany ? handlers.current.onRestoreMany(ids) : ids.forEach((id) => handlers.current.onRestore(id))),
+      restoreItems: async (keys) => (await handlers.current.onRestoreItems?.(keys)) ?? null,
+      binAgain: (done) => handlers.current.onBinAgain?.(done),
       canUpdateDebt: Boolean(input.onUpdateDebt),
       updateDebt: (debt) => handlers.current.onUpdateDebt?.(debt),
       go: (place) => handlers.current.onGo?.(place),

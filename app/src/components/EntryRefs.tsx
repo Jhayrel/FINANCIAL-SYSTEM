@@ -12,6 +12,7 @@ import { createContext, useContext } from "react";
 import { entryDay } from "../domain/ledgerList";
 import { entryOnLine, refParts } from "../domain/entryRefs";
 import { entryNumber, flowSign, rowTitle, toneOf, walletPath } from "../domain/entryWords";
+import type { BinContext, BinItem, BinState } from "../domain/binItems";
 import type { Debt } from "../domain/debt";
 import type { Transaction } from "../domain/types";
 import { Figures } from "./Figures";
@@ -29,6 +30,12 @@ export interface EntryPeek {
   readonly find: (record: number) => FoundEntry | null;
   readonly open: (id: string) => void;
   readonly debts: readonly Debt[];
+  /** Something in the Bin that is not an entry, as it stands now: a plan, an allocation, a limit. Null once it is back. */
+  readonly findRemoved: (key: string) => BinItem | null;
+  /** Anything in the Bin, opened over the screen: an entry in its own sheet, the rest in the Bin's. */
+  readonly openRemoved: (key: string) => void;
+  /** All of the Bin and what it is read against, worked out once for every place that asks (`domain/binItems.ts`). */
+  readonly bin: { readonly items: readonly BinItem[]; readonly state: BinState; readonly ctx: BinContext };
 }
 
 export const EntryPeekContext = createContext<EntryPeek | null>(null);

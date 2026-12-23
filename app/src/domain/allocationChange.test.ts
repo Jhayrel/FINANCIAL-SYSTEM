@@ -176,10 +176,10 @@ describe("done, hold again, remove, stop, put back, copy", () => {
     expect(r).toMatchObject({ kind: "change", change: { kind: "undone", id: "a-gym" } });
   });
 
-  it("remove, kept to put back", () => {
+  it("remove, kept to restore", () => {
     const r = change("remove the gas allocation");
     expect(r.change).toEqual({ kind: "remove", id: "a-gas", month: "2026-11" });
-    expect(r.words).toContain("kept under Removed on Budget and in the Bin");
+    expect(r.words).toContain("It goes to the bin, where you can restore it");
     expect(change("cancel my gym allocation").change).toMatchObject({ kind: "remove", id: "a-gym" });
   });
 
@@ -192,7 +192,7 @@ describe("done, hold again, remove, stop, put back, copy", () => {
 
   it("put back the removed one", () => {
     expect(change("put back the food allocation").change).toEqual({ kind: "restore", id: "a-food" });
-    expect(asks("restore the gas allocation")).toContain("Which one? Removed: Food");
+    expect(asks("restore the gas allocation")).toContain("Which one? In the bin: Food");
   });
 
   it("copy last month, or this month into next", () => {

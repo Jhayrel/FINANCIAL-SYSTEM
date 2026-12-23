@@ -144,6 +144,6 @@ export function skipWords(a: AllocationStatus, s: SafeNow, monthName: string): s
   const freed = dayFigures(s.safe + a.held, s.spentToday, s.daysLeft);
   return [
     `Skip it and the ${money(a.held)} left in the ${a.name} allocation stays set aside until ${until(monthName)} ends; then it is free money in the new month.`,
-    `To free it now, remove the allocation on Budget, under Allocations: safe to spend would go from ${money(Math.max(0, s.safe))} to ${money(Math.max(0, s.safe) + a.held)}, ${money(freed.perDay)} today instead of ${money(s.perDay)}. It can be put back.`,
+    `To free it now, remove the allocation on Budget, under Allocations: safe to spend would go from ${money(Math.max(0, s.safe))} to ${money(Math.max(0, s.safe) + a.held)}, ${money(freed.perDay)} today instead of ${money(s.perDay)}. It goes to the bin, where you can restore it.`,
   ].join(" ");
 }

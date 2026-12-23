@@ -154,6 +154,115 @@ export function statementBudget(
   return { months, totals, notes };
 }
 
+/** One line of the table on the screen: a month, or a part of one. */
+export interface BudgetLine {
+  readonly key: string;
+  /** "January 2026", "Spending", "Food". */
+  readonly label: string;
+  /** Said small beside it: "to date", "limit", "allocation, done". */
+  readonly note: string;
+  /** The month it belongs to, for opening it on Budget; "" for the whole period. */
+  readonly month: string;
+  /** One for each group of the table, null where the line has nothing in that group. */
+  readonly figures: readonly (BudgetFigure | null)[];
+  /** The month's limits and allocations, which sit inside its spending budget. */
+  readonly inside: readonly BudgetLine[];
+}
+
+export interface BudgetTable {
+  /** What the first column names. */
+  readonly first: "Month" | "Part";
+  /** The tracks, side by side, or one group with no name when the lines are the tracks. */
+  readonly groups: readonly string[];
+  readonly lines: readonly BudgetLine[];
+  /** The whole period, under the months. Null for one month, whose totals are over the table. */
+  readonly total: BudgetLine | null;
+}
+
+/** A limit or an allocation by its own name: which of the two it is goes in the note. */
+function insideLine(month: string, p: BudgetPart, i: number, groups: number): BudgetLine {
+  const done = / \(done\)$/.test(p.label);
+  return {
+    key: `${month}:${p.kind}:${i}`,
+    label: p.label.replace(/^(?:Limit|Allocation): /, "").replace(/ \(done\)$/, ""),
+    note: `${p.kind}${done ? ", done" : ""}`,
+    month,
+    figures: Array.from({ length: groups }, (_, g) => (g === 0 ? { budget: p.budget, spent: p.spent, left: p.left } : null)),
+    inside: [],
+  };
+}
+
+/**
+ * The same figures as one table (owner, 22 December 2026, of a year as
+ * thirteen blocks that each said "Spending" and "Bills and subscriptions"
+ * again: "this just bad ui in budget"). A line a month, the tracks side by
+ * side, so a column reads down the year; the whole period under them. One
+ * month alone is a line a track instead, with its limits and allocations.
+ */
+export function budgetTable(b: SheetBudget): BudgetTable {
+  const track = (p: BudgetPart): boolean => p.kind === "spending" || p.kind === "bills";
+  const only = b.months.length === 1 ? b.months[0] : undefined;
+  if (only) {
+    const inside = only.parts.filter((p) => !track(p)).map((p, i) => insideLine(only.month, p, i, 1));
+    return {
+      first: "Part",
+      groups: [""],
+      lines: only.parts.filter(track).map((p) => ({
+        key: `${only.month}:${p.kind}`,
+        label: p.label,
+        note: "",
+        month: only.month,
+        figures: [{ budget: p.budget, spent: p.spent, left: p.left }],
+        inside: p.kind === "spending" ? inside : [],
+      })),
+      total: null,
+    };
+  }
+  const kinds = b.totals.filter(track).map((p) => p.kind);
+  const figuresOf = (parts: readonly BudgetPart[]): (BudgetFigure | null)[] =>
+    kinds.map((k) => {
+      const p = parts.find((x) => x.kind === k);
+      return p ? { budget: p.budget, spent: p.spent, left: p.left } : null;
+    });
+  return {
+    first: "Month",
+    groups: b.totals.filter(track).map((p) => p.label),
+    lines: b.months.map((m) => ({
+      key: m.month,
+      label: m.label,
+      note: m.partial ? "to date" : "",
+      month: m.month,
+      figures: figuresOf(m.parts),
+      inside: m.parts.filter((p) => !track(p)).map((p, i) => insideLine(m.month, p, i, kinds.length)),
+    })),
+    total: { key: "all", label: "Whole period", note: "", month: "", figures: figuresOf(b.totals), inside: [] },
+  };
+}
+
+/** "2 limits, 6 allocations", or "" with neither. */
+export function insideWords(line: BudgetLine): string {
+  const count = (kind: "limit" | "allocation"): string => {
+    const n = line.inside.filter((x) => x.note.startsWith(kind)).length;
+    return n === 0 ? "" : `${n} ${kind}${n === 1 ? "" : "s"}`;
+  };
+  return [count("limit"), count("allocation")].filter(Boolean).join(", ");
+}
+
+/**
+ * How much of a budget was used, on the screen and in the PDF; null with none
+ * set. 100% is only ever all of it: PHP 30 left of 15,000 is 99%, and a peso
+ * over is 101%, never "100%" beside a figure that says otherwise.
+ */
+export function usedPercent(f: Pick<BudgetFigure, "budget" | "spent">): number | null {
+  if (f.budget <= 0) return null;
+  const used = Math.round((f.spent * 100) / f.budget);
+  if (f.spent < f.budget) return Math.min(99, used);
+  return f.spent > f.budget ? Math.max(101, used) : used;
+}
+
+/** The notes a reader of the screen needs: what is counted part way, and that nothing was set. The files carry them all. */
+export const screenNotes = (b: SheetBudget): readonly string[] => b.notes.filter((n) => / counted up to |^No budget was set/.test(n));
+
 /** The budget as spreadsheet rows, under the entries: Month, Part, Budget, Spent, Left. */
 export function budgetCsvRows(budget: SheetBudget, money: (c: Centavos) => string): string[][] {
   const out: string[][] = [[], ["Budget"], ["Month", "Part", "Budget", "Spent", "Left"]];

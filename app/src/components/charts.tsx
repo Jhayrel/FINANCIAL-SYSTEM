@@ -371,6 +371,7 @@ function pointerHandlers(
   reading: Reading,
   indexAt: (px: number) => number,
   onPick: ((i: number) => void) | undefined,
+  picked: number | null = null,
 ) {
   const where = (e: PointerEvent<SVGRectElement>): number => {
     const box = (e.currentTarget.ownerSVGElement ?? e.currentTarget).getBoundingClientRect();
@@ -390,7 +391,11 @@ function pointerHandlers(
       const box = (e.currentTarget.ownerSVGElement ?? e.currentTarget).getBoundingClientRect();
       const i = indexAt(e.clientX - box.left);
       if (!reading.touch.current && onPick) onPick(i);
-      else reading.tap(i);
+      else {
+        // The point being read and picked, tapped again: the reading and the pick both let go.
+        if (i === picked && reading.pinned && reading.at === i) onPick?.(i);
+        reading.tap(i);
+      }
     },
   };
 }
@@ -431,6 +436,7 @@ export function AreaChart({
   titles,
   onPick,
   pickLabel,
+  picked = null,
   note,
   hidden: initiallyHidden,
 }: {
@@ -443,6 +449,8 @@ export function AreaChart({
   onPick?: ((index: number) => void) | undefined;
   /** The words on the button that opens it: "Open March". */
   pickLabel?: ((index: number) => string) | undefined;
+  /** The point the screen is narrowed to, shown as a quiet band for as long as it is. */
+  picked?: number | null | undefined;
   /** One more line under the figures: "Kept ₱1,200.00". */
   note?: ((index: number) => string | null) | undefined;
   /** Series switched off to begin with; the legend switches them back on. */
@@ -512,6 +520,17 @@ export function AreaChart({
               aria-label={`${series.map((s) => s.name).join(" and ")} over ${labels.length} periods`}
               style={{ display: "block" }}
             >
+              {picked !== null && picked >= 0 && picked < labels.length && !single && (
+                <rect
+                  aria-hidden
+                  className="fms-plotpick"
+                  x={Math.max(padL, x(picked) - step / 2)}
+                  y={padT}
+                  width={Math.min(W - padR, x(picked) + step / 2) - Math.max(padL, x(picked) - step / 2)}
+                  height={innerH}
+                />
+              )}
+
               {/* Horizontal gridlines only. No vertical grid, no axis lines. */}
               {ticks(max).map((t) => (
                 <g key={t}>
@@ -573,7 +592,7 @@ export function AreaChart({
                     x={x(i)}
                     y={H - 6}
                     textAnchor={anchorAt(x(i), W)}
-                    fill={at === i ? "var(--ink)" : "var(--ink-3)"}
+                    fill={at === i || picked === i ? "var(--ink)" : "var(--ink-3)"}
                     className="fms-axislabel"
                   >
                     {l}
@@ -590,7 +609,7 @@ export function AreaChart({
                   height={H}
                   fill="transparent"
                   style={{ cursor: onPick ? "pointer" : "crosshair", touchAction: "pan-y" }}
-                  {...pointerHandlers(reading, indexAt, onPick)}
+                  {...pointerHandlers(reading, indexAt, onPick, picked)}
                 />
               )}
             </svg>

@@ -105,6 +105,19 @@ describe("the kinds of change", () => {
     expect(ids(f({ kinds: ["binned"] }))).toEqual([water.id, gone.id]);
   });
 
+  it("a plan or an allocation removed or restored answers to Deleted and Restored as well, and is counted once in the whole", () => {
+    const of = (id: string, action: ActivityEvent["action"]): ActivityEvent => ({ ...events[0]!, id, action });
+    const removals = [of("p1", "plan.remove"), of("p2", "plan.restore"), of("a1", "allocation.remove"), of("a2", "allocation.restore"), of("p3", "plan.skip")];
+    const pick = (kinds: TrailFilter["kinds"]): string[] => pickTrail(removals, f({ kinds }), now).map((e) => e.id).sort();
+    expect(pick(["binned"])).toEqual(["a1", "p1"]);
+    expect(pick(["restored"])).toEqual(["a2", "p2"]);
+    expect(pick(["planner"])).toEqual(["p1", "p2", "p3"]);
+    expect(pick(["budget"])).toEqual(["a1", "a2"]);
+    expect(pick(["binned", "planner"])).toEqual(["a1", "p1", "p2", "p3"]);
+    expect(trailCounts(removals, WHOLE_TRAIL, now)).toMatchObject({ binned: 2, restored: 2, planner: 3, budget: 2 });
+    expect(removals.map((e) => kindIdOf(e.action))).toEqual(["planner", "planner", "budget", "budget", "planner"]);
+  });
+
   it("counts what each choice would show, the picked ones aside", () => {
     const counts = trailCounts(events, f({ kinds: ["added"], period: "week" }), now);
     expect(counts).toMatchObject({ added: 1, changed: 1, binned: 2, restored: 1, budget: 0, settings: 0 });

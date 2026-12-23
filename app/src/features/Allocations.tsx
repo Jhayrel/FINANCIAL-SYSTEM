@@ -1,13 +1,12 @@
 /**
  * Allocations on the Budget screen (docs/17-ALLOCATIONS.md, A8): money set
  * aside for a kind of spending this month, each line with what is spent,
- * what is left and this week's share; Add, Edit, Remove and Put back; a month
- * copied from the one before; and what to withdraw into a wallet.
+ * what is left and this week's share; Add, Edit and Remove (into the Bin); a
+ * month copied from the one before; and what to withdraw into a wallet.
  *
  * Every change goes through App's one path (`handleAllocation`), which checks
  * it again and keeps it in Activity, so this screen and the chat agree.
  */
-import { Fold } from "../components/Fold";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { AmountInput, Field, showFirstProblem, TextInput } from "../components/forms";
@@ -17,7 +16,6 @@ import { Sheet } from "../components/Sheet";
 import { useConfirm } from "../components/Confirm";
 import { allocationDraft } from "../domain/allocationDraft";
 import type { CategoryLine } from "../domain/budgetView";
-import { formatMedium } from "../domain/dates";
 import { formatMoney, type Centavos } from "../domain/money";
 import {
   allocatableKinds,
@@ -44,8 +42,9 @@ import {
   type AllocationStatus,
   type MonthAllocations,
 } from "../domain/monthAllocation";
-import { WEEKDAY_NAMES } from "../domain/dates";
+import { formatMedium, WEEKDAY_NAMES } from "../domain/dates";
 import type { IsoDate, ReferenceLists, Transaction } from "../domain/types";
+import { InTheBin } from "./BinParts";
 import { useMediaQuery } from "./useMediaQuery";
 
 /** "Gas", "Gas and Gym", "Gas, Gym and Parking". */
@@ -71,6 +70,7 @@ export function AllocationsCard({
   onChange,
   startNew,
   onStartedDone,
+  onOpenBin,
 }: {
   /** The month on screen, worked out against the ledger. */
   month: MonthAllocations;
@@ -94,13 +94,15 @@ export function AllocationsCard({
   startNew?: number | undefined;
   /** The form `startNew` opened has closed, saved or not: back to the screen that asked. */
   onStartedDone?: (() => void) | undefined;
+  /** The Bin, at what was removed from Budget. */
+  onOpenBin: () => void;
 }) {
   const ym = month.month;
   const name = monthWords(ym);
   const [editing, setEditing] = useState<AllocationLine | "new" | null>(null);
   const [refused, setRefused] = useState("");
   const { confirm, dialog } = useConfirm();
-  const removed = removedIn(lines, ym);
+  const removed = removedIn(lines, ym).length;
   const before = monthBefore(ym);
   const canAdd = month.phase !== "past";
   const started = useRef(false);
@@ -124,7 +126,7 @@ export function AllocationsCard({
   const remove = async (s: AllocationStatus): Promise<void> => {
     // A repeating line removed in a later month stops from this month: the months before keep it (A12).
     const stops = Boolean(s.line.repeat && s.line.month < ym);
-    const kept = "It is kept under Removed here and in the Bin, to put back. Entries are not changed.";
+    const kept = "It goes to the bin, where you can restore it. Entries are not changed.";
     const ok = await confirm({
       title: stops ? `Stop the ${s.name} allocation from ${name}?` : `Remove the ${s.name} allocation?`,
       body: [
@@ -151,7 +153,7 @@ export function AllocationsCard({
   };
 
   /*
-   * Copy, Put back and Hold again each set money aside on one tap, so safe to
+   * Copy and Hold again each set money aside on one tap, so safe to
    * spend fell with nothing said first (owner, 8 December 2026: "add
    * validation, like I accidentally click it"). Each now asks, saying what is
    * held and what it does to safe to spend.
@@ -197,16 +199,6 @@ export function AllocationsCard({
       if (ok) picked.push(a.line.id);
     }
     if (picked.length > 0) run({ kind: "copy", from: before, to: ym, only: picked });
-  };
-
-  const restore = async (l: AllocationLine): Promise<void> => {
-    const ok = await confirm({
-      title: `Put back the ${lineName(l)} allocation, ${formatMoney(l.amount)}?`,
-      body: `${heldWords("It sets money aside again")} Remove takes it off again.`,
-      confirmLabel: "Put it back",
-      tone: "normal",
-    });
-    if (ok) run({ kind: "restore", id: l.id, month: ym });
   };
 
   const hold = async (s: AllocationStatus): Promise<void> => {
@@ -312,25 +304,8 @@ export function AllocationsCard({
           </Button>
         )}
 
-        {removed.length > 0 && (
-          <div className="fms-alloc-removed">
-            {/* One tap away on a phone; the list is for putting one back (owner, 13 December 2026: "hide unneeded parts"). */}
-            <Fold summary={`Removed (${removed.length})`}>
-            <ul className="fms-alloc-removedlist">
-              {removed.map((l) => (
-                <li key={l.id} className="fms-alloc-removedrow">
-                  <span className="t-caption" style={{ color: "var(--ink-2)" }}>
-                    {lineName(l)}, {formatMoney(l.amount)}
-                    {l.removedOn ? `, removed ${formatMedium(l.removedOn)}` : l.stoppedFrom ? `, stopped from ${monthWords(l.stoppedFrom)}` : ""}
-                  </span>
-                  <button type="button" className="t-caption fms-linkbtn" onClick={() => void restore(l)} aria-label={`Put back the ${lineName(l)} allocation`}>
-                    Put back
-                  </button>
-                </li>
-              ))}
-            </ul>
-            </Fold>
-          </div>
+        {removed > 0 && (
+          <InTheBin onOpen={onOpenBin}>{removed === 1 ? `1 allocation removed from ${name} is in the bin.` : `${removed} allocations removed from ${name} are in the bin.`}</InTheBin>
         )}
       </div>
 

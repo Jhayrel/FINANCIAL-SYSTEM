@@ -26,7 +26,8 @@ export function readMergeAsk(said: string, kinds: readonly string[]): { readonly
   return from && to && from !== to ? { from, to } : null;
 }
 
-export function readPointer(said: string, lists: { readonly kinds: readonly string[]; readonly recurring: readonly string[]; readonly binned: number }): Pointer | null {
+/** `binned`: how many things are in the bin, and `binWords` what they are ("3 entries and 1 plan"), entries when it is not said. */
+export function readPointer(said: string, lists: { readonly kinds: readonly string[]; readonly recurring: readonly string[]; readonly binned: number; readonly binWords?: string }): Pointer | null {
   const t = said.trim();
   if (!t || t.split(/\s+/).length > 14 || /\n/.test(t)) return null;
   const how = /^\s*(?:how|what|why|when|is|does|do)\b/i.test(t);
@@ -42,7 +43,7 @@ export function readPointer(said: string, lists: { readonly kinds: readonly stri
       words:
         lists.binned === 0
           ? "The bin is already empty: nothing has been deleted."
-          : `The bin holds ${lists.binned === 1 ? "1 entry" : `${lists.binned} entries`}, and I do not empty it: an entry removed there is gone for good, so each one is removed on the Bin screen, with its own confirmation. They count in no balance or total while they wait.`,
+          : `The bin holds ${lists.binWords ?? (lists.binned === 1 ? "1 entry" : `${lists.binned} entries`)}, and I do not empty it. Nothing in it counts in a balance, a total or a budget, so it can wait there as long as you like, and any of it can be restored.`,
       go: { screen: "bin", label: "Bin" },
     };
   }

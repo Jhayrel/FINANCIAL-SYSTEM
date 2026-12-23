@@ -55,6 +55,83 @@ export function windowOf(p: Period): DayRange {
   return rangeOf(p.start, p.end);
 }
 
+/** Where Month and Range were last: the month on the calendar, and the two dates the owner chose. */
+export interface PeriodPlaces {
+  readonly month: { readonly year: number; readonly month: number };
+  readonly range: DayRange | null;
+}
+
+/**
+ * The period after pressing Month, Year or Range.
+ *
+ * What is picked goes along. With nothing picked, each goes back to where it
+ * was, as long as that is still part of what is on the screen, and never to
+ * the first day of it: from December to the year and back was January (the
+ * owner, 22 December 2026, "it will go janury when I switch").
+ */
+export function switchPeriod(to: Period["kind"], now: Period, picked: DayRange | null, was: PeriodPlaces, asOf: IsoDate): Period {
+  const frame = windowOf(now);
+  const going = asOf >= frame.start && asOf <= frame.end;
+  const touches = (w: DayRange): boolean => w.start <= frame.end && w.end >= frame.start;
+
+  if (to === "range") {
+    if (picked) return { kind: "range", ...picked };
+    if (was.range && touches(was.range)) return { kind: "range", ...was.range };
+    return { kind: "range", start: frame.start, end: going && now.kind !== "range" ? asOf : frame.end };
+  }
+
+  const at = ((): { year: number; month: number } => {
+    if (now.kind === "month") return now;
+    if (picked) return { year: getYear(picked.start), month: getMonth(picked.start) };
+    if (touches(windowOf({ kind: "month", ...was.month }))) return was.month;
+    // Another year keeps the month, as the year's arrows beside the months do.
+    if (now.kind === "year") return { year: now.year, month: was.month.month };
+    const last = going ? asOf : frame.end;
+    return { year: getYear(last), month: getMonth(last) };
+  })();
+  return to === "month" ? { kind: "month", year: at.year, month: at.month } : { kind: "year", year: at.year };
+}
+
+/**
+ * The month the calendar shows for a quick pick: the one it is on when the
+ * pick reaches into it, else this month, else where the pick starts. "This
+ * week" on a Wednesday the 2nd turned back to the month before, for a Monday.
+ */
+export function monthFor(pick: DayRange, shown: PeriodPlaces["month"], asOf: IsoDate): PeriodPlaces["month"] {
+  const reaches = (m: PeriodPlaces["month"]): boolean => {
+    const w = windowOf({ kind: "month", ...m });
+    return pick.start <= w.end && pick.end >= w.start;
+  };
+  const now = { year: getYear(asOf), month: getMonth(asOf) };
+  return [shown, now].find(reaches) ?? { year: getYear(pick.start), month: getMonth(pick.start) };
+}
+
+/** What is picked inside the period, and a range's first day while it waits for its last. */
+export interface DayPick {
+  readonly picked: DayRange | null;
+  readonly anchor: IsoDate | null;
+}
+
+export const NO_PICK: DayPick = { picked: null, anchor: null };
+
+export const samePick = (a: DayRange | null, b: DayRange): boolean => a !== null && a.start === b.start && a.end === b.end;
+
+/**
+ * A day pressed on the calendar. The one day that is picked, pressed again,
+ * is let go (the owner, 22 December 2026, "I cannot un sellect when i started
+ * touching the calendar"). `range` is a first press and a last one; `extend`
+ * is Shift held down.
+ */
+export function pressDay(now: DayPick, date: IsoDate, range: boolean, extend: boolean): DayPick {
+  if (samePick(now.picked, { start: date, end: date })) return NO_PICK;
+  const from = now.anchor ?? (extend && now.picked ? now.picked.start : null);
+  if ((range || extend) && from) return { picked: rangeOf(from, date), anchor: null };
+  return { picked: { start: date, end: date }, anchor: range ? date : null };
+}
+
+/** A quick pick, or a point on the chart: pressed again, it is let go too. */
+export const pressRange = (now: DayPick, range: DayRange): DayPick => (samePick(now.picked, range) ? NO_PICK : { picked: range, anchor: null });
+
 /** "March 2024", "2024", "January 5 to February 20, 2026". */
 export function periodWords(p: Period): string {
   if (p.kind === "month") return `${monthName(p.month)} ${p.year}`;

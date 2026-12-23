@@ -23,6 +23,8 @@
 import { allWalletBalances, walletDelta } from "./balances";
 import { addDays, formatMedium } from "./dates";
 import { formatMoney } from "./money";
+import type { OtherVerdict } from "./binAsk";
+import { allOf, countParts } from "./binItems";
 import type { DeletedTransaction, Transaction } from "./types";
 
 /** Asking about the bin rather than for it: what to put back, what it would do. */
@@ -113,18 +115,24 @@ function line(v: BinVerdict): string {
 }
 
 /** The answer, said plainly: the mistakes first, then the rest, then all of it at once. */
-export function binReviewWords(review: BinReview, heldBack: boolean): string {
+export function binReviewWords(review: BinReview, heldBack: boolean, others: readonly OtherVerdict[] = []): string {
   const { verdicts, together } = review;
-  if (verdicts.length === 0) return "The bin is empty: there is nothing to put back.";
+  if (verdicts.length === 0 && others.length === 0) return "The bin is empty: there is nothing to put back.";
   const wrong = verdicts.filter((v) => v.mistake);
   const fine = verdicts.filter((v) => !v.mistake);
   const now = together.length > 0 ? ` against what the wallets hold now (${together.map((t) => `${t.wallet} ${level(t.now)}`).join(", ")})` : "";
   const out = [
-    `${heldBack ? "**Nothing was put back.** " : ""}The bin holds ${verdicts.length} ${verdicts.length === 1 ? "entry" : "entries"}. What each would do if it were put back,${now}:`,
+    `${heldBack ? "**Nothing was put back.** " : ""}The bin holds ${allOf([...(verdicts.length > 0 ? [`${verdicts.length} ${verdicts.length === 1 ? "entry" : "entries"}`] : []), ...countParts(others.map((o) => o.item))])}. What each would do if it were put back${now ? `,${now}` : ""}:`,
   ];
   if (wrong.length > 0) out.push(`**A mistake to put back (${wrong.length}):**\n${wrong.map(line).join("\n")}`);
   if (fine.length > 0) out.push(`**Fine to put back, if it really happened (${fine.length}):**\n${fine.map(line).join("\n")}`);
-  if (together.length > 0) out.push(`**All ${verdicts.length} together:** ${together.map(moved).join("; ")}.`);
-  out.push(`To put one back, say "restore ${no((fine[0] ?? verdicts[0] as BinVerdict).row.recordNumber)}", or press Restore on it in the Bin. Nothing is put back from here.`);
+  if (together.length > 0) out.push(`**All ${verdicts.length} ${others.length > 0 ? "entries " : ""}together:** ${together.map(moved).join("; ")}.`);
+  // The plans, allocations and limits, which move safe to spend rather than a wallet: the ones to look at first on top.
+  if (others.length > 0) {
+    const names = countParts(others.map((o) => o.item).filter((i) => i.kind !== "entry"));
+    out.push(`**${allOf(names)}:**\n${[...others].sort((a, b) => Number(b.mistake) - Number(a.mistake)).map((o) => o.line).join("\n")}`);
+  }
+  const first = fine[0] ?? verdicts[0];
+  out.push(`To restore one, ${first ? `say "restore ${no(first.row.recordNumber)}", or ` : ""}press Restore on it on the Bin screen. Nothing is restored from here.`);
   return out.join("\n\n");
 }

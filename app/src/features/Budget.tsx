@@ -62,6 +62,7 @@ import { BarChart } from "../components/charts";
 import { useConfirm } from "../components/Confirm";
 import { PeriodPicker } from "../components/PeriodPicker";
 import { budgetForYear, budgetSummary, budgetYearTotals, type MonthBudgetRow } from "../domain/budget";
+import { removedBudgets } from "../domain/binItems";
 import {
   describeRevision,
   monthHistory,
@@ -187,7 +188,9 @@ export function Budget({
   onAllocation,
   allocationFocus,
   onAllocationFocusDone,
+  openAt,
   balanceOf,
+  onOpenBin,
 }: {
   transactions: readonly Transaction[];
   budgets: Budgets;
@@ -214,12 +217,16 @@ export function Budget({
   allocationFocus?: number | undefined;
   /** That form has closed: back to the Dashboard. */
   onAllocationFocusDone?: (() => void) | undefined;
+  /** The month another screen or the chat opened it at ("2026-08"); this month when nothing did. */
+  openAt?: { readonly month: string; readonly at: number } | undefined;
+  /** The Bin, at what was removed from here. */
+  onOpenBin: () => void;
 }) {
   const asOfYear = getYear(asOf);
   const asOfMonth = getMonth(asOf);
 
-  const [year, setYear] = useState(asOfYear);
-  const [month, setMonth] = useState(asOfMonth);
+  const [year, setYear] = useState(openAt ? Number(openAt.month.slice(0, 4)) : asOfYear);
+  const [month, setMonth] = useState(openAt ? Number(openAt.month.slice(5, 7)) : asOfMonth);
   const [note, setNote] = useState<Note | null>(null);
   const [limitNote, setLimitNote] = useState<Note | null>(null);
   const [limitFor, setLimitFor] = useState<string | null>(null);
@@ -396,6 +403,18 @@ export function Budget({
     setLimitFor(null);
   };
 
+  // Asked for a month while this screen is already up: from the chat, over it.
+  const openedAt = useRef(openAt?.at);
+  useEffect(() => {
+    if (!openAt || openAt.at === openedAt.current) return;
+    openedAt.current = openAt.at;
+    setYear(Number(openAt.month.slice(0, 4)));
+    setMonth(Number(openAt.month.slice(5, 7)));
+    setNote(null);
+    setLimitNote(null);
+    setLimitFor(null);
+  }, [openAt]);
+
   // The card opens its figures when asked from elsewhere on the screen; it puts the cursor in the first one itself.
   const [plannerOpenAt, setPlannerOpenAt] = useState(0);
   const focusPlanner = (): void => {
@@ -437,6 +456,14 @@ export function Budget({
   };
 
   const now = (): string => new Date().toISOString();
+
+  /**
+   * Whether what a save took off is in the Bin after it, said only when it
+   * is: a month that is over keeps what it was planned with, and a limit on
+   * a kind no longer on the list has nothing to come back to.
+   */
+  const inTheBin = (outcome: SaveOutcome, at: string): boolean =>
+    !outcome.refused && removedBudgets({ ...budgets, [String(year)]: outcome.plan }, { reference, asOf }, transactions).some((c) => c.at === at);
 
   /*
    * A raise made when the month's budget is nearly or already spent is asked
@@ -480,6 +507,8 @@ export function Budget({
     reason: string,
   ): boolean => {
     const total = formatMoney(value.spending + value.billsSubs);
+    const at = now();
+    const outcome = saveTracks(y.plan, year, month, value, scope, asOf, at, reason);
     const done =
       lock.state === "closed"
         ? `Edited. ${name} ${year} is now ${total}, and the reason is kept with it.`
@@ -488,7 +517,7 @@ export function Budget({
           : scope === "rest"
             ? `Saved. ${name} through December are set to ${total} each.`
             : `Saved. Every month of ${year} still ahead is set to ${total}.`;
-    return commitAsking(saveTracks(y.plan, year, month, value, scope, asOf, now(), reason), done);
+    return commitAsking(outcome, value.spending + value.billsSubs <= 0 && inTheBin(outcome, at) ? `${done} The budget it had is in the bin.` : done);
   };
 
   /**
@@ -533,15 +562,17 @@ export function Budget({
   const saveLimitFor = (kind: string, value: Centavos, scope: PlanScope, reason = ""): void => {
     const months =
       scope === "month" ? `in ${name}` : scope === "rest" ? `from ${name} to December` : `in every month of ${year} still ahead`;
+    const at = now();
+    const outcome = saveLimit(y.plan, year, month, kind, value, scope, asOf, at, reason);
     const ok = commit(
-      saveLimit(y.plan, year, month, kind, value, scope, asOf, now(), reason),
+      outcome,
       reason
         ? value > 0
           ? `Edited. ${kind} is limited to ${formatMoney(value)} in ${name}, and the reason is kept with it.`
           : `Edited. The ${kind} limit is removed from ${name}, and the reason is kept with it.`
         : value > 0
           ? `Saved. ${kind} is limited to ${formatMoney(value)} a month ${months}.`
-          : `Removed the limit on ${kind} ${months}.`,
+          : `Removed the limit on ${kind} ${months}.${inTheBin(outcome, at) ? " It is in the bin, where you can restore it." : ""}`,
       setLimitNote,
     );
     if (ok) setLimitFor(null);
@@ -784,6 +815,7 @@ export function Budget({
                 onChange={onAllocation}
                 startNew={allocationFocus}
                 onStartedDone={onAllocationFocusDone}
+                onOpenBin={onOpenBin}
               />
           </div>
         )}
@@ -1406,7 +1438,9 @@ function Planner({
     if (value.spending + value.billsSubs <= 0) {
       const ok = await confirm({
         title: `Set ${name}'s budget to ₱0.00?`,
-        body: "With no budget, everything spent shows as over budget and the month has nothing to compare against. To remove a change, use Undo the last change instead.",
+        body: `With no budget, everything spent shows as over budget and the month has nothing to compare against. ${
+          hasPlan && lock.state === "open" ? "The budget it has goes to the bin, where you can restore it." : "To remove a change, use Undo the last change instead."
+        }`,
         confirmLabel: "Set it to ₱0.00",
         tone: "danger",
       });
@@ -1869,7 +1903,9 @@ function LimitEditor({
     if (next === 0 && !warning) {
       const ok = await confirm({
         title: `Take the ${kind} limit off?`,
-        body: `${kind} has no limit ${reach === "month" ? `in ${monthLabel(month)}` : `from ${monthLabel(month)} on`}, so its spending is no longer checked against one. What was spent is not changed. Set a limit puts one back.`,
+        body: `${kind} has no limit ${reach === "month" ? `in ${monthLabel(month)}` : `from ${monthLabel(month)} on`}, so its spending is no longer checked against one. What was spent is not changed. ${
+          onlyThisMonth ? "Set a limit puts one back." : "The limit goes to the bin, where you can restore it."
+        }`,
         confirmLabel: "Take it off",
         tone: "danger",
       });

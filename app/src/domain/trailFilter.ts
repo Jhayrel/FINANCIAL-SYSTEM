@@ -48,12 +48,18 @@ export const TRAIL_KINDS: readonly {
   /** Said when there is none: "Nothing was added". */
   readonly none: string;
   readonly test: (action: string) => boolean;
+  /**
+   * Changes of another kind that belong to this one too. A plan or an
+   * allocation removed is in the Bin with the entries (22 December 2026), so
+   * "what did I delete?" lists it, and it is still a Planner or Budget change.
+   */
+  readonly also?: (action: string) => boolean;
 }[] = [
   { id: "added", label: "Added", words: "added", one: "added", none: "Nothing was added", test: (a) => a === "transaction.create" },
   { id: "changed", label: "Edited", words: "edited", one: "edited", none: "Nothing was edited", test: (a) => a === "transaction.update" },
   // Deleted for good is here too: "what was deleted" means both.
-  { id: "binned", label: "Deleted", words: "moved to the bin", one: "moved to the bin", none: "Nothing was moved to the bin", test: (a) => a === "transaction.bin" || a === "transaction.purge" },
-  { id: "restored", label: "Restored", words: "restored", one: "restored", none: "Nothing was restored", test: (a) => a === "transaction.restore" },
+  { id: "binned", label: "Deleted", words: "moved to the bin", one: "moved to the bin", none: "Nothing was moved to the bin", test: (a) => a === "transaction.bin" || a === "transaction.purge", also: (a) => a === "plan.remove" || a === "allocation.remove" },
+  { id: "restored", label: "Restored", words: "restored", one: "restored", none: "Nothing was restored", test: (a) => a === "transaction.restore", also: (a) => a === "plan.restore" || a === "allocation.restore" },
   { id: "budget", label: "Budget", words: "budget and allocation changes", one: "budget or allocation change", none: "No budget or allocation was changed", test: (a) => a === "budget.update" || a.startsWith("allocation.") },
   { id: "planner", label: "Planner", words: "Planner changes", one: "Planner change", none: "Nothing was changed in the Planner", test: (a) => a.startsWith("plan.") },
   { id: "settings", label: "Settings", words: "Settings changes", one: "Settings change", none: "Nothing was changed in Settings", test: (a) => a.startsWith("settings.") },
@@ -63,6 +69,13 @@ export const TRAIL_KINDS: readonly {
   { id: "cards", label: "Chat cards", words: "chat cards", one: "chat card", none: "No chat card was decided", test: (a) => a.startsWith("ai.") },
 ];
 
+/** Whether a change answers for a kind: its own, or one it belongs to as well. */
+export const isOfKind = (id: TrailKind, action: string): boolean => {
+  const kind = TRAIL_KINDS.find((k) => k.id === id);
+  return Boolean(kind && (kind.test(action) || kind.also?.(action)));
+};
+
+/** The one kind a change is counted under when each is counted once. */
 export function kindIdOf(action: string): TrailKind | null {
   return TRAIL_KINDS.find((k) => k.test(action))?.id ?? null;
 }
@@ -83,7 +96,7 @@ export const narrowsTrail = (f: TrailFilter): boolean => f.period !== "all" || f
 /** Whether one change is in what is asked for. */
 export function inTrail(e: ActivityEvent, f: TrailFilter, now: Date): boolean {
   if (f.who !== "all" && e.actor !== f.who) return false;
-  if (f.kinds.length > 0 && !f.kinds.some((id) => TRAIL_KINDS.find((k) => k.id === id)?.test(e.action))) return false;
+  if (f.kinds.length > 0 && !f.kinds.some((id) => isOfKind(id, e.action))) return false;
   return inPeriod(e, f.period, now) && matchesSearch(e, f.words);
 }
 
@@ -97,8 +110,7 @@ export function trailCounts(events: readonly ActivityEvent[], f: TrailFilter, no
   const counts = Object.fromEntries(TRAIL_KINDS.map((k) => [k.id, 0])) as Record<TrailKind, number>;
   for (const e of events) {
     if (!inTrail(e, { ...f, kinds: [] }, now)) continue;
-    const id = kindIdOf(e.action);
-    if (id) counts[id] += 1;
+    for (const k of TRAIL_KINDS) if (isOfKind(k.id, e.action)) counts[k.id] += 1;
   }
   return counts;
 }

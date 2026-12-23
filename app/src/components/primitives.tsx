@@ -409,7 +409,8 @@ export function ProgressBar({
       style={{
         position: "relative",
         height,
-        background: "var(--surface-sunk)",
+        // On a surface that is sunk itself (a table's total, a phone's page) the track needs its own shade to be seen: the surface sets it.
+        background: "var(--bar-track, var(--surface-sunk))",
         borderRadius: "var(--radius-full)",
         overflow: "hidden",
       }}

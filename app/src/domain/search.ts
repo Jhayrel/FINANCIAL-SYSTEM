@@ -144,12 +144,15 @@ function matchesText(t: Transaction, word: string): boolean {
  * "5000", "5,000" and "5000.00" all find PHP 5,000.00. The pesos and centavos
  * are split with integer arithmetic, so no figure is ever rounded on the way.
  */
-function matchesFigure(t: Transaction, word: string): boolean {
+const matchesFigure = (t: Transaction, word: string): boolean => figureMatches([t.amount, t.fee, t.total], word);
+
+/** The same for any amounts: a plan's or an allocation's in the Bin (`binItems.ts`). */
+export function figureMatches(amounts: readonly Centavos[], word: string): boolean {
   if (!/\d/.test(word)) return false;
   const wanted = word.replace(/[^\d.]/g, "");
   if (!wanted) return false;
 
-  return [t.amount, t.fee, t.total].some((cents) => {
+  return amounts.some((cents) => {
     const whole = Math.abs(cents);
     const pesos = String(Math.floor(whole / 100));
     const shown = `${pesos}.${String(whole % 100).padStart(2, "0")}`;

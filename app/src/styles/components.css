@@ -801,7 +801,7 @@
   .fms-linetabs {
     gap: 0 var(--space-3);
   }
-  /* The count sits closer to its word, so Removed is not cut at 390px. */
+  /* The count sits closer to its word, so the last tab is not cut at 390px. */
   .fms-linetabs .fms-linetab {
     gap: var(--space-1);
   }
@@ -1491,6 +1491,11 @@ button.fms-rankrow:hover .fms-ranktrack {
 
 .fms-rankhint.is-over {
   color: var(--over);
+}
+
+/* The point a chart's screen is narrowed to: a quiet band behind its figures. */
+.fms-plotpick {
+  fill: var(--surface-sunk);
 }
 
 /* Chart axis labels: caption-sized, and at least 12px on a phone (owner, 26 September 2026). */

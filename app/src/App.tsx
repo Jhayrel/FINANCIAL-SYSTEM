@@ -21,6 +21,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { AddTransaction, formDraftNow } from "./features/AddTransaction";
 import { Bin } from "./features/Bin";
+import { RestoreBody, placeFor, type BinPlace } from "./features/BinParts";
 import { LoadingScreen, loadingShapeFor } from "./components/LoadingScreen";
 import { CoderView } from "./features/CoderView";
 import { Budget } from "./features/Budget";
@@ -43,7 +44,7 @@ import { holdUpdates, useUpdateAvailable } from "./data/updateCheck";
 import { useBackToClose, useScreenHistory } from "./data/backButton";
 import { Icon, type IconName } from "./components/Icon";
 import { AskPanel } from "./features/AskPanel";
-import { useProposalSink, type SinkInput } from "./features/useProposalSink";
+import { useProposalSink, type ChatHands } from "./features/useProposalSink";
 import { EntryPeekProvider, askingAbout } from "./features/EntrySheet";
 import { copiesFor } from "./domain/copyEntry";
 import { useReportScreenFallback } from "./features/screenReport";
@@ -60,7 +61,7 @@ import { applyDebtMigration, planDebtMigration } from "./domain/debtMigration";
 import { applyOpeningMigration, planOpeningMigration } from "./domain/year";
 import { misdatedOpenings, OBSOLETE_REVENUE_CATEGORY } from "./domain/opening";
 import { cleanedSettings } from "./domain/settingsCleanup";
-import { asAmountAndFees, isPartOf, netWorth, owedChange, parentOf, partOf, positionsOf, renameDebtAccount, withDebt, withFeesPaid, type Debt, type DebtEffect } from "./domain/debt";
+import { asAmountAndFees, netWorth, owedChange, parentOf, partOf, positionsOf, renameDebtAccount, withDebt, withFeesPaid, type Debt, type DebtEffect } from "./domain/debt";
 import { financeAlerts, type Alert as Finding } from "./domain/alerts";
 import { bellNeedles } from "./domain/bellTarget";
 import { billStatuses } from "./domain/bills";
@@ -72,7 +73,7 @@ import { costOf } from "./domain/totals";
 import { totalSavingsBalance, totalWalletBalance, walletBalance, walletBalances } from "./domain/balances";
 import { checkDraft, debtWalletDirection, draftToTransactions, emptyDraft, insertChronologically, notEditable } from "./domain/entry";
 import { Planner } from "./features/Planner";
-import { asSaving, coveredByEdit, isSave, linkPayments, misfiledSaving, paidSoFar, paysDebt, paysPlan, renamePlans, reopenPlan, type Plan } from "./domain/planner";
+import { asSaving, coveredByEdit, isSave, linkPayments, misfiledSaving, paidSoFar, paysDebt, paysPlan, renamePlans, type Plan } from "./domain/planner";
 import { goalInStep, type GoalForPlan } from "./domain/planGoal";
 import { planSheetCsv, planSheetFilename, planSheetForAsk } from "./domain/planSheet";
 import { sheetSavedNote } from "./domain/savedNote";
@@ -117,6 +118,21 @@ import { Activity } from "./features/Activity";
 import { activityStore } from "./data/activityStore";
 import { lineName, lineSummary, monthBefore, monthWords, paceWords, renameAllocations, type AllocationChange, type AllocationLine } from "./domain/monthAllocation";
 import { applyAllocationChange } from "./domain/allocationApply";
+import {
+  binItems,
+  binnedAgainWords,
+  countWords,
+  nameOf,
+  restoredWords,
+  restoreItems,
+  restoreQuestion,
+  undoRestore,
+  type BinContext,
+  type BinSection,
+  type BinState,
+  type Restored,
+} from "./domain/binItems";
+import { revisionSummary } from "./domain/budgetLock";
 import { chatStore } from "./data/chatStore";
 import { FREE_READS, resetsAt, usageLevel, usageToday } from "./data/usage";
 import { logRecordCount } from "./data/readAll";
@@ -314,6 +330,10 @@ export default function App() {
   const [planFocus, setPlanFocus] = useState<{ readonly id: string; readonly pay: boolean; readonly at: number } | null>(null);
   /** The Dashboard's Allocate: the Budget screen opens its form once, at this press. */
   const [allocationFocus, setAllocationFocus] = useState<number | null>(null);
+  /** The month a statement or the chat opened Budget at. */
+  const [budgetAt, setBudgetAt] = useState<{ readonly month: string; readonly at: number } | null>(null);
+  /** The part of the Bin, and the thing in it, another screen sent the owner to ("2 removed plans are in the bin"). */
+  const [binFocus, setBinFocus] = useState<{ readonly section: BinSection; readonly key?: string | undefined; readonly at: number } | null>(null);
   /** The floating chat on a computer: open now, and mounted since it was first opened. */
   const [chatOpen, setChatOpen] = useState(false);
   const [chatMounted, setChatMounted] = useState(false);
@@ -663,7 +683,7 @@ export default function App() {
         if (open && snap.deleted.some((t) => t.id === open.id)) {
           setEditing(null);
           flash(
-            `#${String(open.recordNumber).padStart(4, "0")} was moved to the bin on another device, so its edit was closed. Restore it from the Bin to edit it.`,
+            `#${String(open.recordNumber).padStart(4, "0")} was moved to the bin on another device, so its edit was closed. Restore it from the bin to edit it.`,
           );
         }
       },
@@ -1135,6 +1155,19 @@ export default function App() {
    */
   const reportRows = useMemo(() => spreadCovered(transactions), [transactions]);
 
+  /*
+   * Everything in the Bin, read once for the screen, its count in the menu,
+   * the chat and the assistant (`domain/binItems.ts`): entries, plans,
+   * allocations, limits and a month's budget (owner, 22 December 2026: "put
+   * all things removed or deleted here ... sync it to every part").
+   */
+  const binState = useMemo<BinState>(
+    () => ({ transactions, deleted, plans: settings.plans ?? [], allocations: settings.allocations ?? [], budgets }),
+    [transactions, deleted, settings.plans, settings.allocations, budgets],
+  );
+  const binCtx = useMemo<BinContext>(() => ({ reference, accounts: settings.accounts, debts: settings.credits, asOf }), [reference, settings.accounts, settings.credits, asOf]);
+  const inBin = useMemo(() => binItems(binState, binCtx), [binState, binCtx]);
+
   const financeFindings = useMemo(() => {
     const safe = monthBrief({ transactions: reportRows, reference, budgets, debts: settings.credits, year: getYear(asOf), month: getMonth(asOf), asOf }).safe;
     return financeAlerts({
@@ -1301,12 +1334,12 @@ export default function App() {
     const left = transactions.filter((t) => t.debtId === debt.id).reduce((sum, t) => sum + owedChange(t), 0);
     return debt.form === "pass-through" || left < 0 || Math.abs(left) <= 10000 ? found : null;
   };
-  const settleDebt = (debt: Debt): void => {
+  const settleDebt = (debt: Debt, by: Provenance = BY_OWNER): void => {
     // The limit above is on showing the button; asked for by name in the chat, any line can be cleared.
     const found = settleLine(debt, transactions, reference, asOf);
     if (!found) return;
-    if (found.update) handleUpdate([found.update]);
-    handleSave([{ ...found.add, id: `t-${Date.now()}`, recordNumber: sink.nextRecordNumber } as Transaction]);
+    if (found.update) handleUpdate([found.update], by);
+    handleSave([{ ...found.add, id: `t-${Date.now()}`, recordNumber: sink.nextRecordNumber } as Transaction], by);
   };
 
   /*
@@ -1316,6 +1349,7 @@ export default function App() {
    * question, so it clears without a second one.
    */
   const { confirm: confirmSettle, dialog: settleDialog } = useConfirm();
+  const { confirm: confirmRestore, dialog: restoreDialog } = useConfirm();
   const settleAsked = (debt: Debt): void => {
     const found = settlementFor(debt);
     if (!found) return;
@@ -1488,7 +1522,7 @@ export default function App() {
   };
 
   /**
-   * The restore handlers as of the latest render, for Undo.
+   * What a notice's button calls, as of the latest render, for Undo.
    *
    * ── Why Undo on a binned row did nothing ─────────────────────────────────
    *
@@ -1499,13 +1533,14 @@ export default function App() {
    * ref, which always holds the current handlers, so the bin it searches is
    * the bin as it is when the button is pressed.
    */
-  const latest = useRef<{ handleRestore: (id: string) => void; handleRestoreMany: (ids: readonly string[]) => void }>({
-    handleRestore: () => {},
-    handleRestoreMany: () => {},
+  const latest = useRef<{ restore: (keys: readonly string[], by?: Provenance, undo?: boolean) => Restored | null; binAgain: (done: Restored, by?: Provenance) => void; planBack: (was: Plan, by: Provenance) => void }>({
+    restore: () => null,
+    binAgain: () => {},
+    planBack: () => {},
   });
 
   /** Soft delete: the row moves to the bin, never out of existence. */
-  const handleDelete = (id: string): void => {
+  const handleDelete = (id: string, by: Provenance = BY_OWNER): void => {
     const row = transactions.find((t) => t.id === id);
     if (!row) return;
     /**
@@ -1519,7 +1554,7 @@ export default function App() {
     // A borrowing goes with the fees added on it, the same way, and a part binned by itself takes its movement.
     const part = partOf(row, transactions) ?? parentOf(row, transactions);
     if (part) {
-      handleDeleteMany([id, part.id]);
+      handleDeleteMany([id, part.id], by);
       return;
     }
     const at = new Date().toISOString();
@@ -1534,11 +1569,11 @@ export default function App() {
     setTransactions((prev) => prev.filter((t) => t.id !== id));
     setDeleted((prev) => [{ ...row, deletedAt: at }, ...prev]);
     push((l) => l.bin(id, at));
-    record(binnedEvent(row, BY_OWNER, settings.credits));
+    record(binnedEvent(row, by, settings.credits));
     // Undo, for the tap that was meant for the row beside it.
     flash(`Moved record #${String(row.recordNumber).padStart(4, "0")} to the bin.`, {
       label: "Undo",
-      run: () => latest.current.handleRestore(id),
+      run: () => latest.current.restore([`entry:${id}`], BY_OWNER, false),
     });
   };
 
@@ -1552,7 +1587,7 @@ export default function App() {
    * of it, and the ledger writes go out together so a failure halfway is one
    * message rather than six.
    */
-  const handleDeleteMany = (ids: readonly string[]): void => {
+  const handleDeleteMany = (ids: readonly string[], by: Provenance = BY_OWNER): void => {
     // Each payment's interest with it, and each interest row's payment, as in `handleDelete`.
     const wanted = new Set(ids);
     for (const t of transactions) {
@@ -1573,7 +1608,7 @@ export default function App() {
       // One write: a borrowing never goes to the bin without its fees (`binMany`).
       await l.binMany(rows.map((t) => t.id), at);
     });
-    record(...rows.map((t) => binnedEvent(t, BY_OWNER, settings.credits)));
+    record(...rows.map((t) => binnedEvent(t, by, settings.credits)));
     /*
      * Undo here too. A payment and its interest went through this path with
      * no Undo on the notice, unlike every other row, and so did a selection
@@ -1584,54 +1619,149 @@ export default function App() {
       rows.length === 1
         ? `Moved record #${String(rows[0]?.recordNumber ?? 0).padStart(4, "0")} to the bin.`
         : `Moved ${rows.length} records to the bin.`,
-      { label: "Undo", run: () => latest.current.handleRestoreMany(rows.map((t) => t.id)) },
+      { label: "Undo", run: () => latest.current.restore(rows.map((t) => `entry:${t.id}`), BY_OWNER, false) },
     );
   };
 
-  const handleRestore = (id: string): void => {
-    const row = deleted.find((t) => t.id === id);
-    if (!row) return;
-    // A payment comes back with the interest that went to the bin with it.
-    const part = deleted.find((t) => isPartOf(t, row) && t.deletedAt === row.deletedAt);
-    if (part) {
-      handleRestoreMany([id, part.id]);
+  /**
+   * Out of the Bin: one thing or thirty, whatever they are.
+   *
+   * Entries, plans, allocations and limits each had their own way back, with
+   * their own words and none with Undo, so three things of two kinds were
+   * two moves and two notices. What it does is worked out once
+   * (`restoreItems`, the same the question before it showed), read from the
+   * Bin as it is at this moment: anything another device restored while the
+   * question was open is simply not there. Then one write for each place it
+   * lives, a line on the trail for each thing, and one notice with Undo.
+   */
+  const handleRestoreItems = (keys: readonly string[], by: Provenance = BY_OWNER, undo = true): Restored => {
+    const done = restoreItems(keys, binState, binCtx, new Date().toISOString());
+    if (done.back.length === 0) return done;
+    if (done.entries.length > 0) {
+      const ids = done.entries.map((t) => t.id);
+      const back = new Set(ids);
+      const rows = done.entries.map(({ deletedAt: _ignored, ...rest }) => rest);
+      setDeleted((prev) => prev.filter((t) => !back.has(t.id)));
+      setTransactions((prev) => insertChronologically(prev.filter((t) => !back.has(t.id)), rows, { renumber: renumbers }));
+      push((l) => l.restoreMany(ids));
+      record(...rows.map((t) => restoredEvent(t, by, settings.credits)));
+    }
+    if (done.plans.length > 0 || done.allocations.length > 0) {
+      const plans = new Map(done.plans.map((p) => [p.now.id, p.now] as const));
+      const lines = new Map(done.allocations.map((l) => [l.now.id, l.now] as const));
+      setSettings((s) => ({
+        ...s,
+        ...(plans.size > 0 ? { plans: (s.plans ?? []).map((p) => plans.get(p.id) ?? p) } : {}),
+        ...(lines.size > 0 ? { allocations: (s.allocations ?? []).map((l) => lines.get(l.id) ?? l) } : {}),
+      }));
+      record(
+        ...done.plans.map(({ now }) => planChanged("plan.restore", `Restored the plan "${now.title}" from the bin.`, by, { amount: now.amount, targetId: now.id })),
+        ...done.allocations.map(({ was, unstopped }) =>
+          allocationChanged(
+            "allocation.restore",
+            `Restored the ${lineName(was)} allocation ${unstopped && was.stoppedFrom ? `from ${monthWords(was.stoppedFrom)} on` : `for ${monthWords(was.month)}`} (${formatMoney(was.amount)}) from the bin.`.slice(0, 300),
+            by,
+            { amount: was.amount, targetId: was.id, after: lineSummary(was).slice(0, 600) },
+          ),
+        ),
+      );
+    }
+    for (const b of done.budgets) handleBudgetYear(b.year, b.now, b.written.map((w) => revisionSummary(b.year, w.month, w.revision)), by);
+    flash(restoredWords(done), undo ? { label: "Undo", run: () => latest.current.binAgain(done, by) } : undefined);
+    return done;
+  };
+
+  /**
+   * Undo on that notice: each thing back in the Bin as it was there, with the
+   * day it was first removed, unless it has been changed since (`undoRestore`).
+   */
+  const handleBinAgain = (done: Restored, by: Provenance = BY_OWNER): void => {
+    const back = undoRestore(done, binState, asOf, new Date().toISOString());
+    if (back.entries.length > 0) {
+      const gone = new Set(back.entries.map((t) => t.id));
+      if (editing && gone.has(editing.id)) setEditing(null);
+      setTransactions((prev) => prev.filter((t) => !gone.has(t.id)));
+      setDeleted((prev) => [...back.entries, ...prev.filter((t) => !gone.has(t.id))]);
+      // One write for each moment they were removed at: a payment and its interest share one, so they never part.
+      const at = new Map<string, string[]>();
+      for (const t of back.entries) at.set(t.deletedAt ?? "", [...(at.get(t.deletedAt ?? "") ?? []), t.id]);
+      push(async (l) => {
+        for (const [when, ids] of at) await l.binMany(ids, when);
+      });
+      record(...back.entries.map((t) => binnedEvent(t, by, settings.credits)));
+    }
+    if (back.plans.length > 0 || back.allocations.length > 0) {
+      const plans = new Map(back.plans.map((p) => [p.id, p] as const));
+      const lines = new Map(back.allocations.map((l) => [l.id, l] as const));
+      setSettings((s) => ({
+        ...s,
+        ...(plans.size > 0 ? { plans: (s.plans ?? []).map((p) => plans.get(p.id) ?? p) } : {}),
+        ...(lines.size > 0 ? { allocations: (s.allocations ?? []).map((l) => lines.get(l.id) ?? l) } : {}),
+      }));
+      record(
+        ...back.plans.map((p) => planChanged("plan.remove", `Moved the plan "${p.title}" back to the bin.`, by, { amount: p.amount, targetId: p.id })),
+        ...back.allocations.map((l) => allocationChanged("allocation.remove", `Moved the ${lineName(l)} allocation back to the bin.`, by, { amount: l.amount, targetId: l.id, before: lineSummary(l).slice(0, 600) })),
+      );
+    }
+    for (const b of back.budgets) handleBudgetYear(b.year, b.now, b.written.map((w) => revisionSummary(b.year, w.month, w.revision)), by);
+    flash(binnedAgainWords(back));
+  };
+
+  /** A plan removed a moment ago, back exactly as it was, by Undo on that notice. */
+  const planBack = (was: Plan, by: Provenance): void => {
+    const now = (settings.plans ?? []).find((p) => p.id === was.id);
+    if (now?.status !== "removed") {
+      flash("Nothing to undo: the plan has been restored or changed since.");
       return;
     }
-    setDeleted((prev) => prev.filter((t) => t.id !== id));
-    const { deletedAt: _ignored, ...restored } = row;
-    setTransactions((prev) => insertChronologically(prev, [restored], { renumber: renumbers }));
-    push((l) => l.restore(id));
-    record(restoredEvent(restored, BY_OWNER, settings.credits));
-    flash(`Restored record #${String(row.recordNumber).padStart(4, "0")}.`);
+    changePlan(was, "plan.restore", `Restored the plan "${was.title}" from the bin.`, by);
+    flash(`Restored the plan ${was.title}.`);
   };
 
-  /** The same move backwards: several rows out of the bin at once. */
-  const handleRestoreMany = (ids: readonly string[]): void => {
-    const wanted = new Set(ids);
-    for (const t of deleted) {
-      if (!wanted.has(t.id)) continue;
-      const part = deleted.find((d) => isPartOf(d, t) && d.deletedAt === t.deletedAt);
-      if (part) wanted.add(part.id);
+  /**
+   * The one question before anything comes back, asked wherever Restore is
+   * pressed: the Bin, an entry's sheet over any screen, a row in the chat
+   * (owner, 11 November 2026: "add validation in restoring data ... to avoid
+   * accidental clicking"). What cannot come back says why, with the screen
+   * where it is put right.
+   */
+  const askRestore = async (keys: readonly string[], by: Provenance = BY_OWNER): Promise<Restored | null> => {
+    const done = restoreItems(keys, binState, binCtx, new Date().toISOString());
+    if (done.back.length === 0) {
+      const first = done.refused[0];
+      if (!first) {
+        flash(restoredWords(done));
+        return null;
+      }
+      const place = placeFor(first.item, binCtx);
+      const go = await confirmRestore({
+        title: done.refused.length === 1 ? `${nameOf(first.item).replace(/^t/, "T")} cannot come back yet` : `${countWords(done.refused.map((r) => r.item))} cannot come back yet`,
+        body:
+          done.refused.length === 1 ? (
+            first.why
+          ) : (
+            <ul className="fms-restore-said">
+              {done.refused.map((r) => (
+                <li key={r.item.key}>{r.why}</li>
+              ))}
+            </ul>
+          ),
+        confirmLabel: place === "budget" ? "Open Budget" : "Open Settings",
+        cancelLabel: "Close",
+      });
+      if (go) openBinPlace(place);
+      return null;
     }
-    const rows = deleted.filter((t) => wanted.has(t.id));
-    if (rows.length === 0) return;
-    const back = new Set(rows.map((t) => t.id));
-
-    setDeleted((prev) => prev.filter((t) => !back.has(t.id)));
-    const restored = rows.map(({ deletedAt: _ignored, ...rest }) => rest);
-    setTransactions((prev) => insertChronologically(prev, restored, { renumber: renumbers }));
-    push(async (l) => {
-      await l.restoreMany(rows.map((t) => t.id));
-    });
-    record(...restored.map((t) => restoredEvent(t, BY_OWNER, settings.credits)));
-    flash(
-      rows.length === 1
-        ? `Restored record #${String(rows[0]?.recordNumber ?? 0).padStart(4, "0")}.`
-        : `Restored ${rows.length} records.`,
-    );
+    const q = restoreQuestion(done, binState, binCtx);
+    if (!(await confirmRestore({ title: q.title, body: <RestoreBody question={q} />, confirmLabel: q.confirmLabel }))) return null;
+    return latest.current.restore(keys, by);
   };
 
-  latest.current = { handleRestore, handleRestoreMany };
+  /** To where something that cannot come back as it is gets put right. */
+  const openBinPlace = (place: BinPlace): void =>
+    place === "budget" ? goRef.current("budget") : goRef.current("settings", { screen: "settings", tab: "categories", label: "Settings, Categories" });
+
+  latest.current = { restore: handleRestoreItems, binAgain: handleBinAgain, planBack };
 
   /**
    * Rename an account or an item everywhere it appears.
@@ -1869,14 +1999,14 @@ export default function App() {
    * all of it. Each is one state change and one write, rather than a write
    * per month that each read a budget the previous one had not yet replaced.
    */
-  const handleBudgetYear = (year: number, next: BudgetYear, changes: readonly string[] = []): void => {
+  const handleBudgetYear = (year: number, next: BudgetYear, changes: readonly string[] = [], by: Provenance = BY_OWNER): void => {
     const key = String(year);
     setBudgets((prev) => ({ ...prev, [key]: next }));
     if (cloud.uid) {
       track(saveBudget(cloud.uid, key, next), "budget");
     }
     // Each change to a month's budget is on the trail, like a change to a row.
-    if (changes.length > 0) record(...changes.map((c) => budgetChanged(c)));
+    if (changes.length > 0) record(...changes.map((c) => budgetChanged(c, by)));
     /*
      * A raise made once the month was nearly or already spent, on the trail
      * with its facts, whichever screen made it (`budgetRaise.ts`, 21 December
@@ -1886,7 +2016,7 @@ export default function App() {
     const m0 = Number(asOf.slice(5, 7));
     const months = [[y0, m0], m0 === 1 ? [y0 - 1, 12] : [y0, m0 - 1]].filter(([y]) => y === year).map(([, m]) => m!);
     const raised = months.flatMap((m) => raiseWords(raisesFromSave({ before: budgets[key], after: next, year, month: m, transactions }), m, formatMoney));
-    if (raised.length > 0) record(...raised.map((w) => budgetChanged(w)));
+    if (raised.length > 0) record(...raised.map((w) => budgetChanged(w, by)));
   };
 
   /** Download a blob without leaving the page. */
@@ -2391,7 +2521,7 @@ export default function App() {
       if (dbQuery?.query) lines.push(`Searched for "${dbQuery.query}".`);
       lines.push(`${transactions.length} entries in the ledger.`);
     }
-    if (screen === "bin") lines.push(`${deleted.length} entries in the bin, each restorable.`);
+    if (screen === "bin") lines.push(inBin.length === 0 ? "Nothing is in the bin." : `In the bin, each restorable: ${countWords(inBin)}.`);
     if (screen === "statements") lines.push("Statements for a period: an account, a category or a debt, as a PDF or a spreadsheet.");
     if (screen === "activity") lines.push("The trail of every entry added, changed, binned or restored, and every budget change.");
     if (screen === "settings") {
@@ -2400,7 +2530,7 @@ export default function App() {
       lines.push(`Low balance warning at ${formatMoney(settings.lowBalanceThreshold)}.`);
     }
     return { screen: label, lines };
-  }, [screen, dbFilter, dbQuery, deleted.length, transactions.length, settings]);
+  }, [screen, dbFilter, dbQuery, inBin, transactions.length, settings]);
 
   /**
    * Every AI surface goes when AI or its chat is off (domain/aiSurface.ts).
@@ -2488,6 +2618,11 @@ export default function App() {
    * it could not be saved, or null when it was.
    */
   const handleAllocation = (change: AllocationChange, by: Provenance = BY_OWNER): string | null => {
+    // Out of the bin: the one way back everything there has, one notice and one Undo.
+    if (change.kind === "restore") {
+      const back = handleRestoreItems([`allocation:${change.id}`], by);
+      return back.back.length > 0 ? null : (back.refused[0]?.why ?? "That allocation is not in the bin any more.");
+    }
     const all = settings.allocations ?? [];
     const short = (text: string, most: number): string => (text.length > most ? `${text.slice(0, most - 3).trimEnd()}...` : text);
     const newId = (): string => `alloc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
@@ -2540,24 +2675,19 @@ export default function App() {
       flash(`${lineName(was)} holds again what is left of it for ${monthWords(change.month)}.`);
       return null;
     }
-    if (change.kind === "restore") {
-      record(allocationChanged("allocation.restore", short(`Put back the ${lineName(was)} allocation ${done.unstopped && was.stoppedFrom ? `from ${monthWords(was.stoppedFrom)} on` : `for ${monthWords(was.month)}`} (${formatMoney(was.amount)}).`, 300), by, { amount: was.amount, targetId: was.id, after: short(lineSummary(was), 600) }));
-      flash(`Put back the ${lineName(was)} allocation. It is set aside again.`);
-      return null;
-    }
-    // Removed, or stopped from a month: kept, under Removed on Budget and in the Bin (A7).
+    // Removed, or stopped from a month: kept in the bin, to restore (A7).
     if (done.from) {
       record(allocationChanged("allocation.remove", short(`Stopped the ${lineName(was)} allocation from ${monthWords(done.from)}; ${monthWords(was.month)} to ${monthWords(monthBefore(done.from))} keep it.`, 300), by, { amount: was.amount, targetId: was.id, before: short(lineSummary(was), 600) }));
-      flash(`Stopped the ${lineName(was)} allocation from ${monthWords(done.from)}. The months before keep it; it is under Removed on Budget and in the Bin.`, {
+      flash(`Stopped the ${lineName(was)} allocation from ${monthWords(done.from)}. The months before keep it, and the bin has the rest to restore.`, {
         label: "Undo",
-        run: () => putBack(was, `Put back the ${lineName(was)} allocation from ${monthWords(done.from!)} on.`),
+        run: () => putBack(was, `Restored the ${lineName(was)} allocation from ${monthWords(done.from!)} on.`),
       });
       return null;
     }
     record(allocationChanged("allocation.remove", short(`Removed the ${lineName(was)} allocation for ${monthWords(was.month)} (${formatMoney(was.amount)}).`, 300), by, { amount: was.amount, targetId: was.id, before: short(lineSummary(was), 600) }));
-    flash(`Removed the ${lineName(was)} allocation. Safe to spend no longer holds it; it is kept under Removed on Budget and in the Bin.`, {
+    flash(`Removed the ${lineName(was)} allocation. Safe to spend no longer holds it, and it is in the bin to restore.`, {
       label: "Undo",
-      run: () => putBack(was, `Put back the ${lineName(was)} allocation for ${monthWords(was.month)}.`),
+      run: () => putBack(was, `Restored the ${lineName(was)} allocation for ${monthWords(was.month)}.`),
     });
     return null;
   };
@@ -2577,6 +2707,10 @@ export default function App() {
       return { ...s, plans, ...(step && goal ? { accounts: s.accounts.map((a) => (a.id === goal.id ? { ...a, ...step } : a)) } : {}) };
     });
     record(planChanged(action, summary, by, { amount: plan.amount, targetId: plan.id }));
+    // Moving to the bin says Undo, for a plan as for an entry (style guide §3.8).
+    if (action === "plan.remove" && before && before.status !== "removed") {
+      flash(`Removed the plan ${plan.title}. It is in the bin to restore.`, { label: "Undo", run: () => latest.current.planBack(before, by) });
+    }
     if (step && goal) record(settingsChanged(`Kept the goal "${goal.name}" in step with its plan:${step.target !== undefined ? ` target ${formatMoney(step.target)}` : ""}${"deadline" in step ? `${step.target !== undefined ? "," : ""} deadline ${step.deadline ? formatMedium(step.deadline) : "none until the plan has a date"}` : ""}`));
   };
 
@@ -2658,11 +2792,23 @@ export default function App() {
    */
   /** The owner's name: the one in Settings, Data, You, else the Google account's (`domain/owner.ts`). */
   const theOwner = nameOfOwner(settings.owner, cloud.auth.status === "ready" ? cloud.auth.name : "");
-  const assist: Pick<SinkInput, "onExport" | "onRestoreMany" | "onUpdateDebt" | "onGo" | "onSavePlan" | "onPayPlan" | "onMakeGoal" | "onSaveOwner" | "onAllocation" | "onAddKind"> = {
+  const assist: ChatHands = {
     // Allocations from the chat: the same one path as Budget, recorded as the assistant's (docs/17 A9).
     onAllocation: (change) => handleAllocation(change, { actor: "ai", via: "ai_chat" }),
     onExport: handleAskedExport,
-    onRestoreMany: handleRestoreMany,
+    // Anything in the bin, by its key, after the question the Bin asks (domain/binItems.ts).
+    onRestoreItems: (keys) => askRestore(keys, { actor: "ai", via: "ai_chat" }),
+    onBinAgain: (done) => handleBinAgain(done, { actor: "ai", via: "ai_chat" }),
+    // Recorded as the assistant's, as what it adds and edits is: approved by the owner, not pressed by them on a screen.
+    onBin: (id) => handleDelete(id, { actor: "ai", via: "ai_chat" }),
+    onBinMany: (ids) => handleDeleteMany(ids, { actor: "ai", via: "ai_chat" }),
+    onBudget: (year, plan, changes) => handleBudgetYear(year, plan, changes, { actor: "ai", via: "ai_chat" }),
+    onAddDebt: (debt) => changeSettingsFrom("from the chat", (s) => ({ ...s, credits: withDebt(s.credits, debt) }), { actor: "ai", via: "ai_chat" }),
+    // The card said what it writes and its button was the answer, so no second question.
+    onSettle: (debtId) => {
+      const debt = settings.credits.find((d) => d.id === debtId);
+      if (debt) settleDebt(debt, { actor: "ai", via: "ai_chat" });
+    },
     onUpdateDebt: (next) => changeSettingsFrom("from the chat", (s) => ({ ...s, credits: s.credits.map((c) => (c.id === next.id ? next : c)) }), { actor: "ai", via: "ai_chat" }),
     onGo: (place) => goRef.current(place.screen as Screen, place),
     // The Planner from the chat: recorded as the assistant's, which it was (docs/16-PLANNER.md, P4.23).
@@ -2702,21 +2848,12 @@ export default function App() {
     debts: settings.credits,
     reserved: renumbers ? undefined : deleted,
     onSave: handleSave,
-    onBin: handleDelete,
-    onBinMany: handleDeleteMany,
-    onRestore: handleRestore,
     onUse: (draft, cardId) => {
       setIncoming({ draft, at: Date.now(), ...(cardId ? { cardId } : {}) });
       setChatOpen(false);
       setScreen("add");
     },
     onUpdate: handleUpdate,
-    onBudget: handleBudgetYear,
-    onAddDebt: (debt) => changeSettingsFrom("from the chat", (s) => ({ ...s, credits: withDebt(s.credits, debt) }), { actor: "ai", via: "ai_chat" }),
-    onSettle: (debtId) => {
-      const debt = settings.credits.find((d) => d.id === debtId);
-      if (debt) settleDebt(debt);
-    },
     ...assist,
   });
 
@@ -2872,9 +3009,33 @@ export default function App() {
     // A form another screen asked to open is opened once: coming back later is not a second press.
     setPlanFocus(null);
     setAllocationFocus(null);
+    setBudgetAt(null);
+    setBinFocus(null);
     setSettingsOpenTab(undefined);
     // Leaving the form ends a correction: coming back to Add is a new entry, not the old row.
     if (id !== "add") setEditing(null);
+  };
+
+  /** The Bin, at one part of it, with one thing in it opened when it is named. */
+  const openBin = (section: BinSection, key?: string): void => {
+    go("bin");
+    setBinFocus({ section, key, at: Date.now() });
+  };
+
+  /** Budget, at one month ("2026-08"). */
+  const openBudget = (month: string): void => {
+    go("budget");
+    setBudgetAt({ month, at: Date.now() });
+  };
+
+  /** A plan another screen, the bell or the chat names: on the Planner, or in the Bin once it is removed. */
+  const openPlan = (id: string, pay: boolean): void => {
+    if ((settings.plans ?? []).some((p) => p.id === id && p.status === "removed")) {
+      openBin("planner", `plan:${id}`);
+      return;
+    }
+    go("planner");
+    setPlanFocus({ id, pay, at: Date.now() });
   };
 
   /*
@@ -2884,6 +3045,8 @@ export default function App() {
   goRef.current = (id, place) => {
     go(id);
     if (!place) return;
+    if (place.bin) setBinFocus({ section: place.bin, at: Date.now() });
+    if (place.plan) openPlan(place.plan, false);
     if (place.tab) setSettingsOpenTab({ tab: place.tab, at: Date.now(), edit: place.edit });
     if (place.screen === "database") setDbFilter(place.review ? "flagged" : "all");
     if (place.month) setInsightsAt({ to: { period: { kind: "month", year: Number(place.month.slice(0, 4)), month: Number(place.month.slice(5, 7)) } }, at: Date.now() });
@@ -3057,12 +3220,15 @@ export default function App() {
       plans={settings.plans ?? []}
       reference={reference}
       asOf={asOf}
+      bin={{ items: inBin, state: binState, ctx: binCtx }}
       onEdit={(row) => {
         startEditing(row);
         setChatOpen(false);
       }}
       onDelete={handleDelete}
-      onRestore={handleRestore}
+      onRestore={(keys) => void askRestore(keys)}
+      onPurge={handlePurge}
+      onGo={openBinPlace}
       onKeep={keepRows}
       onRepeat={repeatEntry}
       onLike={showLike}
@@ -3104,8 +3270,8 @@ export default function App() {
                 <Icon name={n.icon} />
               </span>
               <span className="fms-navlabel">{n.label}</span>
-              {n.id === "bin" && deleted.length > 0 && (
-                <span className="t-micro fms-navcount">{deleted.length}</span>
+              {n.id === "bin" && inBin.length > 0 && (
+                <span className="t-micro fms-navcount">{inBin.length}</span>
               )}
             </button>
           ))}
@@ -3271,10 +3437,7 @@ export default function App() {
                 go("insights");
                 setInsightsAt({ to, at: Date.now() });
               }}
-              onOpenPlan={(id, pay) => {
-                go("planner");
-                setPlanFocus({ id, pay, at: Date.now() });
-              }}
+              onOpenPlan={openPlan}
               // Each opens its form where it lives, and saving or closing it comes back here (as Add does with `returnTo`).
               onNewPlan={() => {
                 go("planner");
@@ -3319,12 +3482,9 @@ export default function App() {
                 );
               }}
               onBin={handleDelete}
-              onBinMany={handleDeleteMany}
-              onRestoreRow={handleRestore}
               deleted={deleted}
               reserved={renumbers ? undefined : deleted}
               onUpdate={handleUpdate}
-              onBudget={handleBudgetYear}
               onAddDebt={(debt) => changeSettingsFrom("on the Add form", (s) => ({ ...s, credits: withDebt(s.credits, debt) }))}
               settlementFor={settlementFor}
               onSettle={settleAsked}
@@ -3407,10 +3567,7 @@ export default function App() {
               settings={settings}
               onOpenBudget={() => go("budget")}
               onOpenPlanner={() => go("planner")}
-              onOpenPlan={(id, pay) => {
-                go("planner");
-                setPlanFocus({ id, pay, at: Date.now() });
-              }}
+              onOpenPlan={openPlan}
               // A day's part of an entry over several days stands for the entry itself.
               onEditRow={(row) => startEditing(transactions.find((t) => t.id === row.coveredBy) ?? row)}
               onBin={(id) => handleDelete(reportRows.find((r) => r.id === id)?.coveredBy ?? id)}
@@ -3453,6 +3610,7 @@ export default function App() {
               asOf={asOf}
               onAllocation={(change) => handleAllocation(change)}
               allocationFocus={allocationFocus ?? undefined}
+              openAt={budgetAt ?? undefined}
               onAllocationFocusDone={() => {
                 if (returnTo) go(returnTo);
               }}
@@ -3481,6 +3639,7 @@ export default function App() {
                 setDbQuery({ query, at: Date.now() });
               }}
               onOpenPlanner={() => go("planner")}
+              onOpenBin={() => openBin("budget")}
             />
           )}
           {screen === "planner" && (
@@ -3506,6 +3665,7 @@ export default function App() {
               }}
               onEditEntry={startEditing}
               onFixFee={startEditingFeeCounted}
+              onOpenBin={() => openBin("planner")}
             />
           )}
           {screen === "statements" && (
@@ -3519,24 +3679,18 @@ export default function App() {
               plans={settings.plans ?? []}
               ownerName={theOwner}
               budgets={budgets}
-              onOpenPlan={(id) => {
-                go("planner");
-                setPlanFocus({ id, pay: false, at: Date.now() });
-              }}
+              onOpenPlan={(id) => openPlan(id, false)}
+              onOpenBudget={openBudget}
             />
           )}
           {screen === "bin" && (
             <Bin
-              deleted={deleted}
-              onRestore={handleRestore}
-              onRestoreMany={handleRestoreMany}
-              onPurge={handlePurge}
-              plans={settings.plans ?? []}
-              transactions={transactions}
-              allocations={settings.allocations ?? []}
-              onRestorePlan={(p) => changePlan(reopenPlan(p), "plan.restore", `Put "${p.title}" back on the plan list, from the Bin.`, BY_OWNER)}
-              onRestoreAllocation={(id) => handleAllocation({ kind: "restore", id })}
-              onBinAgain={(ids) => (ids.length === 1 && ids[0] ? handleDelete(ids[0]) : handleDeleteMany(ids))}
+              items={inBin}
+              state={binState}
+              ctx={binCtx}
+              focus={binFocus}
+              onRestore={(keys) => void askRestore(keys)}
+              onOpenScreen={(section) => go(section === "entries" ? "database" : section)}
             />
           )}
           {screen === "activity" && (
@@ -3702,7 +3856,8 @@ export default function App() {
               >
                 <Icon name={n.icon} size={20} />
                 <span className="t-body">{n.label}</span>
-                {n.id === "bin" && deleted.length > 0 && <span className="t-micro fms-navcount">{deleted.length}</span>}              </button>
+                {n.id === "bin" && inBin.length > 0 && <span className="t-micro fms-navcount">{inBin.length}</span>}
+              </button>
             ))}
           </div>
         </>
@@ -3825,6 +3980,7 @@ export default function App() {
         )}
         {usageDialog}
         {settleDialog}
+        {restoreDialog}
         {waitingFile && (
           <Notice
             status="info"

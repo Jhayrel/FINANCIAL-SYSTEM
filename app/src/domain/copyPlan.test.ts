@@ -81,7 +81,7 @@ describe("copy from last month", () => {
     const live = [line("2026-12", "Self Care", "Gym", 42_000, { name: "Gym" }), line("2026-12", "Gas", "", 66_000)];
     const nothing = applyAllocationChange([gym, gas, lunch, removed, ...live], { kind: "copy", from: "2026-11", to: "2026-12" }, ctx);
     expect(nothing.ok).toBe(false);
-    expect(!nothing.ok && nothing.why).toMatch(/School Lunch stays removed \(you removed it on December 4\); Put back brings it back/);
+    expect(!nothing.ok && nothing.why).toMatch(/School Lunch stays removed \(you removed it on December 4\); restore it from the bin to have it back/);
     // Asked for by id all the same: still not copied.
     const forced = applyAllocationChange([gym, gas, lunch, removed, ...live], { kind: "copy", from: "2026-11", to: "2026-12", only: [lunch.id] }, ctx);
     expect(forced.ok).toBe(false);

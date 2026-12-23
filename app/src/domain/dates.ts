@@ -60,6 +60,8 @@ export function today(): IsoDate {
  * An instant that does not parse keeps its first ten characters.
  */
 export function localDay(at: string): IsoDate {
+  // A day with no time is that day wherever it is read: as a moment it is midnight in London, the day before in New York.
+  if (/^\d{4}-\d{2}-\d{2}$/.test(at)) return at;
   const when = new Date(at);
   if (Number.isNaN(when.getTime())) return at.slice(0, 10);
   return makeDate(when.getFullYear(), when.getMonth() + 1, when.getDate());

@@ -150,13 +150,17 @@ export function howItWorksAnswer(text: string): string | null {
   const t = text.trim();
   if (t.split(/\s+/).length > 24 || /#\s*\d|\b(?:yesterday|today|last\s+\w+|this\s+\w+)\b|\d/i.test(t)) return null;
   const asking = /\?\s*$|^\s*(?:can|could|how|what|is|do|does|will|if)\b/i.test(t);
+  // A plan, an allocation or a limit goes where an entry goes. One named ("the gym allocation") is about that one, with its figures.
+  if (asking && /\b(?:what\s+(?:happens|if)|can\s+i\s+(?:undo|restore|recover|get\s+back)|how\s+(?:do|can)\s+i\s+(?:undo|restore|recover|get\s+back))\b[^?]{0,40}\b(?:a|an|any|the|my)?\s*(?:(?:deleted|removed|binned)\s+)?(?:plans?|allocations?|limits?)\b/i.test(t) && !/\b(?:the|my)\s+(?!(?:deleted|removed|binned)\b)[\w'-]+(?:\s+[\w'-]+){0,3}\s+(?:plan|allocation|limit)\b/i.test(t) && /\b(?:delet\w*|bin|binned|remov\w*|restor\w*|undo|recover|get\s+back)\b/i.test(t)) {
+    return 'Nothing is lost. A plan, an allocation or a limit you remove goes to the bin, with your deleted entries, and holds no money there. Restore it from the Bin screen, or here: "what plans did I remove?" or "restore my food limit". It says what changes before anything comes back, and the notice after has Undo.';
+  }
   // An account or a category is Settings' to remove, and its answer is different.
   if (!asking || /\b(?:wallets?|accounts?|categor(?:y|ies)|bills?|subscriptions?|allocations?|plans?|budgets?|limits?)\b/i.test(t)) return null;
   if (/\b(?:can|could|how\s+(?:do|can|to))\s+(?:i\s+)?(?:edit|change|fix|update)\s+(?:an?|my|the|any|old|saved)?\s*(?:saved\s+)?(?:entry|entries|transaction|transactions|record|records)\b/i.test(t)) {
     return 'Yes. Every saved entry can be edited and keeps its record number. Say it here, as in "edit #0049 to 150", "make that yesterday" or "move my last entry to Cash", and a card shows it before and after; nothing changes until you press Apply. Or find it in the Database and press Edit. Every edit is kept in Activity, with Undo on the notice that follows.';
   }
   if (/\b(?:what\s+(?:happens|if)|if\s+i|can\s+i\s+(?:undo|restore|recover|get\s+back)|how\s+(?:do|can)\s+i\s+(?:undo|restore|recover|get\s+back))\b[^?]{0,40}\b(?:delete|deleted|deleting|bin|binned|remove|removed|mistake)\b/i.test(t)) {
-    return 'Nothing is lost. A deleted entry goes to the Bin with its record number, and restoring it puts it back exactly as it was, balances and month totals with it. Restore it from the Bin screen, or here: "restore it" or "restore my last deleted entry". Undo is also on the notice right after you delete.';
+    return 'Nothing is lost. A deleted entry goes to the bin with its record number, and restoring it puts it back exactly as it was, balances and month totals with it. Restore it from the Bin screen, or here: "restore it" or "restore my last deleted entry". Undo is also on the notice right after you delete.';
   }
   return null;
 }
@@ -173,7 +177,7 @@ export function capabilitiesAnswer(): string {
     "- **Several requests in one message**: \"food 100 cash and delete #0045\", \"paid 150 water, how much have I spent on water this year?\", \"dinner 300 cash, is that too much?\". Each gets its own card or answer.",
     "- **Look the ledger over**: \"any duplicates?\", \"what did I forget to log?\", \"double check the last entry\", \"audit my August\". It reports, and changes nothing.",
     "- **Make an entry again**: \"same as #0045 but today\", \"duplicate the last entry\", \"same as yesterday\".",
-    "- **Bin and restore**: \"delete the food I paid yesterday\", \"delete the last 3 entries\", \"delete all food entries in July\", \"restore my deleted entry\", \"restore everything\", \"delete everything entered by ai\".",
+    "- **Bin and restore**: \"delete the food I paid yesterday\", \"delete the last 3 entries\", \"delete all food entries in July\", \"restore my deleted entry\", \"restore everything\", \"delete everything entered by ai\". Plans, allocations and limits you remove are in the bin too: \"what plans did I remove?\", \"restore my fun limit\", \"what happens if I restore the trip plan?\".",
     "- **Budgets and limits**, for one month or many: \"set my budget to 8000\", \"set october to december to 9000\", \"for the next 3 months\", \"limit food to 3000 from now on\", \"same budget as last month\", \"use the forecast\". After a budget card, \"make it september to december\" moves it.",
     "- **Find a difference**: \"my maya balance is 30000, where's the rest?\", with screenshots of the balance and the history, or the history pasted underneath.",
     "- **Answer questions and advise** from your own figures, including what if: \"what if I buy a 25k phone\", \"how much did I spend from sep 1 to 15\".",
@@ -193,7 +197,7 @@ export function capabilitiesAnswer(): string {
     "- **Needs review, one entry at a time**: \"what's wrong with #3831?\" says what the check found and both ways out; \"keep #3831 as it is\" marks it checked and moves no money.",
     "- **Credit lines**: \"set my Maya Credit limit to 15000\", \"Maya Credit is due on the 5th\", \"the billing day is the 6th\", \"how much is left on my limit?\"",
     "- **What changed, and undo**: \"what did I change today?\", \"what did the AI add this week?\", and \"undo that\" for the last thing done here. A list from the bin has **Restore all**.",
-    "- **The Planner**, for spending ahead: \"plan tuition 9000 by nov 15\", \"I'm planning a trip to Baguio on Dec 20, around 5000\", \"we're planning a party for mama on nov 20, 2500\", \"add it as a plan\" after a question, \"what is planned?\", \"move the tuition plan to nov 30\", \"the tuition plan is now 9500\", \"I paid the tuition plan from maya\", \"skip the tuition plan\", \"remove the tuition plan\", \"put back the tuition plan\". Said with no amount, I ask for it and show what it cost before. A plan counts in safe to spend in its month until it is paid.",
+    "- **The Planner**, for spending ahead: \"plan tuition 9000 by nov 15\", \"I'm planning a trip to Baguio on Dec 20, around 5000\", \"we're planning a party for mama on nov 20, 2500\", \"add it as a plan\" after a question, \"what is planned?\", \"move the tuition plan to nov 30\", \"the tuition plan is now 9500\", \"I paid the tuition plan from maya\", \"skip the tuition plan\", \"remove the tuition plan\", \"restore the tuition plan\". Said with no amount, I ask for it and show what it cost before. A plan counts in safe to spend in its month until it is paid.",
     "- **Pay in parts**: \"laptop 24000 in 12 months\", \"2000 a month for 6 months for a laptop, 3000 down\": one plan for each payment, on one card.",
     "- **What to cancel**: \"which subscription should I drop?\", \"how much would I save if I cancel Netflix?\".",
     "- **A plan for today is today's money**: \"I plan to buy food at the mall today\" or \"my plan tonight is dinner out\" gets today's breakdown (what it usually costs you, today's figure, what it leaves), never a plan or an entry.",

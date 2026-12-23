@@ -646,6 +646,14 @@ export const skipPlan = (plan: Plan, asOf: IsoDate, reason = ""): Plan => tidy({
 export const removePlan = (plan: Plan, asOf: IsoDate, reason = ""): Plan => tidy({ ...plan, status: "removed", closedOn: asOf, reason: reason.trim() || undefined });
 /** Back on the list as it was, its payments kept (P4.10, P4.11). */
 export const reopenPlan = (plan: Plan): Plan => tidy({ ...plan, status: "open", closedOn: undefined, reason: undefined, settled: undefined });
+/**
+ * A removed plan as it was before it was removed: paid when what is linked to
+ * it covers it, or when the owner had said that settled it, and open
+ * otherwise. Put back as open whatever it had been, a plan paid in full came
+ * back asking to be marked paid again (22 December 2026).
+ */
+export const restorePlan = (plan: Plan, transactions: readonly Transaction[], asOf: IsoDate): Plan =>
+  plan.entryIds.length > 0 ? linkPayments(tidy({ ...plan, reason: undefined }), [], transactions, asOf, Boolean(plan.settled) && paidSoFar(plan, transactions).amount > 0) : reopenPlan(plan);
 /** "Plan it again": a copy for a new day, nothing paid (P4.11). */
 export const planAgain = (plan: Plan, due: IsoDate, asOf: IsoDate, by: "owner" | "ai"): Plan => tidy({
   ...plan,

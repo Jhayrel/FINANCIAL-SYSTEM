@@ -87,7 +87,7 @@ describe("the bin, weighed, with nothing put back", () => {
     expect(words).toContain("Spending Unknown ₱900.00 from Cash: it would take Cash below zero, to −₱400.00.");
     expect(words).toContain("**Fine to put back, if it really happened (1):**");
     expect(words).toContain("Revenue Gift ₱20.00 to Cash. Putting it back: Cash up ₱20.00, to ₱520.00.");
-    expect(words).toContain("Nothing is put back from here.");
+    expect(words).toContain("Nothing is restored from here.");
     expect(words).not.toMatch(/Restore all/);
     expect(words).not.toContain(DASH);
   });

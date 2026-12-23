@@ -520,7 +520,7 @@ export function readAllocationChange(text: string, ctx: ChangeContext): Allocati
     const gone = linesSaid(t, removedLines(ctx.lines));
     if (gone.length === 0) {
       const all = removedLines(ctx.lines);
-      return { kind: "ask", text: all.length === 0 ? "No allocation is removed, so there is nothing to put back." : `Which one? Removed: ${all.map((l) => `${lineName(l)} (${monthWords(l.stoppedFrom ?? l.month)})`).join(", ")}.` };
+      return { kind: "ask", text: all.length === 0 ? "No allocation is in the bin, so there is nothing to restore." : `Which one? In the bin: ${all.map((l) => `${lineName(l)} (${monthWords(l.stoppedFrom ?? l.month)})`).join(", ")}.` };
     }
     if (gone.length > 1) return { kind: "ask", text: `Which one? ${gone.map((l) => `${lineName(l)}, ${monthWords(l.stoppedFrom ?? l.month)}`).join("; ")}.` };
     const l = gone[0]!;
@@ -530,8 +530,8 @@ export function readAllocationChange(text: string, ctx: ChangeContext): Allocati
     return {
       kind: "change",
       change,
-      action: "Put it back",
-      words: `Put back the ${lineName(l)} allocation${done.unstopped && l.stoppedFrom ? ` from ${monthWords(l.stoppedFrom)} on` : ""}. ${allocationEffect(ctx.lines, done.lines, ctx)} Nothing is saved until you press Put it back.`,
+      action: "Restore it",
+      words: `Restore the ${lineName(l)} allocation${done.unstopped && l.stoppedFrom ? ` from ${monthWords(l.stoppedFrom)} on` : ""}. ${allocationEffect(ctx.lines, done.lines, ctx)} Nothing is saved until you press Restore it.`,
       rows: lineRows(done.line ?? l, l.stoppedFrom ?? l.month),
     };
   }
@@ -583,14 +583,14 @@ export function readAllocationChange(text: string, ctx: ChangeContext): Allocati
           kind: "change",
           change,
           action: "Stop it",
-          words: `Stop the ${lineName(l)} allocation from ${monthWords(done.from)}: ${monthWords(l.month)} to ${monthWords(monthBefore(done.from))} keep it, with what was spent. It is kept under Removed on Budget and in the Bin, to put back. Nothing is saved until you press Stop it.`,
+          words: `Stop the ${lineName(l)} allocation from ${monthWords(done.from)}: ${monthWords(l.month)} to ${monthWords(monthBefore(done.from))} keep it, with what was spent. It goes to the bin, where you can restore it. Nothing is saved until you press Stop it.`,
           rows: [...lineRows(l, l.month), ROW("Stops from", monthWords(done.from))],
         }
       : {
           kind: "change",
           change,
           action: "Remove it",
-          words: `Remove the ${lineName(l)} allocation for ${monthWords(l.month)}. ${allocationEffect(ctx.lines, done.lines, ctx)} It is kept under Removed on Budget and in the Bin, to put back; entries are not changed. To keep it with what was spent and free only what is left, say "${lineName(l)} is done" instead. Nothing is saved until you press Remove it.`,
+          words: `Remove the ${lineName(l)} allocation for ${monthWords(l.month)}. ${allocationEffect(ctx.lines, done.lines, ctx)} It goes to the bin, where you can restore it; entries are not changed. To keep it with what was spent and free only what is left, say "${lineName(l)} is done" instead. Nothing is saved until you press Remove it.`,
           rows: lineRows(l, ym),
         };
   }
@@ -655,7 +655,7 @@ export function readAllocationChange(text: string, ctx: ChangeContext): Allocati
   if (!(CHANGE.test(t) || EXTEND.test(t) || ADD.test(t))) return null;
   return {
     kind: "ask",
-    text: 'Allocations can be added, changed, extended, marked done, stopped, removed and put back from here. For example: "allocate 300 a week for gas", "allocate 50 every Tuesday and Thursday for gym", "change the gas allocation to 1500", "make the gym allocation every month", "extend gas until March", "the gym allocation is done", "remove the parking allocation", "put back the gas allocation", "copy last month\'s allocations".',
+    text: 'Allocations can be added, changed, extended, marked done, stopped, removed and restored from here. For example: "allocate 300 a week for gas", "allocate 50 every Tuesday and Thursday for gym", "change the gas allocation to 1500", "make the gym allocation every month", "extend gas until March", "the gym allocation is done", "remove the parking allocation", "restore the gas allocation", "copy last month\'s allocations".',
   };
 }
 

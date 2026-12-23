@@ -34,7 +34,7 @@
 import { MONTH_NAMES, MONTH_NAMES_SHORT, getDay, getMonth } from "../domain/dates";
 import { formatAmount, formatMoney, type Centavos } from "../domain/money";
 import type { SheetLine, StatementSheet } from "../domain/statementSheet";
-import type { BudgetPart } from "../domain/statementBudget";
+import { usedPercent, type BudgetPart } from "../domain/statementBudget";
 import { INTER_BOLD, INTER_REGULAR } from "./fonts";
 import { fromBase64, parseTtf, PdfDocument, type FontName, type PdfPage, type Rgb } from "./writer";
 
@@ -343,7 +343,7 @@ export async function statementPdf(o: StatementPdfOptions): Promise<Uint8Array> 
       y += bh + 6;
     }
     head();
-    const used = (p: BudgetPart): string => (p.budget > 0 ? `${Math.round((p.spent * 100) / p.budget)}%` : "");
+    const used = (p: Pick<BudgetPart, "budget" | "spent">): string => (p.budget > 0 ? `${usedPercent(p)}%` : "");
     const groups: { readonly label: string; readonly parts: readonly BudgetPart[] }[] = [
       ...b.months.map((m) => ({ label: `${m.label}${m.partial ? ", to date" : ""}`, parts: m.parts })),
       ...(b.months.length > 1 ? [{ label: "Whole period", parts: b.totals }] : []),
@@ -362,7 +362,7 @@ export async function statementPdf(o: StatementPdfOptions): Promise<Uint8Array> 
       if (t.budget > 0) {
         page.text(col.budget, gb, formatAmount(t.budget), { size: BODY, font: "bold", align: "right", color: INK });
         page.text(col.spent, gb, formatAmount(t.spent), { size: BODY, font: "bold", align: "right", color: INK });
-        page.text(col.used, gb, `${Math.round((t.spent * 100) / t.budget)}%`, { size: BODY, font: "bold", align: "right", color: t.spent > t.budget ? RED : INK });
+        page.text(col.used, gb, used(t), { size: BODY, font: "bold", align: "right", color: t.spent > t.budget ? RED : INK });
         page.text(col.left, gb, t.spent > t.budget ? `${formatAmount(t.spent - t.budget)} over` : formatAmount(t.budget - t.spent), { size: BODY, font: "bold", align: "right", color: t.spent > t.budget ? RED : INK });
       }
       y += h;

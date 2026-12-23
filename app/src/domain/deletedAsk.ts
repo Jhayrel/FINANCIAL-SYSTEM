@@ -24,7 +24,8 @@
  * (`binForModel`), so "how many did I delete this month" is answered.
  */
 
-import { addDays, formatMedium } from "./dates";
+import { addDays, formatMedium, localDay } from "./dates";
+import { dayFromWords } from "./dayWords";
 import { formatMoney } from "./money";
 import { spanIn } from "./periodIn";
 import type { DeletedTransaction, IsoDate } from "./types";
@@ -43,6 +44,9 @@ const RESTORE_ONE = /\b(?:restore|bring\s+back|undelete|recover|put\s+back|unbin
 /** Debt or borrowing taken out of a figure. */
 const DEBT_OUT = /\b(?:removed?|removing|without|minus|excluding|exclude|take\s+out|took\s+out|taken\s+out)\s+(?:the\s+|my\s+|all\s+)?(?:debts?|borrow\w*|loans?|credit|utang)\b/i;
 
+/** Money taken out of a wallet: "I removed 500 from savings by mistake" was answered with a review of the bin (22 December 2026 sweep). */
+const MONEY_OUT = /\b(?:removed?|took|taken|take)\s+(?:\u20b1|php|p)?\s*\d[\d,.]*k?\b[^.?!]{0,30}\b(?:from|out\s+of)\b(?!\s+(?:the\s+|my\s+)?(?:bin|trash|list|planner|budget))/i;
+
 /** "delete the gas", "remove that": a request to delete, which is not this. */
 const ORDER_TO_DELETE = /^\s*(?:please\s+|pls\s+|can\s+you\s+|could\s+you\s+)?(?:delete|remove|bin|erase|trash)\b/i;
 
@@ -55,6 +59,7 @@ export function asksAboutDeleted(text: string): boolean {
    * Debt taken out of a figure is a sum, not a row: "If you removed debt how
    * much it total?" listed the bin (owner, 24 November 2026).
    */
+  if (MONEY_OUT.test(t)) return false;
   if (DEBT_OUT.test(t) && !/\b(?:entry|entries|row|rows|record|transaction)\b|#\d/i.test(t)) return false;
   if (RESTORE_ONE.test(t) && !/\b(?:what|which|show|list|everything|all)\b/i.test(t)) return false;
   // "Restore everything in the bin": the list, with its Restore all (27 October 2026 sweep: "nothing in the bin matches that").
@@ -72,6 +77,24 @@ export interface DeletedWindow {
 }
 
 const mondayOf = (d: IsoDate): IsoDate => addDays(d, -((new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7));
+
+const MONTHS = "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
+const MONTH_THEN_DAY = new RegExp(`\\b(${MONTHS})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?![\\d,.]*\\d)(?:,?\\s+((?:19|20)\\d{2}))?\\b|\\b(${MONTHS})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+((?:19|20)\\d{2})\\b`);
+const DAY_THEN_MONTH = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(${MONTHS})\\b(?:,?\\s+((?:19|20)\\d{2}))?`);
+
+/** "Aug 12", "12 august 2025": the latest such day that has come, when no year is said. */
+function dayNamed(t: string, asOf: IsoDate): IsoDate | null {
+  const a = MONTH_THEN_DAY.exec(t);
+  const b = a ? null : DAY_THEN_MONTH.exec(t);
+  const [month, day, year] = a ? [a[1] ?? a[4], a[2] ?? a[5], a[3] ?? a[6]] : b ? [b[2], b[1], b[3]] : [undefined, undefined, undefined];
+  if (!month || !day) return null;
+  const m = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"].indexOf(month.slice(0, 3)) + 1;
+  const at = (y: number): IsoDate => `${y}-${String(m).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  const now = Number(asOf.slice(0, 4));
+  const d = year ? at(Number(year)) : at(now) <= asOf ? at(now) : at(now - 1);
+  const real = new Date(`${d}T00:00:00Z`);
+  return !Number.isNaN(real.getTime()) && real.toISOString().slice(0, 10) === d ? d : null;
+}
 
 /** The day or period a sentence names, relative ones included: "yesterday", "last week", "last month". */
 export function deletedWindowIn(text: string, asOf: IsoDate): DeletedWindow | null {
@@ -102,10 +125,17 @@ export function deletedWindowIn(text: string, asOf: IsoDate): DeletedWindow | nu
   const span = spanIn(text, asOf);
   if (span) return { from: span.from, to: span.to, name: span.name };
 
+  /*
+   * One day by its name: "on Aug 12" was the whole of August, and "last
+   * friday" and "3 days ago" were no day at all (22 December 2026 sweep).
+   */
+  const day = dayNamed(t, asOf) ?? dayFromWords(text, asOf);
+  if (day) return { from: day, to: day, name: `on ${formatMedium(day)}` };
+
   // One month, with or without its year: "september", "sa august", "march 2024".
   const named = /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b(?:\s+((?:19|20)\d{2}))?/.exec(t);
-  // "may" alone is Tagalog as often as it is May.
-  if (named?.[1] && !(named[1] === "may" && !named[2])) {
+  // "may" alone is Tagalog as often as it is May; "in may" is the month.
+  if (named?.[1] && !(named[1] === "may" && !named[2] && !/\b(?:in|from|of|since|during|for|last|noong)\s+may\b/.test(t))) {
     const m = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"].indexOf(named[1].slice(0, 3)) + 1;
     const y = named[2] ? Number(named[2]) : m > month ? year - 1 : year;
     const names = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -114,20 +144,13 @@ export function deletedWindowIn(text: string, asOf: IsoDate): DeletedWindow | nu
   return null;
 }
 
-/** A period said on its own, with nothing else asked: "last month?", "yesterday", "sa september". */
-export function onlyAWindow(text: string, asOf: IsoDate): DeletedWindow | null {
-  const words = text.trim().replace(/[?.!]+$/, "").split(/\s+/).filter(Boolean);
-  if (words.length === 0 || words.length > 5) return null;
-  if (/\d{3,}/.test(text) && !/\b(?:19|20)\d{2}\b/.test(text)) return null;
-  return deletedWindowIn(text, asOf);
-}
-
 export interface DeletedRow {
   readonly row: DeletedTransaction;
   readonly why: readonly string[];
 }
 
-const dayOf = (iso: string): IsoDate => iso.slice(0, 10);
+/** The day on the owner's clock: an entry deleted at 7 in the morning in Manila was kept as the day before. */
+const dayOf = (iso: string): IsoDate => localDay(iso);
 
 /**
  * The bin, newest deletion first, narrowed to a window when one is named: a
@@ -165,7 +188,7 @@ export function deletedWords(found: readonly DeletedRow[], all: number, window: 
   const which = window ? `deleted ${window.name}, or for ${window.name}` : "deleted most recently";
   // A list cut short says so: "Restore all 12" with 14 in the bin read as all of them (22 December 2026 sweep).
   const older = window ? 0 : all - found.length;
-  return `${found.length === 1 ? "This is" : `These ${found.length} are`} in the bin, ${which}, newest first: ${formatMoney(total)} in all. **Restore** puts one back in the ledger with its record number. ${older > 0 ? `${older} older ${older === 1 ? "one is" : "ones are"} in the Bin too: name a day or a month, or say "restore everything".` : "Name a day or a month to look further back."}`;
+  return `${found.length === 1 ? "This is" : `These ${found.length} are`} in the bin, ${which}, newest first: ${formatMoney(total)} in all. **Restore** puts one back in the ledger with its record number. ${older > 0 ? `${older} older ${older === 1 ? "one is" : "ones are"} in the bin too: name a day or a month, or say "restore everything".` : "Name a day or a month to look further back."}`;
 }
 
 /** The bin for the model: how many, and the newest, with when each was deleted. */

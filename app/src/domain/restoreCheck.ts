@@ -14,10 +14,12 @@ import type { Transaction } from "./types";
 
 const daysApart = (a: string, b: string): number => Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86_400_000;
 
-/** The notes for one row: an entry that looks like it already in the ledger, and an account it takes below zero. */
-export function restoreCheck(row: Transaction, transactions: readonly Transaction[]): string[] {
-  const out: string[] = [];
-  const twin = transactions.find(
+/**
+ * An entry already in the ledger that looks like this one: the same money, the
+ * same way, on the same account, within three days.
+ */
+export function twinOf(row: Transaction, transactions: readonly Transaction[]): Transaction | undefined {
+  return transactions.find(
     (t) =>
       t.id !== row.id &&
       t.total === row.total &&
@@ -34,9 +36,17 @@ export function restoreCheck(row: Transaction, transactions: readonly Transactio
        */
       (row.type === "Debt" || !row.item.trim() || !t.item.trim() || t.item.trim().toLowerCase() === row.item.trim().toLowerCase()),
   );
-  if (twin) {
-    out.push(`#${String(twin.recordNumber).padStart(4, "0")}${twin.item.trim() ? ` ${twin.item.trim()}` : ""} on ${formatMedium(twin.date)} is the same ${formatMoney(twin.total)}${twin.description.trim() ? ` ("${twin.description.trim().slice(0, 60)}")` : ""}: restoring may count it twice.`);
-  }
+}
+
+/** "#0440 Food on August 5, 2026 is the same ₱150.00 ("lunch")": the entry `twinOf` found, in words. */
+export const twinWords = (twin: Transaction): string =>
+  `#${String(twin.recordNumber).padStart(4, "0")}${twin.item.trim() ? ` ${twin.item.trim()}` : ""} on ${formatMedium(twin.date)} is the same ${formatMoney(twin.total)}${twin.description.trim() ? ` ("${twin.description.trim().slice(0, 60)}")` : ""}`;
+
+/** The notes for one row: an entry that looks like it already in the ledger, and an account it takes below zero. */
+export function restoreCheck(row: Transaction, transactions: readonly Transaction[]): string[] {
+  const out: string[] = [];
+  const twin = twinOf(row, transactions);
+  if (twin) out.push(`${twinWords(twin)}: restoring may count it twice.`);
   for (const wallet of [...new Set([row.fromWallet, row.toWallet].filter(Boolean))]) {
     const now = walletBalance(transactions, wallet);
     const after = now + walletDelta(row, (w) => w === wallet);

@@ -161,12 +161,12 @@ days, else the next day; going past today's share is said in the bell.
 | I spend the money on something else | The allocation still holds what is left of it, because nothing of its kind was spent; the other spending came out of safe to spend. If the money is gone for good, Done frees what is left (below), or lower the allocation. |
 | I am done with it before the month ends | Done (on the line, or "the gym allocation is done" in the chat): it stops holding what is left from that day, so safe to spend rises by it; what was spent stays counted against it; its kind spent after that day is ordinary spending. Hold it again undoes it. A repeating one holds again next month as usual. |
 | I want it every month, or until a month | How long: This month only, Every month, or Until a month (A12). Each month counts on its own: one month over or under never changes the next. |
-| I change or remove a repeating one in a later month | The change applies from that month on, and the months before keep what they had: the line is split. Removed in a later month, it is stopped from that month, kept under Removed there and in the Bin, and put back from either. |
+| I change or remove a repeating one in a later month | The change applies from that month on, and the months before keep what they had: the line is split. Removed in a later month, it is stopped from that month and is in the Bin, under Budget, where Restore brings it back from that month on. |
 | I add an allocation in the middle of the month | Everything already spent of that kind this month counts. It holds the amount less that. |
 | I make the amount smaller than what is spent | Allowed, and said: it is over at once. |
 | I change the kind or the words | What counts is worked out again at once. |
-| I remove an allocation | It stops holding at once; safe to spend rises by what it held. It is kept under Removed on Budget and in the Bin, with Put back, as a skipped plan is in the Planner; Undo on the notice puts it back too. Entries are not touched. |
-| I put one back | It holds again what is left of it. Refused only when the month has a live allocation of the same kind and words: change that one instead. |
+| I remove an allocation | It stops holding at once; safe to spend rises by what it held. It is in the Bin, under Budget, with Restore, and the card on Budget says how many were removed from the month on screen; Undo on the notice brings it back too. Entries are not touched. |
+| I restore one | It holds again what is left of it, and the question first says what that does to safe to spend. Refused only when the month has a live allocation of the same kind and words: change that one instead. |
 | I have no allocations | Everything is exactly as before: the same safe to spend, budget, statements and figures to the centavo. |
 | I edit, bin or restore an entry | The allocation follows at once (A4). |
 | I rename a kind or a wallet in Settings | Allocations on it follow the new name. |
@@ -194,13 +194,13 @@ days, else the next day; going past today's share is said in the bell.
 | Dashboard and Insights, Where it went | Under each kind with an allocation: "₱600.00 left of its ₱1,200.00 allocation", "₱200.00 over", or for a month that ended "₱300.00 not used" |
 | Insights, Safe to spend | Each allocation's hold, and each plan's, as lines, so the lines add up to the figure |
 | Insights, How it ended | For a month that ended: allocated, and each line not used or over |
-| Budget | The Allocations card for the month on screen: each line with spent, left, over and this week, with Edit and Remove as quiet links on the line's last row, as "Set a limit" is on the card below; Add beside the title once there is one (an empty month has the one "Add an allocation" button instead, centred on a computer and one wide button on a phone, with Copy from last month beside it); Removed, with Put back; the total against the spending budget; need to withdraw |
+| Budget | The Allocations card for the month on screen: each line with spent, left, over and this week, with Edit and Remove as quiet links on the line's last row, as "Set a limit" is on the card below; Add beside the title once there is one (an empty month has the one "Add an allocation" button instead, centred on a computer and one wide button on a phone, with Copy from last month beside it); how many were removed from the month, with a way into the Bin; the total against the spending budget; need to withdraw |
 | Add form | Under the item: "Gas allocation: ₱900.00 of ₱1,200.00 left (this week ₱300.00 of ₱300.00 left), ₱600.00 after this", and before saving, when it goes past: "This takes Gas ₱100.00 over its ₱1,200.00 allocation: ₱900.00 of this is covered by what is left of it, and ₱100.00 comes out of safe to spend" |
 | Bell | Over an allocation; past this week's share; the start-of-month copy offer |
 | Chat (no AI) | "how much is left for gas", "my allocations", "allocation status"; for a kind with no allocation, what it has spent, its limit if it has one, and how to set money aside for it (also in Tagalog: "magkano natira sa gas") |
 | AI | The month's allocations are in what the model is sent, with the rule that safe to spend is after them |
 | Activity | Every allocation added, changed, removed, put back, marked done or copied, who did it and how (Budget or the chat), under Budget |
-| Bin | Under Removed elsewhere: every removed or stopped allocation, and every removed plan, with Put back |
+| Bin | Under Budget: every removed or stopped allocation, every limit taken off and every month's budget taken away, with Restore; removed plans are beside them under Planner |
 | Statements | The account statement, the expense sheet and bills and subscriptions carry the budget for their months: both tracks, the limits and the allocations, with budget, spent and left, on screen, in the PDF and in the spreadsheet |
 | Statements, Database, charts | Unchanged: they show money that moved, and an allocation moves none. The Expense sheet cut to a kind (Show) is the history of that envelope. |
 | Settings | Nothing new. Allocations are made on Budget. Renaming a kind or a wallet carries them. |

@@ -154,8 +154,10 @@ import { Icon } from "../components/Icon";
 import { AttachMenu } from "../components/AttachMenu";
 import { readSmallTalk, smallTalkAnswer } from "../domain/smallTalk";
 import { fileAsBefore } from "../domain/fileAsBefore";
-import { asksAboutDeleted, binListed, deletedRows, deletedWindowIn, deletedWords, onlyAWindow } from "../domain/deletedAsk";
+import { asksAboutDeleted, binListed, deletedRows, deletedWindowIn, type DeletedWindow } from "../domain/deletedAsk";
 import { asksBinReview, binReview, binReviewWords, holdsBack } from "../domain/binReview";
+import { asksForRemoved, binFollowUp, binHolds, binKindsIn, binListWords, type BinList, goneByMistake, ifRestoredWords, lookedFor, lookedUp, lookWords, newestRemoved, newestWanted, newestWords, othersAsked, othersIn, othersNamed, readBinAsk, removedIn, restoresShown, reviewOthers, wantsBack } from "../domain/binAsk";
+import { allOf, binKindOf, countParts, countWords, nameOf, restoredWords, rowFactsOf, standingOf, type BinKind, type BinRowFacts, type Restored } from "../domain/binItems";
 import { asksSubscriptionStops, asksWhichToStop, whichToStopWords, subscriptionStops, subscriptionStopWords, subscriptionsNamed } from "../domain/subscriptionStops";
 import { creditWhatIf, creditWhatIfWords, readCreditWhatIf } from "../domain/creditWhatIf";
 import { plansNamedAll, readScheduleAsk, schedulePlans, scheduleWords } from "../domain/plansSchedule";
@@ -201,7 +203,7 @@ import { asksToRenameName, asksToSignOut, asksToStopBill, readGoAsk, settingsPla
 import { creditRoomAnswer, debtDetailChange, readDebtDetailAsk } from "../domain/debtDetailAsk";
 import { numbersInWords, readReviewRowAsk, reviewRowAnswer } from "../domain/reviewAsk";
 import { asksToShowHere, rowsNamedIn } from "../domain/shownHere";
-import { activityAnswer, asksUndoLast, changesAsked, nextTrail, readActivityAsk, trailBrief, trailFileWords, trailFilterOf, trailInTalk, wantsTrailRead, type ActivityAsk } from "../domain/activityAsk";
+import { activityAnswer, asksUndoLast, changesAsked, namesTheTrail, nextTrail, readActivityAsk, trailBrief, trailFileWords, trailFilterOf, trailInTalk, wantsTrailRead, type ActivityAsk } from "../domain/activityAsk";
 import { localDay as clockDay } from "../domain/activityFilter";
 import { fixedDays, pickTrail, trailTally, trailWords } from "../domain/trailFilter";
 import { TrailExport } from "./TrailExport";
@@ -380,10 +382,11 @@ import { paceAnswer, readPaceAsk } from "../domain/paceAsk";
 import { earnAnswer, readEarnAsk } from "../domain/earnAsk";
 import { readLedgerSearch, readRecordsShown, searchLedger } from "../domain/ledgerSearch";
 import { dayFromWords } from "../domain/dayWords";
-import { entryLine, listAnswer, newestFirst, pickedRows, readListAsk, readPick, readWholeSet, recordNumbersIn, rowsIn, saysNewest, setWords, sumsOf } from "../domain/ledgerList";
+import { entryLine, lastCount, listAnswer, newestFirst, pickedRows, readListAsk, readPick, readWholeSet, recordNumbersIn, rowsIn, saysNewest, setWords, sumsOf } from "../domain/ledgerList";
 import { auditAnswer, forgotAnswer, readCheckAsk, twiceAnswer } from "../domain/ledgerChecks";
 import { copiesFor, readCopyAsk } from "../domain/copyEntry";
 import { EntryPeekContext, EntryRow, RefText } from "../components/EntryRefs";
+import { BinRow } from "./BinParts";
 import { asksToSendFile, CANNOT_SEND, readMergeAsk, readPointer } from "../domain/chatPointers";
 import { adviceMonthIn, adviceWords, asksBudgetAdvice, asksShortBudget, asksForTheSplit, budgetAdvice, expectedIncomeIn, judgeWords, judgesSetBudget, keepWords, needWords, newestBudgetChange, savingsGoalIn, type BudgetAdvice } from "../domain/budgetAdvice";
 import { aheadMonthIn, asksWhatItNeeds, plannedSpendIn } from "../domain/plannedSpend";
@@ -448,7 +451,13 @@ export interface ProposalSink {
    * entered by ai" would report itself as having removed one row.
    */
   readonly binMany: (ids: readonly string[]) => void;
-  readonly restore: (id: string) => void;
+  /**
+   * Entries, plans, allocations and limits out of the bin, after the Bin's
+   * own question: what came back, or null when nothing did. `binAgain` is
+   * the same restore taken back, each thing as it was before it.
+   */
+  readonly restoreItems: (keys: readonly string[]) => Promise<Restored | null>;
+  readonly binAgain: (done: Restored) => void;
   /** The number this entry would take, shown before it is saved. */
   readonly nextRecordNumber: number;
   /** Whether saved rows can be corrected from here. */
@@ -475,8 +484,6 @@ export interface ProposalSink {
   /** Whether a line can be cleared from here, and the clearing itself (domain/settleLine.ts). */
   readonly canSettle?: boolean | undefined;
   readonly settle?: ((debtId: string) => void) | undefined;
-  /** Several rows out of the bin at once, as one move. */
-  readonly restoreMany?: ((ids: readonly string[]) => void) | undefined;
   /** Whether a line's details can be saved from here, and the saving (domain/debtDetailAsk.ts). */
   readonly canUpdateDebt?: boolean | undefined;
   readonly updateDebt?: ((debt: Debt) => void) | undefined;
@@ -530,6 +537,8 @@ interface Settling {
    * applied, and App checks it again when it is pressed.
    */
   readonly allocation?: { readonly rows: readonly { readonly label: string; readonly value: string }[]; readonly change?: AllocationChange };
+  /** A restore taken back. `again` lives in this session only, as the changes above do. */
+  readonly bin?: { readonly again?: Restored };
   readonly planner?: {
     readonly rows: readonly { readonly label: string; readonly value: string }[];
     /** `more`: the rest of a purchase paid over months, one plan for each payment, added with the first (domain/instalmentAsk.ts). */
@@ -697,7 +706,15 @@ interface Found {
   readonly view?: boolean;
   /** A whole named set, so the card offers one button for all of them. */
   readonly sweep?: boolean;
-  /** Ids already acted on, so a button does not offer the same row twice. */
+  /**
+   * The plans, allocations and limits from the bin, on the same list as the
+   * entries (owner, 22 December 2026: "put all things removed or deleted
+   * here ... sync it to every part of the system and ai"). Each is read from
+   * the bin as it is now; what is kept here is enough to draw it once it is
+   * back.
+   */
+  readonly others?: readonly BinRowFacts[];
+  /** Entry ids, and the keys of the others, already acted on, so a button does not offer the same row twice. */
   readonly done: readonly string[];
   readonly cardId?: string;
   /**
@@ -1151,11 +1168,15 @@ function turnFromCard(card: StoredCard): Turn {
       .filter((r) => r && typeof r.id === "string")
       .map((r) => ({ id: r.id, why: r.why ? list<string>(r.why) : shared }));
     const action = data["action"];
+    const others = list<Partial<BinRowFacts>>(data["others"]).flatMap((o): BinRowFacts[] =>
+      o && typeof o.key === "string" && typeof o.title === "string" && typeof o.amount === "number" ? [{ key: o.key, kind: binKindOf(o.key), title: o.title, detail: typeof o.detail === "string" ? o.detail : "", amount: o.amount }] : [],
+    );
     return {
       kind: "found",
       action: action === "edit" || action === "restore" || action === "bin" ? action : "bin",
       candidates: [],
-      done: list<string>(data["done"]),
+      done: data["done"] === "all" ? [...restored.map((r) => r.id), ...others.map((o) => o.key)] : list<string>(data["done"]),
+      ...(others.length > 0 ? { others } : {}),
       ...(data["alsoBin"] === true ? { alsoBin: true } : {}),
       ...(data["review"] === true ? { review: true } : {}),
       ...(data["sweep"] === true ? { sweep: true } : {}),
@@ -1221,7 +1242,7 @@ function turnFromCard(card: StoredCard): Turn {
     const allocation = keptAlloc && Array.isArray(keptAlloc.rows) ? { rows: (keptAlloc.rows as { label?: unknown; value?: unknown }[]).filter((r) => typeof r.label === "string" && typeof r.value === "string") as { label: string; value: string }[] } : undefined;
     const keptKind = data["category"] as { rows?: unknown } | undefined;
     const category = keptKind && Array.isArray(keptKind.rows) ? { rows: (keptKind.rows as { label?: unknown; value?: unknown }[]).filter((r) => typeof r.label === "string" && typeof r.value === "string") as { label: string; value: string }[] } : undefined;
-    return { kind: "settle", debtId, words, action, state: card.state === "applied" ? "applied" : "discarded", cardId: card.id, ...(detail ? { detail } : {}), ...(planner ? { planner } : {}), ...(allocation ? { allocation } : {}), ...(category ? { category } : {}) };
+    return { kind: "settle", debtId, words, action, state: card.state === "applied" ? "applied" : "discarded", cardId: card.id, ...(detail ? { detail } : {}), ...(planner ? { planner } : {}), ...(allocation ? { allocation } : {}), ...(category ? { category } : {}), ...(data["bin"] === true ? { bin: {} } : {}) };
   }
 
   if (card.kind === "export") {
@@ -1287,6 +1308,8 @@ function changedFields(before: Transaction, after: Transaction): { b: Partial<Tr
  * many it was in the sentence above it, and still moves every one of them.
  */
 const MOST_KEPT_ROWS = 100;
+/** A card over the rule's 4,000 characters is not kept at all, so a longer list is cut to fit, with room for what wraps it. */
+const CARD_ROOM = 3700;
 
 /** A card as it goes into the record. Null for a turn that is not a card. */
 function storedFrom(turn: Turn): StoredCard | null {
@@ -1322,23 +1345,36 @@ function storedFrom(turn: Turn): StoredCard | null {
         : (turn.restored ?? []);
     const whys = new Set(rows.map((r) => r.why.join(", ")));
     const shared = whys.size === 1 ? rows[0]?.why : undefined;
-    const kept = rows.slice(0, MOST_KEPT_ROWS);
-    return {
-      id: turn.cardId,
-      kind: "found",
-      state: kept.length > 0 && kept.every((r) => turn.done.includes(r.id)) ? "applied" : "open",
-      draft: {},
-      data: {
-        action: turn.action,
-        rows: kept.map((r) => (shared ? { id: r.id } : { id: r.id, why: r.why })),
-        ...(shared ? { why: shared } : {}),
-        done: turn.done.filter((id) => kept.some((r) => r.id === id)),
-        ...(turn.alsoBin ? { alsoBin: true } : {}),
-        ...(turn.review ? { review: true } : {}),
-        ...(turn.sweep ? { sweep: true } : {}),
-        ...(turn.view ? { view: true } : {}),
-      },
+    const cardOf = (kept: typeof rows, others: readonly BinRowFacts[]): StoredCard => {
+      const ids = [...kept.map((r) => r.id), ...others.map((o) => o.key)];
+      const done = ids.filter((id) => turn.done.includes(id));
+      const all = ids.length > 0 && done.length === ids.length;
+      return {
+        id: turn.cardId!,
+        kind: "found",
+        state: all ? "applied" : "open",
+        draft: {},
+        data: {
+          action: turn.action,
+          rows: kept.map((r) => (shared ? { id: r.id } : { id: r.id, why: r.why })),
+          ...(shared ? { why: shared } : {}),
+          ...(others.length > 0 ? { others: others.map(({ key, title, detail, amount }) => ({ key, title: title.slice(0, 80), detail: detail.slice(0, 90), amount })) } : {}),
+          // Every one of them said once: a hundred ids a second time put the card over what is kept, so it was lost.
+          done: all ? "all" : done,
+          ...(turn.alsoBin ? { alsoBin: true } : {}),
+          ...(turn.review ? { review: true } : {}),
+          ...(turn.sweep ? { sweep: true } : {}),
+          ...(turn.view ? { view: true } : {}),
+        },
+      };
     };
+    let kept = rows.slice(0, MOST_KEPT_ROWS);
+    let others = turn.others ?? [];
+    while (kept.length + others.length > 1 && JSON.stringify(cardOf(kept, others)).length > CARD_ROOM) {
+      if (others.length * 3 > kept.length) others = others.slice(0, -1);
+      else kept = kept.slice(0, -1);
+    }
+    return cardOf(kept, others);
   }
 
   if (isChanging(turn)) {
@@ -1398,6 +1434,7 @@ function storedFrom(turn: Turn): StoredCard | null {
         ...(turn.planner ? { planner: { rows: turn.planner.rows } } : {}),
         ...(turn.allocation ? { allocation: { rows: turn.allocation.rows } } : {}),
         ...(turn.category ? { category: { rows: turn.category.rows } } : {}),
+        ...(turn.bin ? { bin: true } : {}),
       },
     };
   }
@@ -1423,7 +1460,8 @@ function cardWords(turn: Turn, state: StoredCard["state"]): string {
   if (isFound(turn)) {
     const n = turn.candidates.length || turn.restored?.length || 0;
     const verb = turn.action === "edit" ? "to edit" : turn.action === "restore" ? "to restore" : "to move to the bin";
-    return `${n} ${n === 1 ? "entry" : "entries"} found ${verb}.`;
+    const parts = [...(n > 0 || !turn.others?.length ? [`${n} ${n === 1 ? "entry" : "entries"}`] : []), ...countParts(turn.others ?? [])];
+    return `${allOf(parts)} found ${verb}.`;
   }
   if (isChanging(turn)) {
     const words = turn.plan.rows.map(changeWords).join("; ");
@@ -1434,6 +1472,7 @@ function cardWords(turn: Turn, state: StoredCard["state"]): string {
   if (isSettling(turn) && turn.planner) return `${state === "applied" ? "Planner, done" : state === "discarded" ? "Planner left as it was. Not applied" : "Planner"}: ${turn.words}`;
   if (isSettling(turn) && turn.allocation) return `${state === "applied" ? "Allocation, done" : state === "discarded" ? "Allocation left as it was. Not applied" : "Allocation"}: ${turn.words}`;
   if (isSettling(turn) && turn.category) return `${state === "applied" ? "Category added" : state === "discarded" ? "Category not added" : "A new category, not added yet"}: ${turn.category.rows.map((r) => r.value).join(", ")}.`;
+  if (isSettling(turn) && turn.bin) return `${state === "applied" ? "Moved back to the bin" : state === "discarded" ? "Left as it was. Not applied" : "To move back to the bin"}: ${turn.words}`;
   if (isSettling(turn) && turn.detail) return `${state === "applied" ? "Changed" : state === "discarded" ? "Left as it was. Not applied" : "To change"}: ${turn.words}`;
   if (isSettling(turn)) return `${state === "applied" ? "Cleared" : state === "discarded" ? "Left as it was. Not applied" : "To clear"}: ${turn.words}`;
   return "";
@@ -1532,7 +1571,17 @@ export function AskPanel({
    * follow-up came back with "I cannot read your question without the
    * model" while the model was perfectly available.
    */
-  const ai = useAi({ settings, transactions, budgets, reference, feature: "chat", asOf, deleted });
+  /*
+   * Everything in the bin, entries and the rest, as the Bin screen lists it:
+   * worked out once in App and read here, so the chat, the model and the
+   * screen can never hold two different lists (`domain/binItems.ts`).
+   */
+  const peek = useContext(EntryPeekContext);
+  const inBin = useMemo(
+    () => peek?.bin ?? { items: [], state: { transactions, deleted, plans: settings.plans ?? [], allocations: settings.allocations ?? [], budgets }, ctx: { reference, accounts: settings.accounts, debts, asOf } },
+    [peek?.bin, transactions, deleted, settings.plans, settings.allocations, settings.accounts, budgets, reference, debts, asOf],
+  );
+  const ai = useAi({ settings, transactions, budgets, reference, feature: "chat", asOf, deleted, bin: inBin.items });
   /*
    * The ledger as reports read it: spending over several days spread over
    * them (`covers.ts`). Every figure the chat works out reads this; finding,
@@ -2313,7 +2362,8 @@ export function AskPanel({
       return false;
     })();
 
-    if (!placed && follow) thread.scrollTop = thread.scrollHeight;
+    // Nothing said yet: the greeting is read from its first word, not from its last.
+    if (!placed && follow) thread.scrollTop = turns.length > 0 || busy ? thread.scrollHeight : 0;
     atEnd.current = distanceToEnd(thread) <= NEAR_BOTTOM;
   }, [turns, busy]);
 
@@ -2326,7 +2376,7 @@ export function AskPanel({
     const thread = threadRef.current;
     if (!thread || typeof ResizeObserver === "undefined") return;
     const watch = new ResizeObserver(() => {
-      if (atEnd.current) thread.scrollTop = thread.scrollHeight;
+      if (atEnd.current && !thread.querySelector(".fms-askempty")) thread.scrollTop = thread.scrollHeight;
     });
     watch.observe(thread);
     return () => watch.disconnect();
@@ -2375,7 +2425,7 @@ export function AskPanel({
    */
   const lastRecorded = useRef(new Map<string, string>());
   /** The last question about the bin, so a period said alone after it ("last month?") narrows the same list. */
-  const lastDeletedAsk = useRef<string | null>(null);
+  const lastDeletedAsk = useRef<(BinList & { readonly text: string }) | null>(null);
   /**
    * The rows the last picture showed, all of them, and the account they
    * moved: "wait my original balance is 176.56" after a Maya history is
@@ -3125,6 +3175,83 @@ export function AskPanel({
       ),
     );
   };
+
+  /** What each card brought back this session, so "undo that" moves exactly that to the bin again. */
+  const restoredHere = useRef(new Map<string, Restored>());
+
+  /** Restore, pressed on a card or said of it: the Bin's own question first, and then the card says what came back. */
+  const restoreFrom = async (index: number, keys: readonly string[]): Promise<Restored | null> => {
+    const card = turns[index];
+    const done = await sink.restoreItems(keys);
+    if (!done || done.back.length === 0) return null;
+    if (card && isFound(card) && card.cardId) {
+      const before = restoredHere.current.get(card.cardId);
+      restoredHere.current.set(
+        card.cardId,
+        before ? { ...done, back: [...before.back, ...done.back], entries: [...before.entries, ...done.entries], plans: [...before.plans, ...done.plans], allocations: [...before.allocations, ...done.allocations] } : done,
+      );
+    }
+    const back = new Set(done.entries.map((t) => t.id));
+    binnedHere.current = binnedHere.current.filter((id) => !back.has(id));
+    log(aiEvent("accepted", "add", { entry: restoredWords(done) }));
+    settleFound(index, ...done.back.map((i) => (i.kind === "entry" ? i.entry.id : i.key)));
+    return done;
+  };
+
+  /**
+   * The bin listed, of the kinds and the period asked for: how much of it in
+   * words, and a card to open and restore each from. "Restore everything" is
+   * the same list, with one button for all of it.
+   */
+  const showBin = (note: string, window: DeletedWindow | null, kinds: ReadonlySet<BinKind> | null, newest: number | null = null): void => {
+    const last = newest === null ? null : newestRemoved(window ? removedIn(inBin.items, window) : inBin.items, kinds, newest);
+    const entries = last ? last.flatMap((i) => (i.kind === "entry" ? [{ row: i.entry, why: [] }] : [])) : kinds && !kinds.has("entry") ? [] : deletedRows(deleted, window, binListed(note, window));
+    const others = last ? othersIn(last) : othersAsked(inBin.items, kinds, window);
+    const words = last && newest !== null ? newestWords(last, newest, window, inBin.items) : binListWords(entries, others, inBin.items, window, kinds);
+    const n = entries.length + others.length;
+    setDraft("");
+    say({ kind: "you", text: note });
+    say({ kind: "assistant", text: words, from: "this device", go: { screen: "bin", label: "the Bin" } });
+    if (n > 0) {
+      say({
+        kind: "found",
+        action: "restore",
+        candidates: entries.map((f, i) => ({ row: f.row, score: 100 - i, why: [...f.why] })),
+        ...(others.length > 0 ? { others: others.map(rowFactsOf) } : {}),
+        done: [],
+        ...(n > 12 ? { sweep: true } : {}),
+      });
+    }
+    log(aiEvent("answered", "add", { text: `Listed ${n} from the bin. Asked: ${note}`, model: "this device" }));
+    lastDeletedAsk.current = { text: note, kinds, window };
+  };
+
+  /**
+   * What was removed, asked for in words the activity trail also reads: "what
+   * plans did I remove?", "what did I delete today?". Those are in the bin,
+   * to restore from the list, whenever they went and whether or not a trail
+   * was kept then: the trail's answer looked at seven days and said nothing
+   * of three plans removed the week before. The trail still answers when it
+   * is named, wanted as a file, or about the assistant, and when the bin
+   * holds none of it. A few words after the list ("last month?", "only the
+   * plans") are about the list.
+   */
+  const binAsked = (text: string, trail: ActivityAsk | null): BinList | null => {
+    const said = [...turns].reverse().find((t): t is Said => t.kind === "you")?.text ?? "";
+    const on = lastDeletedAsk.current && lastDeletedAsk.current.text === said ? lastDeletedAsk.current : null;
+    const next = on ? binFollowUp(text, on, asOf) : null;
+    if (next) return next;
+    if (!trail || trail.file !== null || trail.by === "ai" || namesTheTrail(text) || !asksForRemoved(text) || asksBinReview(text)) return null;
+    const ask: BinList = { kinds: binKindsIn(text), window: deletedWindowIn(text, asOf), newest: newestWanted(text) };
+    const holds = othersAsked(inBin.items, ask.kinds, ask.window).length > 0 || ((!ask.kinds || ask.kinds.has("entry")) && deletedRows(deleted, ask.window, 1).length > 0);
+    return holds ? ask : null;
+  };
+
+  /** What a restore list still holds: its entries in the bin, and its plans, allocations and limits there. */
+  const stillBinned = (card: Found): readonly string[] => [
+    ...card.candidates.filter((c) => deleted.some((d) => d.id === c.row.id)).map((c) => `entry:${c.row.id}`),
+    ...(card.others ?? []).filter((o) => standingOf(o.key, inBin.items, inBin.state) === "here").map((o) => o.key),
+  ];
 
   /**
    * A change, budget or file card decided, on screen and in the record.
@@ -6586,7 +6713,7 @@ export function AskPanel({
         break;
       }
       const c = current(t);
-      const one = isOffer(c) ? c.recordNumber : isChanging(c) && c.plan.rows.length === 1 ? c.plan.rows[0]?.before.recordNumber : isFound(c) && c.candidates.length === 1 ? c.candidates[0]?.row.recordNumber : undefined;
+      const one = isOffer(c) ? c.recordNumber : isChanging(c) && c.plan.rows.length === 1 ? c.plan.rows[0]?.before.recordNumber : isFound(c) && c.candidates.length === 1 && !c.others?.length ? c.candidates[0]?.row.recordNumber : undefined;
       if (one !== undefined) subject = transactions.find((x) => x.recordNumber === one);
       if (isChanging(c)) {
         if (newest && c.state === "open") card = { kind: "change", records: c.plan.rows.map((r) => r.before.recordNumber) };
@@ -6681,7 +6808,7 @@ export function AskPanel({
    * them as a file when one was wanted, or the model's reading of them when
    * the question needs one ("anything odd in it?").
    */
-  const sendTrail = async (note: string, ask: ActivityAsk): Promise<void> => {
+  const sendTrail = async (note: string, ask: ActivityAsk, bin: string | null = null): Promise<void> => {
     const began = generation.current;
     const now = new Date();
     // A file already offered for it gives way to this one, so there is only ever one to press.
@@ -6711,7 +6838,9 @@ export function AskPanel({
       const trail = fixedDays(trailFilterOf(ask), now);
       say({ kind: "export", ask: { kind: "activity", year: now.getFullYear(), trail, format, said: note, summary: trailTally(chosen) }, state: "open" });
     };
-    const list = activityAnswer(ask, events, loaded, offer);
+    // Asked what was removed, before any trail was kept: what the bin says of it, never "nothing yet".
+    const fromBin = bin !== null && loaded && events.length === 0;
+    const list = fromBin ? bin : activityAnswer(ask, events, loaded, offer);
     if (loaded && chosen.length > 0 && wantsTrailRead(note)) {
       setBusy(true);
       try {
@@ -6724,7 +6853,7 @@ export function AskPanel({
     }
     // "I want pdf", after the changes were listed: the file and how many are in it, never the list twice.
     const words = offer && ask.file !== null ? trailFileWords(ask, events, format) : list;
-    say({ kind: "assistant", text: words, from: "this device", go: { screen: "activity", label: "Activity" } });
+    say({ kind: "assistant", text: words, from: "this device", go: fromBin ? { screen: "bin", label: "the Bin" } : { screen: "activity", label: "Activity" } });
     log(aiEvent("answered", "dashboard", { text: words, model: "this device" }));
     card();
   };
@@ -6933,7 +7062,7 @@ export function AskPanel({
       if (!t) return null;
       if (isOffer(t)) return t.state === "added" && t.recordNumber !== undefined ? t.recordNumber : null;
       if (isChanging(t)) return t.plan.rows.length === 1 ? (t.plan.rows[0]?.before.recordNumber ?? null) : null;
-      if (isFound(t)) return t.candidates.length === 1 ? (t.candidates[0]?.row.recordNumber ?? null) : null;
+      if (isFound(t)) return t.candidates.length === 1 && !t.others?.length ? (t.candidates[0]?.row.recordNumber ?? null) : null;
       return null;
     };
     const itsRecord = cardNumber(latestCard);
@@ -6944,6 +7073,8 @@ export function AskPanel({
       files.length === 0 &&
       !/#\s*\d/.test(note) &&
       note.split(/\s+/).length <= 12 &&
+      // "Undo that" is the last thing done here, by its own reader: as "undo #0049" it was a record to find.
+      !asksUndoLast(note) &&
       IT.test(note) &&
       /\b(?:change|edit|make|set|move|switch|transfer|delete|remove|bin|trash|undo|put\s+(?:it\s+|that\s+)?back|restore|recover|bring\s+(?:it\s+)?back|fix|correct)\b/i.test(note);
     const aboutIt = pointsAtIt && itsNumber
@@ -6996,11 +7127,19 @@ export function AskPanel({
      * trail for this week" was taken as figures to make up, and "I want pdf"
      * after it as the year's account statement (owner, 22 December 2026).
      */
-    const trailNow = !as && files.length === 0 && pending === null ? trailAsked(ruled) : null;
+    // "Bring back everything I deleted last week" is an order, not a question about what was done.
+    const trailNow = !as && files.length === 0 && pending === null && !wantsBack(ruled) ? trailAsked(ruled) : null;
+    const binNow = !as && files.length === 0 && pending === null ? binAsked(ruled, trailNow) : null;
+    if (binNow) {
+      emptyBox();
+      showBin(note, binNow.window, binNow.kinds, binNow.newest ?? null);
+      return;
+    }
     if (trailNow) {
       setDraft("");
       emptyBox();
-      await sendTrail(note, trailNow);
+      const ofBin = trailNow.file === null && trailNow.by !== "ai" && !namesTheTrail(ruled) && asksForRemoved(ruled);
+      await sendTrail(note, trailNow, ofBin ? binListWords([], [], inBin.items, deletedWindowIn(ruled, asOf), binKindsIn(ruled)) : null);
       return;
     }
     /*
@@ -7045,7 +7184,35 @@ export function AskPanel({
       return -1;
     })();
     const yesCard = yesCardAt >= 0 ? turns[yesCardAt] : undefined;
-    if (!as && files.length === 0 && yesCard && isFound(yesCard) && confirmsProposal(ruled)) {
+    /*
+     * "Yes", "restore it", "bring them all back", straight after a list from
+     * the bin: that list, never a search for something called "it". One left
+     * on it, or all of them said, opens the question the card's own button
+     * opens, which is where a restore is agreed to.
+     */
+    if (!as && files.length === 0 && pending === null && yesCard && isFound(yesCard) && yesCard.action === "restore") {
+      const said = restoresShown(note) ?? (confirmsProposal(ruled) ? "one" : null);
+      const keys = said ? stillBinned(current(yesCard) as Found) : [];
+      if (said && keys.length > 0) {
+        setDraft("");
+        emptyBox();
+        say({ kind: "you", text: note });
+        log(aiEvent("asked", "add", { text: note }));
+        const all = said === "all" || keys.length === 1;
+        const done = all ? await restoreFrom(yesCardAt, keys) : null;
+        const words = !all
+          ? `Which one? Press **Restore** beside it on the card above, or say "restore all" for the ${keys.length} of them.`
+          : done
+            ? restoredWords(done)
+            : keys.length === 1
+              ? "Left in the bin. Nothing was restored."
+              : "Left in the bin, all of them. Nothing was restored.";
+        say({ kind: "assistant", text: words, from: "this device", ephemeral: true });
+        log(aiEvent("answered", "add", { text: words, model: "this device" }));
+        return;
+      }
+    }
+    if (!as && files.length === 0 && yesCard && isFound(yesCard) && !yesCard.view && yesCard.action !== "restore" && confirmsProposal(ruled)) {
       const left = yesCard.candidates.filter((c) => !yesCard.done.includes(c.row.id));
       if (left.length > 0) {
         setDraft("");
@@ -7063,7 +7230,7 @@ export function AskPanel({
         } else if (locked) {
           words = locked;
         } else {
-          words = `Press the button beside the entry you mean on the card above. A yes alone does not ${yesCard.action === "restore" ? "put entries back" : yesCard.action === "edit" ? "pick one of several entries" : "move entries to the bin"}, so nothing was done.`;
+          words = `Press the button beside the entry you mean on the card above. A yes alone does not ${yesCard.action === "edit" ? "pick one of several entries" : "move entries to the bin"}, so nothing was done.`;
         }
         say({ kind: "assistant", text: words, from: "this device" });
         log(aiEvent("answered", "add", { text: words, model: "this device" }));
@@ -7903,6 +8070,24 @@ export function AskPanel({
      * entry made again, the ledger looked over, and entries listed. Each
      * reader takes a message only when it understands every part of it.
      */
+    const lastDoneHere = (): Turn | undefined =>
+      turns
+        .map((t) => current(t))
+        .reverse()
+        .find(
+          (t) =>
+            (isOffer(t) && t.state === "added") ||
+            (isChanging(t) && t.state === "applied") ||
+            (isSettling(t) && t.state === "applied") ||
+            (isBudgeting(t) && t.state === "applied") ||
+            (isDebt(t) && t.state === "settled") ||
+            (isFound(t) && t.done.length > 0 && t.action !== "edit"),
+        );
+    /** The last thing done here was a removal, so "I didn't mean to delete that" is undoing it. */
+    const removedHere = (): boolean => {
+      const t = lastDoneHere();
+      return t !== undefined && ((isFound(t) && t.action === "bin") || (isSettling(t) && (t.allocation?.change?.kind === "remove" || t.planner?.save?.action === "plan.remove")));
+    };
     if (files.length === 0 && !as) {
       const deviceSays = (words: string, screen: Parameters<typeof aiEvent>[1], go?: GoPlace): void => {
         setDraft("");
@@ -7911,8 +8096,67 @@ export function AskPanel({
         say({ kind: "assistant", text: words, from: "this device", ...(go ? { go } : {}) });
         log(aiEvent("answered", screen, { text: words, model: "this device" }));
       };
+      /*
+       * A plan, an allocation or a limit in the bin, asked for by its name or
+       * its kind: "restore my fun limit", "what plans did I remove?", "what
+       * happens if I restore the phone plan?" (owner, 22 December 2026:
+       * "sync it to every part of the system and ai"). Before the Planner,
+       * the allocations and the budget, which each knew only their own, and
+       * read "restore my fun limit" as a limit to set.
+       */
+      // "Is the salary entry in the bin?", "did I delete the water bill?", "I removed the phone plan by mistake": the one named, before a list of its kind.
+      const slip = pending === null && !talksArithmetic(lead) ? goneByMistake(lead, asOf) : null;
+      const look = slip?.phrase === "" && removedHere() ? null : (slip ?? (pending === null && !talksArithmetic(lead) ? lookedFor(lead, asOf) : null));
+      if (look) {
+        const byWords = new Set(findRows(look.phrase, deleted, asOf, 50).map((c) => c.row.id));
+        const then = lookedUp(look, inBin.items, byWords);
+        // Said to have gone yesterday, and it went last week: it is there all the same.
+        const another = then.length === 0 && look.window !== null && look.phrase !== "";
+        const there = another ? lookedUp({ ...look, window: null }, inBin.items, byWords) : then;
+        const saved = there.length === 0 && look.phrase && (!look.kinds || look.kinds.has("entry")) ? findRows(look.phrase, transactions, asOf, 3).map((c) => c.row) : [];
+        const words = `${lookWords(there, look, inBin.items, another)}${saved.length > 0 ? `\n${saved.length === 1 ? "This one is still in the ledger:" : "These are still in the ledger:"}\n${saved.map(entryLine).join("\n")}` : ""}`;
+        deviceSays(words, "add", saved.length > 0 ? undefined : { screen: "bin", label: "the Bin" });
+        if (there.length > 0) say({ kind: "found", action: "restore", candidates: there.flatMap((i) => (i.kind === "entry" ? [{ row: i.entry, score: 100, why: [] }] : [])), others: othersIn(there).map(rowFactsOf), done: [], ...(there.length > 12 ? { sweep: true } : {}) });
+        return;
+      }
+
+      const binAsk = pending === null ? readBinAsk(lead, inBin.items, newestWanted(lead)) : null;
+      if (binAsk?.kind === "list") {
+        showBin(note, deletedWindowIn(lead, asOf), binAsk.kinds, newestWanted(lead));
+        return;
+      }
+      if (binAsk?.kind === "leave") {
+        deviceSays(`Nothing was restored. ${allOf(binAsk.others.slice(0, 3).map((i) => nameOf(i))).replace(/^t/, "T")}${binAsk.others.length > 3 ? ` and ${binAsk.others.length - 3} more` : ""} ${binAsk.others.length === 1 ? "stays" : "stay"} in the bin.`, "add");
+        return;
+      }
+      if (binAsk?.kind === "weigh") {
+        const words = ifRestoredWords(binAsk.others, inBin.state, inBin.ctx);
+        setDraft("");
+        say({ kind: "you", text: note });
+        log(aiEvent("asked", "add", { text: note }));
+        say({ kind: "assistant", text: words, from: "this device" });
+        log(aiEvent("answered", "add", { text: words, model: "this device" }));
+        // The next step under the answer, unless the message said to leave it where it is.
+        if (!holdsBack(lead)) say({ kind: "found", action: "restore", candidates: [], others: binAsk.others.map(rowFactsOf), done: [] });
+        return;
+      }
+      if (binAsk?.kind === "restore") {
+        const phrase = detectRecall(lead)?.phrase ?? "";
+        const entries = binAsk.newest
+          ? binAsk.newest.flatMap((i) => (i.kind === "entry" ? [{ row: i.entry, score: 100, why: [] }] : []))
+          : binAsk.entries && phrase.trim()
+            ? findRows(phrase, deleted, asOf)
+            : [];
+        setDraft("");
+        say({ kind: "you", text: note });
+        log(aiEvent("asked", "add", { text: note }));
+        say({ kind: "found", action: "restore", candidates: entries, others: binAsk.others.map(rowFactsOf), done: [], ...(entries.length + binAsk.others.length > 12 ? { sweep: true } : {}) });
+        log(aiEvent("answered", "add", { text: `Found ${countWords([...entries.map(() => ({ kind: "entry" as const })), ...binAsk.others])} in the bin to restore.`, model: "this device" }));
+        return;
+      }
+
       const kindsNow = [...reference.spendingTypes.map((k) => k.name), ...reference.bills, ...reference.subscriptions];
-      const place = readPointer(lead, { kinds: kindsNow, recurring: [...reference.bills, ...reference.subscriptions], binned: deleted.length });
+      const place = readPointer(lead, { kinds: kindsNow, recurring: [...reference.bills, ...reference.subscriptions], binned: inBin.items.length, binWords: countWords(inBin.items) });
       if (place) {
         deviceSays(place.words, "add", place.go);
         return;
@@ -9064,6 +9308,12 @@ export function AskPanel({
           log(aiEvent("answered", "budget", { text: said.text, model: "this device" }));
           return;
         }
+        // One restored comes from the bin, by the bin's own card.
+        const binnedLine = said.change.kind === "restore" ? inBin.items.find((i) => i.key === `allocation:${"id" in said.change ? said.change.id : ""}`) : undefined;
+        if (binnedLine) {
+          say({ kind: "found", action: "restore", candidates: [], others: [rowFactsOf(binnedLine)], done: [] });
+          return;
+        }
         if (!sink.canAllocate) {
           say({ kind: "assistant", text: "Allocations cannot be changed from this view. Open Budget, under Allocations.", from: "this device", go: { screen: "budget", label: "Budget" } });
           return;
@@ -9357,20 +9607,8 @@ export function AskPanel({
       };
 
       // "Undo", "undo that": the last thing done from this chat, as a card that puts it back.
-      if (asksUndoLast(lead)) {
-        const done = turns
-          .map(current)
-          .map((t, i) => ({ t, i }))
-          .reverse()
-          .find(
-            ({ t }) =>
-              (isOffer(t) && t.state === "added") ||
-              (isChanging(t) && t.state === "applied") ||
-              (isSettling(t) && t.state === "applied") ||
-              (isBudgeting(t) && t.state === "applied") ||
-              (isDebt(t) && t.state === "settled") ||
-              (isFound(t) && t.done.length > 0 && t.action !== "edit"),
-          )?.t;
+      if (asksUndoLast(lead) || (goneByMistake(lead, asOf)?.phrase === "" && removedHere())) {
+        const done = lastDoneHere();
         // The review fixes are put back together, by their own reader further down.
         const reviewFix = done && isChanging(done) && (done.group !== undefined || (done.title !== undefined && done.title !== "Put it back as it was"));
         if (!reviewFix) {
@@ -9403,7 +9641,7 @@ export function AskPanel({
             setDraft("");
             say({ kind: "you", text: note });
             log(aiEvent("asked", "add", { text: note }));
-            say({ kind: "assistant", text: `The last thing done here was adding #${String(row.recordNumber).padStart(4, "0")}. Moving it to the bin takes it back out of your balances; it stays restorable from the Bin.`, from: "this device", ephemeral: true });
+            say({ kind: "assistant", text: `The last thing done here was adding #${String(row.recordNumber).padStart(4, "0")}. Moving it to the bin takes it back out of your balances; you can restore it from there.`, from: "this device", ephemeral: true });
             say({ kind: "found", action: "bin", candidates: [{ row, score: 100, why: ["Added from this chat."] }], done: [] });
             return;
           }
@@ -9432,7 +9670,7 @@ export function AskPanel({
               say({
                 kind: "settle",
                 debtId: "",
-                words: `Take all ${off.length} payments off the Planner again: they were just added. They are kept under Removed.`,
+                words: `Take all ${off.length} payments off the Planner again: they were just added. They go to the bin, where they can be restored.`,
                 action: "Take them off",
                 state: "open",
                 planner: { rows: [], save: { plan: off[0]!, more: off.slice(1), action: "plan.remove", summary: `Removed "${off[0]!.title}", just added, from the chat.` } },
@@ -9448,8 +9686,8 @@ export function AskPanel({
             say({
               kind: "settle",
               debtId: "",
-              words: was.before ? `"${was.before.title}" back as it was before the change.` : `Take "${was.plan.title}" off the Planner again: it was just added. It is kept under Removed.`,
-              action: "Put it back",
+              words: was.before ? `"${was.before.title}" back as it was before the change.` : `Take "${was.plan.title}" off the Planner again: it was just added. It goes to the bin, where it can be restored.`,
+              action: was.before ? "Put it back" : "Take it off",
               state: "open",
               planner: { rows: [], save: { plan: back, action: was.before ? "plan.update" : "plan.remove", summary: was.before ? `Put "${was.before.title}" back as it was, from the chat.` : `Removed "${was.plan.title}", just added, from the chat.` } },
             });
@@ -9469,6 +9707,41 @@ export function AskPanel({
             });
             return;
           }
+          /*
+           * A restore: each goes back to the bin as it was in it, by the way
+           * Undo on the notice does it. What a restore did is kept for this
+           * visit only, so after a refresh an entry is offered to the bin as
+           * a removal, and the screen that holds anything else is named.
+           */
+          const brought = isFound(done) && done.action === "restore" && done.cardId ? restoredHere.current.get(done.cardId) : undefined;
+          const stillBack = (brought?.back ?? [])
+            .filter((i) => standingOf(i.key, inBin.items, inBin.state) === "back")
+            .map((i) => (i.kind === "entry" ? { ...i, entry: { ...(transactions.find((t) => t.id === i.entry.id) ?? i.entry), deletedAt: i.entry.deletedAt } } : i));
+          const others = isFound(done) && done.action === "restore" ? (done.others ?? []).filter((o) => done.done.includes(o.key) && standingOf(o.key, inBin.items, inBin.state) === "back") : [];
+          if (isFound(done) && (stillBack.length > 0 || (!brought && others.length > 0))) {
+            const places = [...new Set(others.map((o) => (o.kind === "plan" ? "the Planner" : "Budget")))];
+            if (!brought) {
+              answer(
+                `The last thing done here was restoring ${countWords([...done.candidates.map(() => ({ kind: "entry" as const })), ...others])}. To take ${others.length === 1 ? `${others[0]!.title} off again, remove it` : "them off again, remove each one"} on ${allOf(places)}: it goes to the bin as before.`,
+                "budget",
+                others[0]!.kind === "plan" ? { screen: "planner", label: "the Planner" } : { screen: "budget", label: "Budget" },
+              );
+              return;
+            }
+            setDraft("");
+            say({ kind: "you", text: note });
+            log(aiEvent("asked", "budget", { text: note }));
+            const what = stillBack.length === 1 ? nameOf(stillBack[0]!) : countWords(stillBack);
+            say({
+              kind: "settle",
+              debtId: "",
+              words: `Move ${what} back to the bin, as ${stillBack.length === 1 ? "it was" : "they were"} before being restored. Anything edited since keeps its edit.`,
+              action: "Move back to the bin",
+              state: "open",
+              bin: { again: brought },
+            });
+            return;
+          }
           if (isFound(done)) {
             const back = done.action === "bin" ? deleted.filter((t) => done.done.includes(t.id)) : transactions.filter((t) => done.done.includes(t.id));
             if (back.length === 0) {
@@ -9480,6 +9753,34 @@ export function AskPanel({
             log(aiEvent("asked", "add", { text: note }));
             say({ kind: "assistant", text: done.action === "bin" ? `${back.length === 1 ? "That entry is" : `Those ${back.length} are`} in the bin. Restore puts ${back.length === 1 ? "it" : "them"} back with ${back.length === 1 ? "its number" : "their numbers"}.` : `${back.length === 1 ? "That entry is" : `Those ${back.length} are`} back in the ledger. Moving ${back.length === 1 ? "it" : "them"} to the bin again undoes the restore.`, from: "this device", ephemeral: true });
             say({ kind: "found", action: done.action === "bin" ? "restore" : "bin", candidates: back.map((row, n) => ({ row, score: 100 - n, why: [done.action === "bin" ? "Moved to the bin from this chat." : "Restored from this chat."] })), done: [] });
+            return;
+          }
+          // An allocation removed here is in the bin, to restore; any other change to one is made again on Budget.
+          if (isSettling(done) && done.allocation) {
+            const change = done.allocation.change;
+            const gone = change?.kind === "remove" ? inBin.items.find((i) => i.key === `allocation:${change.id}`) : undefined;
+            if (gone) {
+              setDraft("");
+              say({ kind: "you", text: note });
+              log(aiEvent("asked", "budget", { text: note }));
+              say({ kind: "found", action: "restore", candidates: [], others: [rowFactsOf(gone)], done: [] });
+              return;
+            }
+            answer(`The last thing done here was a change to an allocation: ${settleCardWords(done.words)} To undo it, say what it was before, or edit it on Budget. Activity has it before and after.`, "budget", { screen: "budget", label: "Budget" });
+            return;
+          }
+          if (isSettling(done) && done.bin) {
+            answer("The last thing done here was moving what was restored back to the bin. It waits there: say \"restore\" and its name to bring it back again.", "add", { screen: "bin", label: "the Bin" });
+            return;
+          }
+          if (isSettling(done) && (done.planner?.pay || done.owner)) {
+            answer(
+              done.owner
+                ? "The last thing done here was a change to your details. Change them back on Settings, under Data."
+                : "The last thing done here was paying a plan, which added an entry. Move that entry to the bin to undo it: the plan is open again once it is there.",
+              done.owner ? "settings" : "budget",
+              done.owner ? { screen: "settings", tab: "data", label: "Settings, Data" } : { screen: "database", label: "the Database" },
+            );
             return;
           }
           // A budget, a cleared line or a debt movement: undone where it was made, with what that screen shows.
@@ -10018,9 +10319,9 @@ export function AskPanel({
           return;
         }
         if (planAsk.kind === "remove") {
-          card(`Take "${p.title}" off the Planner. It is kept under Removed and can be put back; nothing is deleted.`, "Remove it", [], {
+          card(`Take "${p.title}" off the Planner. It goes to the bin, where it can be restored; nothing is deleted.`, "Remove it", [], {
             rows: [],
-            save: { plan: removePlan(p, asOf), action: "plan.remove", summary: `Removed "${p.title}" from the plan list, from the chat. It can be put back.`, before: p },
+            save: { plan: removePlan(p, asOf), action: "plan.remove", summary: `Removed "${p.title}" from the plan list, from the chat. It is in the bin.`, before: p },
           });
           return;
         }
@@ -10083,6 +10384,15 @@ export function AskPanel({
           return;
         }
         if (planAsk.kind === "restore") {
+          // Removed: from the bin, by the bin's own card. Skipped or done stays on the Planner, and is opened again below.
+          const binned = p.status === "removed" ? inBin.items.find((i) => i.key === `plan:${p.id}`) : undefined;
+          if (binned) {
+            setDraft("");
+            say({ kind: "you", text: note });
+            log(aiEvent("asked", "budget", { text: note }));
+            say({ kind: "found", action: "restore", candidates: [], others: [rowFactsOf(binned)], done: [] });
+            return;
+          }
           const gone = p.due !== NO_DATE && p.due < asOf;
           card(`Put "${p.title}" back on the Planner as open, ${money(p.amount)} ${byWhen(p)}.${gone ? ` That day has passed, so it comes back overdue: after putting it back, say "move the ${p.title.toLowerCase()} plan to" a later day.` : ""}`, "Put it back", [], {
             rows: [],
@@ -12044,7 +12354,7 @@ export function AskPanel({
       !turns.some((t) => (isOffer(t) || isDebt(t)) && t.state === "open") &&
       !turns
         .slice(lastAskAt + 1)
-        .some((t) => ((isChanging(t) || isSettling(t)) && t.state === "open") || (isFound(t) && t.candidates.some((c) => !t.done.includes(c.row.id))));
+        .some((t) => ((isChanging(t) || isSettling(t)) && t.state === "open") || (isFound(t) && (t.candidates.some((c) => !t.done.includes(c.row.id)) || (t.others ?? []).some((o) => !t.done.includes(o.key)))));
     /*
      * Unless the proposal is the last thing said.
      *
@@ -13335,8 +13645,6 @@ export function AskPanel({
      * answered with the newest saved rows, by the rule for "my last entry is
      * wrong", because the sentence says "wrong entry" (domain/deletedAsk.ts).
      */
-    const lastYouSaid = [...turns].reverse().find((t): t is Said => t.kind === "you")?.text ?? "";
-    const deletedFollowUp = lastDeletedAsk.current !== null && lastYouSaid === lastDeletedAsk.current ? onlyAWindow(note, asOf) : null;
     /*
      * About the bin rather than for it: "which ones would be a mistake to put
      * back, and what would each do to my balances? Don't put anything back"
@@ -13344,29 +13652,19 @@ export function AskPanel({
      * Each entry is weighed instead, and no button offers to put any back
      * (domain/binReview.ts).
      */
-    if (openCards.length === 0 && !pending && files.length === 0 && !as && !deletedFollowUp && asksAboutDeleted(ruled) && asksBinReview(ruled)) {
-      const words = binReviewWords(binReview(deleted, transactions), holdsBack(ruled));
+    if (openCards.length === 0 && !pending && files.length === 0 && !as && asksAboutDeleted(ruled) && asksBinReview(ruled)) {
+      const words = binReviewWords(binReview(deleted, transactions), holdsBack(ruled), reviewOthers(inBin.items, inBin.state, inBin.ctx));
       setDraft("");
       say({ kind: "you", text: note });
       log(aiEvent("asked", "add", { text: note }));
       await aiFirst(note, words, {
-        rules: `The app weighed every entry in the bin below, for this message: what putting each back would do to each wallet, against what the wallets hold now, and whether the ledger already has it. Nothing was put back, and nothing is put back from the chat unless they say "restore" and the number. Answer which would be a mistake to put back and why, then what the rest would do, with these figures and these record numbers; never add figures up yourself, and never suggest putting them all back. Never write a Plan line or an Entry line.`,
+        rules: `The app weighed everything in the bin below, for this message: what putting each entry back would do to each wallet, against what the wallets hold now, and whether the ledger already has it; and what each plan, allocation and limit would do to safe to spend. Nothing was put back, and nothing is put back from the chat unless they say "restore" and the number or the name. Answer which would be a mistake to put back and why, then what the rest would do, with these figures and these record numbers; never add figures up yourself, and never suggest putting them all back. Never write a Plan line or an Entry line.`,
       });
       lastDeletedAsk.current = null;
       return;
     }
-    if (openCards.length === 0 && !pending && files.length === 0 && !as && (deletedFollowUp || (asksAboutDeleted(ruled) && !talksArithmetic(ruled)))) {
-      const window = deletedFollowUp ?? deletedWindowIn(note, asOf);
-      const found = deletedRows(deleted, window, binListed(note, window));
-      setDraft("");
-      say({ kind: "you", text: note });
-      const reply = deletedWords(found, deleted.length, window);
-      say({ kind: "assistant", text: reply, from: "this device" });
-      if (found.length > 0) {
-        say({ kind: "found", action: "restore", candidates: found.map((f, i) => ({ row: f.row, score: 100 - i, why: [...f.why] })), done: [], ...(found.length > 12 ? { sweep: true } : {}) });
-      }
-      log(aiEvent("answered", "add", { text: `Listed ${found.length} rows from the bin. Asked: ${note}`, model: "this device" }));
-      lastDeletedAsk.current = note;
+    if (openCards.length === 0 && !pending && files.length === 0 && !as && asksAboutDeleted(ruled) && !talksArithmetic(ruled)) {
+      showBin(note, deletedWindowIn(note, asOf), binKindsIn(note), newestWanted(note));
       return;
     }
     lastDeletedAsk.current = null;
@@ -13381,7 +13679,7 @@ export function AskPanel({
       }
       say({
         kind: "assistant",
-        text: "Here are your newest entries. **Edit this** puts one in the form to edit, keeping its record number. **Move to bin** removes it, and the Bin can bring it back.",
+        text: "Here are your newest entries. **Edit this** puts one in the form to edit, keeping its record number. **Move to bin** removes it, and you can restore it from there.",
         from: "this device",
       });
       say({
@@ -14340,7 +14638,7 @@ export function AskPanel({
               : `There are no ${setWords(whole, true)}, so there is nothing to delete.`
             : recall.action === "restore"
             ? `**${wholeRows.length} ${setWords(whole, wholeRows.length !== 1)}, from the bin.**${sums ? ` In all, ${sums}.` : ""} Restoring ${wholeRows.length === 1 ? "it" : "them"} changes the balance of every wallet ${wholeRows.length === 1 ? "it" : "they"} went through. Nothing is restored until you press the button.`
-            : `**${wholeRows.length} ${setWords(whole, wholeRows.length !== 1)}.**${sums ? ` In all, ${sums}.` : ""} Moving ${wholeRows.length === 1 ? "it" : "them"} to the bin changes the balance of every wallet ${wholeRows.length === 1 ? "it" : "they"} went through. Nothing moves until you press the button, and the Bin can bring ${wholeRows.length === 1 ? "it" : "them"} back.`;
+            : `**${wholeRows.length} ${setWords(whole, wholeRows.length !== 1)}.**${sums ? ` In all, ${sums}.` : ""} Moving ${wholeRows.length === 1 ? "it" : "them"} to the bin changes the balance of every wallet ${wholeRows.length === 1 ? "it" : "they"} went through. Nothing moves until you press the button, and you can restore ${wholeRows.length === 1 ? "it" : "them"} from there.`;
         say({ kind: "assistant", text: words, from: "this device" });
         log(aiEvent("answered", "add", { text: words, model: "this device" }));
         if (wholeRows.length > 0) say({ kind: "found", action: recall.action, candidates: wholeRows.map((row) => ({ row, score: 100, why: wholeRows.length === 1 ? [] : [setWords(whole, true)] })), done: [], ...(wholeRows.length > 1 ? { sweep: true } : {}) });
@@ -14348,15 +14646,8 @@ export function AskPanel({
       }
 
       // "Restore everything" with a card still open above: the bin's list, with its Restore all, as with none open.
-      if (recall.action === "restore" && numbered.length === 0 && deleted.length > 0 && asksAboutDeleted(note)) {
-        const period = deletedWindowIn(note, asOf);
-        const gone = deletedRows(deleted, period, binListed(note, period));
-        const words = deletedWords(gone, deleted.length, period);
-        setDraft("");
-        say({ kind: "you", text: note });
-        say({ kind: "assistant", text: words, from: "this device" });
-        log(aiEvent("answered", "add", { text: words, model: "this device" }));
-        if (gone.length > 0) say({ kind: "found", action: "restore", candidates: gone.map((f, i) => ({ row: f.row, score: 100 - i, why: [...f.why] })), done: [], ...(gone.length > 12 ? { sweep: true } : {}) });
+      if (recall.action === "restore" && numbered.length === 0 && inBin.items.length > 0 && asksAboutDeleted(note)) {
+        showBin(note, deletedWindowIn(note, asOf), binKindsIn(note));
         return;
       }
 
@@ -14397,6 +14688,13 @@ export function AskPanel({
             const parent = parentOf(c.row, pool);
             return !parent || !all.some((o) => o.row.id === parent.id);
           });
+      // The model's own reading of it may name a plan, an allocation or a limit the rules above did not.
+      const named =
+        recall.action !== "restore" || pointsAtWhatHappened || numbered.length > 0
+          ? []
+          : wantsLatest
+            ? othersIn(newestRemoved(inBin.items, binKindsIn(note), lastCount(note) ?? 1))
+            : othersNamed(recall.phrase, inBin.items);
 
       setDraft("");
       say({ kind: "you", text: note });
@@ -14414,17 +14712,27 @@ export function AskPanel({
         return;
       }
 
-      if (candidates.length === 0) {
+      // "Restore it" with nothing said or shown it could mean: asked, with the last ones removed to press.
+      if (recall.action === "restore" && !wantsLatest && numbered.length === 0 && !whole && !pick && bare.length === 0 && candidates.length === 0 && named.length === 0 && inBin.items.length > 0) {
+        const newest = newestRemoved(inBin.items, binKindsIn(note), 3);
+        const words = inBin.items.length <= newest.length ? "Which one? This is what the bin holds, the last one removed first." : `Which one? These were removed last. For all ${inBin.items.length}, say "what is in the bin?".`;
+        say({ kind: "assistant", text: words, from: "this device", go: { screen: "bin", label: "the Bin" } });
+        say({ kind: "found", action: "restore", candidates: newest.flatMap((i) => (i.kind === "entry" ? [{ row: i.entry, score: 100, why: [] }] : [])), others: othersIn(newest).map(rowFactsOf), done: [] });
+        log(aiEvent("answered", "add", { text: words, model: "this device" }));
+        return;
+      }
+
+      if (candidates.length === 0 && named.length === 0) {
         say({
           kind: "assistant",
           text:
             recall.action === "restore"
-              ? deleted.length === 0
+              ? inBin.items.length === 0
                 ? "The bin is empty: nothing has been deleted, so there is nothing to bring back."
-                : `Nothing in the bin matches that. There ${deleted.length === 1 ? "is 1 entry" : `are ${deleted.length} entries`} in it.`
+                : `Nothing in the bin matches that. ${binHolds(inBin.items)} Say "what is in the bin?" to see it.`
               : /^\s*(?:delete|remove|bin|erase|clear|wipe)\s+(?:out\s+)?(?:everything|all(?:\s+(?:of\s+)?(?:it|them|my\s+entries|the\s+entries|entries|my\s+data|data))?|the\s+(?:whole|entire)\s+(?:ledger|database)|my\s+(?:whole|entire)\s+(?:ledger|database)|lahat)\s*[.!]*\s*$/i.test(note)
               ? // "Delete everything" (21 December 2026 sweep) was told no entry matches: it names no entry, by design.
-                "I do not bin everything at once: each entry goes to the Bin on its own card, so nothing leaves by one tap. Name what to delete, as in \"all food entries this month\", and every match is listed to check first."
+                "I do not bin everything at once: each entry goes to the bin on its own card, so nothing leaves by one tap. Name what to delete, as in \"all food entries this month\", and every match is listed to check first."
               : [
                   "No entry matches that. Naming the day, the item or the amount is usually enough, or give the record number.",
                   ...((near) => (near.length > 0 ? ["The closest I found, matching only part of it:", ...near.map(entryLine)] : []))(nearMisses(recall.phrase, pool, asOf)),
@@ -14452,11 +14760,11 @@ export function AskPanel({
 
       log(
         aiEvent("answered", "add", {
-          text: `Found ${candidates.length} row${candidates.length === 1 ? "" : "s"} to ${recall.action === "restore" ? "restore" : recall.action === "edit" ? "edit" : "bin"}.`,
+          text: `Found ${candidates.length + named.length} row${candidates.length + named.length === 1 ? "" : "s"} to ${recall.action === "restore" ? "restore" : recall.action === "edit" ? "edit" : "bin"}.`,
           model: "this device",
         }),
       );
-      say({ kind: "found", action: recall.action, candidates, done: [] });
+      say({ kind: "found", action: recall.action, candidates, ...(named.length > 0 ? { others: named.map(rowFactsOf) } : {}), done: [] });
       return;
     }
 
@@ -15940,7 +16248,7 @@ export function AskPanel({
       <div className="fms-thread" ref={threadRef} onScroll={noteScroll}>
         {turns.length === 0 && !busy && (
           <div className="fms-askempty">
-            <p className="t-caption" style={{ margin: 0, color: "var(--ink-3)" }}>
+            <p className={`t-caption${ai.disabled ? "" : " fms-askhello"}`} style={{ margin: 0, color: "var(--ink-3)" }}>
               {ai.disabled
                 ? "The model is off in Settings, so answers come from this device."
                 : "Ask about the month, type an entry, or attach a receipt."}
@@ -15968,7 +16276,7 @@ export function AskPanel({
                 const gone = turn.plan.rows.filter((r) => !live.has(r.before.id)).map((r) => `#${String(r.before.recordNumber).padStart(4, "0")}`);
                 if (rows.length === 0) {
                   decide(i, "discarded");
-                  say({ kind: "assistant", text: `${gone.join(", ")} ${gone.length === 1 ? "is" : "are"} not in the ledger now, so nothing was changed. Look in the Bin to bring ${gone.length === 1 ? "it" : "them"} back first.`, from: "this device" });
+                  say({ kind: "assistant", text: `${gone.join(", ")} ${gone.length === 1 ? "is" : "are"} not in the ledger now, so nothing was changed. If ${gone.length === 1 ? "it is" : "they are"} in the bin, restore ${gone.length === 1 ? "it" : "them"} first.`, from: "this device" });
                   return;
                 }
                 sink.update(rows.map((r) => r.after), { actor: "ai", via: "ai_chat" });
@@ -16067,7 +16375,9 @@ export function AskPanel({
                   : undefined
               }
               canSettle={
-                turn.category
+                turn.bin
+                  ? Boolean(turn.bin.again)
+                  : turn.category
                   ? Boolean(sink.canAddKind && turn.category.add)
                   : turn.allocation
                   ? Boolean(sink.canAllocate && turn.allocation.change)
@@ -16080,6 +16390,14 @@ export function AskPanel({
                     : Boolean(sink.canSettle && sink.settle)
               }
               onSettle={() => {
+                if (turn.bin) {
+                  // Read again at the press by App: what was edited or removed since is left as it is.
+                  if (!turn.bin.again) return;
+                  sink.binAgain(turn.bin.again);
+                  log(aiEvent("accepted", "add", { entry: turn.words }));
+                  decide(i, "applied");
+                  return;
+                }
                 if (turn.category) {
                   // Checked again by App at the press: it may have been added on Settings since.
                   const add = turn.category.add;
@@ -16220,19 +16538,11 @@ export function AskPanel({
                 } else if (turn.action === "bin") {
                   binnedHere.current = [id, ...binnedHere.current];
                   sink.bin(id);
-                } else {
-                  sink.restore(id);
                 }
                 settleFound(i, id);
               }}
-              onRestoreAll={
-                turn.action === "restore" && sink.restoreMany
-                  ? (ids) => {
-                      sink.restoreMany?.(ids);
-                      settleFound(i, ...ids);
-                    }
-                  : undefined
-              }
+              onRestore={(keys) => void restoreFrom(i, keys)}
+              onOpenPlace={(place) => sink.go?.(place)}
               onActAll={(ids) => {
                 /**
                  * One move, one record of it.
@@ -18070,10 +18380,10 @@ function SettleCard({
     <div className="fms-proposal">
       <div className="fms-proposalhead">
         <span className="t-label" style={{ color: "var(--ink-2)" }}>
-          {category ? "New category" : owner ? "Your details" : planner ? "Planner" : allocation ? "Allocation" : detail ? "Change a line" : "Clear a line"}
+          {turn.bin ? "Bin" : category ? "New category" : owner ? "Your details" : planner ? "Planner" : allocation ? "Allocation" : detail ? "Change a line" : "Clear a line"}
         </span>
         <span className="t-micro" style={{ color: "var(--ink-3)" }}>
-          {turn.state === "applied" ? (category ? "added" : owner ? "saved" : planner || allocation ? "done" : detail ? "changed" : "cleared") : turn.state === "discarded" ? "left as it was" : "nothing is saved yet"}
+          {turn.state === "applied" ? (turn.bin ? "moved to the bin" : category ? "added" : owner ? "saved" : planner || allocation ? "done" : detail ? "changed" : "cleared") : turn.state === "discarded" ? "left as it was" : "nothing is saved yet"}
         </span>
       </div>
       {rows.length > 0 && (
@@ -18436,13 +18746,18 @@ function BudgetCard({
   );
 }
 
+/** Where one from the bin is, once it is back. */
+const placeOfOther = (o: BinRowFacts): GoPlace =>
+  o.kind === "plan" ? { screen: "planner", label: "the Planner", plan: o.key.slice("plan:".length) } : { screen: "budget", label: "Budget" };
+
 function FoundList({
   found,
   transactions,
   debts,
   onAct,
   onActAll,
-  onRestoreAll,
+  onRestore,
+  onOpenPlace,
 }: {
   found: Found;
   /** The ledger as it is now: a row binned, brought back or edited elsewhere reads that way here too. */
@@ -18450,8 +18765,9 @@ function FoundList({
   debts: readonly Debt[];
   onAct: (id: string, how?: "bin") => void;
   onActAll: (ids: readonly string[]) => void;
-  /** Every row still in the bin, out at once. Absent where several cannot be restored together. */
-  onRestoreAll?: ((ids: readonly string[]) => void) | undefined;
+  /** Out of the bin: one, or everything still in it, after the Bin's own question. */
+  onRestore: (keys: readonly string[]) => void;
+  onOpenPlace: (place: GoPlace) => void;
 }) {
   const { action, done, sweep, view } = found;
   const peek = useContext(EntryPeekContext);
@@ -18466,6 +18782,13 @@ function FoundList({
   const isSettled = (id: string): boolean => (action === "restore" ? !gone(id) : gone(id) || (action === "edit" && done.includes(id)));
   const left = candidates.filter((c) => !isSettled(c.row.id));
   const verb = action === "edit" ? "Edit this" : action === "bin" ? "Move to bin" : "Restore";
+  /** The plans, allocations and limits, each as it stands now: in the bin, back on its screen, or neither. */
+  const others = (found.others ?? []).map((facts) => {
+    const now = peek?.findRemoved(facts.key) ?? null;
+    return { facts: now ? rowFactsOf(now) : facts, removed: now?.removedWords ?? "", at: now || !peek ? ("here" as const) : standingOf(facts.key, peek.bin.items, peek.bin.state) };
+  });
+  const leftKeys = [...left.map((c) => `entry:${c.row.id}`), ...others.filter((o) => o.at === "here").map((o) => o.facts.key)];
+  const all = [...candidates.map(() => ({ kind: "entry" as const })), ...others.map((o) => ({ kind: o.facts.kind }))];
 
   /**
    * A named set gets one button, and a shortened list.
@@ -18475,10 +18798,11 @@ function FoundList({
    * rows are shown to recognise what is about to go, and the total is in the
    * sentence above the card.
    */
-  const settledAll = candidates.length > 0 && left.length === 0;
+  const settledAll = all.length > 0 && left.length === 0 && leftKeys.length === 0;
   const [every, setEvery] = useState(false);
   const shown = sweep && !every ? candidates.slice(0, 6) : candidates;
-  const hidden = candidates.length - shown.length;
+  const shownOthers = sweep && !every ? others.slice(0, Math.max(0, 6 - shown.length)) : others;
+  const hidden = all.length - shown.length - shownOthers.length;
 
   return (
     <div className="fms-proposal">
@@ -18492,7 +18816,9 @@ function FoundList({
             ? candidates.length === 1
               ? "One entry to review"
               : `${candidates.length} entries to review`
-            : candidates.length === 1
+            : action === "restore"
+              ? countWords(all)
+              : candidates.length === 1
               ? "One entry matches"
               : `${candidates.length} entries match`}
         </span>
@@ -18509,12 +18835,14 @@ function FoundList({
               ? "loaded into the form"
               : action === "bin"
                 ? "moved to the bin"
-                : "restored"
+                : others.some((o) => o.at === "gone") ? "not in the bin any more" : "restored"
             : action === "edit"
               ? "nothing is changed yet"
               : action === "bin"
                 ? "nothing is deleted yet"
-                : "from the bin"}
+                : leftKeys.length < all.length
+                  ? `${leftKeys.length} still in the bin`
+                  : "in the bin"}
         </span>
       </div>
 
@@ -18523,10 +18851,10 @@ function FoundList({
         "Restore all deleted entries from last week" offered them one at a
         time (26 October 2026).
       */}
-      {action === "restore" && onRestoreAll && left.length > 1 && (
+      {action === "restore" && leftKeys.length > 1 && (
         <div className="fms-proposalactions">
-          <Button size="sm" variant="primary" onClick={() => onRestoreAll(left.map((c) => c.row.id))}>
-            Restore all {left.length}
+          <Button size="sm" variant="primary" onClick={() => onRestore(leftKeys)}>
+            {leftKeys.length === 2 ? "Restore both" : `Restore all ${leftKeys.length}`}
           </Button>
         </div>
       )}
@@ -18594,13 +18922,35 @@ function FoundList({
                 </Button>
               </div>
             ) : (
-              <Button size="sm" onClick={() => onAct(row.id)}>
+              <Button size="sm" onClick={() => (action === "restore" ? onRestore([`entry:${row.id}`]) : onAct(row.id))}>
                 {verb}
               </Button>
             )}
           </div>
         );
       })}
+
+      {shownOthers.map(({ facts, removed, at }) => (
+        <div key={facts.key} className="fms-foundrow">
+          {/* Opened from the bin while it is there, and on its own screen once it is back. */}
+          <BinRow
+            item={facts}
+            note={removed ? removed.charAt(0).toUpperCase() + removed.slice(1) : undefined}
+            onOpen={() => (at === "here" ? peek?.openRemoved(facts.key) : onOpenPlace(placeOfOther(facts)))}
+          />
+          {at === "here" ? (
+            sweep ? null : (
+              <Button size="sm" onClick={() => onRestore([facts.key])}>
+                Restore
+              </Button>
+            )
+          ) : (
+            <p className="t-micro fms-proposalfrom">
+              {at === "back" ? `Restored. It is on ${placeOfOther(facts).label}.` : `It is not in the bin any more, and not on ${placeOfOther(facts).label}: it was changed since.`}
+            </p>
+          )}
+        </div>
+      ))}
 
       {hidden > 0 && (
         <div className="fms-proposalactions">
@@ -18610,14 +18960,16 @@ function FoundList({
         </div>
       )}
 
-      {!view && <p className="t-micro fms-proposalfrom">
+      {!view && !(action === "restore" && settledAll) && <p className="t-micro fms-proposalfrom">
         {action === "edit"
           ? found.review
             ? "Edit this opens the entry in the form. Editing keeps its record number, and the check runs again when you save."
             : "Editing keeps the same record number: it is the same entry, edited, not a new one."
           : action === "bin"
-            ? "A deleted entry moves to the Bin and can be brought back. Nothing is ever removed."
-            : "Restoring puts it back where it was, with its own record number."}
+            ? "A deleted entry moves to the bin and can be restored. Nothing is ever destroyed."
+            : others.length === 0
+              ? `Restoring puts ${all.length === 1 ? "it" : "each one"} back where it was, with its own record number. It asks first.`
+              : `Restore asks first, with what it changes, then puts ${all.length === 1 ? "it" : "each one"} back as it was.`}
       </p>}
     </div>
   );

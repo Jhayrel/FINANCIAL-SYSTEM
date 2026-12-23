@@ -44,6 +44,7 @@ import { asAmountAndFees, feesLeftOwed } from "../domain/debt";
 import type { Debt } from "../domain/debt";
 import { limitLines, planLimitNote } from "../domain/limitAsk";
 import type { Budgets, IsoDate, ReferenceLists, Transaction } from "../domain/types";
+import { InTheBin } from "./BinParts";
 import { useMediaQuery } from "./useMediaQuery";
 
 type PlanAction = "plan.create" | "plan.update" | "plan.move" | "plan.paid" | "plan.skip" | "plan.remove" | "plan.restore";
@@ -72,9 +73,12 @@ export interface PlannerProps {
   readonly focus?: { readonly id: string; readonly pay: boolean; readonly at: number } | null | undefined;
   /** The new-plan form another screen opened (`focus` "new") has closed, saved or not: back to that screen. */
   readonly onFocusDone?: (() => void) | undefined;
+  /** The Bin, at its plans: a removed one waits there. */
+  readonly onOpenBin: () => void;
 }
 
-type Tab = "open" | "done" | "skipped" | "removed";
+/** A removed plan is on none of them: it is in the Bin, with everything else removed (owner, 22 December 2026). */
+type Tab = "open" | "done" | "skipped";
 
 /** A pill only where the state needs saying: a plan that is simply later has none. */
 const PILL: Record<PlanView["state"], { word: string; status: "ok" | "warn" | "over" | "none" | "info" } | null> = {
@@ -302,8 +306,8 @@ export function Planner(props: PlannerProps) {
       return;
     }
     const plan = plans.find((p) => p.id === f.id);
-    if (!plan) return;
-    setTab(plan.status === "removed" ? "removed" : plan.status === "skipped" ? "skipped" : plan.status === "open" ? "open" : "done");
+    if (!plan || plan.status === "removed") return;
+    setTab(plan.status === "skipped" ? "skipped" : plan.status === "open" ? "open" : "done");
     setOpenId(plan.id);
     // Covered already by what is linked: marked paid in the sheet, never paid again (`paidInFull`).
     if (f.pay && plan.status === "open" && !paidInFull({ plan, paid: paidSoFar(plan, transactions).amount })) setPaying(plan);
@@ -330,8 +334,10 @@ export function Planner(props: PlannerProps) {
   const outlook = useMemo(() => outlookOf(groups, brief.safe?.reservedPlans ?? 0, freeBeforePlans, asOf), [groups, brief.safe?.reservedPlans, freeBeforePlans, asOf]);
 
   const openCount = outlook.open;
-  const anything = plans.length > 0;
-  const current = openId ? views.find((v) => v.plan.id === openId) ?? null : null;
+  const removed = closed.removed.length;
+  const anything = plans.length > removed;
+  // Taken off while its sheet was open (the chat, another device): the sheet closes, and the Bin has it.
+  const current = openId ? views.find((v) => v.plan.id === openId && v.state !== "removed") ?? null : null;
 
   const addButton = (
     <Button variant="primary" iconLeft={<Icon name="add" size={16} />} onClick={() => setForm({ editing: null })} fullWidth={phone}>
@@ -339,7 +345,7 @@ export function Planner(props: PlannerProps) {
     </Button>
   );
 
-  const shown = tab === "done" ? closed.done : tab === "skipped" ? closed.skipped : closed.removed;
+  const shown = tab === "done" ? closed.done : closed.skipped;
   const shownMonths = useMemo(() => (tab === "open" ? [] : closedByMonth(shown, tab)), [shown, tab]);
 
   return (
@@ -355,9 +361,8 @@ export function Planner(props: PlannerProps) {
             tabs={[
               { id: "open" as const, label: "Coming up", count: openCount },
               { id: "done" as const, label: "Done", count: closed.done.length },
-              // Skipped and Removed only when there is something in them, or they are open.
+              // Skipped only when there is something in it, or it is open.
               ...(closed.skipped.length > 0 || tab === "skipped" ? [{ id: "skipped" as const, label: "Skipped", count: closed.skipped.length }] : []),
-              ...(closed.removed.length > 0 || tab === "removed" ? [{ id: "removed" as const, label: "Removed", count: closed.removed.length }] : []),
             ]}
             value={tab}
             onChange={setTab}
@@ -401,9 +406,7 @@ export function Planner(props: PlannerProps) {
               message={
                 tab === "done"
                   ? "Nothing paid yet. A plan comes here when it is paid, with how it compared to what was planned."
-                  : tab === "skipped"
-                    ? "Nothing skipped. A plan you skip comes here, and can be put back or planned again."
-                    : "Nothing removed. A plan you take off the list comes here, and can be put back."
+                  : "Nothing skipped. A plan you skip comes here, and can be put back or planned again."
               }
             />
           ) : (
@@ -435,6 +438,8 @@ export function Planner(props: PlannerProps) {
               ))}
             </div>
           ))}
+
+        {removed > 0 && <InTheBin onOpen={props.onOpenBin}>{removed === 1 ? "1 removed plan is in the bin." : `${removed} removed plans are in the bin.`}</InTheBin>}
       </Card>
 
       {wide && anything && openCount > 0 && <OutlookRail o={outlook} asOf={asOf} />}
@@ -608,7 +613,7 @@ export function Planner(props: PlannerProps) {
           onDone={(reason) => {
             const p = closing.plan;
             if (closing.how === "skip") props.onChange(skipPlan(p, asOf, reason), "plan.skip", `Skipped "${p.title}"${reason ? `: ${reason}` : ""}.`);
-            else props.onChange(removePlan(p, asOf, reason), "plan.remove", `Removed "${p.title}" from the plan list${reason ? `: ${reason}` : ""}. It can be put back.`);
+            else props.onChange(removePlan(p, asOf, reason), "plan.remove", `Removed "${p.title}" from the plan list${reason ? `: ${reason}` : ""}. It is in the bin.`);
             setClosing(null);
             setOpenId(null);
           }}
@@ -819,18 +824,6 @@ function PlanSheet(props: {
       <Button variant="primary" onClick={props.onPay}>
         {isSave(p) || misfiled?.into ? (v.paid > 0 ? `Move the remaining ${formatMoney(v.left)}` : "Record the transfer") : v.paid > 0 ? `Pay the remaining ${formatMoney(v.left)}` : "Record payment"}
       </Button>
-    ) : v.state === "removed" ? (
-      <Button
-        variant="primary"
-        onClick={asked(
-          `Put "${p.title}" back on the plan list?`,
-          `It is open again, ${formatMoney(p.amount)}${p.setAside ? ", set aside in safe to spend" : ""}. Remove takes it off again.`,
-          "Put it back",
-          props.onReopen,
-        )}
-      >
-        Put it back
-      </Button>
     ) : (
       <Button
         variant="primary"
@@ -881,14 +874,12 @@ function PlanSheet(props: {
         { label: "Skip it", icon: "close", run: props.onSkip },
         { label: "Remove", icon: "bin", run: props.onRemove, danger: true },
       ]
-    : v.state === "removed"
-      ? []
-      : [
-          // A paid or skipped plan can still be edited, and stays paid or skipped (16-PLANNER.md P10).
-          { label: "Edit", icon: "edit", run: props.onEdit },
-          { label: v.state === "skipped" ? "Put it back" : "Open it again", icon: "planner", run: props.onReopen },
-          { label: "Remove", icon: "bin", run: props.onRemove, danger: true },
-        ];
+    : [
+        // A paid or skipped plan can still be edited, and stays paid or skipped (16-PLANNER.md P10).
+        { label: "Edit", icon: "edit", run: props.onEdit },
+        { label: v.state === "skipped" ? "Put it back" : "Open it again", icon: "planner", run: props.onReopen },
+        { label: "Remove", icon: "bin", run: props.onRemove, danger: true },
+      ];
   /*
    * A phone lists the actions above one wide button. A computer's dialog
    * keeps them on its footer line: the two most used as buttons, the rest
@@ -2143,7 +2134,7 @@ function CloseSheet(props: { plan: Plan; how: "skip" | "remove"; dialog: boolean
   return (
     <Sheet
       title={skip ? `Skip "${props.plan.title}"?` : `Remove "${props.plan.title}"?`}
-      subtitle={skip ? "It goes under Skipped, and can be put back or planned again." : "It goes under Removed and can be put back. Nothing is deleted."}
+      subtitle={skip ? "It goes under Skipped, and can be put back or planned again." : "It goes to the bin, where you can restore it. Its payments stay in the Database."}
       onClose={props.onClose}
       dialog={props.dialog}
       actions={

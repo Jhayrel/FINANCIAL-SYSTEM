@@ -66,6 +66,18 @@ const RESTORE =
   /\b(restore|bring back|undelete|recover|put back|unbin|retrieve)\b|\b(?:put|bring|get)\s+(?:it|that|this|them|those|these|(?:the|that|this)\s+(?:entry|row|record|one|last one|deleted one))\s+back\b/i;
 
 /**
+ * "Oops wrong delete, bring the salary back": named between the two words,
+ * where only a pronoun was read, so what was asked back was offered to the
+ * bin instead (22 December 2026 sweep). Money, and anything put back "in" or
+ * "to" somewhere, is an entry or a change and not a restore.
+ */
+const RESTORE_NAMED =
+  /\b(?:bring|put)\s+(?:my|the|that|this|those|these)\s+(?![^.?!,]{0,40}\b(?:money|cash|change|pera|refund|loan|deposit|balances?|savings|wallet)\b)[^\d.?!,]{2,40}?\s+back\b(?!\s+(?:in|into|to|on|at|for)\b)|\b(?:get|give|want|need|have)\b[^\d.?!,]{0,40}?\b(?:entry|entries|records?|transactions?|rows?)\s+back\b/i;
+
+/** "Oops", "wait", said before the asking: it names nothing. */
+const LEAD = /^\s*(?:(?:oops|whoops|oh\s+no|hala|naku|wait|sorry|shoot|damn|hey|ay)[\s,.!]+)+/i;
+
+/**
  * Words that describe the instruction rather than the row.
  *
  * Stripped before matching, so "delete the entry I created yesterday about
@@ -109,11 +121,11 @@ export function talksArithmetic(text: string): boolean {
 }
 
 export function detectRecall(text: string): Recall | null {
-  const trimmed = text.trim();
+  const trimmed = text.trim().replace(LEAD, "");
   if (!trimmed) return null;
 
   // Restore first: "undelete" contains "delete".
-  const action: RecallAction | null = RESTORE.test(trimmed)
+  const action: RecallAction | null = RESTORE.test(trimmed) || RESTORE_NAMED.test(trimmed)
     ? "restore"
     : BIN.test(trimmed)
       ? "bin"

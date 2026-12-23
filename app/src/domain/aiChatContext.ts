@@ -63,6 +63,8 @@ import { namesWindow, windowOf } from "./charts";
 import { figuresIn, withoutYears } from "./money";
 import { isPlan } from "./intent";
 import { binForModel } from "./deletedAsk";
+import { othersForModel } from "./binAsk";
+import type { BinItem } from "./binItems";
 import type { AppSettings } from "./settings";
 import { budgetChangeWords, settingsWords } from "./settingsContext";
 import type { Budgets, DeletedTransaction, IsoDate, Transaction } from "./types";
@@ -326,6 +328,8 @@ export interface ChatContextInput {
    * 2026: "it should know all the deleted by date").
    */
   readonly deleted?: readonly DeletedTransaction[] | undefined;
+  /** Everything in the bin, for the plans, allocations and limits beside the entries (`binItems.ts`, 22 December 2026). */
+  readonly bin?: readonly BinItem[] | undefined;
   /** Every setting, in words, so a question about one is answered from it (`settingsContext.ts`). */
   readonly settings?: AppSettings | undefined;
   /** The phone's clock when asked, for the time of day (`calendarLines`). Left out, the calendar still says the days. */
@@ -1278,6 +1282,7 @@ export function buildChatContext(input: ChatContextInput): ChatContext {
   if (input.deleted) {
     out.push("");
     out.push(...binForModel(input.deleted));
+    out.push(...othersForModel(input.bin ?? []));
   }
 
   out.push("");

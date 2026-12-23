@@ -510,7 +510,8 @@ export function asksToPlan(text: string): boolean {
 /** The thing "add the tuition as a plan" names, when it names one; "" for "add it as a plan". */
 export function thingToPlan(text: string): string {
   const m = /\b(?:add|put|save|make|include|log|list|record)\s+(?:the|my|our|a|an)\s+(.+?)\s+(?:as|into|in|on|to)\s+(?:a\s+|my\s+|the\s+)?(?:plan|planner|plans)\b/i.exec(text);
-  const thing = (m?.[1] ?? "").replace(/(?:₱|php\s*)?\d[\d,]*(?:\.\d{1,2})?\s*k?\b/gi, " ").replace(/\s+/g, " ").trim();
+  // "Put the tyres back on the planner": back is where it goes, not part of its name.
+  const thing = (m?.[1] ?? "").replace(/(?:₱|php\s*)?\d[\d,]*(?:\.\d{1,2})?\s*k?\b/gi, " ").replace(/\s+/g, " ").trim().replace(/\s+back$/i, "");
   return /^(?:it|that|this|them|those|these)$/i.test(thing) ? "" : thing;
 }
 

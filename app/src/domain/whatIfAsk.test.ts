@@ -70,7 +70,7 @@ describe("skipping what an allocation is for", () => {
   });
   it("what stays held, and what removing it would free", () => {
     expect(skipWords(month.lines[0]!, s, "November 2026")).toBe(
-      "Skip it and the ₱310.00 left in the Gym allocation stays set aside until November ends; then it is free money in the new month. To free it now, remove the allocation on Budget, under Allocations: safe to spend would go from ₱732.03 to ₱1,042.03, ₱47.36 today instead of ₱33.27. It can be put back.",
+      "Skip it and the ₱310.00 left in the Gym allocation stays set aside until November ends; then it is free money in the new month. To free it now, remove the allocation on Budget, under Allocations: safe to spend would go from ₱732.03 to ₱1,042.03, ₱47.36 today instead of ₱33.27. It goes to the bin, where you can restore it.",
     );
   });
 });

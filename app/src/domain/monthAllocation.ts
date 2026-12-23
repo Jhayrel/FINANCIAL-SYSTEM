@@ -62,12 +62,16 @@ export interface AllocationLine {
   readonly until?: string | undefined;
   /** A repeating line removed from this month on: the months before keep it (A12). */
   readonly stoppedFrom?: string | undefined;
+  /** The day it was stopped, for the Bin's list. Absent on a line stopped before 22 December 2026. */
+  readonly stoppedOn?: IsoDate | undefined;
   /**
    * A stop moved earlier: the month it was stopped from before. Put back
    * returns to that stop rather than holding in every month again, so a line
    * stopped from December, then from November, comes back for November only.
    */
   readonly laterStop?: string | undefined;
+  /** The day that later stop was made, so going back to it does not lose when it was. */
+  readonly laterStopOn?: IsoDate | undefined;
   /** The months it was marked done in (A7). */
   readonly done?: readonly AllocationDone[] | undefined;
   /** Where it is paid from, for "need to withdraw" (A11). Empty when not said. */
@@ -594,12 +598,38 @@ export function checkAllocation(
   return null;
 }
 
+/** The stop a line carries: from which month, the day it was made, and the later stop it took the place of. */
+export function stopOf(l: AllocationLine): Partial<Pick<AllocationLine, "stoppedFrom" | "stoppedOn" | "laterStop" | "laterStopOn">> {
+  if (!l.stoppedFrom) return {};
+  return {
+    stoppedFrom: l.stoppedFrom,
+    ...(l.stoppedOn ? { stoppedOn: l.stoppedOn } : {}),
+    ...(l.laterStop ? { laterStop: l.laterStop, ...(l.laterStopOn ? { laterStopOn: l.laterStopOn } : {}) } : {}),
+  };
+}
+
+/** A line with its stop taken back: at the later stop it had before that one, or at none. */
+export function withoutStop({ stoppedFrom: _s, stoppedOn: _o, laterStop, laterStopOn, ...line }: AllocationLine): AllocationLine {
+  return laterStop ? { ...line, stoppedFrom: laterStop, ...(laterStopOn ? { stoppedOn: laterStopOn } : {}) } : line;
+}
+
 /**
  * Why a removed line cannot be put back, or null when it can: one line a kind
- * a month, in every month it would hold again.
+ * a month, in every month it would hold again, and a kind an entry can still
+ * count against. Restored on a kind since taken off the list, or made a bill,
+ * it set money aside that no entry could ever use (22 December 2026).
  */
-export function checkRestore(line: AllocationLine, all: readonly AllocationLine[]): string | null {
-  const back = (({ removedOn: _r, stoppedFrom: _s, laterStop: _l, ...rest }) => (line.laterStop && !line.removedOn ? { ...rest, stoppedFrom: line.laterStop } : rest))(line) as AllocationLine;
+export function checkRestore(line: AllocationLine, all: readonly AllocationLine[], reference?: Pick<ReferenceLists, "spendingTypes" | "bills" | "subscriptions">): string | null {
+  if (reference) {
+    if (isBillKind(line.kind, reference)) return `${line.kind} is a bill or subscription now. Those are held already as bills still to pay, so they are not allocated.`;
+    if (!reference.spendingTypes.some((t) => t.name.trim().toLowerCase() === line.kind.trim().toLowerCase())) return `${line.kind} is not on your list of spending types any more. Add it in Settings, Categories, then restore this.`;
+  }
+  /*
+   * As it will stand once back. One removed whole keeps the stop it had: read
+   * as if it ran on past it, a line that ended in December was refused for the
+   * one that took its place in January.
+   */
+  const back = (({ removedOn, ...kept }): AllocationLine => (removedOn ? kept : withoutStop(kept)))(line);
   const months = [line.stoppedFrom && !line.removedOn ? line.stoppedFrom : line.month];
   // A repeating line put back holds again in every later month it covers: none may have its own line for it.
   const later = back.repeat ? all.filter((o) => o.id !== line.id && !o.removedOn && lineKey(o) === lineKey(line) && o.month > months[0]! && covers(back, o.month)) : [];
@@ -635,7 +665,7 @@ export function makeAllocation(input: AllocationInput, ym: string, asOf: IsoDate
 /** A line changed in its own month: what the form says now, the id, month, day made, start day and done kept. */
 export function editAllocation(line: AllocationLine, input: AllocationInput): AllocationLine {
   const next = makeAllocation(input, line.month, line.createdOn, line.id, input.per === "day" ? line.from : undefined);
-  return { ...next, ...(line.done && line.done.length > 0 ? { done: line.done } : {}), ...(line.stoppedFrom ? { stoppedFrom: line.stoppedFrom, ...(line.laterStop ? { laterStop: line.laterStop } : {}) } : {}) };
+  return { ...next, ...(line.done && line.done.length > 0 ? { done: line.done } : {}), ...stopOf(line) };
 }
 
 /** A line as the form shows it, to be changed. */
@@ -748,7 +778,7 @@ export function leftOutWords(x: CopyPlan["leftOut"][number], to: string): string
   const name = lineName(x.line);
   const month = monthName(Number(to.slice(5, 7)));
   if (x.why === "here") return `${name} is in ${month} already${x.like && lineName(x.like) !== name ? ` as ${lineName(x.like)}` : ""}`;
-  if (x.why === "removed") return `${name} stays removed${x.like?.removedOn ? ` (you removed it on ${formatMedium(x.like.removedOn).replace(/,? \d{4}$/, "")})` : ""}; Put back brings it back`;
+  if (x.why === "removed") return `${name} stays removed${x.like?.removedOn ? ` (you removed it on ${formatMedium(x.like.removedOn).replace(/,? \d{4}$/, "")})` : ""}; restore it from the bin to have it back`;
   if (x.why === "kind") return `${name}, as ${x.line.kind} is a bill now or not one of your kinds of spending`;
   return `${name}, as ${month} holds ${MAX_LINES_A_MONTH} allocations, the most it can`;
 }
@@ -816,7 +846,13 @@ export function normaliseAllocations(raw: unknown): AllocationLine[] {
       ...(paced ? { each: l.each as number, times: l.times as number, per: l.per as AllocationPace } : {}),
       ...(paced && l.per === "day" ? { days, ...(day(l.from) ? { from: l.from } : {}) } : {}),
       ...(l.repeat === true ? { repeat: true, ...(ym(l.until) && l.until >= l.month ? { until: l.until } : {}) } : {}),
-      ...(ym(l.stoppedFrom) && l.stoppedFrom > l.month ? { stoppedFrom: l.stoppedFrom, ...(ym(l.laterStop) && l.laterStop > l.stoppedFrom ? { laterStop: l.laterStop } : {}) } : {}),
+      ...(ym(l.stoppedFrom) && l.stoppedFrom > l.month
+        ? {
+            stoppedFrom: l.stoppedFrom,
+            ...(day(l.stoppedOn) ? { stoppedOn: l.stoppedOn } : {}),
+            ...(ym(l.laterStop) && l.laterStop > l.stoppedFrom ? { laterStop: l.laterStop, ...(day(l.laterStopOn) ? { laterStopOn: l.laterStopOn } : {}) } : {}),
+          }
+        : {}),
       ...(done.length > 0 ? { done } : {}),
       wallet: typeof l.wallet === "string" ? l.wallet : "",
       createdOn: typeof l.createdOn === "string" ? l.createdOn : `${l.month}-01`,

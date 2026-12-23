@@ -47,6 +47,9 @@ export const MAX_REVISIONS = 30;
 /** The shortest reason accepted for correcting a closed month. */
 export const MIN_REASON = 3;
 
+/** The reason kept with a change that undid the one before it: a limit set and undone is not one that was removed (`binItems.ts`). */
+export const UNDID = "Undid the last change";
+
 export type LockState = BudgetRevision["when"];
 
 export interface MonthLock {
@@ -275,7 +278,7 @@ export function undoLast(
   if (monthLock(year, month, asOf).state === "closed") {
     return refuse(plan, `${monthName(month)} ${year} is closed. Edit it with a reason instead.`);
   }
-  const reason = "Undid the last change";
+  const reason = UNDID;
   /*
    * A limit whose kind was renamed or merged since: putting the old figure
    * back under the old name made a limit on a kind no row uses, or did

@@ -54,7 +54,7 @@ import type { AiSettings, AppSettings } from "../domain/settings";
 import { classifyItem, describeDraft, suggestCategory } from "../data/aiClient";
 import { AskPanel } from "./AskPanel";
 import { useMediaQuery } from "./useMediaQuery";
-import { useProposalSink, type SinkInput } from "./useProposalSink";
+import { useProposalSink, type ChatHands } from "./useProposalSink";
 import { useConfirm } from "../components/Confirm";
 import type { Provenance } from "../domain/activity";
 import type { CategoryResult } from "../data/aiClient";
@@ -65,14 +65,14 @@ import { addDays, formatMedium, getMonth, getYear, MONTH_NAMES } from "../domain
 import { coversOn, insideCoverWords, savedInsideWords, savedWithin } from "../domain/covers";
 import { duplicateHeadline, duplicatesOf } from "../domain/duplicates";
 import { draftChanges } from "../domain/draftChanges";
-import { inPairs } from "../domain/formPairs";
+import { formLines } from "../domain/formPairs";
 import { connectionWords } from "../domain/syncState";
 import { entryImpact, limitLine } from "../domain/entryImpact";
 import { whenWords } from "./Dashboard";
 import { useReportScreen } from "./screenReport";
 import { cashAndFee, cashWallet } from "../domain/withdrawal";
 import { entryAllocationNote } from "../domain/monthAllocation";
-import type { BudgetYear, Budgets, DeletedTransaction, ReferenceLists, Transaction, TransactionCategory, WalletBalance } from "../domain/types";
+import type { Budgets, DeletedTransaction, ReferenceLists, Transaction, TransactionCategory, WalletBalance } from "../domain/types";
 
 /**
  * The four things that can happen to money.
@@ -134,10 +134,7 @@ export function AddTransaction({
   balances,
   onSave,
   onUpdate,
-  onBudget,
   onBin,
-  onBinMany,
-  onRestoreRow,
   deleted,
   reserved,
   editing: editingProp,
@@ -172,13 +169,8 @@ export function AddTransaction({
   /** `makesSaving`: the plan was saved as spending, and its words name the account the money went into (`misfiledSaving`). */
   onLinkPlan?: ((plan: Plan, rows: readonly Transaction[], makesSaving?: string, settles?: boolean) => void) | undefined;
   onUpdate: (rows: Transaction[], by?: Provenance) => void;
-  /** A year's budget replaced, when the assistant sets one. */
-  onBudget?: ((year: number, plan: BudgetYear, changes: readonly string[]) => void) | undefined;
-  /** Soft delete and its undo, so the assistant can find a row to bin. */
+  /** Soft delete: the interest row of a payment whose interest was taken off here. */
   onBin: (id: string) => void;
-  /** Several at once, for a whole set named in the chat. */
-  onBinMany: (ids: readonly string[]) => void;
-  onRestoreRow: (id: string) => void;
   deleted: readonly DeletedTransaction[];
   /** Numbers still taken by rows outside the ledger. See `useProposalSink`. */
   reserved?: readonly Transaction[] | undefined;
@@ -224,7 +216,7 @@ export function AddTransaction({
   settlementFor?: ((debt: Debt) => Settlement | null) | undefined;
   onSettle?: ((debt: Debt) => void) | undefined;
   /** What the assistant beside the form can do beyond entries, as everywhere else (App.tsx). */
-  assist?: Pick<SinkInput, "onExport" | "onRestoreMany" | "onUpdateDebt" | "onGo" | "onSavePlan" | "onPayPlan" | "onMakeGoal" | "onSaveOwner" | "onAddKind"> | undefined;
+  assist: ChatHands;
   /** The Budget screen, for a month that has no budget yet. */
   onOpenBudget?: (() => void) | undefined;
   /** The Database searched for these words, such as a record number. */
@@ -512,17 +504,8 @@ export function AddTransaction({
     debts,
     reserved,
     onSave,
-    onBin,
-    onBinMany,
-    onRestore: onRestoreRow,
     onUse: applyDraft,
     onUpdate,
-    onBudget,
-    onAddDebt,
-    onSettle: (debtId) => {
-      const debt = debts.find((d) => d.id === debtId);
-      if (debt) onSettle?.(debt);
-    },
     ...assist,
   });
   const nextRecordNumber = sink.nextRecordNumber;
@@ -1204,7 +1187,7 @@ export function AddTransaction({
     return (
       <Field
         label={draft.behalf ? (draft.behalf === "owed" ? "On whose behalf" : "Whose money") : "Which debt"}
-        half={draft.behalf ? half("who") : undefined}
+        {...(draft.behalf ? share("who") : {})}
         beside={!draft.behalf}
         required
         error={errorFor("debt")}
@@ -2076,16 +2059,21 @@ export function AddTransaction({
       ["whose", asksWhose],
       ["description", showDescription],
       ["date", true],
-      ["until", covering],
+      ["covers", draft.flow === "Spending"],
       ["more", folds],
       ["notes", plainNotes],
     ] as const
   )
     .filter(([, shown]) => shown)
     .map(([field]) => field);
-  const paired = inPairs(sharing, draft.behalf ? "first" : "last");
-  /** Half a line: by the pairs above on a computer, and as it was on a phone or a tablet. */
-  const half = (field: (typeof sharing)[number], elsewhere?: boolean): boolean | undefined => (pc ? paired.has(field) : elsewhere);
+  const lines = formLines(sharing, ["date", "covers", "more"], draft.behalf ? "first" : "last");
+  /** What sits beside the day's buttons gives them the larger part of a narrow line. */
+  const byDay = lines.beside("date");
+  /** Half a line: by the two arrangements above on a computer, and as it was on a phone or a tablet. */
+  const share = (field: (typeof sharing)[number], elsewhere?: boolean): Place =>
+    pc
+      ? { half: lines.roomy.has(field), close: lines.close.has(field), part: field === "date" ? "day" : field === byDay ? "byday" : undefined }
+      : { half: elsewhere };
   // A problem inside the fold opens it: an error nobody can see cannot be fixed.
   const detailsOpen = moreOpen || (feeInDetails && Boolean(errorFor("fee")));
   const moreSummary = [
@@ -2118,7 +2106,7 @@ export function AddTransaction({
        * the Add screen taller than a 1080px screen with the AI off
        * (owner, 15 December 2026: "it also scrolls").
        */
-      half={half("description", pairsDescription)}
+      {...share("description", pairsDescription)}
       aside={
         descriptionIdea && !draft.description ? (
           <button
@@ -2199,8 +2187,74 @@ export function AddTransaction({
     </div>
   );
 
-  const notesField = (share?: boolean): React.ReactNode => (
-    <Field label="Notes" half={share}>
+  /**
+   * The row being edited is what paid a plan. Beside the form on a computer,
+   * where it takes no field's room, and over Save on a phone.
+   */
+  const planNote = paysAPlan && (
+    <Alert status="info" title={`The ${isSave(paysAPlan.plan) ? "money moved" : "payment"} for the "${paysAPlan.plan.title}" plan`}>
+      {`${isSave(paysAPlan.plan) ? "Moved" : "Paid"} so far: ${formatMoney(paysAPlan.paid)} of ${formatMoney(paysAPlan.plan.amount)}. A new amount changes that. ${
+        isSave(paysAPlan.plan)
+          ? `Sent into another account than ${paysAPlan.plan.into}, or moved to the bin, it no longer counts and the plan opens again.`
+          : paysDebt(paysAPlan.plan)
+            ? "Made anything but a repayment on its loan, or moved to the bin, it no longer counts and the plan opens again."
+            : "Moved to the bin, the plan opens again."
+      } To stop counting it as it is, unlink it on the plan's sheet.`}
+    </Alert>
+  );
+
+  /** This entry could be what an open plan is for: counted as its payment or not, and closed by it or not. */
+  const planLink = planMatch && (
+    <div className="fms-addplanlink">
+      <PlanAnswer
+        name={`${planMatch.plan.into || planMatch.makesSaving ? "Does" : "Pays"} the "${planMatch.plan.title}" plan`}
+        label={`Count it as the "${planMatch.plan.title}" plan's payment`}
+        checked={linkOn}
+        onChange={(on) => setLinkChoice({ planId: planMatch.plan.id, on })}
+        words={
+          linkOn
+            ? planMatch.plan.into || planMatch.makesSaving
+              ? `${planMatch.makesSaving ? `It was saved as a plan to spend; its words say ${planMatch.makesSaving}, so counting this makes it a plan to save into it. ` : ""}${formatMoney(planMatch.left)} is left to move into ${planMatch.plan.into || planMatch.makesSaving}, ${byWhen(planMatch.plan)}. Saved, ${(draft.amount ?? 0) >= planMatch.left ? "the plan is marked done" : `${formatMoney(planMatch.left - (draft.amount ?? 0))} of it is still to move`}${planMatch.plan.setAside ? ", and safe to spend stops holding this money back" : ""}.`
+              : (() => {
+                  // A repayment counts with its interest, never a fee; spending with its fee (P12).
+                  const counts = draft.flow === "Debt" ? (draft.amount ?? 0) + (draft.interest ?? 0) : (draft.amount ?? 0) + draft.fee;
+                  return `${formatMoney(planMatch.left)} is left of it, ${byWhen(planMatch.plan)}. Saved, ${counts >= planMatch.left ? "the plan is marked paid" : settles ? `the plan is marked paid, ${formatMoney(planMatch.left - counts)} less than planned` : `${formatMoney(planMatch.left - counts)} of it is still to pay`}${planMatch.plan.setAside && !planMatch.plan.goalId ? (counts >= planMatch.left || settles ? ", and safe to spend stops setting its money aside" : ", and that part stays set aside") : ""}.${counts > planMatch.left ? ` It is ${formatMoney(counts - planMatch.left)} more than was left, so the extra counts as spending on the day, not the plan's.` : ""}`;
+                })()
+            : `Off: saved as an entry only. The plan stays open${planMatch.plan.setAside && !planMatch.plan.goalId ? " and its money stays set aside" : ""}.`
+        }
+      />
+      {planShort > 0 && (
+        <PlanAnswer
+          name="Paid in full"
+          label="Paid in full: close the plan as paid"
+          checked={settles}
+          onChange={(on) => setSettleChoice({ planId: planMatch.plan.id, on })}
+          words={settles ? `On: this payment completes the plan. It closes as paid, ${formatMoney(planShort)} below the planned amount.` : `Off: ${formatMoney(planShort)} remains to be paid, and the plan stays open.`}
+        />
+      )}
+      {/* What the plan already knows, one tap away when the form has it blank. */}
+      {linkOn && ((!draft.item && planMatch.plan.item) || (!draft.fromWallet && planMatch.plan.wallet && reference.wallets.concat(reference.savings).includes(planMatch.plan.wallet))) && (
+        <button
+          type="button"
+          className="t-micro fms-linkbtn"
+          onClick={() =>
+            setDraft((d) => ({
+              ...d,
+              ...(!d.item && planMatch.plan.item
+                ? { item: planMatch.plan.item, category: reference.bills.includes(planMatch.plan.item) ? "Bills" : reference.subscriptions.includes(planMatch.plan.item) ? "Subscriptions" : "Spending" }
+                : {}),
+              ...(!d.fromWallet && planMatch.plan.wallet && reference.wallets.concat(reference.savings).includes(planMatch.plan.wallet) ? { fromWallet: planMatch.plan.wallet } : {}),
+            }))
+          }
+        >
+          Fill in from the plan: {[!draft.item ? planMatch.plan.item : "", !draft.fromWallet ? planMatch.plan.wallet && `from ${planMatch.plan.wallet}` : ""].filter(Boolean).join(", ")}
+        </button>
+      )}
+    </div>
+  );
+
+  const notesField = (place: Place = {}): React.ReactNode => (
+    <Field label="Notes" {...place}>
       <TextInput
         value={draft.notes}
         onChange={(v) => set("notes", v)}
@@ -2286,7 +2340,36 @@ export function AddTransaction({
     { label: "Today", date: asOf },
     { label: "Yesterday", date: addDays(asOf, -1) },
   ];
-  const startRange = (): void => set("coversTo", draft.coversTo ?? addDays(draft.date, 2));
+  const dayRow = (
+    <div className="fms-datechips">
+      {dayChoices.map((c) => (
+        <button key={c.label} type="button" className="fms-datechip t-body" aria-pressed={draft.date === c.date} onClick={() => set("date", c.date)}>
+          {c.label}
+        </button>
+      ))}
+      <input type="date" aria-label="Date" value={draft.date} onChange={(e) => set("date", e.target.value)} className="t-body fms-control fms-datechips-input" />
+    </div>
+  );
+  const spanRow = (
+    <div className="fms-datechips" role="radiogroup" aria-label="One day or a date range">
+      <button type="button" role="radio" className="fms-datechip t-body" aria-checked={!covering} aria-pressed={!covering} onClick={() => set("coversTo", undefined)}>
+        One day
+      </button>
+      <button
+        type="button"
+        role="radio"
+        className="fms-datechip t-body"
+        aria-label="Date range"
+        aria-checked={covering}
+        aria-pressed={covering}
+        onClick={() => set("coversTo", draft.coversTo ?? addDays(draft.date, 2))}
+      >
+        <span className="fms-datechip-long">Date range</span>
+        <span className="fms-datechip-short">Range</span>
+      </button>
+    </div>
+  );
+  const spreadWords = "The amount is spread evenly over these days in the reports, the budget and the limits.";
   const rangeEnd = (
     <input
       type="date"
@@ -2554,9 +2637,10 @@ export function AddTransaction({
             )}
           </div>
         </div>
-        {/* On a computer what is due sits beside the title, so it takes no line of its own. */}
+        {/* On a computer what is due is one line of chips: under the title on a tall window, beside it on any other. */}
         {!editing && pc && chips.length > 0 && (
-          <div className="fms-dueline" role="group" aria-label="Due now. One press fills the form, for checking before saving.">
+          <div className="fms-dueline" role="group" aria-label="Due now">
+            <span className="t-caption fms-dueline-say">{chips.length} due now. One press fills the form, for checking before saving.</span>
             <div className="fms-duechips" ref={setChipEl}>
               {chips.slice(0, perRow).map(dueChip)}
             </div>
@@ -2731,7 +2815,7 @@ export function AddTransaction({
                        */
                       <Field
                         label="What it bought (optional)"
-                        half={half("counts")}
+                        {...share("counts")}
                         hint={draft.item ? `Counts as spending on ${draft.item}.` : "Left empty, it counts as Money Send: money given to them."}
                         error={errorFor("item")}
                       >
@@ -2744,7 +2828,7 @@ export function AddTransaction({
                         />
                       </Field>
                     ) : (
-                      <Field label="Counts as income from" half={half("counts")} required error={errorFor("item")}>
+                      <Field label="Counts as income from" {...share("counts")} required error={errorFor("item")}>
                         <Select
                           value={draft.item}
                           onChange={(v) => set("item", v)}
@@ -2795,7 +2879,7 @@ export function AddTransaction({
               <Field
                 label={paying ? "Amount paid" : "Amount"}
                 required
-                half={half("amount", draft.flow === "Transfer" || sendsMoney)}
+                {...share("amount", draft.flow === "Transfer" || sendsMoney)}
                 error={amountProblem ? undefined : errorFor("amount")}
               >
                 <div className="fms-amounthero">
@@ -2841,7 +2925,7 @@ export function AddTransaction({
               {borrowing && (
                 <Field
                   label="Fees added"
-                  half={half("charges", true)}
+                  {...share("charges", true)}
                   error={chargesError}
                   hint={chargesError ? undefined : "Service fee, tax or interest added. Blank if none."}
                   brief={pc ? "Blank if none" : undefined}
@@ -2860,7 +2944,7 @@ export function AddTransaction({
               {paying && (
                 <Field
                   label={owedSplit ? "Interest and fees" : "Interest included"}
-                  half={half("interest", true)}
+                  {...share("interest", true)}
                   error={interestError}
                   hint={
                     interestError
@@ -2894,7 +2978,7 @@ export function AddTransaction({
               {sendsMoney && (
                 <Field
                   label="Fee"
-                  half={half("fee", true)}
+                  {...share("fee", true)}
                   error={errorFor("fee")}
                   brief={pc ? (passingThrough ? "From your own money" : "For sending it") : undefined}
                   hint={
@@ -2926,7 +3010,7 @@ export function AddTransaction({
               {draft.flow === "Transfer" && (
                 <Field
                   label="Fee"
-                  half={half("fee", true)}
+                  {...share("fee", true)}
                   error={errorFor("fee")}
                   hint={cashSplit && !pc && !errorFor("fee") ? cashSplitWords : undefined}
                 >
@@ -2956,7 +3040,7 @@ export function AddTransaction({
                 <Field
                   label="Category"
                   required
-                  half={half("category", showItem)}
+                  {...share("category", showItem)}
                   aside={
                     !draft.category && (itemIdea?.category || smart.category?.value || categoryHint?.category) ? (
                       <button
@@ -2995,7 +3079,7 @@ export function AddTransaction({
               {showItem && (
                 <Field
                   label="Item"
-                  half={half("item", showCategory)}
+                  {...share("item", showCategory)}
                   aside={
                     itemIdea && !draft.item ? (
                       <button type="button" className="t-micro fms-linkbtn fms-truncate" title={itemIdea.why} aria-label={`Use ${itemIdea.value}. ${itemIdea.why}`} onClick={() => takeItem(itemIdea)}>
@@ -3021,7 +3105,7 @@ export function AddTransaction({
               {showFrom && (
                 <Field
                   label={draft.flow === "Transfer" ? "From" : "Paid from"}
-                  half={half("from", pairsDescription)}
+                  {...share("from", pairsDescription)}
                   required={draft.flow !== "Debt" || debtSide === "out"}
                   error={errorFor("fromWallet")}
                   aside={usualLink(smart.fromWallet?.value, draft.fromWallet, (v) => set("fromWallet", v), undefined, smart.fromWallet?.why)}
@@ -3040,7 +3124,7 @@ export function AddTransaction({
               {showTo && !(pc && sentOut) && (
                 <Field
                   label={draft.flow === "Transfer" ? "To" : draft.flow === "Debt" ? "Lands in" : "Received into"}
-                  half={half("to", pairsDescription && draft.flow === "Revenue")}
+                  {...share("to", pairsDescription && draft.flow === "Revenue")}
                   required={draft.flow !== "Debt" || debtSide === "in"}
                   error={errorFor("toWallet")}
                   aside={
@@ -3093,7 +3177,7 @@ export function AddTransaction({
               )}
 
               {asksWhose && pc && (
-                <Field label="Whose money it is" half={half("whose")}>
+                <Field label="Whose money it is" {...share("whose")}>
                   {whoseChoice}
                 </Field>
               )}
@@ -3112,100 +3196,41 @@ export function AddTransaction({
                 </Field>
               )}
 
-              {pc ? (
-                <>
-                  {/* The same answers as the phone's buttons, in the label's own line: today, yesterday, any other day, or a run of days. */}
-                  <Field
-                    label={covering ? "From" : "Date"}
-                    half={half("date")}
-                    required
-                    error={errorFor("date")}
-                    aside={
-                      <span className="fms-datelinks">
-                        {dayChoices.map((c) => (
-                          <button key={c.label} type="button" className="t-micro fms-linkbtn" aria-pressed={draft.date === c.date} onClick={() => set("date", c.date)}>
-                            {c.label}
-                          </button>
-                        ))}
-                        {draft.flow === "Spending" && !covering && (
-                          <button type="button" className="t-micro fms-linkbtn" title="Spread it evenly over several days in the reports, the budget and the limits" onClick={startRange}>
-                            Range
-                          </button>
-                        )}
-                      </span>
-                    }
-                  >
-                    <input type="date" aria-label="Date" value={draft.date} onChange={(e) => set("date", e.target.value)} className="t-body fms-control" />
-                  </Field>
-                  {covering && (
-                    <Field
-                      label="To"
-                      half={half("until")}
-                      required
-                      aside={
-                        <button type="button" className="t-micro fms-linkbtn" onClick={() => set("coversTo", undefined)}>
-                          One day
-                        </button>
-                      }
-                    >
-                      {rangeEnd}
-                    </Field>
-                  )}
-                </>
-              ) : (
-              <Field label={covering ? "From" : "Date"} required error={errorFor("date")}>
-                <div className="fms-datechips">
-                  {dayChoices.map((c) => (
-                    <button
-                      key={c.label}
-                      type="button"
-                      className="fms-datechip t-body"
-                      aria-pressed={draft.date === c.date}
-                      onClick={() => set("date", c.date)}
-                    >
-                      {c.label}
-                    </button>
-                  ))}
-                  <input
-                    type="date"
-                    aria-label="Date"
-                    value={draft.date}
-                    onChange={(e) => set("date", e.target.value)}
-                    className="t-body fms-control fms-datechips-input"
-                  />
-                </div>
+              <Field label={covering ? "From" : "Date"} {...share("date")} required error={errorFor("date")}>
+                {dayRow}
               </Field>
-              )}
 
-              {draft.flow === "Spending" && !pc && (
-                <div className="fms-covers">
-                  <div className="fms-datechips" role="radiogroup" aria-label="One day or a date range">
-                    <button type="button" role="radio" className="fms-datechip t-body" aria-checked={!covering} aria-pressed={!covering} onClick={() => set("coversTo", undefined)}>
-                      One day
-                    </button>
-                    <button
-                      type="button"
-                      role="radio"
-                      className="fms-datechip t-body"
-                      aria-checked={covering}
-                      aria-pressed={covering}
-                      onClick={startRange}
-                    >
-                      Date range
-                    </button>
+              {/* One day, or several: under the date, and on a computer the last day is on the same line as the choice. */}
+              {draft.flow === "Spending" &&
+                (pc ? (
+                  <Field label="Covers" {...share("covers")} covers hint={covering ? spreadWords : undefined}>
+                    <div className="fms-datespan">
+                      {spanRow}
+                      {covering && (
+                        <span className="fms-datespan-end">
+                          <span className="t-label" aria-hidden>
+                            To
+                          </span>
+                          {rangeEnd}
+                        </span>
+                      )}
+                    </div>
+                  </Field>
+                ) : (
+                  <div className="fms-covers">
+                    {spanRow}
+                    {covering && (
+                      <Field label="To" required error={errorFor("date")} hint={spreadWords}>
+                        {rangeEnd}
+                      </Field>
+                    )}
                   </div>
-                  {covering && (
-                    <Field label="To" required error={errorFor("date")} hint="The amount is spread evenly over these days in the reports, the budget and the limits.">
-                      {rangeEnd}
-                    </Field>
-                  )}
-                </div>
-              )}
+                ))}
 
-              {folds && !pc && (
+              {folds && (
                 <button
                   type="button"
-                  className="fms-more"
+                  className={`fms-more${pc && lines.close.has("more") ? ` fms-field--close${byDay === "more" ? " fms-field--byday" : ""}` : ""}`}
                   aria-expanded={detailsOpen}
                   onClick={() => setMoreOpen((open) => !open)}
                 >
@@ -3213,25 +3238,10 @@ export function AddTransaction({
                   <span className="t-caption fms-more-sum fms-truncate">{moreSummary}</span>
                 </button>
               )}
-              {/* On a computer it is a field like the ones beside it: its name on top, what is in it inside. */}
-              {folds && pc && (
-                <Field label="More details" half={half("more")}>
-                  <button
-                    type="button"
-                    className="fms-more"
-                    aria-label={`More details: ${moreSummary}`}
-                    aria-expanded={detailsOpen}
-                    title={moreSummary}
-                    onClick={() => setMoreOpen((open) => !open)}
-                  >
-                    <span className="t-body fms-more-sum fms-truncate">{moreSummary}</span>
-                  </button>
-                </Field>
-              )}
-              {plainNotes && notesField(half("notes"))}
+              {plainNotes && notesField(share("notes"))}
 
               {folds && detailsOpen && (
-                <Details row={pc}>
+                <Details row={pc} onShut={() => setMoreOpen(false)}>
                   {feeInDetails && (
                     <Field label="Fee" half={showStatus} error={errorFor("fee")}>
                       <div className="fms-amounthero fms-amounthero--quiet">
@@ -3273,69 +3283,12 @@ export function AddTransaction({
 
             {!pc && checkList}
 
-            {paysAPlan && (
-              <Alert status="info" title={`The ${isSave(paysAPlan.plan) ? "money moved" : "payment"} for the "${paysAPlan.plan.title}" plan`}>
-                {`${isSave(paysAPlan.plan) ? "Moved" : "Paid"} on it so far: ${formatMoney(paysAPlan.paid)} of ${formatMoney(paysAPlan.plan.amount)}. This is the entry itself: edit it as any other, and the plan follows. ${
-                  isSave(paysAPlan.plan)
-                    ? `A new amount changes what is moved; sent into another account than ${paysAPlan.plan.into}, it no longer counts for the plan.`
-                    : paysDebt(paysAPlan.plan)
-                      ? "A new amount changes what is paid; made anything but a repayment on its loan, it no longer counts for the plan."
-                      : "A new amount changes what is paid on it."
-                } Moved to the bin, the plan opens again. To stop counting it without changing it, unlink it on the plan's sheet.`}
-              </Alert>
-            )}
+            {!pc && planNote}
 
-            {planMatch && (
-              <div className="fms-planform-switch fms-addplanlink">
-                <span className="fms-planform-switchtext">
-                  <span className="t-body">{planMatch.plan.into || planMatch.makesSaving ? "Does" : "Pays"} the &ldquo;{planMatch.plan.title}&rdquo; plan</span>
-                  <span className="t-caption" style={{ color: "var(--ink-3)" }}>
-                    {linkOn
-                      ? planMatch.plan.into || planMatch.makesSaving
-                        ? `${planMatch.makesSaving ? `It was saved as a plan to spend; its words say ${planMatch.makesSaving}, so counting this makes it a plan to save into it. ` : ""}${formatMoney(planMatch.left)} is left to move into ${planMatch.plan.into || planMatch.makesSaving}, ${byWhen(planMatch.plan)}. Saved, ${(draft.amount ?? 0) >= planMatch.left ? "the plan is marked done" : `${formatMoney(planMatch.left - (draft.amount ?? 0))} of it is still to move`}${planMatch.plan.setAside ? ", and safe to spend stops holding this money back" : ""}.`
-                        : (() => {
-                            // A repayment counts with its interest, never a fee; spending with its fee (P12).
-                            const counts = draft.flow === "Debt" ? (draft.amount ?? 0) + (draft.interest ?? 0) : (draft.amount ?? 0) + draft.fee;
-                            return `${formatMoney(planMatch.left)} is left of it, ${byWhen(planMatch.plan)}. Saved, ${counts >= planMatch.left ? "the plan is marked paid" : settles ? `the plan is marked paid, ${formatMoney(planMatch.left - counts)} less than planned` : `${formatMoney(planMatch.left - counts)} of it is still to pay`}${planMatch.plan.setAside && !planMatch.plan.goalId ? (counts >= planMatch.left || settles ? ", and safe to spend stops setting its money aside" : ", and that part stays set aside") : ""}.${counts > planMatch.left ? ` It is ${formatMoney(counts - planMatch.left)} more than was left, so the extra counts as spending on the day, not the plan's.` : ""}`;
-                          })()
-                      : `Off: saved as an entry only. The plan stays open${planMatch.plan.setAside && !planMatch.plan.goalId ? " and its money stays set aside" : ""}.`}
-                  </span>
-                </span>
-                <Switch checked={linkOn} onChange={(on) => setLinkChoice({ planId: planMatch.plan.id, on })} label={`Count it as the "${planMatch.plan.title}" plan's payment`} />
-                {planShort > 0 && (
-                  <>
-                    <span className="fms-planform-switchtext">
-                      <span className="t-body">Paid in full</span>
-                      <span className="t-caption" style={{ color: "var(--ink-3)" }}>
-                        {settles ? `On: this payment completes the plan. It closes as paid, ${formatMoney(planShort)} below the planned amount.` : `Off: ${formatMoney(planShort)} remains to be paid, and the plan stays open.`}
-                      </span>
-                    </span>
-                    <Switch checked={settles} onChange={(on) => setSettleChoice({ planId: planMatch.plan.id, on })} label="Paid in full: close the plan as paid" />
-                  </>
-                )}
-                {/* What the plan already knows, one tap away when the form has it blank. */}
-                {linkOn && ((!draft.item && planMatch.plan.item) || (!draft.fromWallet && planMatch.plan.wallet && reference.wallets.concat(reference.savings).includes(planMatch.plan.wallet))) && (
-                  <button
-                    type="button"
-                    className="t-micro fms-linkbtn"
-                    onClick={() =>
-                      setDraft((d) => ({
-                        ...d,
-                        ...(!d.item && planMatch.plan.item
-                          ? { item: planMatch.plan.item, category: reference.bills.includes(planMatch.plan.item) ? "Bills" : reference.subscriptions.includes(planMatch.plan.item) ? "Subscriptions" : "Spending" }
-                          : {}),
-                        ...(!d.fromWallet && planMatch.plan.wallet && reference.wallets.concat(reference.savings).includes(planMatch.plan.wallet) ? { fromWallet: planMatch.plan.wallet } : {}),
-                      }))
-                    }
-                  >
-                    Fill in from the plan: {[!draft.item ? planMatch.plan.item : "", !draft.fromWallet ? planMatch.plan.wallet && `from ${planMatch.plan.wallet}` : ""].filter(Boolean).join(", ")}
-                  </button>
-                )}
-              </div>
-            )}
+            {!pc && planLink}
 
             <div className="fms-actions">
-              {!pc && tone && <FlowBadge flow={tone} label={draft.behalf ? ON_BEHALF : undefined} />}
+              {tone && <FlowBadge flow={tone} label={draft.behalf ? ON_BEHALF : undefined} />}
               {pc && (
                 <span className="t-caption fms-actions-said" role="status">
                   {submitted && check.errors.length > 0 ? (
@@ -3367,10 +3320,12 @@ export function AddTransaction({
 
       {/* ── Right: balances, exactly like the Excel INPUT PAGE ──────────── */}
       <aside className="fms-panel fms-side">
-        {pc && (changeList || checks.length > 0 || (submitted && unsaid.length > 0)) && (
+        {pc && (changeList || planNote || planLink || checks.length > 0 || (submitted && unsaid.length > 0)) && (
           <div className="fms-sidesaid">
             {changeList}
+            {planNote}
             {checkList}
+            {planLink}
           </div>
         )}
         {/* What a movement means, while it is being chosen. Once an amount is in, what it does is said in figures below. */}
@@ -3660,17 +3615,7 @@ function BalanceRow({ wallet }: { wallet: WalletBalance }) {
  * its field read as one thing and a pair lines up. A one-tap suggestion sits
  * at the end of the label line, where it is seen without being in the way.
  */
-function Field({
-  label,
-  children,
-  required,
-  error,
-  hint,
-  brief,
-  aside,
-  half,
-  beside,
-}: {
+interface FieldProps {
   label: string;
   children: React.ReactNode;
   required?: boolean | undefined;
@@ -3682,13 +3627,43 @@ function Field({
   aside?: React.ReactNode;
   /** Shares a line with the field beside it, on a form wide enough for both. */
   half?: boolean | undefined;
+  /** The same on a wide form in a short window, where the rows of buttons share lines too (`formLines`). */
+  close?: boolean | undefined;
   /** Shares a line only on a computer's widest forms: a row of choices needs the room. */
   beside?: boolean | undefined;
-}) {
+  /** The day's row of buttons, or what sits beside it, on a line the two share. */
+  part?: "day" | "byday" | undefined;
+  /** One day or a date range, which sits under the date and needs its name only beside it. */
+  covers?: boolean | undefined;
+}
+
+/**
+ * One yes or no about the plan an entry pays: its name and the switch on a
+ * line, and under both what the answer does, across the whole width.
+ *
+ * The two questions used to share one line with their switches, which on a
+ * phone left each about 100px of words, ten lines tall.
+ */
+function PlanAnswer({ name, words, checked, onChange, label }: { name: string; words: string; checked: boolean; onChange: (on: boolean) => void; label: string }) {
+  return (
+    <div className="fms-planlinkrow">
+      <span className="t-body">{name}</span>
+      <Switch checked={checked} onChange={onChange} label={label} />
+      <span className="t-caption fms-planlinkrow-words">{words}</span>
+    </div>
+  );
+}
+
+/** Where a field goes on its line. */
+type Place = Pick<FieldProps, "half" | "close" | "part">;
+
+function Field({ label, children, required, error, hint, brief, aside, half, close, beside, part, covers }: FieldProps) {
   // Said in a word or two on the label's line, it needs no line under the box.
   const under = error || (brief ? undefined : hint);
   return (
-    <div className={`fms-field${half ? " fms-field--half" : ""}${beside ? " fms-field--beside" : ""}`}>
+    <div
+      className={`fms-field${half ? " fms-field--half" : ""}${close ? " fms-field--close" : ""}${beside ? " fms-field--beside" : ""}${part ? ` fms-field--${part}` : ""}${covers ? " fms-field--covers" : ""}`}
+    >
       <div className="fms-field-head">
         <span className="t-label fms-field-label">
           {label}
@@ -3711,9 +3686,30 @@ function Field({
   );
 }
 
-/** What "More details" holds: one line of its own on a computer, more lines of the form elsewhere. */
-function Details({ row, children }: { row: boolean; children: React.ReactNode }) {
-  return row ? <div className="fms-details">{children}</div> : <>{children}</>;
+/**
+ * What "More details" holds: one line of its own on a computer, more lines of
+ * the form elsewhere.
+ *
+ * On a short window the bar that opened it gives its line to them, and what
+ * shuts them again is a link on their own line (`onShut`). The style sheet
+ * shows one or the other; the keyboard is put on whichever is there.
+ */
+function Details({ row, onShut, children }: { row: boolean; onShut: () => void; children: React.ReactNode }) {
+  const shut = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const link = shut.current;
+    // Shown only when the bar is not, so the bar just pressed is gone from under the keyboard.
+    if (link && link.offsetParent !== null && (document.activeElement === document.body || document.activeElement === null)) link.focus({ preventScroll: true });
+  }, []);
+  if (!row) return <>{children}</>;
+  return (
+    <div className="fms-details">
+      {children}
+      <button ref={shut} type="button" className="t-micro fms-linkbtn fms-details-shut" onClick={onShut}>
+        Hide details
+      </button>
+    </div>
+  );
 }
 
 /** The mistakes said under the field they are in, which on a computer is all that needs to say them. */

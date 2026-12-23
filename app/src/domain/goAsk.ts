@@ -13,6 +13,8 @@
  * button, rather than the change.
  */
 
+import type { BinSection } from "./binItems";
+
 export type GoScreen = "dashboard" | "add" | "database" | "debt" | "insights" | "budget" | "planner" | "statements" | "bin" | "activity" | "settings";
 
 export type SettingsTab = "accounts" | "goals" | "credit" | "categories" | "alerts" | "ai" | "appearance" | "data";
@@ -33,6 +35,10 @@ export interface GoPlace {
   readonly review?: boolean;
   /** Insights only: the month to open on, "2026-09". */
   readonly month?: string;
+  /** The Bin only: the part of it to open on. */
+  readonly bin?: BinSection;
+  /** The Planner only: the plan to open there. */
+  readonly plan?: string;
   /** Settings only: the name to open there, with its Rename box open or its Remove dialog up. Nothing changes until it is confirmed there. */
   readonly edit?: SettingsEdit;
   /** What it is called, for "Opened Budget." and "Open Budget". */
@@ -73,7 +79,11 @@ const SCREENS: readonly (readonly [RegExp, Omit<GoPlace, "label"> & { readonly l
   [/planner|(?:my\s+)?plans|planned(?:\s+spending)?/i, { screen: "planner", label: "Planner" }],
   [/budgets?|(?:the\s+)?plan/i, { screen: "budget", label: "Budget" }],
   [/statements?/i, { screen: "statements", label: "Statements" }],
-  [/(?:recycle\s+)?bin|trash|deleted(?:\s+(?:entries|rows|items|list))?/i, { screen: "bin", label: "Bin" }],
+  // "Open my removed plans", "go to the deleted limits": the Bin, at that part of it (22 December 2026).
+  [/(?:deleted|removed|binned)\s+plans?|plans?\s+(?:(?:that\s+)?i\s+(?:deleted|removed)|in\s+the\s+bin)/i, { screen: "bin", bin: "planner", label: "the Bin" }],
+  [/(?:deleted|removed|binned|stopped)\s+(?:allocations?|limits?|budgets?)|(?:allocations?|limits?|budgets?)\s+(?:(?:that\s+)?i\s+(?:deleted|removed|stopped)|in\s+the\s+bin)/i, { screen: "bin", bin: "budget", label: "the Bin" }],
+  [/(?:deleted|removed|binned)\s+(?:entries|rows|records|transactions)|(?:entries|rows|records|transactions)\s+(?:(?:that\s+)?i\s+(?:deleted|removed)|in\s+the\s+bin)/i, { screen: "bin", bin: "entries", label: "the Bin" }],
+  [/(?:recycle\s+)?bin|trash|(?:deleted|removed)(?:\s+(?:items|things|list))?/i, { screen: "bin", label: "the Bin" }],
   [/activity(?:\s+(?:trail|log))?|(?:the\s+)?trail|change\s+log|(?:the\s+)?history of changes/i, { screen: "activity", label: "Activity" }],
   [/settings?|preferences/i, { screen: "settings", label: "Settings" }],
 ];

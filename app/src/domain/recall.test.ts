@@ -311,3 +311,22 @@ describe("putting back what was just deleted", () => {
     expect(detectRecall("bring 200 back to cash")).toBeNull();
   });
 });
+
+// 22 December 2026 sweep: "oops wrong delete, bring the salary back" offered four salaries to the bin.
+describe("asked back by its name", () => {
+  it.each([
+    ["oops wrong delete, bring the salary back", /salary/],
+    ["put the water bill back please", /water bill/],
+    ["bring my home internet back", /home internet/],
+    ["I want the salary entry back", /salary/],
+    ["wait, bring back the coffee", /coffee/],
+  ])("%s", (said, phrase) => {
+    const read = detectRecall(said);
+    expect(read?.action).toBe("restore");
+    expect(read?.phrase).toMatch(phrase);
+    expect(read?.phrase).not.toMatch(/oops|wait/i);
+  });
+  it.each(["put the money back in savings", "bring the change back", "I want my money back", "put the home internet back on the planner", "put the budget back to 5,000", "get my deposit back from the landlord"])("%s is not a restore", (said) => {
+    expect(detectRecall(said)?.action ?? null).not.toBe("restore");
+  });
+});
