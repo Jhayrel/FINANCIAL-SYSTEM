@@ -62,6 +62,14 @@ describe("a figure typed wrong", () => {
     expect(first(edit((t) => t.item === "Pets", { amount: 1_630_000 }), "mistyped")).toMatchObject({ amount: 163_000, how: "zero-more" });
     expect(first(edit((t) => t.item === "Pets", { amount: 16_300 }), "mistyped")).toMatchObject({ amount: 163_000, how: "zero-less" });
   });
+  it("is found with the decimal point in the wrong place, either way", () => {
+    const clue = first(edit(food, { amount: 2_470 }), "mistyped")!;
+    expect(clue).toMatchObject({ amount: 24_700, how: "point" });
+    expect(clueWords(clue)).toContain("If it was ₱247.00, with the decimal point in the wrong place, that is the whole difference.");
+    const bare = ROWS.map((t) => (food(t) ? { ...t, amount: 125_050, total: 125_050 } : t));
+    const typed = bare.map((t) => (food(t) ? { ...t, amount: 12_505_000, total: 12_505_000 } : t));
+    expect(first(typed, "mistyped", held(bare))).toMatchObject({ amount: 125_050, how: "point" });
+  });
   it("closes the difference once the fix is saved", () => {
     const wrong = edit(food, { amount: 42_700 });
     const fix = fixForClue(first(wrong, "mistyped")!, "Wallet A")!;

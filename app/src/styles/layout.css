@@ -334,6 +334,34 @@
   text-overflow: ellipsis;
 }
 
+/*
+ * On a phone, all is well is said in full or by its dot alone, never "O...":
+ * words that do not fit beside the dot go to a second line nobody sees. When
+ * something is wrong the words come first and net worth gives them its room.
+ */
+@media (max-width: 639px) {
+  .fms-topbar-sync[data-level="ok"] {
+    flex-wrap: wrap;
+    align-content: flex-start;
+    height: 18px;
+    row-gap: 18px;
+    overflow: hidden;
+  }
+
+  .fms-topbar-sync[data-level="ok"] > .fms-topbar-dot {
+    margin-block: 6px;
+  }
+
+  .fms-topbar-sync[data-level="ok"] > .fms-topbar-synctext {
+    flex: 0 0 auto;
+    line-height: 18px;
+  }
+
+  .fms-topbar-line:has(> :is([data-level="warn"], [data-level="over"])) > .fms-topbar-fact--worth {
+    display: none;
+  }
+}
+
 .fms-topbar-dot {
   flex: 0 0 auto;
   width: 6px;
@@ -1491,8 +1519,6 @@
 
   .fms-flowtile .fms-flowglyph {
     margin: 0;
-    font-size: 17px;
-    line-height: 18px;
   }
 
   .fms-flowtile .fms-flowhint {
@@ -1501,7 +1527,9 @@
 }
 
 .fms-flowglyph {
+  display: inline-flex;
   margin-right: 5px;
+  vertical-align: -3px;
 }
 
 /* Kept for the legacy screens under features/_legacy. */
@@ -2305,6 +2333,17 @@
 
   .fms-settings > .fms-tabs .fms-tab-short {
     display: inline;
+  }
+}
+
+@media (max-width: 359px) {
+  .fms-settings > .fms-tabs {
+    gap: 4px;
+  }
+
+  .fms-settings > .fms-tabs > .fms-tab {
+    padding: 0;
+    font-size: 12px;
   }
 }
 
@@ -5523,6 +5562,10 @@
   gap: var(--space-1);
 }
 
+.fms-lockfigures > .fms-btn {
+  margin-top: var(--space-3);
+}
+
 .fms-planner-foot {
   display: flex;
   flex-wrap: wrap;
@@ -6144,6 +6187,11 @@ button.fms-recent-row:disabled {
   min-width: 0;
 }
 
+/* Two short names: as wide as they are, so both tracks keep their figures beside them on a phone. */
+.fms-budgettrack .fms-rankname {
+  flex-basis: auto;
+}
+
 .fms-budgettrack-figs {
   display: inline-flex;
   flex-wrap: wrap;
@@ -6163,11 +6211,28 @@ button.fms-recent-row:disabled {
 /* What came in, what went out, what was kept: the plan in context. */
 .fms-budgetincome {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-4);
   margin-top: var(--space-5);
   padding-top: var(--space-4);
   border-top: 1px solid var(--hairline);
+}
+
+/* Two and two, or all on one line: never three with the fourth alone under them. */
+.fms-budgetincome > :last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
+@container (min-width: 600px) {
+  .fms-budgetincome {
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    grid-template-columns: none;
+  }
+
+  .fms-budgetincome > :last-child:nth-child(odd) {
+    grid-column: auto;
+  }
 }
 
 .fms-budgetstat {
@@ -6205,7 +6270,7 @@ button.fms-recent-row:disabled {
 }
 
 .fms-budgetcats {
-  gap: var(--space-4);
+  gap: calc(var(--space-4) + var(--air, 0px));
 }
 
 .fms-budgetcat {
@@ -6503,11 +6568,21 @@ button.fms-recent-row:disabled {
 /* Money that came in, split into the budget: under the planner, separated by a hairline (rule D2). */
 .fms-incomesplit {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
   min-width: 0;
-  margin-top: var(--space-5);
-  padding-top: var(--space-4);
-  border-top: 1px solid var(--hairline);
+}
+
+.fms-incomesplit > .fms-fold {
+  margin-top: 0;
+}
+
+.fms-incomesplit > .fms-rowfacts:has(+ .fms-fold) {
+  margin-bottom: calc(-1 * var(--space-3));
+}
+
+.fms-incomesplit > .fms-rowfacts:has(+ .fms-fold) > div:last-child {
+  border-bottom: 0;
 }
 
 /*
@@ -6515,7 +6590,12 @@ button.fms-recent-row:disabled {
  * text ... make it align"): the parts, then the total under a 2px ink rule
  * (rule D2), every figure in one right-aligned column.
  */
-.fms-moneysum dd {
+.fms-moneysum > div > dt {
+  flex: 0 1 auto;
+}
+
+.fms-moneysum > div > dd {
+  flex: 0 0 auto;
   font-variant-numeric: tabular-nums;
 }
 
@@ -6530,14 +6610,6 @@ button.fms-recent-row:disabled {
 }
 
 /* Where the money came from: one tap away, every part of it. */
-.fms-moneysum-from > summary {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-  color: var(--ink-2);
-  cursor: pointer;
-}
-
 .fms-moneysum-list {
   list-style: none;
   margin: 0 0 var(--space-2);
@@ -9692,7 +9764,8 @@ button.fms-recent-row:disabled {
 }
 
 [data-air] > .fms-needs-row,
-[data-air] > .fms-duerow {
+[data-air] > .fms-duerow,
+[data-air] > .fms-budgetbill {
   padding-block: calc(var(--space-2) + var(--air, 0px) / 2);
 }
 
@@ -14286,6 +14359,20 @@ button.fms-recent-row:disabled {
     grid-column: 1;
   }
 
+  /* A group's name, and "Nothing here yet", across the row: the line under them ended short of the rows'. */
+  .fms-acctable tr > [colspan] {
+    grid-column: 1 / -1;
+  }
+
+  .fms-acctable tr > th[colspan] {
+    padding-inline: 0;
+  }
+
+  .fms-acctable tr.fms-grouphead {
+    padding-bottom: 0;
+    border-bottom: 0;
+  }
+
   .fms-acctable tr > td:nth-child(4) {
     grid-column: 2 / 4;
   }
@@ -14302,6 +14389,22 @@ button.fms-recent-row:disabled {
 
   .fms-table tr {
     padding: var(--space-2) 0;
+  }
+}
+
+/* The narrowest phones: an account's type on a line of its own, not "Spe..." beside its buttons. */
+@container (max-width: 290px) {
+  .fms-acctable tr > td:nth-child(3),
+  .fms-acctable tr > td:nth-child(4) {
+    grid-column: 1 / -1;
+  }
+
+  .fms-acctable .fms-rowactions {
+    margin-top: 0;
+  }
+
+  .fms-acctable .fms-rowactions > button {
+    flex: 1 1 0;
   }
 }
 
@@ -14490,15 +14593,6 @@ button.fms-recent-row:disabled {
 .fms-budgetcat-head .fms-linkish:focus-visible {
   text-decoration: underline;
   text-underline-offset: 3px;
-}
-
-/* "Budget and your money" as a panel of its own under the planner, not loose text. */
-.fms-budgetrail .fms-incomesplit {
-  margin-top: var(--space-4);
-  padding: var(--space-4);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-md);
-  background: var(--surface);
 }
 
 /* ══ Planner (docs/16-PLANNER.md) ══════════════════════════════════════════
@@ -15005,6 +15099,7 @@ button.fms-recent-row:disabled {
 @media (max-width: 639px) {
   .fms-budgetplanned-rows > li {
     grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 var(--space-3);
   }
 
   .fms-budgetplanned-when {
@@ -15316,8 +15411,6 @@ button.fms-recent-row:disabled {
 
     .fms-flowtile .fms-flowglyph {
       margin: 0;
-      font-size: 17px;
-      line-height: 18px;
     }
 
     .fms-flowtile .fms-flowhint {

@@ -10303,7 +10303,7 @@ export function AskPanel({
           question,
           false,
           {
-            text: `Safe to spend, worked out by the app exactly as the Dashboard shows it: the spending wallets less the bills, subscriptions and debt payments still to pay this month; today's share less what today already spent; then a day from tomorrow; the spending budget said apart, as the plan. Answer with these figures, today's first. If the message proposes its own figure a day, say whether it fits, using the line that checks it. Never answer with the budget's pace in place of these. When they ask what happens to money not spent, or say they did not spend, answer with the carry-over lines and their figures as they are: unspent money is never lost and never "unchanged", it is spread over the days left, and the owner may use it today instead. When they ask about next month, answer with the From 1 lines first: nothing resets on the 1st.\n${words}`,
+            text: `Safe to spend, worked out by the app exactly as the Dashboard shows it: the spending wallets less the bills, subscriptions and debt payments still to pay this month; today's share less what today already spent; then a day from tomorrow; the spending budget said apart, as the plan. Answer with these figures, today's first. If the message proposes its own figure a day, say whether it fits, using the line that checks it. Never answer with the budget's pace in place of these. When they ask what happens to money not spent, or say they did not spend, answer with the carry-over lines and their figures as they are: unspent money is never lost and never "unchanged", it is spread over the days left, and the owner may use it today instead. When they ask about next month, answer with the "From ... 1" lines first: nothing resets on the 1st.\n${words}`,
             fallback: words,
           },
           // "Safe to spend as a pie": the picture with the words (9 November 2026 sweep).
@@ -11102,7 +11102,7 @@ export function AskPanel({
      */
     // "Don't count the trip plan in safe to spend" is a change to a plan, not the safe-to-spend question.
     const editsAPlanCount = /\bplan\b/i.test(note) && /\b(?:count|counted|counting|set\s+aside)\b/i.test(note);
-    // "What happens next month": the From 1 figures, which this answer leads with (`asksNextMonth`).
+    // "What happens next month": the "From ... 1" figures, which this answer leads with (`asksNextMonth`).
     const nextMonthAsked = asksNextMonth(note, asOf) && /\b(?:what\s+happens?|happen|how\s+much|can\s+i\s+spend|safe|left|carr(?:y|ies)|natira|reset)\b/i.test(note);
     // Money imagined in the wallets is a what-if, answered further down at that money (`scenarioCost.ts`), never today's figure.
     const imaginesMoney = moneyImagined(note).each !== null || moneyImagined(note).all !== null;

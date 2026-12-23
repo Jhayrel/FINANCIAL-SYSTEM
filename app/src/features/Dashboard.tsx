@@ -368,7 +368,7 @@ export function Dashboard({
       lines: [
         `${name} ${year}, ${brief.daysLeft} days left.`,
         safe
-          ? `Safe to spend today ${formatMoney(safe.perDay)} (today's share ${formatMoney(safe.todayShare)}, ${formatMoney(safe.spentToday)} spent today). Safe ${lastsWords(safe, month)} ${formatMoney(safe.safe)}: wallets ${formatMoney(safe.wallets)}, less bills and subscriptions still to pay ${formatMoney(safe.reservedBills)}, debt payments due ${formatMoney(safe.reservedDebt)}${safe.reservedPlans > 0 ? `, plans set aside ${formatMoney(safe.reservedPlans)}` : ""}${(safe.reservedAllocations ?? 0) > 0 ? `, allocations set aside ${formatMoney(safe.reservedAllocations ?? 0)}` : ""}${safe.reservedAhead > 0 ? `, due after ${name} ends ${formatMoney(safe.reservedAhead)}` : ""}. From tomorrow ${formatMoney(safe.perDayAfter)} a day.${safe.beforePlans ? ` ${BILLS_ONLY_LABEL}: ${formatMoney(safe.beforePlans.perDay)} today, ${formatMoney(safe.beforePlans.safe)} until ${name} ends, holding back none of ${notHeldWords(safe, formatMoney)}.` : ""} ${carryWords(safe, yesterday, formatMoney).join(" ")}${next ? ` From 1 ${monthName(next.month)}: ${formatMoney(next.perDay)} a day over ${next.days} days, if you keep to today's figure until then and nothing comes in.` : ""}`
+          ? `Safe to spend today ${formatMoney(safe.perDay)} (today's share ${formatMoney(safe.todayShare)}, ${formatMoney(safe.spentToday)} spent today). Safe ${lastsWords(safe, month)} ${formatMoney(safe.safe)}: wallets ${formatMoney(safe.wallets)}, less bills and subscriptions still to pay ${formatMoney(safe.reservedBills)}, debt payments due ${formatMoney(safe.reservedDebt)}${safe.reservedPlans > 0 ? `, plans set aside ${formatMoney(safe.reservedPlans)}` : ""}${(safe.reservedAllocations ?? 0) > 0 ? `, allocations set aside ${formatMoney(safe.reservedAllocations ?? 0)}` : ""}${safe.reservedAhead > 0 ? `, due after ${name} ends ${formatMoney(safe.reservedAhead)}` : ""}. From tomorrow ${formatMoney(safe.perDayAfter)} a day.${safe.beforePlans ? ` ${BILLS_ONLY_LABEL}: ${formatMoney(safe.beforePlans.perDay)} today, ${formatMoney(safe.beforePlans.safe)} until ${name} ends, holding back none of ${notHeldWords(safe, formatMoney)}.` : ""} ${carryWords(safe, yesterday, formatMoney).join(" ")}${next ? ` From ${monthName(next.month)} 1: ${formatMoney(next.perDay)} a day over ${next.days} days, if you keep to today's figure until then and nothing comes in.` : ""}`
           : "",
         // The figures as the card names them, so the chat says "Free until" and "You can save" as the screen does.
         summary ? safeSummaryWords(summary, formatMoney) : "",
@@ -489,7 +489,7 @@ export function Dashboard({
       {/* Next month, in the month's last week: one line (26 October 2026). */}
       {next && (
         <p className="t-body fms-month-next">
-          {`From 1 ${monthName(next.month)}: `}
+          {`From ${monthName(next.month)} 1: `}
           <strong>{`${formatMoney(next.perDay)} a day`}</strong>
           <span style={{ color: "var(--ink-3)" }}>{next.safe > 0 ? ", after its bills, if you keep to today's figure until then." : " until money comes in."}</span>
         </p>

@@ -5963,6 +5963,29 @@ before and after: the only ones that changed are the wrong readings above.
 is Food) came from the owner's own renames in Settings on 4 to 5 October, so
 they are right and stay. Two lessons the app no longer uses are not listed.
 
+### 2026-12-23, night again: Budget ends on one line, and small phones
+
+Every screen was looked at from 320 to 2560 pixels wide, light and dark, with
+few entries and with 955. What was put right:
+
+- **Budget on a PC.** "Where it went" stood 200 to 540 pixels empty while five
+  more kinds waited behind a button. The two stacks now use `evenColumns.ts`,
+  as the Dashboard does: five kinds at least and more while there is room, and
+  the rows take what is left. A kind with a limit, or one being edited, is
+  always shown (`data-keep`). "Budget and your money" is a card like the
+  others, "Where it came from" is a fold that looks like one, and the four
+  figures of the month stand two and two or all on one line.
+- "-24% of what came in" says what it means: "24% more went out than came in".
+- **The Add buttons** are drawn with the app's own icons. The Debt one was a
+  text symbol that each phone draws its own way.
+- **Phones under 390 pixels.** The words beside the dot in the top bar are
+  shown whole or not at all, never "O...", and when something did not save its
+  words take the room of net worth. In Settings the group names line up with
+  the rows, "Categories" fits its button, and an account's type is not "Spe...".
+- Dates read "From September 1", as everywhere else.
+- **Find a difference** also knows a decimal point in the wrong place: 24.70
+  written for 247.00, or 1,250.50 typed with no point (`slipsOf`).
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

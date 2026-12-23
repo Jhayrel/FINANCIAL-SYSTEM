@@ -57,6 +57,8 @@ import {
   StatusPill,
   type Status,
 } from "../components/primitives";
+import { useEvenColumns } from "../components/evenColumns";
+import { Fold } from "../components/Fold";
 import { AmountInput, Select, TextInput } from "../components/forms";
 import { BarChart } from "../components/charts";
 import { useConfirm } from "../components/Confirm";
@@ -116,6 +118,7 @@ import { setAsideFor } from "../domain/setAside";
 import { monthNeeds } from "../domain/monthNeeds";
 import { PlannedInMonth } from "./PlannedInMonth";
 import { useReportScreen } from "./screenReport";
+import { useMediaQuery } from "./useMediaQuery";
 
 const TRACKS = [
   { id: "spending", label: "Spending" },
@@ -124,6 +127,8 @@ const TRACKS = [
 
 /** Enough to see the shape of a month without a wall of small amounts. */
 const TOP_CATEGORIES = 8;
+/** Beside a shorter column: this many kinds at least, and more while there is room. */
+const LEAST_CATEGORIES = 5;
 
 /** A difference worth a look: at least ₱500.00 above the usual, and half as much again. */
 const NOTABLE = 50000;
@@ -378,7 +383,23 @@ export function Budget({
    * vanished behind "Show all" the moment it was saved, and one over its
    * limit could sit there unseen (7 October 2026 limits audit).
    */
-  const shown = allCategories ? lines : lines.filter((l, i) => i < TOP_CATEGORIES || l.limit !== null || l.name === limitFor);
+  const kept = (l: (typeof lines)[number]): boolean => l.limit !== null || l.name === limitFor;
+  /*
+   * Two stacks side by side end on one line (`evenColumns.ts`): where the
+   * month's cards on the left are taller, more kinds are shown on the right
+   * before anything is left empty. It stood 500px empty under eight kinds
+   * with five more behind a button (23 December 2026 sweep).
+   */
+  const sideBySide = useMediaQuery("(min-width: 1280px)");
+  const page = useRef<HTMLDivElement>(null);
+  const fits = useEvenColumns(page);
+  const fill = sideBySide && !allCategories;
+  const shown = allCategories || fill ? lines : lines.filter((l, i) => i < TOP_CATEGORIES || kept(l));
+  const more = allCategories
+    ? lines.length > (sideBySide ? LEAST_CATEGORIES : TOP_CATEGORIES)
+    : fill
+      ? (fits["kinds"] ?? 0) < lines.length
+      : lines.length > TOP_CATEGORIES;
   const overLimit = lines.filter((l) => l.limit !== null && l.spent > l.limit);
 
   const unnamedBills = view.phase === "future" ? 0 : a.billsSubs.spent - bills.paid;
@@ -615,7 +636,7 @@ export function Budget({
   );
 
   return (
-    <div className="fms-budgetpage">
+    <div className="fms-budgetpage" ref={page}>
       {pageDialog}
       <div className="fms-budgetpicker">
         <PeriodPicker
@@ -637,7 +658,7 @@ export function Budget({
         and a tablet the wrappers step aside and the cards keep their order
         (styles/layout.css, .fms-budgetmain).
       */}
-      <div className="fms-budgetmain">
+      <div className="fms-budgetmain" data-column={sideBySide ? "" : undefined}>
         {/* ── The month ────────────────────────────────────────────────────── */}
         <div className="fms-budgettop" data-bell="month">
           <Card
@@ -759,7 +780,7 @@ export function Budget({
               </Stat>
               <Stat
                 label="Kept"
-                hint={view.keptRate === null ? "No income this month" : `${pct(view.keptRate)} of what came in`}
+                hint={view.keptRate === null ? "No income this month" : view.keptRate < 0 ? `${pct(-view.keptRate)} more went out than came in` : `${pct(view.keptRate)} of what came in`}
               >
                 <Money value={view.kept} size="m" signed />
               </Stat>
@@ -846,7 +867,7 @@ export function Budget({
               />
             ) : (
               <>
-                <ul className="fms-budgetbills">
+                <ul className="fms-budgetbills" data-air>
                   {bills.bills.map((b) => (
                     <BillRow
                       key={b.item}
@@ -886,7 +907,7 @@ export function Budget({
         </div>
       </div>
 
-      <div className="fms-budgetside">
+      <div className="fms-budgetside" data-column={sideBySide ? "" : undefined}>
         {/* ── Setting the budget: a desk task ──────────────────────────────── */}
         {/* On a phone too: setting this month's budget is not a desk task. */}
         {
@@ -973,11 +994,12 @@ export function Budget({
               />
             ) : (
               <>
-                <ol className="fms-budgetcats">
+                <ol className="fms-budgetcats" data-air data-fit={fill ? LEAST_CATEGORIES : undefined} data-fit-name={fill ? "kinds" : undefined}>
                   {shown.map((l) => (
                     <CategoryRow
                       key={l.name}
                       line={l}
+                      keep={kept(l)}
                       planned={plannedByKind.get(l.name) ?? 0}
                       onShow={onShowRows}
                       onLimit={
@@ -1006,10 +1028,10 @@ export function Budget({
                     />
                   ))}
                 </ol>
-                {lines.length > TOP_CATEGORIES && (
+                {more && (
                   <div style={{ marginTop: "var(--space-4)" }}>
                     <Button size="sm" onClick={() => setAllCategories((x) => !x)}>
-                      {allCategories ? `Show the top ${TOP_CATEGORIES}` : `Show all ${lines.length}`}
+                      {!allCategories ? `Show all ${lines.length}` : sideBySide ? "Show fewer" : `Show the top ${TOP_CATEGORIES}`}
                     </Button>
                   </div>
                 )}
@@ -2032,6 +2054,7 @@ function TrackRow({ label, track, pace }: { label: string; track: BudgetTrack; p
  */
 function CategoryRow({
   line,
+  keep = false,
   planned = 0,
   onShow,
   onLimit,
@@ -2039,6 +2062,8 @@ function CategoryRow({
   editor,
 }: {
   line: CategoryLine;
+  /** Shown however little room its column has: it has a limit, or one is being set (`evenColumns.ts`). */
+  keep?: boolean;
   /** Plans still to pay in this kind this month (Planner), counted against its limit before they are paid. */
   planned?: Centavos;
   onShow?: ((query: string) => void) | undefined;
@@ -2056,7 +2081,7 @@ function CategoryRow({
     line.usual === null ? "First month on record" : line.usual === 0 ? "Usually nothing" : `Usually ${formatMoney(line.usual)}`;
 
   return (
-    <li className="fms-budgetcat">
+    <li className="fms-budgetcat" data-keep={keep ? "" : undefined}>
       <div className="fms-budgetcat-head">
         {onShow && line.spent > 0 ? (
           <button
@@ -2304,11 +2329,16 @@ function IncomeSplitCard({
   // Each part only as far as the wallets cover it, so the column adds up with nothing made up to balance it (`mostParts`).
   const parts = mostParts(view);
   return (
-    <section className="fms-incomesplit" aria-label="Budget and your money" data-bell="money">
+    <section className="fms-section" aria-label="Budget and your money" data-bell="money">
       {dialog}
-      <h3 className="t-label" style={{ color: "var(--ink-2)", margin: 0 }}>
-        Budget and your money
-      </h3>
+      <header className="fms-section-head">
+        <div className="fms-section-titles">
+          <h2 className="t-display-m" style={{ margin: 0 }}>
+            Budget and your money
+          </h2>
+        </div>
+      </header>
+      <div className="fms-section-body fms-incomesplit">
       {/*
         A sum that adds up on the screen: spent, what the wallets still hold
         for allocations and plans, and safe to spend make the most the
@@ -2411,7 +2441,7 @@ function IncomeSplitCard({
           )}
           {view.toSavings > 0 && (
             <div>
-              <dt>Moved to savings since</dt>
+              <dt>Moved to savings {sinceShort}</dt>
               <dd><Money value={view.toSavings} size="s" /></dd>
             </div>
           )}
@@ -2424,8 +2454,7 @@ function IncomeSplitCard({
         </dl>
       )}
       {(view.sources.length > 0 || view.savingsSources.length > 0) && (
-        <details className="fms-moneysum-from">
-          <summary className="t-caption">Where it came from</summary>
+        <Fold summary="Where it came from" closed>
           <ul className="fms-moneysum-list">
             {[...view.sources.map((x) => ({ ...x, into: "" })), ...view.savingsSources.map((x) => ({ ...x, into: "savings" }))].map((x, i) => (
               <li key={`${x.date}-${x.name}-${i}`}>
@@ -2438,7 +2467,7 @@ function IncomeSplitCard({
             ))}
           </ul>
           <p className="t-caption fms-planner-note">Savings never count in the budget.</p>
-        </details>
+        </Fold>
       )}
       {view.cameIn > 0 && view.cameIn < WORTH_ADDING && (
         <p className="t-caption fms-planner-note">Too little to change the budget for: it is in safe to spend already.</p>
@@ -2490,6 +2519,7 @@ function IncomeSplitCard({
           )}
         </>
       )}
+      </div>
     </section>
   );
 }

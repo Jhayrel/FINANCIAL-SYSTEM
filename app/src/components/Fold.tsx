@@ -11,11 +11,14 @@ import { useMediaQuery } from "../features/useMediaQuery";
  * Once opened or closed by hand, it stays as it was left until the page
  * reloads.
  */
-/** `still`: shown whole under its name, with nothing to press, where it has a side of the card to itself. */
-export function Fold({ summary, children, still = false }: { summary: string; children: ReactNode; still?: boolean }) {
+/**
+ * `still`: shown whole under its name, with nothing to press, where it has a side of the card to itself.
+ * `closed`: a detail nobody needs at a glance, closed at first on a computer too.
+ */
+export function Fold({ summary, children, still = false, closed = false }: { summary: string; children: ReactNode; still?: boolean; closed?: boolean }) {
   const wide = useMediaQuery("(min-width: 1024px)");
   const [chosen, setChosen] = useState<boolean | null>(null);
-  const open = chosen ?? wide;
+  const open = chosen ?? (wide && !closed);
   if (still)
     return (
       <div className="fms-still">

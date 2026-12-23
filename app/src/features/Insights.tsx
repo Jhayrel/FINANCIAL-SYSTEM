@@ -1437,7 +1437,7 @@ export function Insights({
             label={brief.kept < 0 ? "More out than in" : "Kept"}
             value={brief.kept}
             signed
-            hint={brief.cameIn > 0 ? `${Math.round((brief.kept / brief.cameIn) * 100)}% of what came in` : "No income"}
+            hint={brief.cameIn <= 0 ? "No income" : brief.kept < 0 ? `${Math.round((-brief.kept / brief.cameIn) * 100)}% more went out than came in` : `${Math.round((brief.kept / brief.cameIn) * 100)}% of what came in`}
           />
           <Fig
             label="Budgeted"

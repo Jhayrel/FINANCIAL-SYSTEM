@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { AIR, evenColumns, type ColumnSize } from "./evenColumns";
+import { AIR, evenColumns, rowsInTurn, type ColumnSize } from "./evenColumns";
 
 const rows = (n: number, height: number): number[] => Array.from({ length: n }, () => height);
 const column = (more: Partial<ColumnSize>): ColumnSize => ({ top: 0, fixed: 0, lists: [], grow: 0, airy: 0, ...more });
@@ -110,5 +110,19 @@ describe("columns of cards that end on one line", () => {
         expect(fit.air).toBeLessThanOrEqual(AIR);
       });
     }
+  });
+});
+
+describe("which rows of a list are shown first", () => {
+  const kinds = ["Food", "Gas", "Pets", "Fun", "Load", "Clothes"];
+
+  it("the first ones, then what must be seen, then the rest in their order", () => {
+    const turn = rowsInTurn(kinds, 2, (k) => k === "Load");
+    expect(turn).toEqual({ rows: ["Food", "Gas", "Load", "Pets", "Fun", "Clothes"], least: 3 });
+  });
+
+  it("one that is among the first already is not counted twice", () => {
+    expect(rowsInTurn(kinds, 3, (k) => k === "Gas").least).toBe(3);
+    expect(rowsInTurn(["Food"], 5, () => false)).toEqual({ rows: ["Food"], least: 1 });
   });
 });

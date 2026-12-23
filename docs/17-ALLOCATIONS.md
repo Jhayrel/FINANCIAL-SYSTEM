@@ -125,7 +125,7 @@ out of the gas allocation leaves the wallet and the allocation alike, so:
 | The allocation | Less by what was spent | Over, holding nothing |
 
 Past months hold nothing. A month ahead holds nothing yet; on its 1st its
-allocations start holding (and "From 1 December" on the Dashboard counts them).
+allocations start holding (and "From December 1" on the Dashboard counts them).
 
 A plan of the same kind in the same month is held once, not twice: whichever
 is larger, what is left of the allocation or what is left of those plans. Its

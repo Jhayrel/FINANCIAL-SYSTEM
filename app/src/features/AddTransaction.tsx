@@ -23,7 +23,7 @@ import {
 } from "../components/primitives";
 import { AmountInput, Select, Switch, TextInput } from "../components/forms";
 import { Figures } from "../components/Figures";
-import { Icon } from "../components/Icon";
+import { Icon, type IconName } from "../components/Icon";
 import { Sheet } from "../components/Sheet";
 import { byWhen, isSave, paidSoFar, paysDebt, planPaidBy, type Plan } from "../domain/planner";
 import { suggest } from "../domain/autofill";
@@ -103,12 +103,12 @@ import type { Budgets, DeletedTransaction, ReferenceLists, Transaction, Transact
  * person whose form is `pass-through`, so every balance and total rule is the
  * one already tested, and it is its own button here.
  */
-const FLOWS: { id: Flow | typeof ON_BEHALF; tone: FlowTone; glyph: string; hint: string }[] = [
-  { id: "Spending", tone: "spending", glyph: "↑", hint: "Money out" },
-  { id: "Revenue", tone: "revenue", glyph: "↓", hint: "Money in" },
-  { id: "Transfer", tone: "transfer", glyph: "⇄", hint: "Move or send" },
-  { id: "Debt", tone: "debt", glyph: "◑", hint: "Bank, credit, loans" },
-  { id: ON_BEHALF, tone: "debt", glyph: "↔", hint: "For another person" },
+const FLOWS: { id: Flow | typeof ON_BEHALF; tone: FlowTone; icon: IconName; hint: string }[] = [
+  { id: "Spending", tone: "spending", icon: "send", hint: "Money out" },
+  { id: "Revenue", tone: "revenue", icon: "arrowDown", hint: "Money in" },
+  { id: "Transfer", tone: "transfer", icon: "transfer", hint: "Move or send" },
+  { id: "Debt", tone: "debt", icon: "debt", hint: "Bank, credit, loans" },
+  { id: ON_BEHALF, tone: "debt", icon: "behalf", hint: "For another person" },
 ];
 
 /** A debt movement on someone's behalf opens as On behalf, on the side its person is on. */
@@ -2724,7 +2724,7 @@ export function AddTransaction({
                 }}
               >
                 <span className="t-body-strong fms-flowname">
-                  <span aria-hidden className="fms-flowglyph">{f.glyph}</span>
+                  <span className="fms-flowglyph"><Icon name={f.icon} size={16} /></span>
                   {f.id}
                 </span>
                 <span

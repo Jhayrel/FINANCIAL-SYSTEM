@@ -109,7 +109,7 @@ export type Clue =
    * One entry whose figure, typed the way figures get mistyped, is the whole
    * difference: two digits the wrong way round, a zero too many or too few.
    */
-  | { readonly kind: "mistyped"; readonly row: Transaction; readonly amount: Centavos; readonly how: "digits" | "zero-more" | "zero-less"; readonly explains: Centavos }
+  | { readonly kind: "mistyped"; readonly row: Transaction; readonly amount: Centavos; readonly how: Slip; readonly explains: Centavos }
   /** One entry of exactly half the difference: saved as money in when it went out, or the other way round. */
   | { readonly kind: "backwards"; readonly row: Transaction; readonly explains: Centavos }
   /** Transfers saved with no fee on a way that usually costs one, and the fees make the difference. */
@@ -765,12 +765,21 @@ export function investigate(input: InvestigateInput): Investigation {
   return { account, asOf, recorded, actual, gap, found, possible, aside, ...(against.length > 0 ? { against } : {}), explained, unexplained, overshoot, covered, since, movedSince };
 }
 
-/** The figures one amount becomes by the usual slips of the hand: a pair of neighbouring digits swapped, a zero more, a zero less. */
-function slipsOf(amount: Centavos): { amount: Centavos; how: "digits" | "zero-more" | "zero-less" }[] {
+/** The usual slips of the hand: a pair of neighbouring digits swapped, a zero more, a zero less, the point somewhere else. */
+export type Slip = "digits" | "zero-more" | "zero-less" | "point";
+const SLIP_WORDS: Readonly<Record<Slip, string>> = {
+  digits: "with two digits typed the wrong way round",
+  "zero-more": "with a zero too many",
+  "zero-less": "with a zero missing",
+  point: "with the decimal point in the wrong place",
+};
+
+/** The figures one amount becomes by each of them. */
+function slipsOf(amount: Centavos): { amount: Centavos; how: Slip }[] {
   const whole = Math.floor(amount / 100);
   const cents = amount % 100;
   const digits = String(whole);
-  const out: { amount: Centavos; how: "digits" | "zero-more" | "zero-less" }[] = [];
+  const out: { amount: Centavos; how: Slip }[] = [];
   for (let i = 0; i + 1 < digits.length; i += 1) {
     if (digits[i] === digits[i + 1] || (i === 0 && digits[1] === "0")) continue;
     out.push({ amount: Number(`${digits.slice(0, i)}${digits[i + 1]}${digits[i]}${digits.slice(i + 2)}`) * 100 + cents, how: "digits" });
@@ -778,6 +787,13 @@ function slipsOf(amount: Centavos): { amount: Centavos; how: "digits" | "zero-mo
   // The figure saved has a zero too many, so the real one has fewer, and the other way round.
   if (whole % 10 === 0 && cents === 0 && whole >= 100) out.push({ amount: amount / 10, how: "zero-more" });
   if (whole >= 10 && cents === 0) out.push({ amount: amount * 10, how: "zero-less" });
+  // PHP 247.00 typed as 24.70, 1,250.50 with no point at all, and the other way round.
+  if (cents > 0) {
+    if (cents % 10 === 0) out.push({ amount: amount * 10, how: "point" });
+    out.push({ amount: amount * 100, how: "point" });
+  } else if (whole % 100 !== 0 && whole >= 100) {
+    out.push({ amount: whole, how: "point" });
+  }
   return out;
 }
 
@@ -924,7 +940,7 @@ export function clueWords(clue: Clue): string {
       } this account, that is the difference.`;
     case "mistyped":
       return `${row(clue.row)} is ${formatMoney(clue.row.amount)}. If it was ${formatMoney(clue.amount)}, ${
-        clue.how === "digits" ? "with two digits typed the wrong way round" : clue.how === "zero-more" ? "with a zero too many" : "with a zero missing"
+        SLIP_WORDS[clue.how]
       }, that is the whole difference.`;
     case "backwards":
       return clue.row.type === "Transfer"
@@ -1157,7 +1173,7 @@ export function fixForClue(clue: Clue, account: string): ClueFix | null {
   }
   if (clue.kind === "mistyped") {
     const t = clue.row;
-    return { before: t, after: edited(t, { amount: clue.amount }), why: clue.how === "digits" ? "Two digits typed the wrong way round." : clue.how === "zero-more" ? "Typed with a zero too many." : "Typed with a zero missing.", label: `Change it to ${formatMoney(clue.amount)}` };
+    return { before: t, after: edited(t, { amount: clue.amount }), why: `Typed ${SLIP_WORDS[clue.how].replace("typed ", "")}.`, label: `Change it to ${formatMoney(clue.amount)}` };
   }
   // A transfer turned round is one edit. Income that was spending needs its category too, which only the form can ask.
   if (clue.kind === "backwards" && clue.row.type === "Transfer" && clue.row.fee === 0 && clue.row.fromWallet && clue.row.toWallet) {

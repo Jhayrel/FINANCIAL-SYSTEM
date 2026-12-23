@@ -40,6 +40,8 @@ export type IconName =
   | "image"
   | "send"
   | "arrowDown"
+  | "transfer"
+  | "behalf"
   | "search"
   | "ai"
   | "chevronLeft"
@@ -134,6 +136,8 @@ const SHAPES: Record<IconName, ReactNode> = {
   // An arrow up, as a phone's messaging apps draw Send.
   send: <path d="M12 19V5.5M6 11.5l6-6 6 6" />,
   arrowDown: <path d="M12 5v13.5M6 12.5l6 6 6-6" />,
+  transfer: <path d="M4 8.25h16M16 4.25l4 4-4 4M20 15.75H4M8 11.75l-4 4 4 4" />,
+  behalf: <path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4" />,
   check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
   camera: (
     <>

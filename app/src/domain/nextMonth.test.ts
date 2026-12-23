@@ -98,14 +98,14 @@ describe("asked in the chat", () => {
   it("says nothing resets, and the figure from the 1st", () => {
     const { next } = start([income, rentSep, rentOct, food], "2026-10-25");
     expect(nextMonthWords(next)).toBe(
-      "**From 1 November: ₱255.55 a day** for 30 days, if you keep to today's figure until then and nothing comes in. Nothing resets on the 1st: the ₱10,666.69 left then carries over, less November's bills and subscriptions (₱3,000.00), leaving ₱7,666.69 safe. Today's figure already holds back what falls due in November's first days. Money that comes in before then raises it.",
+      "**From November 1: ₱255.55 a day** for 30 days, if you keep to today's figure until then and nothing comes in. Nothing resets on the 1st: the ₱10,666.69 left then carries over, less November's bills and subscriptions (₱3,000.00), leaving ₱7,666.69 safe. Today's figure already holds back what falls due in November's first days. Money that comes in before then raises it.",
     );
   });
 
   it("says when next month's bills take all of it", () => {
     const thin = [row({ date: "2026-09-01", type: "Revenue", fromWallet: "", toWallet: "Cash", category: "Revenue", item: "Allowance", amount: 500000 }), rentSep, rentOct];
     const { next } = start(thin, "2026-10-25");
-    expect(nextMonthWords(next)).toContain("**From 1 November: ₱0.00 a day** until money comes in.");
+    expect(nextMonthWords(next)).toContain("**From November 1: ₱0.00 a day** until money comes in.");
     expect(nextMonthWords(next)).toContain("Nothing resets on the 1st, and nothing is left over now for November's bills and subscriptions (₱3,000.00).");
   });
 });

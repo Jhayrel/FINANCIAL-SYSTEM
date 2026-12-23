@@ -94,10 +94,10 @@ export function nextMonthWords(next: NextMonthStart): string {
   const what = `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1] ?? ""}`;
   const carried = Math.max(0, next.carried);
   return next.safe > 0
-    ? `**From 1 ${name}: ${money(next.perDay)} a day** for ${next.days} days, if you keep to today's figure until then and nothing comes in. Nothing resets on the 1st: the ${money(carried)} left then carries over, less ${name}'s ${what} (${money(due)}), leaving ${money(next.safe)} safe. Today's figure already holds back what falls due in ${name}'s first days. Money that comes in before then raises it.`
+    ? `**From ${name} 1: ${money(next.perDay)} a day** for ${next.days} days, if you keep to today's figure until then and nothing comes in. Nothing resets on the 1st: the ${money(carried)} left then carries over, less ${name}'s ${what} (${money(due)}), leaving ${money(next.safe)} safe. Today's figure already holds back what falls due in ${name}'s first days. Money that comes in before then raises it.`
     : carried > 0
-      ? `**From 1 ${name}: ${money(0)} a day** until money comes in. Nothing resets on the 1st: the ${money(carried)} not spent now carries over, but ${name}'s ${what} come to ${money(due)}, which is more, so all of it is set aside for them.`
-      : `**From 1 ${name}: ${money(0)} a day** until money comes in. Nothing resets on the 1st, and nothing is left over now for ${name}'s ${what} (${money(due)}).`;
+      ? `**From ${name} 1: ${money(0)} a day** until money comes in. Nothing resets on the 1st: the ${money(carried)} not spent now carries over, but ${name}'s ${what} come to ${money(due)}, which is more, so all of it is set aside for them.`
+      : `**From ${name} 1: ${money(0)} a day** until money comes in. Nothing resets on the 1st, and nothing is left over now for ${name}'s ${what} (${money(due)}).`;
 }
 
 /**
