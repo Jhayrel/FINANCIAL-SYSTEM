@@ -360,3 +360,14 @@ describe("a part and the whole that holds it are not two periods (owner, 18 Dece
     expect(holdsTheOther({ from: "2026-08-01", to: "2026-08-31" }, { from: "2026-07-01", to: "2026-07-31" })).toBe(false);
   });
 });
+
+describe("grouping, with something left out", () => {
+  it("does not take the kinds left out as how to group", () => {
+    const row = (n: number, item: string, category: string): Transaction => ({ id: `w${n}`, recordNumber: n, date: "2026-08-0" + n, type: "Spending", fromWallet: "Cash", toWallet: "", category, item, description: "", amount: 100_00 * n, fee: 0, total: 100_00 * n, status: "" }) as unknown as Transaction;
+    const rows = [row(1, "Food", "Spending"), row(2, "Gas", "Spending"), row(3, "Water", "Bills"), row(4, "Disney", "Subscriptions")];
+    const chart = buildChart("pie chart of my spending this month without bills and subscriptions", rows, "2026-08-29");
+    expect(chart?.by).toBe("item");
+    expect(chart?.rows.map((r) => r.label).sort()).toEqual(["Food", "Gas"]);
+  });
+});
+

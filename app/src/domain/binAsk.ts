@@ -227,7 +227,7 @@ export function asksForRemoved(text: string): boolean {
   if (t.split(/\s+/).length > 14 || BACK.test(t) || /^\s*(?:open|go\s+to|take\s+me)\b/i.test(t)) return false;
   const things = "(?:plans?|allocations?|limits?|budgets?|entries|entry|things?|items?|transactions?|records?|rows?)";
   const gone = "(?:deleted?|removed?|binned|bin|took\\s+off|taken\\s+off|take\\s+off|stopp?ed|stop|cancell?ed)";
-  const ask = "(?:what|which|show|list|see|view|find|any|how\\s+many|ano|alin|anong|tingnan|ilang?)";
+  const ask = "(?:what|which|show|list|see|view|find|any|how\\s+many|how\\s+much\\s+(?:is|was|were)|ano|alin|anong|tingnan|ilang?)";
   const when = "(?:\\s+(?:today|yesterday|this\\s+\\w+|last\\s+\\w+|so\\s+far|please|pls|po|again))*";
   return (
     new RegExp(`\\b${ask}\\b[^.?!,]{0,40}\\b(?:did\\s+i|have\\s+i|i\\s+have|i'?ve|i)\\s+(?:just\\s+|ever\\s+|already\\s+)?${gone}\\b`, "i").test(t) ||

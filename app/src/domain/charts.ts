@@ -386,7 +386,9 @@ export function comparesMonths(question: string): boolean {
 /** The grouping the words ask for, item when they ask for none (`chartAsk.ts`). */
 export const groupingOf = (question: string): ChartBy => dimensionOf(question);
 
-function dimensionOf(question: string, twoMonthsAreBars = true): ChartBy {
+function dimensionOf(asked: string, twoMonthsAreBars = true): ChartBy {
+  // "Without bills and subscriptions" is what to leave out, not how to group it.
+  const question = asked.replace(/\b(?:without|except(?:\s+for)?|excluding|minus|not\s+counting|leaving\s+out|other\s+than)\s+(?:(?:the|my|any)\s+)?(?:bills?|subscriptions?)(?:\s*(?:,|and|or|&)\s*(?:(?:the|my|any)\s+)?(?:bills?|subscriptions?))*/gi, " ");
   /**
    * A comparison of two months is one bar per month.
    *

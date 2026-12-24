@@ -114,13 +114,13 @@ export function asksOverAnywhere(said: string): boolean {
   const OVER = String.raw`(?:over(?:\s+(?:my\s+|the\s+|its\s+)?(?:budget|limit|spent))?|overspen(?:t|ding)|past\s+(?:my\s+|the\s+|its\s+)?(?:budget|limit)|above\s+(?:my\s+|the\s+|its\s+)?(?:budget|limit))`;
   const NOW = String.raw`(?:\s+(?:now|yet|already|this\s+month|so\s+far|right\s+now|today))*`;
   return new RegExp(
-    String.raw`^(?:(?:am\s+i|are\s+we)\s+${OVER}\s+(?:on\s+|in\s+|with\s+)?${ANY}|(?:is|are)\s+(?:there\s+)?${ANY}\s+${OVER}|(?:did|have)\s+(?:i|we)\s+(?:go(?:ne)?\s+)?${OVER}\s+(?:on\s+|in\s+|with\s+)?${ANY}|(?:which|what)(?:\s+(?:ones?|limits?|kinds?|categor(?:y|ies)|budgets?))?\s+(?:is|are|am\s+i|did\s+i\s+go)\s+${OVER}(?:\s+(?:on|in))?)${NOW}$`,
+    String.raw`^(?:(?:how\s+much\s+)?(?:am\s+i|are\s+we)\s+${OVER}\s+(?:on\s+|in\s+|with\s+)?${ANY}|(?:is|are)\s+(?:there\s+)?${ANY}\s+${OVER}|(?:did|have)\s+(?:i|we)\s+(?:go(?:ne)?\s+)?${OVER}\s+(?:on\s+|in\s+|with\s+)?${ANY}|(?:which|what)(?:\s+(?:ones?|limits?|kinds?|categor(?:y|ies)|budgets?))?\s+(?:is|are|am\s+i|did\s+i\s+go)\s+${OVER}(?:\s+(?:on|in))?)${NOW}$`,
     "i",
   ).test(t);
 }
 
 /** Every line that is over, by how much, or that none is; then what there is to be over. */
-export function overAnywhereWords(f: { readonly budget: Centavos; readonly spent: Centavos; readonly limits: readonly LimitLine[]; readonly allocations: MonthAllocations; readonly asOf: IsoDate }): string {
+export function overAnywhereWords(f: { readonly budget: Centavos; readonly spent: Centavos; readonly limits: readonly LimitLine[]; readonly allocations: MonthAllocations; readonly asOf: IsoDate; /** The budget's two halves, said when how much is asked. */ readonly halves?: string }): string {
   const month = `${MONTH_NAMES[Number(f.asOf.slice(5, 7)) - 1] ?? ""} ${f.asOf.slice(0, 4)}`;
   const over = [
     ...(f.budget > 0 && f.spent > f.budget ? [{ name: "The month's budget", by: f.spent - f.budget, of: `${formatMoney(f.spent)} of ${formatMoney(f.budget)}` }] : []),
@@ -132,6 +132,7 @@ export function overAnywhereWords(f: { readonly budget: Centavos; readonly spent
   if (has.length === 0) return `Nothing is set for ${month} to go over: no budget, no limit on a kind of spending and no allocation. ${formatMoney(f.spent)} is spent so far. To set one, say "set my budget to 20000" or "limit food to 3000".`;
   const checked = `Checked: ${has.length < 2 ? has[0] : `${has.slice(0, -1).join(", ")} and ${has[has.length - 1]}`}.${f.budget > 0 ? "" : ` No budget is set for the month.`}`;
   if (over.length === 0) return [`**Nothing is over in ${month}.**`, near.length > 0 ? `Close to it: ${near.map((l) => `${l.kind}, ${formatMoney(l.limit - l.spent)} left of ${formatMoney(l.limit)}`).join("; ")}.` : "", checked].filter(Boolean).join(" ");
+  if (over.length === 1 && f.halves !== undefined) return `**By ${formatMoney(over[0]!.by)}**: ${over[0]!.name.charAt(0).toLowerCase()}${over[0]!.name.slice(1)} in ${month}, ${over[0]!.of}.${over[0]!.name === "The month's budget" ? ` ${f.halves}` : ""}`;
   if (over.length === 1) return `**${over[0]!.name} is ${formatMoney(over[0]!.by)} over in ${month}**: ${over[0]!.of}. Nothing else is over. ${checked}`;
   return [`**${over.length} are over in ${month}:**`, ...over.map((o) => `- ${o.name}: ${formatMoney(o.by)} over, ${o.of}`), checked].join("\n");
 }

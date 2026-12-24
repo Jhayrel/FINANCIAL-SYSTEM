@@ -178,6 +178,8 @@ function withoutBillPlan(text: string, bills: readonly string[]): string {
 
 /** The question, or null. */
 export function readFigureAsk(said: string, lists: FigureLists): FigureAsk | null {
+  // "What was the last thing I deleted" is the bin's: it was looked for among entries that say "deleted" (24 December 2026).
+  if (/\b(?:i|we|i've|was|were|got|have)\s+(?:just\s+|ever\s+|already\s+)?(?:deleted?|removed?|binned)\b/i.test(said)) return null;
   const { reference, asOf } = lists;
   const t = said.trim().replace(/\s+/g, " ");
   if (!t || t.split(" ").length > 18 || /\n|#\s*\d/.test(said)) return null;

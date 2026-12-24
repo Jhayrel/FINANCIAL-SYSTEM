@@ -6066,10 +6066,24 @@ Rules worth keeping:
   part has a line of its own, so nothing is hidden in rounding or left out.
 - "Without bills" stays in a follow-up until another kind is asked about.
 
-Still thin, and answered by the model: "by how much" after "am I over on
-anything", "is that good" after what was saved this year, how far a goal is
-when none is set, and "and for august" after a July statement, which makes it
-July to August.
+### 2026-12-24, later: the short questions left over, and a full press of every button
+
+| Said | What it does now | Where |
+|---|---|---|
+| "by how much" after "am I over on anything" | By how much, and what the budget's two halves came to | `limitMore.ts`, `carryOn.ts` |
+| "is that good" after what was saved | Its share of what came in, whether spending stayed under that, and a month's average. No outside rule is brought in | `savedAsk.ts` |
+| "how far am I from my goal", "am I on track" | The goal's own card in Settings, said in a sentence, or that none is set | `goalTold.ts` |
+| "and for august" after a July statement | August alone. "August too" and "and august" are both months | `exportAsk.ts` |
+| "delete it" right after one entry was added | That entry, on a card to press. Two or more added together are still asked | `AskPanel.tsx` |
+| "what was the last thing I deleted", "how much was it" | The bin's newest, never an entry that says "deleted" | `binAsk.ts`, `deletedAsk.ts`, `figureAsk.ts` |
+| "pie of my spending without bills and subscriptions" | By item. The words left out no longer decide the grouping | `charts.ts` |
+
+Checked by hand-worked sums, on an invented ledger: add, edit, delete,
+restore, a transfer with a fee, income, paying a debt, a withdrawal and three
+entries in one message. The chat, Dashboard, Insights and Statements agreed
+to the centavo each time. The unsigned-in copy of the app renumbers by date
+on every write, so a test ledger must be numbered by day first; the live
+ledger keeps its numbers.
 
 ## 6. What the owner has to do
 

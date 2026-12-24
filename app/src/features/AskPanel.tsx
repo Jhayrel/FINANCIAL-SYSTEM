@@ -381,7 +381,7 @@ import type { AllocationChange } from "../domain/monthAllocation";
 import { billPayWords, incomeIfWords, noSpendWords, readBillPayIf, readIncomeIf, readNoSpendDays, readSkipIf, skipWords } from "../domain/whatIfAsk";
 import { monthAllocations, monthOfDay, monthWords } from "../domain/monthAllocation";
 import { sameMoney, typedOnce } from "../domain/typedOnce";
-import { readSavedAsk, savedAnswer } from "../domain/savedAsk";
+import { readSavedAsk, readSavedGood, savedAnswer, savedGoodWords } from "../domain/savedAsk";
 import { debtAnswer, readDebtAsk } from "../domain/debtAsk";
 import { bridgeAnswer, readBridgeAsk, type BridgeAsk } from "../domain/bridgeAsk";
 import { overPeriod, periodOnly } from "../domain/spendAsk";
@@ -465,6 +465,7 @@ import { aheadChart, aheadNext, aheadWords, aheadWorked, keepsItsLine } from "..
 import { buttonMeant } from "../domain/buttonMeant";
 import { asksWhatIsLeft, leftAfter } from "../domain/cardsAfter";
 import { readWorthWhy, worthWhyAnswer } from "../domain/worthWhy";
+import { asksGoalTold, goalToldWords } from "../domain/goalTold";
 import { asksOverAnywhere, limitIfWords, limitOffer, overAnywhereWords, readLimitIf, usualMonthOf } from "../domain/limitMore";
 import { debtTalkAnswer, readDebtTalk } from "../domain/debtTalk";
 import { ifMovedWords, readIfMoved } from "../domain/ifMoved";
@@ -9116,14 +9117,20 @@ export function AskPanel({
       return;
     }
     // "Am I over on anything", "how much would be left of a 2500 food limit" (`limitMore.ts`).
-    const limitTold = ((): { readonly words: string; readonly says?: readonly SayButton[] } | null => {
+    const limitTold = ((): { readonly words: string; readonly says?: readonly SayButton[]; readonly savings?: true } | null => {
       if (files.length > 0 || as || !free || isEssay(note) || plainlyDone(note) || isQuestionList(note)) return null;
       const [y, m] = [Number(asOf.slice(0, 4)), Number(asOf.slice(5, 7))];
       const month = { start: firstOfMonth(y, m), end: lastOfMonth(y, m) };
       if (asksOverAnywhere(ruled)) {
-        const { combined } = monthBrief({ transactions: reportRows, reference, budgets, debts, year: y, month: m, asOf }).tracks;
-        return { words: overAnywhereWords({ budget: combined.budget, spent: combined.spent, limits: limitLines(reportRows, budgets, debts, y, m), allocations: monthAllocations(reference.allocations, reportRows, monthOfDay(asOf), asOf), asOf }) };
+        const { combined, spending, billsSubs } = monthBrief({ transactions: reportRows, reference, budgets, debts, year: y, month: m, asOf }).tracks;
+        const halves = /^\s*how\s+much\b/i.test(ruled) ? { halves: `Spending is ${formatMoney(spending.spent)} of ${formatMoney(spending.budget)}, bills and subscriptions ${formatMoney(billsSubs.spent)} of ${formatMoney(billsSubs.budget)}.` } : {};
+        return { words: overAnywhereWords({ budget: combined.budget, spent: combined.spent, limits: limitLines(reportRows, budgets, debts, y, m), allocations: monthAllocations(reference.allocations, reportRows, monthOfDay(asOf), asOf), asOf, ...halves }) };
       }
+      // "How far am I from my goal" (`goalTold.ts`).
+      if (asksGoalTold(ruled, settings.accounts.filter((a) => a.kind === "goal" && !a.archived).map((a) => a.name))) return { words: goalToldWords(ruled, settings.accounts, transactions, asOf, reference.savings.reduce((sum, a) => sum + walletBalance(transactions, a), 0)), savings: true };
+      // "Is what I saved this year good" (`savedAsk.ts`).
+      const kept = readSavedGood(ruled, asOf);
+      if (kept) return { words: savedGoodWords(kept, reportRows, reference.wallets, reference.savings), savings: true };
       const supposed = readLimitIf(ruled, limitKinds(reference, Object.keys(budgets[String(y)]?.categories ?? {})));
       if (!supposed) return null;
       const set = budgets[String(y)]?.categories?.[supposed.kind]?.[m - 1] ?? 0;
@@ -9137,10 +9144,10 @@ export function AskPanel({
       say({ kind: "you", text: note });
       log(aiEvent("asked", "budget", { text: note }));
       await aiFirst(note, limitTold.words, {
-        where: "budget",
-        go: { screen: "budget", label: "Budget" },
+        where: limitTold.savings ? "dashboard" : "budget",
+        go: limitTold.savings ? { screen: "insights", label: "Insights" } : { screen: "budget", label: "Budget" },
         ...(limitTold.says ? { says: limitTold.says } : {}),
-        rules: `This message asks about their limits, budget or allocations. The app worked out the answer below from the Budget screen's own figures. Today is ${formatMedium(asOf)}. Give the answer first, in one or two sentences, with these figures only: never add figures up yourself, and never say a limit was set or changed. Never write a Plan line or an Entry line.`,
+        rules: `This message asks about their ${limitTold.savings ? "savings" : "limits, budget or allocations"}. The app worked out the answer below from ${limitTold.savings ? "their own entries" : "the Budget screen's own figures"}. Today is ${formatMedium(asOf)}. Give the answer first, in one or two sentences, with these figures only: never add figures up yourself, and never say a limit was set or changed. Never write a Plan line or an Entry line.`,
       });
       return;
     }
@@ -11515,7 +11522,7 @@ export function AskPanel({
       const prevYou = [...turns].reverse().find((t): t is Said => t.kind === "you")?.text ?? "";
       const meantNow = meantInstead(lead);
       const lastAsked =
-        billsAsked || goalAsked || weekAsked
+        billsAsked || goalAsked || weekAsked || asksForRemoved(lead)
           ? null
           : (readLastTimeAsk(lead, knownItems) ??
             (asksLastTime(lead) ? (() => {
@@ -16846,7 +16853,22 @@ export function AskPanel({
       const bare = (detectRecall(note)?.phrase ?? recall.phrase).trim();
       const pointsAtWhatHappened = justBinned.length > 0 && (recall.phrase.trim().length <= 3 || bare.length <= 3);
 
-      const candidates = pointsAtWhatHappened
+      /*
+       * "Delete it", said right after one entry was added from here: that one,
+       * put on a card to press. It asked which entry, with three to choose
+       * from (24 December 2026). Two or more added together are still asked.
+       */
+      const justAdded = ((): Transaction | null => {
+        if (recall.action === "restore" || wantsLatest || numbered.length > 0 || whole || pick || bare.length > 0) return null;
+        const since = turns.slice(turns.map((t) => isSaid(t) && t.kind === "you").lastIndexOf(true) + 1);
+        const cards = since.filter(isOffer);
+        const one = cards.length === 1 && cards[0]!.state === "added" ? cards[0]!.recordNumber : undefined;
+        return one === undefined ? null : (transactions.find((t) => t.recordNumber === one) ?? null);
+      })();
+
+      const candidates = justAdded
+        ? [{ row: justAdded, score: 100, why: ["the one you just added"] }]
+        : pointsAtWhatHappened
         ? justBinned.slice(0, 1).map((row) => ({ row, score: 100, why: ["the one you just binned"] }))
         : numbered.length > 0
         ? numbered.flatMap((n) => pool.filter((t) => t.recordNumber === n)).map((row) => ({ row, score: 100, why: [`record #${String(row.recordNumber).padStart(4, "0")}`] }))
@@ -16880,7 +16902,7 @@ export function AskPanel({
        * item or amount, so no search can be right: asked, with the newest
        * entries to press (22 December 2026).
        */
-      if (recall.action !== "restore" && !wantsLatest && numbered.length === 0 && !whole && !pick && bare.length === 0) {
+      if (recall.action !== "restore" && !wantsLatest && numbered.length === 0 && !whole && !pick && bare.length === 0 && !justAdded) {
         const near = [...transactions].filter((t) => !t.partOf).sort((a, b) => b.recordNumber - a.recordNumber).slice(0, 3);
         const words = near.length === 0 ? "There are no entries yet, so there is nothing to change." : `Which entry? Say its number, or the day and what it was for. The last ones added, to press:\n${near.map(entryLine).join("\n")}`;
         say({ kind: "assistant", text: words, from: "this device" });

@@ -60,6 +60,21 @@ describe("whether anything is over", () => {
   });
 });
 
+describe("by how much", () => {
+  it("is asked of whatever was over, and says what the budget's halves came to", () => {
+    const ctx = { asOf: TODAY, reference: LISTS, transactions: ROWS, debts: DEBTS, plans: [], card: false };
+    expect(carryOn("by how much?", ["am I over on anything"], ctx)).toEqual({ text: "how much am I over on anything" });
+    expect(asksOverAnywhere("how much am I over on anything")).toBe(true);
+    const allocations = monthAllocations(undefined, ROWS, "2026-08", TODAY);
+    expect(overAnywhereWords({ budget: 80_000, spent: 89_000, limits: [], allocations, asOf: TODAY, halves: "Spending is up." })).toBe("**By \u20b190.00**: the month's budget in August 2026, \u20b1890.00 of \u20b1800.00. Spending is up.");
+  });
+  it("carries what was saved into whether it is good", () => {
+    const ctx = { asOf: TODAY, reference: LISTS, transactions: ROWS, debts: DEBTS, plans: [], card: false };
+    expect(carryOn("is that good", ["how much did I save this year"], ctx)).toEqual({ text: "is what I saved from January 1, 2026 to August 29, 2026 good" });
+    expect(carryOn("and in july?", ["how much did I save this year"], ctx)).toEqual({ text: "how much did I save in July 2026" });
+  });
+});
+
 describe("what is asked after a limit", () => {
   it("keeps the figure through a second question", () => {
     const ask = (said: string, before: readonly string[], card: boolean) => carryOn(said, before, { asOf: TODAY, reference: LISTS, transactions: ROWS, debts: DEBTS, plans: [], card });

@@ -11,7 +11,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { exportWords, inFormat, readExportAsk } from "./exportAsk";
+import { amendFile, exportWords, inFormat, readExportAsk } from "./exportAsk";
 
 const ASOF = "2026-09-20";
 const ask = (said: string) => readExportAsk(said, ASOF);
@@ -117,5 +117,14 @@ describe("the same file, in another format", () => {
   });
   it("is null when it is that format already, or when the words ask for something else", () => {
     for (const said of ["as pdf", "pdf please", "save it", "only food", "for august"]) expect(inFormat(july, said), said).toBeNull();
+  });
+});
+
+describe("the same statement for another month", () => {
+  it("switches for \"and for august\", and holds both for \"august too\"", () => {
+    const july = readExportAsk("statement for july 2026", "2026-08-29")!;
+    expect(amendFile(july, "and for august", "2026-08-29")).toMatchObject({ year: 2026, fromMonth: 8, toMonth: 8 });
+    expect(amendFile(july, "for august", "2026-08-29")).toMatchObject({ fromMonth: 8, toMonth: 8 });
+    for (const both of ["august too", "and august", "and for august too"]) expect(amendFile(july, both, "2026-08-29"), both).toMatchObject({ fromMonth: 7, toMonth: 8 });
   });
 });

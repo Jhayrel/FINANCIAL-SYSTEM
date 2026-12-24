@@ -25,7 +25,8 @@ import { debtNamedIn, debtTalkAgain, firstRanked, debtTalkQuestion, readDebtTalk
 import { ifMovedAgain, ifMovedQuestion, readIfMoved, type IfMoved } from "./ifMoved";
 import { movedAgain, movedQuestion, readMovedAsk, type MovedAsk, type MovedLists } from "./movedAsk";
 import { asksAboutLimit } from "./limitAsk";
-import { limitAgain, limitSetIn, readLimitIf } from "./limitMore";
+import { asksOverAnywhere, limitAgain, limitSetIn, readLimitIf } from "./limitMore";
+import { readSavedAsk, savedGoodAgain } from "./savedAsk";
 import { asksNothing } from "./drawBack";
 import { asksSafeToSpend } from "./safeAsk";
 import { asksWhyBelowZero } from "./belowZero";
@@ -62,7 +63,7 @@ export interface CarryLists {
 /** The message as a question of its own, or the answer when it can be said here. */
 export type Carried = { readonly text: string } | { readonly say: string };
 
-type Shape = "spend" | "figure" | "list" | "bill" | "last" | "balance" | "owe" | "limit" | "afford" | "safe" | "earn" | "pair" | "periods" | "plans" | "day" | "dearest" | "biggest" | "chart" | "moved" | "ifMoved";
+type Shape = "spend" | "figure" | "list" | "bill" | "last" | "balance" | "owe" | "limit" | "afford" | "safe" | "earn" | "pair" | "periods" | "plans" | "day" | "dearest" | "biggest" | "chart" | "moved" | "ifMoved" | "saved";
 
 /** What the conversation is about: a question, taken apart into what a short message can change. */
 interface Topic {
@@ -87,6 +88,8 @@ interface Topic {
   readonly ifMoved?: IfMoved;
   /** A limit they said to set, and its figure: the card's, until it is pressed. */
   readonly limitSaid?: number | null;
+  /** Whether anything at all was over, so "by how much" is of that. */
+  readonly over?: boolean;
   /** That figure was only supposed, so it is the one meant whether or not a card is open. */
   readonly limitIf?: boolean;
   /** Several accounts asked about at once: "how much is in Cash and Savings Bank". */
@@ -161,6 +164,8 @@ function compose(t: Topic, lists: CarryLists): string {
       return `when did I last ${verb} ${what}`;
     case "limit":
       return `what is my ${what} limit`;
+    case "saved":
+      return `how much did I save ${bareWhen(t.when!, lists.asOf)}`;
     case "owe": {
       if (t.debtTalk) {
         const debt = t.person ? debtNamedIn(t.person, lists.debts) : null;
@@ -267,6 +272,7 @@ const topicOf = (raw: string, lists: CarryLists): Topic | null => {
     const { set } = list;
     return { ...base, shape: "list", of: { item: set.item ?? null, word: null, group: set.category === "Bills" || set.category === "Subscriptions" ? set.category : null, wallet: set.wallet ?? null }, when: set.from && set.to ? { from: set.from, to: set.to, name: set.when ?? "" } : null, list };
   }
+  if (asksOverAnywhere(text)) return { ...base, shape: "limit", when: null, over: true };
   // "How much would be left of a 5000 food limit": the figure stays with what is asked next.
   const supposed = readLimitIf(text, kinds);
   if (supposed) return { ...base, shape: "limit", when: null, of: { ...NOTHING, item: supposed.kind }, limitSaid: supposed.limit, limitIf: true };
@@ -301,6 +307,9 @@ const topicOf = (raw: string, lists: CarryLists): Topic | null => {
   if (spend) return { ...base, shape: "spend", of: { item: spend.item, word: spend.word ?? null, group: spend.group ?? null, wallet: spend.wallet ?? null }, when: when ?? { from: spend.from, to: spend.to, name: spend.name } };
   const earn = readEarnAsk(text, reference.revenueCategories, asOf);
   if (earn) return { ...base, shape: "earn", of: { ...NOTHING, item: earn.only } };
+  // "What about savings" is what they hold, not what was saved.
+  const kept = /\b(?:did|have)\s+i\s+(?:save|saved|put|move|moved)\b|\bnaipon\b/i.test(text) ? readSavedAsk(text, asOf) : null;
+  if (kept) return { ...base, shape: "saved", when: kept };
   return null;
 };
 
@@ -510,6 +519,8 @@ function changed(topic: Topic, s: Short, lists: CarryLists): string | null {
       return redo({ ...topic, of: s.wallet ? { ...NOTHING, wallet: s.wallet } : topic.of, ...(s.wallet ? { held: "wallet" as const, accounts: undefined } : {}), when: past(s.when, topic.when) });
     case "owe":
       // "And in june?", after what was owed to one of them.
+      return s.item || word || s.wallet || !s.when ? null : redo({ ...topic, when: past(s.when, topic.when) });
+    case "saved":
       return s.item || word || s.wallet || !s.when ? null : redo({ ...topic, when: past(s.when, topic.when) });
     case "limit":
       return s.item && !s.when && !s.wallet && !word ? redo({ ...topic, of: { ...NOTHING, item: s.item } }) : null;
@@ -866,6 +877,11 @@ function resolve(said: string, state: State, lists: CarryLists): Carried | null 
     const again = debtTalkAgain(said, { person: state.topic.person ?? ranked, toMe: state.topic.toMe ?? false }, lists.debts, lists.asOf);
     if (again && again.toLowerCase() !== said.trim().toLowerCase()) return { text: again };
   }
+  if (state.topic?.over && GAP.test(said.trim().replace(/[?!.\s]+$/, ""))) return { text: "how much am I over on anything" };
+  // "Is that good", after what was saved.
+  const saved = state.topic ? readSavedAsk(state.topic.text, lists.asOf) : null;
+  const good = saved ? savedGoodAgain(said, saved) : null;
+  if (good) return { text: good };
   // "How much is left of it", "is that enough", after a limit.
   if (state.topic?.shape === "limit" && state.topic.of.item) {
     const again = limitAgain(said, state.topic.of.item, lists.card || state.topic.limitIf ? (state.topic.limitSaid ?? null) : null);

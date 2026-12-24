@@ -455,3 +455,10 @@ describe("asked whether any went", () => {
     expect(read("wait, I want my gas allocation back")).toEqual(["restore", "allocation Gas"]);
   });
 });
+
+describe("how much the last one removed was", () => {
+  it("is asked of the bin, never of an entry that says \"deleted\"", () => {
+    for (const said of ["how much was the last thing I deleted", "how much is the last entry I removed", "what was the last thing I deleted"]) expect(asksForRemoved(said), said).toBe(true);
+    for (const said of ["how much was my last food entry", "how much did I spend", "delete the last one"]) expect(asksForRemoved(said), said).toBe(false);
+  });
+});

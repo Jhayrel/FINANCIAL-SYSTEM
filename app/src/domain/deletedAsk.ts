@@ -36,7 +36,7 @@ const DELETED =
 
 /** Looking for something in it. */
 const LOOKING =
-  /\b(?:wrong|mistake|mistaken|accident|accidentally|show|view|open|list|what|which|find|see|check|look|tingnan|alin|ano|did\s+i|have\s+i)\b|\?/i;
+  /\b(?:wrong|mistake|mistaken|accident|accidentally|show|view|open|list|what|which|find|see|check|look|tingnan|alin|ano|did\s+i|have\s+i|how\s+(?:much|many)|when)\b|\?/i;
 
 /** Bringing a named row back is the restore finder's job, which matches on what the row was. */
 const RESTORE_ONE = /\b(?:restore|bring\s+back|undelete|recover|put\s+back|unbin|retrieve|ibalik)\b/i;

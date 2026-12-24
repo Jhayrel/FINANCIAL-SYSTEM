@@ -852,7 +852,9 @@ export function amendFile(ask: ExportAsk, said: string, asOf: IsoDate, lists: Ch
   const months = { year: period.year, fromMonth: period.fromMonth ?? 1, toMonth: period.toMonth ?? 12, toYear: period.toYear ?? period.year };
   if (period.fromDate && period.toDate) return { ...made, ...months, fromDate: period.fromDate, toDate: period.toDate };
   // "June too" beside May is both. Beside the whole year, which has June, it is one of June as well.
-  if (!change.adds || change.named || byDays) return { ...made, ...months };
+  // "And for august" is the same one for August; "and august", "august too" are both.
+  const instead = /^\s*(?:(?:and|ok(?:ay)?|now|then|so)\s+)+for\b/i.test(text) && !/\b(?:too|also|as\s+well|both|rin|din)\b/i.test(text);
+  if (!change.adds || change.named || byDays || instead) return { ...made, ...months };
   const at = (y: number, m: number): number => y * 12 + m - 1;
   const from = at(ask.year, ask.fromMonth ?? 1);
   const to = at(ask.toYear ?? ask.year, ask.toMonth ?? 12);

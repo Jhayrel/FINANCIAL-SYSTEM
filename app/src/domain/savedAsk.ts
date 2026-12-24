@@ -10,6 +10,7 @@
 import { formatMedium, lastOfMonth, MONTH_NAMES } from "./dates";
 import { stretchIn } from "./figureAsk";
 import { formatMoney, type Centavos } from "./money";
+import { rangeTotals } from "./totals";
 import type { IsoDate, Transaction } from "./types";
 
 export interface SavedAsk {
@@ -70,4 +71,44 @@ export function savedAnswer(ask: SavedAsk, transactions: readonly Transaction[],
   const extra = grew > 0 ? ` On top of that, ${formatMoney(grew)} came straight into savings (interest and the like).` : "";
   const when = ask.to < ask.from ? "" : ` Counted from ${formatMedium(ask.from)} to ${formatMedium(ask.to)}.`;
   return `${lead}${out}${extra}${when}`;
+}
+
+/* -- Whether it was good ----------------------------------------------------- */
+
+const GOOD = String.raw`(?:good|enough|ok(?:ay)?|bad|healthy|normal|a\s+lot|much|low|high|too\s+(?:low|little|much)|fine|great)`;
+
+/** "Is that good", "is that enough", after what was saved: a question of its own, about those days. */
+export function savedGoodAgain(said: string, was: SavedAsk): string | null {
+  const t = said.trim().replace(/[?!.\s]+$/, "").replace(/^(?:(?:and|so|ok(?:ay)?|but)\s*,?\s+)+/i, "");
+  if (!new RegExp(String.raw`^(?:is|was)\s+(?:that|it|this)\s+(?:a\s+)?${GOOD}(?:\s+(?:amount|for\s+me|or\s+(?:not|bad)|already|na))*$`, "i").test(t)) return null;
+  return `is what I saved from ${formatMedium(was.from)} to ${formatMedium(was.to)} good`;
+}
+
+/** "Is what I saved this year good": the days it is about, or null. */
+export function readSavedGood(said: string, asOf: IsoDate): SavedAsk | null {
+  const t = said.trim().replace(/\s+/g, " ").replace(/[?!.\s]+$/, "");
+  const days = /^is what i saved from (\w+ \d{1,2}, \d{4}) to (\w+ \d{1,2}, \d{4}) good$/i.exec(t);
+  if (days) {
+    const [from, to] = [days[1]!, days[2]!].map((d) => new Date(`${d} UTC`).toISOString().slice(0, 10));
+    const whole = from!.slice(0, 7) === to!.slice(0, 7);
+    const year = from!.endsWith("-01-01") && from!.slice(0, 4) === to!.slice(0, 4);
+    return { from: from!, to: to!, name: whole && from!.endsWith("-01") ? `${MONTH_NAMES[Number(from!.slice(5, 7)) - 1]} ${from!.slice(0, 4)}` : year ? from!.slice(0, 4) : `the days from ${days[1]} to ${days[2]}` };
+  }
+  const own = new RegExp(String.raw`^(?:is|was)\s+(?:what\s+i(?:'ve|\s+have)?\s+saved|my\s+saving)\b(.*?)\s+${GOOD}$`, "i").exec(t);
+  return own ? readSavedAsk(`how much did i save ${own[1] ?? ""}`.trim(), asOf) : null;
+}
+
+/** Whether it was good, by their own money: its share of what came in, and whether spending stayed under that. No outside rule is brought in. */
+export function savedGoodWords(ask: SavedAsk, transactions: readonly Transaction[], wallets: readonly string[], savings: readonly string[]): string {
+  const [spend, save] = [new Set(wallets), new Set(savings)];
+  const rows = transactions.filter((t) => t.date >= ask.from && t.date <= ask.to);
+  const net = rows.reduce((s, t) => s + (t.type !== "Transfer" ? 0 : !save.has(t.fromWallet) && save.has(t.toWallet) ? t.amount : save.has(t.fromWallet) && spend.has(t.toWallet) ? -t.amount : 0), 0);
+  const { revenue: income, total: spending } = rangeTotals(transactions, ask.from, ask.to);
+  if (income <= 0) return `Nothing came in during ${ask.name}, so there is nothing to measure it against. ${net > 0 ? `${formatMoney(net)} went into savings, and ${formatMoney(spending)} was spent.` : `${formatMoney(spending)} was spent.`}`;
+  const share = Math.round((net * 1000) / income) / 10;
+  const months = new Set(rows.map((t) => t.date.slice(0, 7))).size;
+  const each = months > 1 && net > 0 ? ` That is ${formatMoney(Math.round(net / months))} a month on average.` : "";
+  if (net <= 0) return `**Not yet.** Nothing was kept in savings in ${ask.name}: ${net < 0 ? `${formatMoney(-net)} more was taken out than put in. ` : ""}${formatMoney(income)} came in and ${formatMoney(spending)} was spent.`;
+  if (spending > income) return `**Only partly.** ${formatMoney(net)} went into savings in ${ask.name}, ${share}% of the ${formatMoney(income)} that came in, but ${formatMoney(spending)} was spent: ${formatMoney(spending - income)} more than came in. So what was saved came out of money you already had.${each}`;
+  return `**Yes, it came out of what you earned.** ${formatMoney(net)} went into savings in ${ask.name}, ${share}% of the ${formatMoney(income)} that came in, and spending stayed under that at ${formatMoney(spending)}.${each}`;
 }
