@@ -17,7 +17,7 @@ import type { IsoDate, Transaction } from "./types";
 
 export interface CopyAsk {
   /** A record number, the newest entry, or every entry of a day. */
-  readonly of: { readonly record: number } | "last" | { readonly day: IsoDate };
+  readonly of: { readonly record: number } | "last" | { readonly day: IsoDate } | { readonly named: string };
   readonly date: IsoDate;
   readonly amount: Centavos | null;
 }
@@ -45,6 +45,12 @@ const COPY = new RegExp(
 );
 const DAY_AGAIN = new RegExp(`${POLITE}(?:(?:add|log|record|enter)\\s+)?(?:the\\s+)?same\\s+(?:entries\\s+|expenses\\s+|things?\\s+)?(?:as|like)\\s+(yesterday|last\\s+\\w+day)\\s*(?:please|pls|again|po)?\\s*[.!]*\\s*$`, "i");
 
+/** "Add the last repair entry again", "redo the entry of repair": the newest one of that kind, or that says so. It asked how much it was (24 December 2026 replay). */
+const NAMED_AGAIN = new RegExp(
+  `${POLITE}(?:(?:add|log|record|enter|make|do|put)\\s+(?:my\\s+|the\\s+)?(?:last|latest|previous)\\s+([a-z][a-z ]{2,24}?)\\s+(?:entry|one|transaction|purchase)\\s+(?:again|once\\s+more)|(?:redo|repeat|duplicate|copy|re-?enter)\\s+(?:my\\s+|the\\s+)?(?:(?:last|latest|previous)\\s+)?(?:([a-z][a-z ]{2,24}?)\\s+(?:entry|transaction|purchase)|(?:entry|transaction)\\s+(?:of|for|on)\\s+(?:my\\s+|the\\s+)?([a-z][a-z ]{2,24}?)))\\s*(?:please|pls|today|now|again|po)?\\s*[.!]*\\s*$`,
+  "i",
+);
+
 export function readCopyAsk(said: string, asOf: IsoDate): CopyAsk | null {
   const t = said.trim();
   if (!t || t.split(/\s+/).length > 14 || /\?\s*$/.test(t) || /\n/.test(t)) return null;
@@ -53,6 +59,9 @@ export function readCopyAsk(said: string, asOf: IsoDate): CopyAsk | null {
     const on = /yesterday/i.test(day[1]) ? back(asOf, 1) : dayFromWords(day[1], asOf);
     return on ? { of: { day: on }, date: asOf, amount: null } : null;
   }
+  const by = NAMED_AGAIN.exec(t);
+  const named = (by?.[1] ?? by?.[2] ?? by?.[3] ?? "").trim().toLowerCase();
+  if (named && !/^(?:(?:my|the)\s+)?(?:last|latest|previous|same|whole|this|that|new|other|my|the)$/.test(named)) return { of: { named }, date: asOf, amount: null };
   const m = COPY.exec(t);
   if (!m) return null;
   // A bare number is a record only with "#" or "entry" beside it: "same as 45" may be an amount.
@@ -77,15 +86,22 @@ export interface Copied {
   readonly refused?: string | undefined;
 }
 
+/** The newest saved entry of that kind, or else the newest one whose words say it. */
+function newestNamed(named: string, sorted: readonly Transaction[]): Transaction[] {
+  const word = named.replace(/s$/, "");
+  const kind = sorted.find((t) => t.item.toLowerCase().replace(/s$/, "") === word) ?? sorted.find((t) => ` ${t.item.toLowerCase()} ${t.description.toLowerCase()} `.replace(/[^a-z0-9]+/g, " ").includes(` ${word}`));
+  return kind ? [kind] : [];
+}
+
 export function copiesFor(ask: CopyAsk, transactions: readonly Transaction[]): Copied {
   const name = (t: Transaction): string => `#${String(t.recordNumber).padStart(4, "0")}`;
   const sorted = [...transactions].filter((t) => !t.partOf).sort((a, b) => b.recordNumber - a.recordNumber);
   const of = ask.of;
-  const rows = of === "last" ? sorted.slice(0, 1) : "record" in of ? sorted.filter((t) => t.recordNumber === of.record) : sorted.filter((t) => t.date === of.day).sort((a, b) => -newestFirst(a, b));
+  const rows = of === "last" ? sorted.slice(0, 1) : "named" in of ? newestNamed(of.named, sorted) : "record" in of ? sorted.filter((t) => t.recordNumber === of.record) : sorted.filter((t) => t.date === of.day).sort((a, b) => -newestFirst(a, b));
   if (rows.length === 0) {
     return {
       drafts: [],
-      refused: of === "last" ? "There is no entry to copy yet." : "record" in of ? `No entry is numbered #${String(of.record).padStart(4, "0")}, so there is nothing to copy.` : "Nothing is recorded on that day, so there is nothing to copy.",
+      refused: of === "last" ? "There is no entry to copy yet." : "named" in of ? `No saved entry says ${of.named}, so there is nothing to make again. Say the new one in words, like "${of.named} 500 cash".` : "record" in of ? `No entry is numbered #${String(of.record).padStart(4, "0")}, so there is nothing to copy.` : "Nothing is recorded on that day, so there is nothing to copy.",
     };
   }
   const plain = rows.filter((t) => t.type !== "Debt" && t.category !== "Opening");

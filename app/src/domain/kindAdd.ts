@@ -149,7 +149,7 @@ export function readNamelessKind(message: string): string | null {
 
 /** Words that say another thing changes: a day, a status, a kind of money. */
 const NOT_A_KIND =
-  /^(?:paid|unpaid|pending|done|cancelled|today|yesterday|tomorrow|spending|expenses?|income|revenue|transfers?|debts?|bills?|subscriptions?|borrowed|lent|cash|card|the\s+bin|bin|trash|planner|on\s+behalf|(?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*(?:\s+\d.*)?|same.*|next.*|last.*)$/i;
+  /^(?:paid|unpaid|pending|done|cancelled|today|yesterday|tomorrow|spending|expenses?|income|revenue|transfers?|withdraw(?:al|n)?|cash\s*-?\s*out|(?:a\s+)?transfer\b.*|debts?|bills?|subscriptions?|borrowed|lent|cash|card|the\s+bin|bin|trash|planner|on\s+behalf|(?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*(?:\s+\d.*)?|same.*|next.*|last.*)$/i;
 
 /**
  * "Change all food entries in August to Camping", "move #0045 to Pets", with no

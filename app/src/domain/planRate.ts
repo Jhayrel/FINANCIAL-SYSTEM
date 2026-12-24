@@ -50,6 +50,28 @@ export function figuresIn(text: string): Centavos[] {
 
 const PERIOD_DAYS: Readonly<Record<Exclude<Per, "month">, number>> = { day: 1, week: 7 };
 
+const TIMES = /\b(\d{1,2}|one|two|three|four|five|six|seven)\s*(?:x|times?|sessions?|days?|visits?|trips?|rides?)\s*(?:\/|per|a|each|every|in\s+(?:a|one)|kada)\s*(week|month|linggo|buwan)\b|\b(twice|once|thrice)\s+(?:per|a|each|every)\s+(week|month)\b/i;
+const EACH = /(?<![\d.,])(?:₱|php\s*)?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?\s*(?:pesos?\s*)?(?:\/|per|a|an|each|every|kada)\s*(?:session|time|visit|trip|ride|day|class|meal|go|entry|one|isa)\b|(?<![\d.,])(?:₱|php\s*)?(\d+)(?:\.(\d{1,2}))?\s*(?:pesos?\s*)?each\b/i;
+
+/** "90 pesos per session and 2x per week": what one costs, and how many in the week or the month. Null unless both are said. */
+export function timesIn(text: string): { readonly each: Centavos; readonly times: number; readonly per: "week" | "month" } | null {
+  const often = TIMES.exec(text);
+  if (!often) return null;
+  const word = (often[1] ?? often[3] ?? "").toLowerCase();
+  const times = /^\d/.test(word) ? Number(word) : word === "once" ? 1 : word === "twice" ? 2 : word === "thrice" ? 3 : ["one", "two", "three", "four", "five", "six", "seven"].indexOf(word) + 1;
+  const per = /^(?:month|buwan)$/i.test(often[2] ?? often[4] ?? "") ? "month" : "week";
+  const one = EACH.exec(text.replace(often[0], " "));
+  if (!one || times < 1) return null;
+  const whole = Number((one[1] ?? one[3] ?? "").replace(/,/g, ""));
+  const cents = one[2] ?? one[4] ?? "";
+  const each = whole * 100 + (cents ? Number(cents.padEnd(2, "0")) : 0);
+  return each > 0 ? { each, times, per } : null;
+}
+
+/** Whole pesos and centavos as digits, for a sentence the readers take: never through a fraction. */
+const plainPesos = (c: Centavos): string => `${Math.floor(c / 100)}${c % 100 ? `.${String(c % 100).padStart(2, "0")}` : ""}`;
+
+
 /**
  * The plan beside the spending budget, as figures for the model. Empty when
  * the message names no period (and none was said just before) or no figure.
@@ -71,6 +93,8 @@ export function planWorked(
     readonly safe?: (Pick<SafeToSpend, "safe" | "spentToday" | "perDay" | "perDayAfter"> & Partial<Pick<SafeToSpend, "lastsUntil" | "daysLeft">>) | null;
   },
 ): string {
+  const timed = timesIn(text);
+  if (timed) return planWorked(`${plainPesos(timed.each * timed.times)} a ${timed.per}`, data).replace("The plan's", `The plan's ${formatMoney(timed.each)} a time, ${timed.times} times a ${timed.per}, is`);
   const per = periodIn(text) ?? (data.before ?? []).map(periodIn).find((p) => p !== null) ?? null;
   // "250 not 450": the figure after "not" is the one being put right, never part of the plan.
   const figures = figuresIn(text.replace(/\b(?:not|hindi)\s+(?:php\s*|₱)?\d[\d,.]*\s*k?\b/gi, " "));
@@ -123,4 +147,41 @@ export function planWorked(
   ];
   if (figures.length > 1) lines.push(line(figures.reduce((s, f) => s + f, 0), "All together,"));
   return lines.join("\n");
+}
+
+/**
+ * The same plan, said to the owner: whether it fits, and what it comes to.
+ *
+ * With the model away the lines written for the model were shown as the
+ * answer, its instructions with them ("Say whether the plan fits this
+ * first"), and "90 a session, 2 times a week" was worked out as ₱90.00 a
+ * week (24 December 2026 replay). Empty when there is no plan in it.
+ */
+export function planRateWords(text: string, data: Parameters<typeof planWorked>[1]): string {
+  if (!planWorked(text, data)) return "";
+  const timed = timesIn(text);
+  const per = timed?.per ?? periodIn(text) ?? (data.before ?? []).map(periodIn).find((p) => p !== null) ?? null;
+  const figures = timed ? [timed.each * timed.times] : figuresIn(text.replace(/\b(?:not|hindi)\s+(?:php\s*|₱)?\d[\d,.]*\s*k?\b/gi, " "));
+  if (!per || figures.length === 0) return "";
+  const { asOf } = data;
+  const days = daysLeft(asOf);
+  const amount = figures.reduce((s, f) => s + f, 0);
+  const inMonth = new Date(Date.UTC(Number(asOf.slice(0, 4)), Number(asOf.slice(5, 7)), 0)).getUTCDate();
+  const periodDays = per === "month" ? inMonth : PERIOD_DAYS[per];
+  const overLeft = Math.round((amount * days) / periodDays);
+  const spending = assessMonthFor(data.transactions, data.budgets, Number(asOf.slice(0, 4)), Number(asOf.slice(5, 7))).spending;
+  const left: Centavos | null = spending.budget > 0 ? spending.remaining : null;
+  const safe = data.safe ? Math.max(0, data.safe.safe) + data.safe.spentToday : null;
+  const fits = (safe === null || overLeft <= safe) && (left === null || overLeft <= left);
+  const what = timed ? `${formatMoney(timed.each)} a time, ${timed.times} ${timed.times === 1 ? "time" : "times"} a ${timed.per}, is ${formatMoney(amount)} a ${timed.per}` : `${figures.length > 1 ? `${figures.map((f) => formatMoney(f)).join(" and ")}: ${formatMoney(amount)}` : formatMoney(amount)} a ${per}`;
+  const spare = [
+    safe === null ? "" : overLeft <= safe ? `Safe to spend covers it, with ${formatMoney(safe - overLeft)} to spare.` : `Safe to spend is ${formatMoney(safe)}, ${formatMoney(overLeft - safe)} less than it needs.`,
+    left === null ? "" : overLeft <= left ? `The spending budget has ${formatMoney(left)} left, so it fits the plan too.` : `The spending budget has ${formatMoney(Math.max(0, left))} left, so it would go ${formatMoney(overLeft - Math.max(0, left))} past the plan.`,
+  ].filter(Boolean);
+  return [
+    `**${fits ? "Yes, it fits" : safe !== null && overLeft > safe ? "Not on the money you hold now" : "It fits the money, not the budget"}.** ${what}, about ${formatMoney(Math.round((amount * inMonth) / periodDays))} a full month and ${formatMoney(overLeft)} over the ${days} ${days === 1 ? "day" : "days"} left in this one.`,
+    spare.join(" "),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }

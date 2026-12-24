@@ -154,3 +154,53 @@ export function centavosInWords(text: string): number | null {
   const [first] = numbersInWords(text);
   return first === undefined ? null : first * 100;
 }
+
+const ONES = "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen";
+const TENS = "twenty|thirty|forty|fourty|fifty|sixty|seventy|eighty|ninety";
+const UNDER_100 = String.raw`(?:(?:${TENS})(?:[\s-]+(?:one|two|three|four|five|six|seven|eight|nine))?|${ONES})`;
+const UNDER_1000 = String.raw`(?:(?:(?:${UNDER_100}|an?)\s+)?hundred(?:(?:\s+and)?\s+${UNDER_100})?|${UNDER_100})`;
+const THOUSANDS = String.raw`(?:(?:${UNDER_1000}|an?)\s+)?thousand(?:(?:\s+and|\s*,)?\s+${UNDER_1000})?`;
+const FIGURE = String.raw`(?:(?:(?:${UNDER_1000}|an?)\s+)?million(?:(?:\s+and|\s*,)?\s+(?:${THOUSANDS}|${UNDER_1000}))?|${THOUSANDS}|${UNDER_1000})`;
+
+/** One written number, by its scales: "one million two hundred thousand" is 1,200,000. */
+function valueOf(words: string): number {
+  const w = words.toLowerCase().replace(/[-,]/g, " ").replace(/\s+/g, " ").trim();
+  for (const [name, by] of [["million", 1_000_000], ["thousand", 1_000], ["hundred", 100]] as const) {
+    const at = w.search(new RegExp(`\\b${name}\\b`));
+    if (at < 0) continue;
+    const front = w.slice(0, at).trim();
+    const back = w.slice(at + name.length).replace(/^\s*and\b/, "").trim();
+    return (front === "" || front === "a" || front === "an" ? 1 : valueOf(front)) * by + (back ? valueOf(back) : 0);
+  }
+  return w.split(" ").reduce((sum, x) => sum + (UNITS[x] ?? 0), 0);
+}
+
+const PESOS = new RegExp(String.raw`(?<![\w-])(${FIGURE})\s+(pesos?|piso|php)\b(?:\s+and\s+(${UNDER_100})\s+(?:centavos?|cents?))?`, "gi");
+const SCALED = new RegExp(String.raw`(?<![\w-])(${FIGURE})(?![\w-])`, "gi");
+/** What is counted or measured, never paid: "two hundred steps". */
+const COUNTED = /^\s+(?:and\s+a\s+half|half|steps?|people|persons?|times|days?|weeks?|months?|years?|hours?|minutes?|seconds?|met(?:er|re)s?|km|kilomet\w*|kilos?|kg|grams?|words?|pages?|entries|records|percent|calories|reps?|items?|pieces?|pcs|units?|points?|followers?|views?|students?|guests?|friends?|miles?|feet|thousand|hundred|million)\b/i;
+/** Money is what comes before it: "I spent two hundred and fifty more". */
+const PAID = /\b(?:spent|spend|paid|pay|costs?|bought|buy|sent|send|gave|give|received?|got|withdr[ae]w|transferr?ed|transfer|moved?|put|earned?|owes?|borrowed|borrow|lent|lend|loaned|deposited|added?|worth|charged|fees?\s+of|amount\s+of|total\s+of|price\s+(?:is|was))\s+(?:me\s+|him\s+|her\s+|them\s+|my\s+\w+\s+|about\s+|around\s+|only\s+|just\s+|another\s+|an?\s+extra\s+|over\s+|almost\s+|nearly\s+|exactly\s+)*$/i;
+
+/**
+ * Money written out in words, as figures, where the sentence says it is money.
+ *
+ * A long message was read as if its written amounts were not there: "at lunch
+ * I spent two hundred and fifty more" had no entry, and the "fifteen pesos"
+ * the bank charged was no fee (the owner's own message, replayed 24 December
+ * 2026). With the figure in its place every reader sees it. Before "pesos" any
+ * number is money; with a hundred or a thousand in it, one that was paid, sent
+ * or received. A count ("two hundred steps") and a half ("two and a half
+ * thousand") are left as they are.
+ */
+export function moneyInFigures(text: string): string {
+  return text
+    .replace(PESOS, (all: string, words: string, peso: string, cents: string | undefined, at: number, from: string) => {
+      if (/\b(?:half|point|quarter)\s+(?:a\s+|of\s+)?$/i.test(from.slice(0, at))) return all;
+      return `${valueOf(words)}${cents ? `.${String(valueOf(cents)).padStart(2, "0")}` : ""} ${peso}`;
+    })
+    .replace(SCALED, (all: string, words: string, at: number, from: string) => {
+      if (!/\b(?:hundred|thousand|million)\b/i.test(words) || COUNTED.test(from.slice(at + all.length)) || !PAID.test(from.slice(0, at))) return all;
+      return String(valueOf(words));
+    });
+}

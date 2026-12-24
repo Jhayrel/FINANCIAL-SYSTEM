@@ -84,6 +84,8 @@ const COMMAND_WORDS = [
   "category",
   "categories",
   "breakdown",
+  // "But can I affor gas?" went to the model with nothing worked out (24 December 2026 replay).
+  "afford",
 ] as const;
 
 /** Real words one keystroke from a command word, which mean themselves. */

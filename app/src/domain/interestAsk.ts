@@ -55,6 +55,12 @@ export function interestFromBalance(
 ): InterestFromBalance | null {
   if (!EARNS.test(text)) return null;
   /*
+   * Interest paid on a loan is not a gain: "borrowed 3000 into my Wallet A,
+   * paid back 1000, and 180 of that was interest rather than principal" was
+   * answered as Wallet A really holding ₱3,000.00 (24 December 2026 replay).
+   */
+  if (/\b(?:borrow(?:ed|ing)?|lent|loan(?:ed|s)?|principal|repa(?:id|y)|(?:paid|pay|gave|give|returned)\s+(?:it\s+|them\s+|him\s+|her\s+)?back|what\s+i\s+(?:still\s+)?owe|utang)\b/i.test(text)) return null;
+  /*
    * "Earned" alone is income, not interest, unless a balance is told and no
    * money is said to move. "I earned 12000 from framelink on the 2nd, half
    * went to maya and half to gcash" was answered as Gcash really holding

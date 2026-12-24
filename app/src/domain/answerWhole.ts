@@ -1,8 +1,8 @@
 /**
  * A table the app worked out, put back when a model's answer left rows out.
  *
- * 24 December 2026: eleven months were over the budget, the answer named
- * three of them. The app has every row, so a table asked for in full is in
+ * 24 December 2026: several months were over the budget, the answer named
+ * only some of them. The app has every row, so a table asked for in full is in
  * the answer in full, whichever model wrote it.
  */
 interface TableIn {

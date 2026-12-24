@@ -245,8 +245,58 @@ function asMoved(text: string, reference: ReferenceLists): string {
   return is?.[1] && kind ? `move ${is[1]} to ${kind}` : text;
 }
 
+/** The one place cash is held, when there is exactly one: where a withdrawal goes. */
+const cashOf = (reference: ReferenceLists): string => {
+  const named = reference.wallets.filter((w) => /^(?:cash|wallet|pocket)$/i.test(w.trim()));
+  return named.length === 1 ? (named[0] ?? "") : "";
+};
+
+const SAVED_WORDS = /#\s*\d|\b(?:last|latest|newest|recent|entry|entries|record|transaction|yesterday|earlier)\b/i;
+const NOT_THIS_BUT = /^(.*?)[\s,.;:]*\b(?:it'?s|it\s+is|that'?s|it\s+was|it\s+should)\s+not\s+(?:an?\s+|the\s+|my\s+)?([a-z][a-z ]{1,24}?)[\s,.;]+(?:(?:but|it'?s|it\s+is|it\s+was|it\s+should\s+be|should\s+be|that'?s)\s+)+(?:an?\s+|the\s+|my\s+)?([a-z][a-z ]{1,24}?)\s*[.!]*$/i;
+const THIS_NOT_THAT = /^(?:the\s+|that\s+|my\s+)?(?:₱|php\s*)?(\d[\d,]*(?:\.\d{1,2})?)\s*\+?\s*(?:pesos?\s+)?((?:[a-z]+\s+){0,3}?)(?:is|was|should\s+be|should\s+have\s+been)\s+(?:an?\s+|the\s+|my\s+)?([a-z][a-z ]{1,24}?)\s*,?\s+(?:and\s+)?not\s+(?:an?\s+|the\s+|my\s+)?([a-z][a-z ]{1,24}?)\s*[.!]*$/i;
+const WITHDRAWN = /^(?:cash\s+)?(?:withdrawal|withdraw|withdrawn|cash\s*-?\s*out)$/i;
+
+/**
+ * A saved entry put right in the words people use for it, as the plain
+ * change it asks for:
+ *
+ *   "replace the last entry to cashback"               change the last entry to cashback
+ *   "fix the last entry, its not food its transport"   change the last entry to transport
+ *   "the 1400 is a withdrawal not food"                change the 1400 food to a transfer to Cash
+ *
+ * The first two asked how much it was and the third became a new Food entry
+ * (24 December 2026 replay of the owner's own messages). A withdrawal is a
+ * transfer into cash, never a kind of spending.
+ */
+export function asPlainEdit(said: string, reference: ReferenceLists): string {
+  const text = said.trim().replace(/[’]/g, "'").replace(/\s+/g, " ");
+  if (!text || text.length > 200 || /\?\s*$/.test(text)) return said;
+  const cash = cashOf(reference);
+  const into = (what: string): string => (WITHDRAWN.test(what.trim()) && cash ? `a transfer to ${cash}` : what.trim());
+  const replaced = /^((?:(?:please|pls|can\s+you|could\s+you|no|ok(?:ay)?|actually)\b[\s,]*)*)replace\s+(.{3,60}?)\s+(?:to|with|by|into)\s+(.{2,60}?)\s*[.!]*$/i.exec(text);
+  if (replaced?.[2] && replaced[3] && SAVED_WORDS.test(replaced[2])) return `change ${replaced[2]} to ${into(replaced[3])}`;
+  const was = NOT_THIS_BUT.exec(text);
+  if (was?.[3]) {
+    const which = (was[1] ?? "").replace(/^\s*(?:(?:please|pls|can\s+you|could\s+you|no|ok(?:ay)?|actually|fix|edit|change|update|correct)\b[\s,]*)+/i, "").replace(/[\s,.;:]+$/, "").trim();
+    if (!which || SAVED_WORDS.test(which) || /^(?:it|that|this)$/i.test(which)) return `change ${which && !/^(?:it|that|this)$/i.test(which) ? which : "that entry"} to ${into(was[3])}`;
+  }
+  const is = THIS_NOT_THAT.exec(text);
+  if (is?.[1] && is[3] && is[4]) return `change the ${is[1]} ${is[4].trim()} entry to ${into(is[3])}`;
+  const drawn = /^(.*\b(?:change|make|turn|set|convert|mark)\b.*?)\s+(?:to|into|as)\s+(?:an?\s+)?((?:cash\s+)?(?:withdrawal|withdraw|cash\s*-?\s*out))\s*[.!]*$/i.exec(text);
+  if (drawn?.[1] && cash && SAVED_WORDS.test(drawn[1])) return `${drawn[1]} to a transfer to ${cash}`;
+  return said;
+}
+
+/** "Fix the entry, its not subscription": what it is not, with nothing said of what it is. Null when it says that too. */
+export function notWhatItIs(said: string): string | null {
+  const text = said.trim().replace(/[’]/g, "'").replace(/\s+/g, " ").replace(/[\s,.!]*\b(?:please|pls|fix\s+(?:it|this|that))\s*[.!]*$/i, "");
+  if (NOT_THIS_BUT.test(text)) return null;
+  const m = /^(?:(?:please|pls|can\s+you|no)\b[\s,]*)*(?:fix|edit|change|correct|update)\s+(?:the|that|this|my)\s+(?:(?:last|latest)\s+)?(?:[a-z]+\s+){0,2}?(?:entry|record|transaction|one)[\s,.;:]+(?:it'?s|it\s+is|that'?s|it\s+was)\s+not\s+(?:an?\s+|the\s+|my\s+)?([a-z][a-z ]{1,24}?)\s*[.!]*$/i.exec(text);
+  return m?.[1]?.trim() ?? null;
+}
+
 export function readEditAsk(said: string, reference: ReferenceLists, asOf: IsoDate): EditAsk | null {
-  const text = asMoved(said, reference);
+  const text = asMoved(asPlainEdit(said, reference), reference);
   const accounts = [...reference.wallets, ...reference.savings];
   const bared = NO_WORDS.exec(text)?.[1];
   if (bared && (/#\s*\d{1,6}\b/.test(bared) || /\b(?:entry|record|transaction|one)\b/i.test(bared) || /^(?:it|that|this)$/i.test(bared))) {
@@ -506,6 +556,7 @@ export function changeRow(
     else if (row.type !== "Spending") return { reason: "Only spending can be turned into a transfer here. Open it in the form to change its kind." };
     else {
       if (!row.fromWallet.trim()) return { reason: "It names no wallet it was paid from, so there is nothing to transfer from. Open it in the form." };
+      if (row.fromWallet === change.transferTo) return { reason: `It was paid from ${row.fromWallet} itself, so a withdrawal needs the account the money came out of. Open it in the form and pick that one.` };
       // Filed as the Add form files a transfer: its kind is worked out, never picked.
       after = { ...after, type: "Transfer", toWallet: change.transferTo, category: after.fee > 0 ? "Spending" : "", item: after.fee > 0 ? "Transaction Fee" : "", ...(after.description.trim() ? {} : { description: row.item }) };
     }

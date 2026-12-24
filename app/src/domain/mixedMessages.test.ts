@@ -266,6 +266,10 @@ describe("a short message about what was just shown", () => {
     const drawn = readFollowUp("chart them", shown);
     expect(drawn && "chart" in drawn ? drawn.chart?.total : null).toBe(49000);
     expect(listedChart([ledger[5]!, ledger[6]!], false)?.rows[0]?.value).toBe(22000);
+    for (const q of ["show that in a chart", "show me that in a chart", "put it in a graph"]) {
+      const it = readFollowUp(q, shown);
+      expect(it && "chart" in it ? it.chart?.total : null, q).toBe(49000);
+    }
     expect(text("chart that", { fresh: false })).toBeNull();
     expect(text("as a pie")).toBeNull();
     const pie = readFollowUp("as a pie", { ...shown, drawn: true });

@@ -18,6 +18,7 @@
  * wallets; money still to come only decides whether next month's bills have
  * to be kept out of today's.
  */
+import { amountsWritten } from "./shorthand";
 import { looksBack } from "./habitFact";
 import { isAffordQuestion, pricesOf, readAffordAsk, usualCost } from "./affordAsk";
 import { addDays, daysBetween, MONTH_NAMES } from "./dates";
@@ -298,8 +299,7 @@ const WITH_SOMEONE = /\b(?:them|cousins?|friends?|family|girlfriend|boyfriend|br
 function sums(text: string): Centavos[] {
   if (/\b(?:forget|ignore|never\s*mind|disregard)\b[^.?!]{0,24}\d|\b(?:just|only)\s+(?:a\s+)?(?:scenario|example)\b/i.test(text)) return [];
   return figuresIn(
-    withoutYears(text)
-      .replace(/(\d+(?:\.\d+)?)\s*k\b/gi, (_, n: string) => String(Math.round(Number(n) * 1000)))
+    withoutYears(amountsWritten(text))
       .replace(/\b\d{1,2}(?::\d{2})?\s*(?:am|pm|o'?clock|st|nd|rd|th|days?|weeks?|months?|people|persons?|pax|of\s+us)\b/gi, " "),
   ).filter((c) => c >= 5_000);
 }

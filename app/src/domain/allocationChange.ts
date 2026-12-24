@@ -315,7 +315,15 @@ function kindSaid(text: string, ctx: ChangeContext): { readonly kind: string; re
   // "for gym", "for the gym", "for parking": a word of its own that is not a kind.
   const forWord = /\bfor\s+(?:the\s+|my\s+|our\s+)?([a-z][a-z-]{2,20})\b/.exec(t)?.[1] ?? null;
   const skip = new Set(["the", "this", "next", "last", "every", "each", "month", "months", "week", "weeks", "time", "times", "day", "days", "allocation", "allocations", "it", "me", "now", "good", "only"]);
-  const word = forWord && !skip.has(forWord) && !kinds.some((k) => k.toLowerCase() === forWord) && !MONTHS.includes(forWord.slice(0, 3)) ? forWord : null;
+  /*
+   * "Make the gym allocation higher 500", "add 500 more in gym allocation":
+   * the word right before it names it as well as "for gym" does. It was asked
+   * which kind of spending, with gym in the sentence (24 December 2026 replay).
+   */
+  const NOT_NAMES = new Set([...skip, "that", "those", "these", "and", "new", "old", "same", "other", "another", "current", "existing", "proposed", "monthly", "weekly", "daily", "whole", "all", "any", "your", "their", "our", "extra", "more", "budget", "spending", "money", "previous", "first", "second", "a", "an", "my", "of", "in", "on", "to", "from", "no", "make", "change", "edit", "add", "put", "set", "show", "remove", "restore", "copy", "allocate"]);
+  const before = /\b([a-z][a-z-]{2,20})\s+(?:allocations?|envelopes?)\b/.exec(t)?.[1] ?? null;
+  const usable = (w: string | null): w is string => w !== null && !skip.has(w) && !kinds.some((k) => k.toLowerCase() === w) && !MONTHS.includes(w.slice(0, 3));
+  const word = usable(forWord) ? forWord : usable(before) && !NOT_NAMES.has(before) ? before : null;
   if (named) {
     const under = word && new RegExp(`\\b(?:under|in|as)\\s+${esc(named)}`).test(t) ? word : "";
     return { kind: named, words: under, name: under ? under[0]!.toUpperCase() + under.slice(1) : "" };
@@ -593,8 +601,34 @@ export function amendAllocation(change: AllocationChange, said: string, ctx: Cha
  */
 const SET_ASIDE = /^\s*(?:please\s+|pls\s+)?(?:set\s+aside|reserve|earmark)\s+(?:₱|php\s*)?\d[\d,]*(?:\.\d{1,2})?\s*k?\b/i;
 
+/**
+ * "Make the gym budget higher 500", when gym is an allocation of theirs, in
+ * this month or an earlier one, and not a kind of spending: the allocation is
+ * what they mean. It raised the whole month's spending budget by ₱500.00 and
+ * said nothing about gym (24 December 2026 replay). A kind's own budget
+ * ("the food budget") is its limit, and stays with the budget's reader.
+ */
+function budgetOfAnAllocation(said: string, ctx: ChangeContext): string {
+  const m = /\b([a-z][a-z-]{2,20})\s+budgets?\b/i.exec(said);
+  if (!m?.[1] || SAYS.test(said)) return said;
+  const word = m[1].toLowerCase();
+  if (allocatableKinds(ctx.reference).some((k) => k.toLowerCase() === word)) return said;
+  const theirs = ctx.lines.some((l) => [l.name, ...l.words.split(/[,;]/)].some((w) => w.trim().toLowerCase() === word));
+  return theirs ? said.replace(m[0], `${m[1]} allocation`) : said;
+}
+
+/**
+ * "I mean allocation", after "make the gym budget higher 500": the message
+ * before it, about an allocation this time. Null when it is not that.
+ */
+export function meantAllocation(said: string, before: string): string | null {
+  if (!before.trim() || !/^\s*(?:(?:no|nope|sorry|hindi|wait)[\s,.!]+)*(?:i\s+(?:mean|meant)|i'?m\s+talking\s+about|ibig\s+kong\s+sabihin)\s+(?:the\s+|an?\s+|its?\s+|my\s+)?allocations?\s*[.!]*\s*$/i.test(said)) return null;
+  if (SAYS.test(before)) return before;
+  return /\bbudgets?\b/i.test(before) ? before.replace(/\bbudgets?\b/i, "allocation") : `${before.trim().replace(/[.!?]+$/, "")} allocation`;
+}
+
 export function readAllocationChange(text: string, ctx: ChangeContext): AllocationRead | null {
-  const said = text.trim();
+  const said = budgetOfAnAllocation(text.trim(), ctx);
   if (!said || /^\s*\/\//.test(said)) return null;
   const t = SET_ASIDE.test(said) && !QUESTION.test(said) && kindSaid(said.replace(/^\s*(?:please\s+|pls\s+)?(?:set\s+aside|reserve|earmark)\b/i, "allocate"), ctx) !== null
     ? said.replace(/^\s*(?:please\s+|pls\s+)?(?:set\s+aside|reserve|earmark)\b/i, "allocate")
@@ -787,6 +821,18 @@ export function readAllocationChange(text: string, ctx: ChangeContext): Allocati
 
   // Said "allocation" with no change in it ("my allocations"): a question, for the answers.
   if (!(CHANGE.test(t) || EXTEND.test(t) || ADD.test(t))) return null;
+  // One this month does not have: said so, with what it last was, and the way to make it (24 December 2026 replay).
+  const missing = kindSaid(t, ctx);
+  if (missing && missing.words) {
+    const same = (l: AllocationLine): boolean => [l.name, ...l.words.split(/[,;]/)].some((w) => w.trim().toLowerCase() === missing.words.toLowerCase());
+    const last = [...ctx.lines].filter((l) => same(l) && l.month < ym).sort((a, b) => (a.month < b.month ? 1 : -1))[0];
+    const plain = (c: Centavos): string => formatMoney(c).replace(/^(?:PHP|₱)\s*/, "").replace(/\.00$/, "");
+    return {
+      kind: "ask",
+      text: `${monthWords(ym)} has no ${missing.name} allocation to change.${last ? ` The last one was ${monthWords(last.month)}: ${formatMoney(last.amount)}${paceWords(last) ? `, ${paceWords(last)}` : ""}.` : ""} Say the amount and I make one, like "allocate 500 for ${missing.words}".`,
+      ...(last ? { choices: [{ label: `Allocate ${formatMoney(last.amount)} again`, words: `allocate ${plain(last.amount)} for ${missing.words}` }, { label: "Leave it out", words: "" }] } : {}),
+    };
+  }
   return {
     kind: "ask",
     text: 'Allocations can be added, changed, extended, marked done, stopped, removed and restored from here. For example: "allocate 300 a week for gas", "allocate 50 every Tuesday and Thursday for gym", "change the gas allocation to 1500", "make the gym allocation every month", "extend gas until March", "the gym allocation is done", "remove the parking allocation", "restore the gas allocation", "copy last month\'s allocations".',

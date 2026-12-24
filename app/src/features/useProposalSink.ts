@@ -170,8 +170,9 @@ export function useProposalSink(input: SinkInput): ProposalSink {
   return useMemo<ProposalSink>(
     () => ({
       nextRecordNumber,
-      check: (d, extra) => {
-        const c = checkDraft(d, transactions, reference, extra && extra.length > 0 ? [...debts, ...extra] : debts);
+      check: (d, extra, above) => {
+        const waiting = (above ?? []).flatMap((a, i) => draftToTransactions(a, 0, `above-${i}`));
+        const c = checkDraft(d, transactions, reference, extra && extra.length > 0 ? [...debts, ...extra] : debts, undefined, waiting);
         /*
          * A kind on none of the owner's lists is not added from a card, as the
          * Add form's picker offers only theirs: saved, it was a row no total

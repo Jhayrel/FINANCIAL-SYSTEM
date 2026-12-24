@@ -6209,7 +6209,7 @@ the sync run (entries made in the chat, then checked on every screen).
 
 From the owner's Coder view of the morning: "do I always exceed my budget, is
 something wrong with my discipline, give me a breakdown and your verdict" drew
-the month's spending by item, named three of the eleven months over, and gave
+the month's spending by item, named only some of the months over, and gave
 no verdict. "That's a question, read it" was told nothing was saved, and "I
 want a longer answer" was turned into another question with three charts.
 
@@ -6266,6 +6266,69 @@ want a longer answer" was turned into another question with three charts.
   (found by random runs, 125 pressed actions on a PC and a phone; every figure
   in the chat, Dashboard, Insights and Statements matched sums kept apart from
   the app).
+
+### 2026-12-24, after that: every `//` note, replayed
+
+The owner asked whether everything had really been seen, their `//` notes
+included. It had not. The notes in their Coder views and backups since 31
+August were gathered (259 of them) and the message behind each one was sent
+again to the live version, on their own rows, outside the repository (226
+scenarios). Most were right. About thirty were not, and are fixed here. The
+tests are in `notesReplay.test.ts`, `plainQuestion.test.ts` and
+`shorthand.test.ts`, with invented figures.
+
+- **`domain/shorthand.ts`** (new). `amountsWritten` reads "10k", "1.5m" and "20
+  thousand" as the figure, once, before any reader. Each reader had its own
+  idea of it and "10k" could be ten pesos. Things measured (a 4k monitor, ran
+  5k) are left alone.
+- **`domain/plainQuestion.ts`** (new). Everyday questions no reader knew: a
+  credit line draw by draw, what the month will end at, betting and coins, an
+  emergency fund, spending everything, sharing out the money held now, "based
+  on balance not budget", and income beside debt. "Usual month" and "usual
+  day" come from `budgetAdvice` and `setAsideFor`, the figures the rest of the
+  app shows.
+- **Entries**: the way back of a transfer in one message (`followed`), a rail
+  with nobody named (InstaPay, QR Ph) as money sent to someone else, a sum
+  that is partly theirs and partly held for someone (`sharesApart`), "just
+  make it random" at the end of a longer message for the last entry only
+  (`withoutAside`), and "I also paid" with the account of the one before.
+- **Edits**: "its not food its transport", "the 1400 is a withdrawal not food"
+  and "replace X to Y" are edits (`asPlainEdit`). A word that is not a
+  category offers the near one, a new one, or the description. "Add the last
+  repair entry again" copies it (`copyEntry.ts`).
+- **Charts**: this month against the same month last year; three months named
+  one by one, and never the ones between (`monthsListed`); two accounts named
+  together (`accountsNamed`, which also knows an account without the brackets
+  in its name): "compare A and B spending" drew one of them. A month with no
+  budget is left out of a chart against the budget, and the chart says so.
+  "Show me that in trend" is the question before it, never the one entry its
+  answer named. "Is it a trend?" is a question.
+- **Income by its name**: "how much is my allowance this year" was looked for
+  in the spending. A kind only income uses is what came in (`incomeOnly`).
+- **"Paid all my bills", then the figures**: each is matched to what the month
+  has recorded.
+
+- **Amounts in words** ("a hundred and twenty pesos", "two hundred and fifty
+  more") are figures for every reader (`moneyInFigures` in `numberWords.ts`):
+  in a long message one of four entries was missing. What the bank charged for
+  a withdrawal or a transfer is that entry's fee (`chargedOnTheMove`).
+- **"And spent it all on groceries"** (`spentIt.ts`): "it" has no figure, so the
+  second entry was lost without a word. It is said again with the figure and
+  the account the first one landed in. The same for "gave it to", "moved it to"
+  and half of it. Never when somebody else spent it.
+- **A card's balance counts the cards above it.** "This puts Cash at −₱600.00"
+  left out the withdrawal waiting right above; and two cards of ₱200.00 and
+  ₱300.00 on ₱400.00 each looked fine alone. `checkDraft` takes `above`,
+  counted in the balance and nothing else, and the warning says "With the cards
+  above it".
+- **The buttons under an answer are kept with it** (`NextSteps` in `chat.ts`).
+  After a refresh "press it here" had nothing to press. They are written in the
+  `chart` field beside the working, inside the bound the rules already set, so
+  `firestore.rules` is unchanged. Photos are still never stored: what was read
+  off one comes back, the picture does not.
+
+What a replay cannot show: the real model's own words, photos, and the live
+site. Those need the owner's phone.
 
 ## 6. What the owner has to do
 

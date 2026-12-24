@@ -111,11 +111,13 @@ export function readQuickAsk(text: string, kinds: readonly string[] = [], wallet
     const gone = namesWindow(now) || /\b(?:yesterday|kahapon|ago|nakaraang)\b/i.test(now);
     // What was moved there is not what it holds: "how much did I transfer to Savings Bank" (`movedAsk.ts`).
     const didMove = /\b(?:did|have|has)\s+(?:i|we)\s+(?:\w+\s+)?(?:transfer\w*|mov\w+|deposit\w*|put|sen[dt]|withdr\w+|t(?:ake|ook|aken)|saved?|add(?:ed)?)\b|\bwent\s+(?:in)?to\b/i.test(t);
+    // Nor what went out of it or came into it: "compare Wallet A and Wallet B spending this year" was told which holds more (24 December 2026 replay).
+    const flows = /\b(?:spending|expenses?|income|earn\w*|receiv\w*|interest|cashback)\b/i.test(t);
     const against = every.length > 1 && /\b(?:which|compared?|more|less|higher|lower|bigger|smaller|difference|versus|vs\.?|than|or)\b/i.test(t);
     const together = every.length > 1 && /\b(?:total|sum|together|combined|altogether|added)\b/i.test(t);
-    if (named && every.length > 1 && (asksIn || against || together) && !gone && !didMove && !/\b(?:spend|spent|gastos|nagastos|budget|limit|paid|pay|credit|loan|utang|fees?|from|transfers?|move|when|why)\b/i.test(t))
+    if (named && every.length > 1 && (asksIn || against || together) && !gone && !didMove && !flows && !/\b(?:spend|spent|gastos|nagastos|budget|limit|paid|pay|credit|loan|utang|fees?|from|transfers?|move|when|why)\b/i.test(t))
       return { kind: "balance", wallet: named, also: every.slice(1), ...(against ? { against: true } : {}) };
-    if (named && every.length === 1 && asksIn && !gone && !didMove && !/\b(?:spend|spent|gastos|nagastos|budget|limit|paid|pay|credit|loan|utang)\b/i.test(t)) return { kind: "balance", wallet: named };
+    if (named && every.length === 1 && asksIn && !gone && !didMove && !flows && !/\b(?:spend|spent|gastos|nagastos|budget|limit|paid|pay|credit|loan|utang)\b/i.test(t)) return { kind: "balance", wallet: named };
     /*
      * "Can you show me the flow where my money went this month" is where it
      * went, not what each account holds: it was answered with Balance by

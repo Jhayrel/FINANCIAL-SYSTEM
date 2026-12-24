@@ -137,7 +137,7 @@ const NOT_WHAT_FOR = new Set(
   ("i i'm im we you he she they it them him her his their its my our your me us the a an and or but so then also just already still again ok okay please pls po na nga naman lang pa ba ako ko akin siya niya nila sila kami namin "
     + "back later bought said say keep kept left leave mistake mistakenly accident accidentally wrong return returned give given gave asked ask asks told tell wants want needs need who which not he'll she'll they'll hes shes theyre tomorrow monday tuesday wednesday thursday friday saturday sunday week month year january february march april june july august september october november december paid pay pays paying payed payment spent spend sent send gave give given bought buy ordered order got get treated covered cover shouldered advanced advance fronted lent lend transferred transfer deposited nagbayad binayaran bayad bumili binili ibinili binilhan pinadala nagpadala bigay binigay inabonohan abono abonado "
     + "for to from with by via using thru through in on at of kay ni ng sa para mula galing gamit ang yung mga is are was were will would gonna going "
-    + "pesos peso php today yesterday kanina kahapon ngayon earlier now tonight morning afternoon evening behalf someone somebody first muna worth amount total money cash pera").split(/\s+/),
+    + "pesos peso php today yesterday kanina kahapon ngayon earlier now tonight morning afternoon evening behalf someone somebody first muna worth amount total money cash pera that mine received recieved receive got get hold holding held keeping am").split(/\s+/),
 );
 
 /**

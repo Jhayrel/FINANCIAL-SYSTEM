@@ -163,6 +163,15 @@ function answerWords(r: MonthsAhead, money: Money): string {
     const head = `**${label}, your spending wallets end ${endName} ${end < 0 ? "" : "with "}${level(end, money)}${other}.**`;
     const shortIn = r.all.filter((m) => m.end < 0).map((m) => m.index);
     if (end >= 0 && shortIn.length > 0) return `${head} On the way they are short ${runsSaid(shortIn)}.`;
+    /*
+     * "If I buy a 20k phone now when do I run out of money?" was told the
+     * month (24 December 2026 replay). With less held than it costs, it is the
+     * day it is bought, and that is said first.
+     */
+    const bought = ask.changes.length === 1 && ask.changes[0]?.kind === "buy" ? ask.changes[0] : null;
+    if (!already && bought && bought.at === null && bought.amount > r.wallets) {
+      return `**The day you buy it: your spending wallets hold ${money(r.wallets)}, ${money(bought.amount - r.wallets)} less than it costs.** ${head}`;
+    }
     if (!already && inReach(runsOut.now)) return `${head} They run out in ${nameOf(runsOut.now ?? 0)}${inReach(runsOut.before) && runsOut.before !== runsOut.now ? ` rather than ${nameOf(runsOut.before ?? 0)}` : ""}.`;
     return !already && inReach(runsOut.before) ? `${head} They no longer run out in ${nameOf(runsOut.before ?? 0)}.` : head;
   }

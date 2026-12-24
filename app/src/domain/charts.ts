@@ -304,6 +304,39 @@ function directionOf(question: string): "spending" | "revenue" {
 
 const MONEY_IN_WORDS = ["income", "revenue", "salary"] as const;
 
+/** Money out, said: a kind that is only ever received is still drawn as asked. */
+const SAYS_OUT = /\b(?:spen[dt]\w*|expenses?|expenditures?|paid|pay(?:ing|ments?)?|cost|costs|bought|gastos|nagastos|gumastos|money\s+out)\b/i;
+
+/**
+ * Which side a chart is of, when the words name a thing and no side.
+ *
+ * "Show me a trend of cashback in maya this year" and "trend of my bank
+ * interest this year" looked among the spending and answered that nothing
+ * mentions them, with a year of both in the ledger (24 December 2026
+ * replay). A thing whose entries are money received is money in, whatever
+ * the question leaves out.
+ */
+function moneySideOf(question: string, focus: Pick<Focus, "item" | "items" | "about">, transactions: readonly Transaction[]): "spending" | "revenue" {
+  const said = directionOf(question);
+  if (said === "revenue" || SAYS_OUT.test(question)) return said;
+  const names = new Set([focus.item, ...focus.items].filter(Boolean).map((n) => n.toLowerCase()));
+  if (names.size === 0 && !focus.about) return said;
+  let into = 0;
+  let out = 0;
+  for (const t of transactions) {
+    if (!(names.size > 0 ? names.has(t.item.trim().toLowerCase()) : mentions(t, focus.about))) continue;
+    if (incomeOf(t) > 0) into += 1;
+    else if (costOf(t) > 0) out += 1;
+  }
+  return into > out * 4 ? "revenue" : said;
+}
+
+/** The side and the thing a question names, for the words said when there is nothing to draw. */
+export function chartNamed(question: string, transactions: readonly Transaction[]): { readonly item: string; readonly side: "spending" | "revenue" } {
+  const focus = focusOf(question, transactions);
+  return { item: focus.item || focus.items.join(" and ") || focus.group, side: moneySideOf(question, focus, transactions) };
+}
+
 /** The same letters with one neighbouring pair the wrong way round. */
 function swappedOnce(a: string, b: string): boolean {
   if (a.length !== b.length || a === b) return false;
@@ -868,7 +901,12 @@ export const asksForProse = (question: string): boolean =>
   );
 
 /** True when the message is asking to see a chart at all. */
-export const wantsChart = (question: string): boolean => WANTS_CHART.test(question) && !/\b(?:not|no|without|ayoko ng)\s+(?:a |the |any )?(?:chart|graph|pie|bars?)\b/i.test(question);
+/** "Is it a trend??" asks what something is. It drew an empty chart (24 December 2026 replay). */
+const ASKS_IF_ONE = /^\s*(?:(?:so|but|and|then|ok(?:ay)?)\s+)*(?:is|was|are|were)\s+(?:it|this|that|these|they|those)\s+(?:really\s+|just\s+|like\s+)?(?:an?\s+|the\s+)?(?:trends?|charts?|graphs?|patterns?)\s*[?!.]*\s*$/i;
+
+export const asksIfOne = (question: string): boolean => ASKS_IF_ONE.test(question);
+
+export const wantsChart = (question: string): boolean => WANTS_CHART.test(question) && !ASKS_IF_ONE.test(question) && !/\b(?:not|no|without|ayoko ng)\s+(?:a |the |any )?(?:chart|graph|pie|bars?)\b/i.test(question);
 
 /**
  * How the answer should come: drawn, written, or either.
@@ -1045,6 +1083,8 @@ interface Focus {
   /** Two or more kinds named together ("food and gas"): drawn side by side, those kinds only. Empty otherwise. */
   readonly items: readonly string[];
   readonly wallet: string;
+  /** Two or more accounts named side by side ("Maya and GCash"): those accounts only, each its own bar. Empty otherwise. */
+  readonly wallets: readonly string[];
   /**
    * A word from the owner's own descriptions the question is about: a place,
    * a trip, an event. "How much I spent in my trip in abra? show me a chart"
@@ -1160,6 +1200,13 @@ function aboutOf(text: string, transactions: readonly Transaction[], taken: read
       fewest = count;
     }
   }
+  // "Trend of interest and cashback": both words, never only the rarer one (24 December 2026 replay). `mentions` reads the pair.
+  // With the accounts taken out first: "interest in the bank, the wallet and cashback" names the two all the same.
+  const names = new Set(taken.flatMap((t) => t.toLowerCase().split(/[^a-z0-9]+/)));
+  const plain = (question.toLowerCase().match(/[a-z0-9]+|[,&+]/g) ?? []).filter((w) => !names.has(w) && !/^(?:in|from|on|at|sa|my|the|of)$/.test(w)).join(" ");
+  const beside = best ? new RegExp(String.raw`\b([a-z]{3,})(?:\s(?:,|and|&|\+))+\s${best}\b|\b${best}(?:\s(?:,|and|&|\+))+\s([a-z]{3,})\b`).exec(plain) : null;
+  const other = beside?.[1] ?? beside?.[2] ?? "";
+  if (other && asked.includes(other) && used(other) > 0) return beside?.[1] ? `${other} and ${best}` : `${best} and ${other}`;
   return best;
 }
 
@@ -1172,7 +1219,7 @@ export function chartTopic(question: string, transactions: readonly Transaction[
 /** Whether a question is about one item, account, kind or topic rather than the money as a whole. */
 export function narrowsToOne(question: string, transactions: readonly Transaction[]): boolean {
   const f = focusOf(question, transactions);
-  return f.item !== "" || f.items.length > 0 || f.wallet !== "" || f.group !== "" || chartTopic(question, transactions) !== "";
+  return f.item !== "" || f.items.length > 0 || f.wallet !== "" || f.wallets.length > 0 || f.group !== "" || chartTopic(question, transactions) !== "";
 }
 
 /**
@@ -1189,7 +1236,7 @@ export function chartAbout(question: string, transactions: readonly Transaction[
 const mentions = (t: Transaction, about: string): boolean => {
   if (!about) return true;
   const d = ` ${`${t.description} ${t.notes}`.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
-  return d.includes(` ${about} `) || d.includes(` ${about}s `);
+  return about.split(" and ").some((w) => d.includes(` ${w} `) || d.includes(` ${w}s `));
 };
 
 /** The first name in `names` that the question uses, longest first. */
@@ -1242,6 +1289,37 @@ function namedAll(question: string, names: readonly string[]): string[] {
   return found;
 }
 
+/**
+ * The accounts a question names, in the order it says them: one, or two and
+ * more said side by side ("Maya and GCash", "Cash vs Maya").
+ *
+ * "Compare Maya and GCash spending" drew GCash alone, "spending from Maya and
+ * Cash" drew nothing, and "Maya Bank" was read as Maya when the account's full
+ * name ends in brackets (24 December 2026 replay). A second name that is not
+ * beside the first is an ordinary word as often as an account ("GCash cash
+ * in"), so then only the longest counts, as it did.
+ */
+function accountsNamed(question: string, names: readonly string[]): string[] {
+  let asked = question.toLowerCase();
+  const all = [...new Set(names.map((n) => n.trim()).filter(Boolean))]
+    .flatMap((name) => {
+      const short = name.replace(/\s*\([^)]*\)\s*$/, "").trim();
+      return short && short !== name ? [{ name, said: name }, { name, said: short }] : [{ name, said: name }];
+    })
+    .sort((a, b) => b.said.length - a.said.length);
+  const found: string[] = [];
+  for (const { name, said } of all) {
+    const at = new RegExp(`(?<![a-z0-9])${said.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}s?(?![a-z0-9])`, "g");
+    if (!at.test(asked)) continue;
+    if (!found.includes(name)) found.push(name);
+    asked = asked.replace(at, ` <${found.indexOf(name)}> `);
+  }
+  if (found.length < 2) return found;
+  const joined = /<\d+>(?:\s*(?:spending|income|expenses?|balance|account|wallet)?\s*(?:,|and|&|\+|or|vs\.?|versus|against|with|to|at)\s*(?:(?:my|the|from|in|on|and)\s+)*<\d+>)+/.exec(asked)?.[0] ?? "";
+  const beside = [...new Set([...joined.matchAll(/<(\d+)>/g)].map((m) => found[Number(m[1])] ?? ""))].filter(Boolean);
+  return beside.length >= 2 ? beside : found.slice(0, 1);
+}
+
 /** "Food", "Food and Gas", "Food, Gas and Pets". */
 const inARow = (names: readonly string[]): string => (names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
 
@@ -1290,12 +1368,14 @@ function focusOf(asked: string, transactions: readonly Transaction[]): Focus {
   const allItems = namedAll(question, transactions.map((t) => t.item));
   const items = allItems.length >= 2 ? allItems : [];
   const item = items.length > 0 ? "" : named(question, transactions.map((t) => t.item));
-  const wallet = named(question, transactions.flatMap((t) => [t.fromWallet, t.toWallet]));
+  const accounts = accountsNamed(question, transactions.flatMap((t) => [t.fromWallet, t.toWallet]));
+  const wallets = accounts.length >= 2 ? accounts : [];
+  const wallet = wallets.length > 0 ? "" : (accounts[0] ?? named(question, transactions.flatMap((t) => [t.fromWallet, t.toWallet])));
   const group = item || items.length > 0 ? "" : groupOf(question);
   return {
     items,
     // Kinds named together are kinds, not a topic in the descriptions: "food and gas" read Gas as "on Gas" too, and drew Gas alone.
-    about: aboutOf(question, transactions, [item, ...items, wallet, ...(group ? ["bill", "bills", "subscription", "subscriptions", "subs"] : [])].filter(Boolean)),
+    about: aboutOf(question, transactions, [item, ...items, wallet, ...wallets, ...(group ? ["bill", "bills", "subscription", "subscriptions", "subs"] : [])].filter(Boolean)),
     group,
     item,
     /**
@@ -1311,6 +1391,7 @@ function focusOf(asked: string, transactions: readonly Transaction[]): Focus {
      * reserved fund" matched nothing at all before.
      */
     wallet,
+    wallets,
     without: [...new Set(out.without.map((w) => GROUP_SAID[w] ?? w))],
     once: out.once,
   };
@@ -1346,13 +1427,75 @@ const MONEY_SIDE = String.raw`(?:income|revenue|earnings?|money\s+in|spending|ex
 const MONEY_SIDES = new RegExp(String.raw`\b${MONEY_SIDE}\s+(?:vs\.?|versus|against|and|compared\s+(?:to|with))\s+(?:my\s+)?${MONEY_SIDE}\b`);
 
 /**
+ * This month against the same month a year before: the same days of each.
+ *
+ * "Compare this month with the same month last year" read "last year" alone
+ * and set 2026 so far beside 2025 to the same day, and "income and spending
+ * this month and last year same month" had no word that compares, so it drew
+ * every month of both years (24 December 2026 replay). The words name both
+ * periods by themselves.
+ */
+const A_YEAR_BEFORE =
+  /\bsame\s+(?:month|time|days?|period)\s+(?:of\s+|in\s+|from\s+)?(?:the\s+)?(?:last|previous|prior|past)\s+year\b|\blast\s+year(?:'?s)?,?\s+(?:in\s+|on\s+|of\s+)?(?:the\s+)?same\s+(?:month|time|days?|period)\b|\b(?:this|the)\s+(?:same\s+)?(?:month|time)\s+last\s+year\b|\bsame\s+(?:month|time)\s+a\s+year\s+(?:ago|before)\b/;
+export function sameMonthLastYear(question: string, asOf: IsoDate): ComparedPeriods | null {
+  const q = question.toLowerCase();
+  if (!A_YEAR_BEFORE.test(q)) return null;
+  const y = Number(asOf.slice(0, 4));
+  const m = Number(asOf.slice(5, 7));
+  const day = Number(asOf.slice(8, 10));
+  const month = `${asOf.slice(0, 8)}01`;
+  const name = `${MONTHS[m - 1] ?? ""}`;
+  const last = new Date(Date.UTC(y - 1, m, 0)).getUTCDate();
+  const before = (to: number): IsoDate => `${y - 1}-${String(m).padStart(2, "0")}-${String(to).padStart(2, "0")}`;
+  return {
+    now: { from: month, to: asOf, name: day === 1 ? `${name} ${y}, today` : `${name} ${y} so far, the 1st to the ${ordinal(day)}` },
+    before: { from: before(1), to: before(Math.min(day, last)), name: `the same days of ${name} ${y - 1}` },
+  };
+}
+
+/**
  * The two periods a question compares: both of them named, or one month set
  * beside this one ("compare my spending with july", "is my food higher than
  * july"), which drew July alone and compared nothing (23 December 2026).
  * After a chart, "compare it with june" is about the chart's own month, so
  * what reads a follow-up asks `bothPeriods`.
  */
+/**
+ * Three months or more named one by one: "this month vs May and vs last
+ * month", "May, July and August". A comparison takes two, so the third was
+ * dropped without a word, or every month between them was drawn (24 December
+ * 2026 replay). Each as "2026-05", oldest first; null for a range ("from May
+ * to August") and for two or fewer.
+ */
+export function monthsListed(question: string, asOf: IsoDate): readonly string[] | null {
+  const q = question.toLowerCase();
+  if (/\b(?:from|between|since)\b[^.?!]{0,40}\b(?:to|until|till|through|and)\b|\b(?:until|till|through|onwards?)\b/.test(q) || /\b(?:each|every)\s+month\b/.test(q)) return null;
+  // "August to November", with no "from": a range all the same.
+  const aMonth = String.raw`(?:${MONTHS.map((x) => x.toLowerCase()).join("|")}|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)`;
+  if (new RegExp(String.raw`\b${aMonth}\b(?:\s+20\d{2})?\s*(?:to|up\s+to|thru|\p{Pd})\s*(?:the\s+end\s+of\s+)?(?:${aMonth}|now|today|this\s+month|last\s+month)\b`, "u").test(q)) return null;
+  const [year, month] = [Number(asOf.slice(0, 4)), Number(asOf.slice(5, 7))];
+  const key = (y: number, m: number): string => `${y}-${String(m).padStart(2, "0")}`;
+  const found = new Set<string>();
+  for (const m of q.matchAll(new RegExp(String.raw`\b(${MONTHS.map((x) => x.toLowerCase()).join("|")}|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\b(?:\s+(20\d{2}))?`, "g"))) {
+    const at = MONTHS.findIndex((x) => x.toLowerCase().startsWith((m[1] ?? "").slice(0, 3))) + 1;
+    // "May" is a word as well: a month only beside another one, or after "in", "vs" and the like.
+    if (m[1] === "may" && !/(?:\b(?:in|of|vs\.?|versus|against|to|than|for|with|and|compared?)\s+|,\s*)$/.test(q.slice(0, m.index)) && !/^\s*(?:,|and\b|vs\b|versus\b|20\d{2})/.test(q.slice(m.index + m[0].length))) continue;
+    found.add(key(m[2] ? Number(m[2]) : at > month ? year - 1 : year, at));
+  }
+  if (/\bthis\s+month\b/.test(q)) found.add(key(year, month));
+  if (/\blast\s+month\b/.test(q)) found.add(month === 1 ? key(year - 1, 12) : key(year, month - 1));
+  return found.size >= 3 ? [...found].sort() : null;
+}
+
+/** The months of a list as words: "May, November and December 2026". */
+function monthsListedWords(keys: readonly string[]): string {
+  const oneYear = new Set(keys.map((k) => k.slice(0, 4))).size === 1;
+  const names = keys.map((k) => `${MONTHS[Number(k.slice(5, 7)) - 1] ?? k}${oneYear ? "" : ` ${k.slice(0, 4)}`}`);
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1] ?? ""}${oneYear ? ` ${keys[0]?.slice(0, 4) ?? ""}` : ""}`;
+}
+
 export function comparedPeriods(question: string, asOf: IsoDate): ComparedPeriods | null {
+  if (monthsListed(question, asOf)) return null;
   const both = bothPeriods(question, asOf);
   if (both) return both;
   const q = question.toLowerCase();
@@ -1380,7 +1523,10 @@ export function comparedPeriods(question: string, asOf: IsoDate): ComparedPeriod
  * September says nothing about either.
  */
 export function bothPeriods(question: string, asOf: IsoDate): ComparedPeriods | null {
+  if (monthsListed(question, asOf)) return null;
   const q = withThisMonthNamed(question.toLowerCase(), asOf);
+  const yearAgo = sameMonthLastYear(question, asOf);
+  if (yearAgo) return yearAgo;
   /*
    * Words that put two periods against each other. Not "from last month" or
    * "over last month": "chart my spending from last month" is last month
@@ -1632,18 +1778,21 @@ function buildComparison(
   const days = (p: ComparedPeriods["now"]): number => Math.round((Date.parse(`${p.to}T00:00:00Z`) - Date.parse(`${p.from}T00:00:00Z`)) / 86_400_000) + 1;
   const byDay = said === "day" && days(pair.now) <= 31 && days(pair.before) <= 31;
   const weekly = byDay && days(pair.now) <= 7 && days(pair.before) <= 7;
-  const by: ChartBy = byMonth ? "month" : byDay ? "day" : (said === "wallet" && !focus.wallet) || said === "category" ? said : "item";
+  const by: ChartBy = byMonth ? "month" : byDay ? "day" : (said === "wallet" && !focus.wallet) || said === "category" ? said : focus.wallets.length > 0 && focus.items.length === 0 && !/\b(?:by|per)\s+items?\b/i.test(question) ? "wallet" : "item";
   // One item, or one wallet, named: only its rows, each period's figure for it.
   const sideOf = (t: Transaction): string => (direction === "revenue" ? t.toWallet : t.fromWallet).trim().toLowerCase();
   const transactions = everything.filter(
     (t) =>
       (!focus.item || t.item.trim().toLowerCase() === focus.item.trim().toLowerCase()) &&
       (!focus.wallet || sideOf(t) === focus.wallet.trim().toLowerCase()) &&
+      (focus.wallets.length === 0 || focus.wallets.some((w) => w.toLowerCase() === sideOf(t))) &&
       (!focus.group || direction === "revenue" || t.category === focus.group) &&
       !focus.without.some((w) => w.toLowerCase() === itemName(t).toLowerCase()) &&
       mentions(t, focus.about),
   );
-  const narrowed = [focus.item, direction !== "revenue" ? focus.group : "", focus.wallet, focus.about ? capital(focus.about) : ""].filter(Boolean).join(", ");
+  const narrowed = [focus.item, direction !== "revenue" ? focus.group : "", focus.wallet || inARow(focus.wallets), focus.about ? capital(focus.about) : ""].filter(Boolean).join(", ");
+  // "Spending from Maya", and "Spending on Food".
+  const onlyAccounts = !focus.item && !focus.about && (direction === "revenue" || !focus.group) && narrowed !== "";
   const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
   const key = (t: Transaction): string =>
     by === "day"
@@ -1695,7 +1844,7 @@ function buildComparison(
   const kept = by === "month" || by === "day" ? rows : rows.slice(0, MOST_ROWS);
   const total = rows.reduce((s, r) => s + r.value, 0);
   return {
-    title: `${word}${narrowed ? ` on ${narrowed}` : ""} by ${by}, ${pair.now.name}, against ${pair.before.name}`,
+    title: `${word}${narrowed ? ` ${onlyAccounts ? "from" : "on"} ${narrowed}` : ""} by ${by}, ${pair.now.name}, against ${pair.before.name}`,
     by,
     kind: "bars",
     rows: kept,
@@ -1787,7 +1936,7 @@ export function comparisonWorked(question: string, transactions: readonly Transa
       for (const direction of ["spending", "revenue"] as const) {
         const chart = buildComparison(question, transactions, whole, direction, focus, dimensionOf(question, false));
         if (!chart?.against) continue;
-        const narrowed = [focus.item, focus.wallet].filter(Boolean).join(", ");
+        const narrowed = [focus.item, focus.wallet || inARow(focus.wallets)].filter(Boolean).join(", ");
         lines.push(`${direction === "revenue" ? "Received" : "Spent"}${narrowed ? ` on ${narrowed}` : ""} in all of ${sameDaysOf} (${pair.before.from} to ${end}): ${chartLabel(chart.against.total)}.`);
       }
     }
@@ -1810,7 +1959,7 @@ export function buildChart(
   // A part and the whole that holds it are not two periods: drawn as the question reads, alone.
   if (said && holdsTheOther(said.now, said.before)) said = null;
   const focus = focusOf(question, transactions);
-  const direction = only ?? directionOf(question);
+  const direction = only ?? moneySideOf(question, focus, transactions);
   /*
    * "this month compared to last month": both periods, row by row, as a
    * split (by item, wallet or category). A trend over months already
@@ -1847,7 +1996,10 @@ export function buildChart(
    * A trip or a place with no window said is wherever it is in the ledger,
    * not this month: the trip may have been in August.
    */
-  const period = focus.about && !namesWindow(question) ? windowOf("all time", asOf) : windowOf(question, asOf);
+  const listed = monthsListed(question, asOf);
+  const period = listed
+    ? { ...windowOf(question, asOf), from: `${listed[0]}-01`, to: `${listed[listed.length - 1]}-31` > asOf ? asOf : `${listed[listed.length - 1]}-31`, name: monthsListedWords(listed) }
+    : focus.about && !namesWindow(question) ? windowOf("all time", asOf) : windowOf(question, asOf);
   /** How many days the window covers. The whole ledger is as long as a window gets. */
   const span =
     period.from < "1000"
@@ -1857,7 +2009,7 @@ export function buildChart(
    * A trend over a short window is day by day. "this week's trend" grouped
    * by month drew one point, which is not a trend.
    */
-  const said0 = dimensionOf(question);
+  const said0: ChartBy = listed ? "month" : dimensionOf(question);
   /*
    * Year by year inside one year is one point, and so is no chart at all.
    * "spending only" after "by year" carried a window of March to today and
@@ -1883,7 +2035,9 @@ export function buildChart(
         : "month"
       : focus.wallet && asked === "wallet"
         ? "item"
-        : asked;
+        : focus.wallets.length > 0 && asked === "item" && !/\b(?:by|per)\s+items?\b/i.test(question)
+          ? "wallet"
+          : asked;
 
 
   /**
@@ -1901,12 +2055,15 @@ export function buildChart(
     direction === "revenue" ? t.toWallet.trim() : t.fromWallet.trim();
 
   const matchesWallet = (t: Transaction): boolean =>
-    !focus.wallet || sideOf(t).toLowerCase() === focus.wallet.toLowerCase();
+    focus.wallets.length > 0
+      ? focus.wallets.some((w) => w.toLowerCase() === sideOf(t).toLowerCase())
+      : !focus.wallet || sideOf(t).toLowerCase() === focus.wallet.toLowerCase();
 
   const asWindow = transactions.filter(
     (t) =>
       t.date >= period.from &&
       t.date <= period.to &&
+      (!listed || listed.includes(monthOf(t.date))) &&
       (!focus.item || t.item.trim().toLowerCase() === focus.item.toLowerCase()) &&
       (focus.items.length === 0 || focus.items.some((i) => i.toLowerCase() === t.item.trim().toLowerCase())) &&
       (!focus.group || direction === "revenue" || t.category === focus.group) &&
@@ -1998,7 +2155,9 @@ export function buildChart(
    * June had been in between them at the same height. Months, weeks and
    * years between the first and the last get a row of their own.
    */
-  if (by === "month" || by === "week" || by === "year") {
+  // Months named one by one have no month between them: one with nothing in it still gets its zero.
+  if (listed && by === "month") for (const k of listed) if (!groups.has(k)) groups.set(k, { value: 0, count: 0 });
+  if (!(listed && by === "month") && (by === "month" || by === "week" || by === "year")) {
     const keys = [...groups.keys()].sort();
     const first = keys[0];
     const last = keys[keys.length - 1];
@@ -2191,7 +2350,7 @@ export function buildChart(
      * month's spending and is wrong by everything it left out. The same goes
      * for one wallet.
      */
-    title: `${focus.items.length > 0 ? inARow(focus.items) : focus.item || (direction !== "revenue" && focus.group) || word}${leftWords}${focus.about ? ` on ${capital(focus.about)}` : ""}${focus.wallet ? ` from ${focus.wallet}` : ""} by ${by}, ${
+    title: `${focus.items.length > 0 ? inARow(focus.items) : focus.item || (direction !== "revenue" && focus.group) || word}${leftWords}${focus.about ? ` on ${capital(focus.about)}` : ""}${focus.wallet || focus.wallets.length > 0 ? ` from ${focus.wallet || inARow(focus.wallets)}` : ""} by ${by}, ${
       period.name
     }`,
     by,
@@ -2509,11 +2668,13 @@ export function chartInBrief(chart: Chart): string {
       .filter(Boolean)
       .join(" ");
   }
+  // "Came in in all" stumbles over itself.
+  const inAll = / in$/.test(did) ? "altogether" : "in all";
   // Time has an order of its own, and its highs and lows are already said over the drawing.
-  if (chart.by === "day" || chart.by === "week" || chart.by === "month" || chart.by === "year") return `**${m(chart.total)} ${did} in all**, ${chart.rows.length} ${chart.by}s.`;
+  if (chart.by === "day" || chart.by === "week" || chart.by === "month" || chart.by === "year") return `**${m(chart.total)} ${did} ${inAll}**, ${chart.rows.length} ${chart.by}s.`;
   const top = [...chart.rows].filter((r) => !/^(?:other|others|the other)\b/i.test(r.label)).sort((a, b) => b.value - a.value).slice(0, 3);
   const together = top.reduce((v, r) => v + r.value, 0);
-  return `**${m(chart.total)} ${did} in all.** ${names(top.map((r) => `${r.label} (${m(r.value)})`))} ${chart.rows.length > top.length ? `are the largest, ${percentOf(together, chart.total)} of it together` : "are all of it"}.`;
+  return `**${m(chart.total)} ${did} ${inAll}.** ${names(top.map((r) => `${r.label} (${m(r.value)})`))} ${chart.rows.length > top.length ? `are the largest, ${percentOf(together, chart.total)} of it together` : "are all of it"}.`;
 }
 
 /**

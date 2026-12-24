@@ -111,15 +111,17 @@ describe("what the wallet really holds, said in the chat", () => {
   const reference = { wallets: ["Wallet A"], savings: [], bills: [], subscriptions: [], revenueCategories: [], spendingTypes: [{ name: "Online Buy", remark: "" }] } as ReferenceLists;
 
   it("is never a card's new amount", () => {
-    expect(statesBalance("wait my original balance is 176.56")).toBe(true);
-    expect(amend(spent("2026-10-02", 10_200), "wait my original balance is 176.56", reference, "2026-10-03")).toBeNull();
+    expect(statesBalance("wait my original balance is 240.50")).toBe(true);
+    expect(amend(spent("2026-10-02", 10_200), "wait my original balance is 240.50", reference, "2026-10-03")).toBeNull();
     expect(amend(spent("2026-10-02", 10_200), "make it 120", reference, "2026-10-03")?.draft.amount).toBe(12_000);
     expect(statesBalance("I paid my balance of 500")).toBe(false);
   });
 
   it("is a difference to find on the account the picture was about", () => {
-    const ask = readInvestigateAsk("wait my original balance is 176.56", ["Wallet A", "Wallet B"], () => 0, "2026-10-03", "Wallet A");
-    expect(ask).toEqual({ account: "Wallet A", actual: 17_656, gap: null });
-    expect(readInvestigateAsk("wait my original balance is 176.56", ["Wallet A"], () => 0, "2026-10-03")).toBeNull();
+    const ask = readInvestigateAsk("wait my original balance is 240.50", ["Wallet A", "Wallet B"], () => 0, "2026-10-03", "Wallet A");
+    expect(ask).toEqual({ account: "Wallet A", actual: 24_050, gap: null });
+    // With no account said or talked about, which one is asked, unless there is only one (24 December 2026).
+    expect(readInvestigateAsk("wait my original balance is 240.50", ["Wallet A", "Wallet B"], () => 0, "2026-10-03")).toEqual({ account: "", actual: 24_050, gap: null });
+    expect(readInvestigateAsk("wait my original balance is 240.50", ["Wallet A"], () => 0, "2026-10-03")).toEqual(ask);
   });
 });

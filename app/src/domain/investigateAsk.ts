@@ -150,6 +150,17 @@ export function savingsIn(text: string, accounts: readonly string[]): string {
   return saving.length === 1 ? saving[0]! : "";
 }
 
+/** "My real balance is 500", with nothing between that says what of: never a budget's, a debt's or a card's. */
+const OWN_BALANCE =
+  /^\s*(?:(?:wait|no|but|so|ok(?:ay)?|actually|hmm+|sorry)[\s,.!]+)*(?:my|the)\s+(?:(?:real|original|actual|current|new|true|right|correct|exact|latest)\s+)*(?:account\s+)?balance\s+(?:now\s+|today\s+)?(?:is|was|should\s+be|=)\s+(?:really\s+|actually\s+|only\s+|just\s+)?(?:₱|php\s*)?\d/i;
+
+/** "In my real wallet", "sa pitaka ko": the one carried in a pocket is the cash one, when there is one. */
+function pocketIn(text: string, accounts: readonly string[]): string {
+  if (!/\b(?:in|inside|sa)\s+(?:my\s+|the\s+|aking\s+)?(?:(?:real|actual|physical|own)\s+wallet|pitaka|purse|pocket)\b/i.test(text)) return "";
+  const cash = accounts.filter((a) => /^(?:cash|pera|cash on hand)$/i.test(a.trim()));
+  return cash.length === 1 ? cash[0]! : "";
+}
+
 /** The account a sentence names: the longest name first, whole words only. */
 function accountIn(text: string, accounts: readonly string[]): string {
   const flat = ` ${text.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
@@ -218,7 +229,7 @@ export function readInvestigateAsk(
   asOf?: IsoDate,
   /**
    * The account the conversation is about when the sentence names none: the
-   * one a screenshot just read moved. "wait my original balance is 176.56",
+   * one a screenshot just read moved. "wait my original balance is 240.50",
    * straight after a Maya history, is Maya's (2 October 2026).
    */
   inContext?: string,
@@ -227,7 +238,7 @@ export function readInvestigateAsk(
   // "My mom left 2000 cash with me" is her money, handed over: nobody counted a wallet (23 December 2026).
   if (/\b(?:left|entrusted)\b[^.?]{0,60}\b(?:with|to)\s+me\b/i.test(said)) return null;
   const matchedOn = asOf ? matchedOnIn(said, asOf) : null;
-  const named = accountIn(text, accounts) || savingsIn(text, accounts);
+  const named = accountIn(text, accounts) || savingsIn(text, accounts) || pocketIn(text, accounts);
   const figuresSaid = figuresIn(text.replace(NOT_MONEY, (m) => " ".repeat(m.length)));
   const account = named
     ? sharedWord(named, accounts, figuresSaid.length === 1 ? (figuresSaid[0]?.value ?? null) : null, recorded, inContext)
@@ -242,7 +253,14 @@ export function readInvestigateAsk(
    * holds one of them for, to the peso. The other is what it really holds.
    */
   if (!account && figures.length >= 2 && (mismatch || HERE.test(text))) {
-    const owner = accounts.find((a) => figures.some((f) => Math.abs(recorded(a) - f.value) <= 100));
+    /*
+     * A figure said to be the app's is the ledger's one, and only that one
+     * says whose account it is: "my balance is 1200 but here in the system it
+     * is 4500" was read off a savings account that happened to hold 1,200.00,
+     * and the two figures changed places (24 December 2026 replay).
+     */
+    const appFigure = figures.find((f) => HERE.test(text.slice(Math.max(0, f.index - 30), f.index)));
+    const owner = accounts.find((a) => (appFigure ? [appFigure] : figures).some((f) => Math.abs(recorded(a) - f.value) <= 100));
     if (owner) {
       const ledgerFigure = figures.find((f) => Math.abs(recorded(owner) - f.value) <= 100)!;
       const other = figures.find((f) => f !== ledgerFigure && f.value !== ledgerFigure.value);
@@ -258,6 +276,8 @@ export function readInvestigateAsk(
     if (appSays && told) return { account: "", actual: told.value, gap: null, ...(matchedOn ? { matchedOn } : {}) };
   }
   const when = matchedOn ? { matchedOn } : {};
+  // "Wait, my original balance is 240.50", with no account said or talked about: which one is asked next (24 December 2026 replay).
+  if (account === "" && figures.length === 1 && OWN_BALANCE.test(text) && text.trim().split(/\s+/).length <= 14) return { account: accounts.length === 1 ? accounts[0]! : "", actual: figures[0]!.value, gap: null, ...when };
   if (account !== "" && figures.length === 1) {
     const out = outBy(text, figures[0]!);
     if (out) return { account, actual: null, gap: out.gap, ...(out.either ? { either: true } : {}), ...when };
@@ -342,4 +362,20 @@ export function readInvestigateAsk(
     return { account, actual: null, gap: only.value, ...(matchedOn ? { matchedOn } : {}) };
   }
   return { account, actual: only.value, gap: null, ...(matchedOn ? { matchedOn } : {}) };
+}
+
+/**
+ * Two balances set against each other in one message: "the balance here is
+ * 5000 but in my real wallet is 4100, count how much I spent". The words after
+ * it are how to put it right, never a question of their own: it was answered
+ * with what was spent on one kind (24 December 2026 replay).
+ */
+export function setsBalancesApart(text: string): boolean {
+  const figures = text.match(/(?:₱|php\s*)?\d[\d,]*(?:\.\d{1,2})?/gi) ?? [];
+  return (
+    figures.length >= 2 &&
+    /\b(?:but|while|vs\.?|versus|instead\s+of|yet|however|pero)\b/i.test(text) &&
+    /\b(?:balances?|system|app|ledger|here)\b/i.test(text) &&
+    /\b(?:real|actual|actually|physical|in\s+my\s+(?:hand|wallet|pocket)|counted|bank\s+says)\b/i.test(text)
+  );
 }

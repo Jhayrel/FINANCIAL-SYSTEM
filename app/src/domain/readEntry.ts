@@ -47,7 +47,9 @@ import { makeDebtId } from "./debt";
 import { inferFromHistory, itemFromHistory } from "./infer";
 import { centavosInWords } from "./numberWords";
 import { readMoney } from "./proposal";
-import { formatMoney, MAX_MONEY, withoutDays } from "./money";
+import { formatMoney, MAX_MONEY, parseAmount, withoutDays } from "./money";
+import { amountsWritten, chargedOnTheMove } from "./shorthand";
+import { spentAfter } from "./spentIt";
 import { withoutModelNumbers } from "./modelNumbers";
 import { dayFromWords, dayOfMonth, monthDayIn, MONTH_OF, withoutDayWords } from "./dayWords";
 import { carriesIdentifier, withoutIdentifiers } from "./identifiers";
@@ -236,6 +238,7 @@ const THEIR_POSSESSIVE = /\b(?!my\b|our\b)[\w-]+['’]s\b/i;
  * The person has to follow the verb closely, so "I paid Globe today, my
  * friend told me about the promo" stays a bill.
  */
+const SENT_BY_RAIL = /\b(?:sent|send|nagpadala|nagsend|nag-send)\b.*\b(?:instapay|pesonet|qr\s*ph|bank\s+transfer)\b/i;
 const PAID_A_PERSON =
   /\b(?:paid|pay|paying|repaid|reimbursed|sent|send|gave|give|giving|transferred|transfered|tranfer|transfer)\s+(?:back\s+)?(?:\S+\s+)?(?:to\s+)?(?:my|his|her|their|our|the|a)?\s*(?:friend|friends|freind|freinds|frend|fren|frnd|bestfriend|bff|tropa|jowa|kaibigan|barkada|mother|mom|mama|nanay|father|dad|papa|tatay|sister|brother|kuya|cousin|pinsan|tita|tito|aunt|auntie|uncle|lola|lolo|grandma|grandpa|classmate|schoolmate|girlfriend|boyfriend|wife|husband|someone|somebody|him|her|them)\b|\b(?:nagpadala|pinadala|padala|nagbigay|binigay|ibinigay|bigay)\b[^.]*?\bkay\s+[a-z]+|\b(?:nagpadala|pinadala|padala|nagbigay|binigay|ibinigay)\b[^.]*?\bsa\s+(?:aking\s+|ang\s+|kay\s+)?(?:nanay|tatay|mama|papa|kuya|ate|pinsan|tita|tito|lola|lolo|kaibigan|barkada|pulubi|simbahan)\b/i;
 
@@ -911,11 +914,13 @@ export function pricedFromWallet(text: string, accounts: readonly string[]): boo
 const kindByWord = (text: string, reference: ReferenceLists): string => kindMeant(text, reference.spendingTypes);
 
 export function readEntry(
-  message: string,
+  said: string,
   transactions: readonly Transaction[],
   reference: ReferenceLists,
   asOf: IsoDate,
 ): ReadEntry {
+  // "A hundred and twenty pesos" is 120 before anything is read out of it (`shorthand.ts`).
+  const message = amountsWritten(said);
   const under = saidUnder(message, reference);
   if (!under) return readWhole(message, transactions, reference, asOf);
   const read = readWhole(under.text, transactions, reference, asOf);
@@ -1301,7 +1306,15 @@ function readWhole(
    */
   const toClause = firstClause(text, TO_WORDS);
   const whose = flow === "Transfer" ? somebodyBefore(toClause, accounts) : "";
-  const theirs = SOMEONE_ELSE.test(toClause) || THEIR_POSSESSIVE.test(toClause) || whose !== "";
+  /*
+   * "Sent money via InstaPay to D** C. (Wallet B)": the account in brackets
+   * after a name is that person's, and it was booked as the owner's own Gcash,
+   * so money that left read as money still held (24 December 2026 replay). An
+   * account of theirs keeps its brackets: "Maya Bank (Personal savings)".
+   */
+  const bracketed = /^\s*(?!my\b|our\b)([a-z][\w*.'-]*(?:\s+[a-z*][\w*.'-]*){0,5})\s*\(\s*[a-z][^)]*\)/i.exec(toClause);
+  const inBrackets = bracketed !== null && walletIn(bracketed[1] ?? "", accounts) === "";
+  const theirs = SOMEONE_ELSE.test(toClause) || THEIR_POSSESSIVE.test(toClause) || whose !== "" || inBrackets;
   const mine = !theirs && MINE.test(toClause);
   /*
    * "I put 1000 in my savings bank from wallet b": after put, deposit or
@@ -1390,7 +1403,15 @@ function readWhole(
      * accounts, and that is the whole reason this sentence is a transfer.
      */
     (PAID_A_PERSON.test(text) && !destination) ||
-    (!destination && !mine && toClause !== "" && !PURPOSE.test(toClause));
+    (!destination && !mine && toClause !== "" && !PURPOSE.test(toClause)) ||
+    /*
+     * "I sent 240 via instapay from Wallet A": sent over a bank rail, with the one
+     * account it left. The owner's note on it: "this should be transfer ...
+     * to someone else". "Moved" and "transferred" still ask, and so does one
+     * said to go to an account of their own.
+     */
+    (!destination && !mine && SENT_BY_RAIL.test(text)) ||
+    /\bout\s+of\s+(?:my|your|our|the)\s+accounts?\b/i.test(text);
 
   const leftYourAccounts = flow === "Transfer" && wentSomewhereElse;
 
@@ -1725,7 +1746,11 @@ function feeIn(text: string): { fee: number; rest: string } {
       return match && fee !== null && fee > 0 ? { fee, rest: text.replace(match[0], " ") } : null;
     })
     .filter((f): f is { fee: number; rest: string } => f !== null);
-  if (found.length === 0) return { fee: 0, rest: text };
+  if (found.length === 0) {
+    const charged = chargedOnTheMove(text);
+    const fee = charged ? readMoney(charged.figure) : null;
+    return charged && fee !== null && fee > 0 ? { fee, rest: text.replace(charged.clause, " ") } : { fee: 0, rest: text };
+  }
   return found.reduce((a, b) => (b.fee < a.fee ? b : a));
 }
 
@@ -1894,11 +1919,42 @@ type SplitLists = Pick<ReferenceLists, "wallets" | "savings" | "revenueCategorie
 /** Income by the kind alone, with no verb: "salary 9000", "allowance 500". */
 const INCOME_KIND = /\b(?:salary|sweldo|sahod|allowance|baon|bonus|commission|cash\s?back|refund|dividends?|pension|freelance|honorarium\s+received)\b/i;
 
+const A_SHARE = String.raw`(?:₱|php\s*)?(\d[\d,]*(?:\.\d{1,2})?)`;
+const WHOSE = String.raw`(not\s+mine|(?:for|of)\s+[a-z][a-z' ]{1,24}?|(?:my\s+)?[a-z][a-z' ]{1,24}?)`;
+const SHARES = new RegExp(
+  String.raw`^\s*(?:i\s+)?(?:just\s+)?(?:received|recieved|recived|got|natanggap(?:\s+ko)?)\s+${A_SHARE}\s*(?:pesos?\s*)?(.{0,40}?)[\s,.]*(?:and|but|,|\.)?\s*(?:the\s+)?${A_SHARE}\s*(?:pesos?\s*)?(?:there|of\s+(?:it|that|them|this)|from\s+(?:it|that)|in\s+(?:it|there)|doon)?\s*(?:is|are|was)\s+${WHOSE}[\s,.]*(?:and|but|while|,|\.)?\s*(?:the\s+)?(?:rest|remaining|remainder|other|others|sobra|natira)(?:\s+(?:of\s+it|amount|money))?\s+(?:is|are|was)\s+${WHOSE}\s*[.!]*\s*$`,
+  "i",
+);
+
+/**
+ * One sum received that is partly theirs: "I received 9000 in Wallet B and
+ * 4000 there is my allowance and the rest is not mine". The whole sum was read
+ * as income with no kind, and the rest as a card with no figure (24 December
+ * 2026 replay). It is two: what is theirs, and what is held for someone. The
+ * rest is the whole less the share said, worked out in centavos.
+ */
+export function sharesApart(said: string): string {
+  const m = SHARES.exec(said.trim().replace(/[’]/g, "'").replace(/\s+/g, " "));
+  const [whole, part] = [parseAmount(m?.[1] ?? ""), parseAmount(m?.[3] ?? "")];
+  if (!m || !whole || !part || part >= whole) return said;
+  const where = (m[2] ?? "").trim();
+  const plain = (c: number): string => `${Math.trunc(c / 100)}${c % 100 === 0 ? "" : `.${String(c % 100).padStart(2, "0")}`}`;
+  const one = (sum: number, whose: string): string => {
+    const w = whose.trim();
+    if (/^not\s+mine$/i.test(w)) return `received ${plain(sum)} ${where} that is not mine`;
+    const them = /^(?:for|of)\s+(.+)$/i.exec(w)?.[1] ?? /^(.+)'s$/i.exec(w)?.[1];
+    if (them && !/^(?:me|myself|mine)$/i.test(them)) return `received ${plain(sum)} ${where} for ${them}, not mine`;
+    return `received ${plain(sum)} ${w.replace(/^my\s+/i, "")} ${where}`;
+  };
+  return `${one(part, m[4] ?? "")}\n${one(whole - part, m[5] ?? "")}`.replace(/ {2,}/g, " ");
+}
+
 export function splitEntries(said: string, lists?: SplitLists): string[] {
   const accounts = lists ? [...lists.wallets, ...lists.savings] : [];
   const named = (words: string): string => (accounts.length > 0 ? walletIn(words, accounts) : "");
   // A day or an account over a list, one to a line, is said for every line under it (`entryShared.ts`).
-  const text = underHeadings(said, named);
+  // "And spent it all on groceries": said again with its figure (`spentIt.ts`).
+  const text = underHeadings(spentAfter(sharesApart(amountsWritten(said)), named, cashWallet(lists?.wallets ?? [])), named);
   const wayOf = (part: string): string => {
     const flow = flowOf(everydayVerbs(part, accounts));
     if (flow) return flow;
@@ -2112,6 +2168,19 @@ function splitWorked(text: string, named?: (words: string) => string): string[] 
     for (let i = 1; i < withVerb.length; i += 1) withVerb[i] = (withVerb[i] ?? "").replace(/^(?:she|he|they|siya|sya)\b/i, who);
   }
 
+  /*
+   * "Bought lunch 120 and snacks 45 from gcash, then paid jeep fare 26 cash":
+   * the lunch shares its verb with the snacks and is paid the same way. It
+   * took the last clause's cash instead (24 December 2026 replay). Lent only
+   * backwards, from a clause that borrowed its own verb.
+   */
+  for (let i = withVerb.length - 2; i >= 0; i -= 1) {
+    const next = withVerb[i + 1] ?? "";
+    if (next === (parts[i + 1] ?? "") || FROM_WORD.test(withVerb[i] ?? "")) continue;
+    const near = FROM_TAIL.exec(next.replace(/[\s,.;]+$/, ""))?.[0]?.trim();
+    if (near && named !== undefined && named(near) !== "" && named(withVerb[i] ?? "") === "" && flowOf(withVerb[i] ?? "") === flowOf(next)) withVerb[i] = `${withVerb[i]} ${near}`;
+  }
+
   const tail = FROM_TAIL.exec(withVerb[withVerb.length - 1] ?? "");
   const source = tail?.[0]?.trim().replace(/^,\s*/, "");
   if (!source || withVerb.length < 2) return withVerb;
@@ -2136,6 +2205,46 @@ function splitWorked(text: string, named?: (words: string) => string): string[] 
   return withVerb.map((part, i) =>
     i < withVerb.length - 1 && !FROM_WORD.test(part) && lends(part) ? `${part} ${source}` : part,
   );
+}
+
+/** "Then took 1400 back out", "moved 500 back", "binalik ko yung 300": the way it came. */
+const BACK_AGAIN = /\b(?:took|take|pulled?|moved?|transferr?ed|sent|got|withdrew|put|brought|kinuha|binawi|binalik|ibinalik)\b.{0,40}\bback(?:\s+out)?\b|\b(?:binawi|binalik|ibinalik)\b/i;
+
+/**
+ * What one part of a message leaves for the next to say.
+ *
+ * "Moved 5000 from Wallet A to my savings, then took 1400 back out" names both
+ * accounts once: the second is the way back, and its card asked for both.
+ * "Paid 500 for food from gcash, then gave 300 to my mom" says the wallet
+ * once, and the second card asked for it (24 December 2026 replay). Each is
+ * filled from the part before it and says so, so it is checked and never
+ * assumed in silence. A part that names an account of its own keeps it.
+ */
+function followed(reads: ReadEntry[], lines: readonly string[], accounts: readonly string[]): void {
+  for (let i = 1; i < reads.length; i += 1) {
+    const r = reads[i]!;
+    const line = lines[i] ?? "";
+    if (r.readsAsDebt || (r.draft.amount ?? 0) <= 0 || walletIn(line, accounts) !== "") continue;
+    const before = reads[i - 1]!.draft;
+    if (BACK_AGAIN.test(line) && before.flow === "Transfer" && before.fromWallet.trim() !== "" && before.toWallet.trim() !== "") {
+      reads[i] = {
+        ...r,
+        worthOffering: true,
+        draft: { ...r.draft, flow: "Transfer", category: "Transfer", item: "", status: "Transferred", fromWallet: before.toWallet, toWallet: before.fromWallet, sentOut: false, description: "" },
+        because: [`Read as the way back: ${before.toWallet} to ${before.fromWallet}. Change it if it went somewhere else.`],
+      };
+      continue;
+    }
+    if (r.draft.flow !== "Spending" && r.draft.flow !== "Transfer") continue;
+    if (r.draft.fromWallet.trim() !== "") continue;
+    for (let at = i - 1; at >= 0; at -= 1) {
+      const d = reads[at]!.draft;
+      const held = d.flow === "Revenue" || (d.flow === "Transfer" && d.toWallet.trim() !== "") ? d.toWallet : d.flow === "Spending" || d.flow === "Transfer" ? d.fromWallet : "";
+      if (held.trim() === "" || held === r.draft.toWallet) continue;
+      reads[i] = { ...r, draft: { ...r.draft, fromWallet: held }, because: [...r.because, `From ${held}, as the part before it. Change it if it was another.`] };
+      break;
+    }
+  }
 }
 
 /**
@@ -2185,6 +2294,7 @@ export function readParts(
     if (own.length > 0) continue;
     reads[i] = { ...r, draft: { ...r.draft, item: before.draft.item }, because: [...r.because, `${before.draft.item}, as the part before it.`] };
   }
+  followed(reads, lines, accounts);
   const spends = reads.some((r) => r.worthOffering && !r.readsAsDebt && r.draft.flow === "Spending");
   if (!spends) return reads;
   return reads.map((r, i) => {

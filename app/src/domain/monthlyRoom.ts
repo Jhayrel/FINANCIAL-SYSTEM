@@ -119,7 +119,7 @@ interface Months {
 }
 
 /** The last three full months with anything in them, a month on average. Null with none. */
-function lastMonths(transactions: readonly Transaction[], asOf: IsoDate): Months | null {
+export function lastMonths(transactions: readonly Transaction[], asOf: IsoDate): Months | null {
   const first = transactions.reduce((a, t) => (t.date < a ? t.date : a), asOf);
   const y0 = Number(asOf.slice(0, 4));
   const m0 = Number(asOf.slice(5, 7));

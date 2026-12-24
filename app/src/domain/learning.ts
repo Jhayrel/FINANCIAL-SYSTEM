@@ -33,6 +33,7 @@ import { saidUnder } from "./saidUnder";
 import { aiEvent, type AiEvent, type AiWhere } from "./aiLog";
 import type { Draft } from "./entry";
 import type { ReferenceLists } from "./types";
+import { amountsWritten, chargedOnTheMove } from "./shorthand";
 
 /** Words that say how it was said rather than what it was. */
 const FILLER = new Set([
@@ -142,14 +143,20 @@ function withSmallWords(key: string, said: string, reference: ReferenceLists): s
  * The words that named it, as a card's description: the lesson key without
  * the words of the telling. Empty when nothing is left.
  */
-export function describedAs(said: string, reference: ReferenceLists): string {
+export function describedAs(asSaid: string, reference: ReferenceLists): string {
+  // The amount in words is an amount, not what it was for: "thousand account and the fifteen" stood as a description (24 December 2026 replay).
+  const written = amountsWritten(asSaid);
+  const charged = chargedOnTheMove(written);
+  const said = charged ? written.replace(charged.clause, " ") : written;
   // "Mark home internet as paid" and "idagdag mo": how it was told, not what it was (22 December 2026 sweep).
   const key = lessonKey((saidUnder(said, reference)?.text ?? said).replace(/\b(?:mark|set|tag)\b(.{2,40}?)\bas\s+paid\b/i, "$1").replace(/\b(?:i?dagdag|ilista|isulat)(?:\s+(?:mo|ko))?\b/gi, " ").replace(/\b(paid|payed|gave|sent|returned)\s+back\b/gi, "$1").replace(/\b(?:topped|top|picked|gassed|filled|fuell?ed|cashed|set|put)\s+(?:up|in|out|aside)\b/gi, " "), reference)
     .split(" ")
     .filter((w) => w !== "" && !TELLING.has(w))
     .join(" ")
     // "8000 cash as allowance": the "as" belonged to the figure in front of it.
-    .replace(/^as\s+(?=\S)|\s+as$/g, "");
+    .replace(/^as\s+(?=\S)|\s+as$/g, "")
+    // "From my Wallet A account": the word that went with the account, left alone.
+    .replace(/^(?:account|wallet)s?$/, "");
   // The 7 of 7-Eleven is its name, not a figure.
   return withSmallWords(key, said.replace(/\b7[\s-]*(?=eleven\b)/gi, ""), reference).replace(/\beleven\b/i, /\b7[\s-]*eleven\b/i.test(said) ? "7-Eleven" : "$&");
 }
@@ -198,4 +205,18 @@ export function lessonsFrom(
     );
   }
   return out;
+}
+
+/**
+ * What an On behalf card is for, without whose money it is: "6000 that is not
+ * mine" left "received that mine" on the card (24 December 2026 replay). The
+ * words of an ordinary entry are left as they are.
+ */
+export function aboutThem(words: string, behalf: string | undefined): string {
+  if (!behalf) return words;
+  const left = words
+    .replace(/\b(?:i|am|i'?m|we|are|holding|hold|held|keeping|keep|received?|recieved?|got|get|that|which|it'?s|its|it|is|was|not|mine|for|the|rest|someone|somebody|else|their|money|to|pass|on|there|and|but)\b/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return /[a-z]{3,}/i.test(left) ? left : "";
 }

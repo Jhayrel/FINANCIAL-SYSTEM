@@ -548,7 +548,15 @@ export function buildBudgetChart(
   }
   // Months before the ledger and before any budget are not part of the story.
   const firstUsed = months.findIndex((m) => m.spent > 0 || m.budget > 0);
-  const used = firstUsed < 0 ? [] : months.slice(firstUsed);
+  const story = firstUsed < 0 ? [] : months.slice(firstUsed);
+  /*
+   * Nor is a month with no budget: it has nothing to be held against. Over
+   * the whole ledger the spending of years without one stood beside the
+   * budget of one year, "Spent" twice "Budget" (24 December 2026 replay).
+   */
+  const planned = story.filter((m) => m.budget > 0);
+  const used = planned.length > 0 ? planned : story;
+  const unplanned = story.filter((m) => m.budget <= 0 && m.spent > 0).length;
   if (used.length === 0) return null;
   const kept = used.slice(-24);
   const top = Math.max(1, ...kept.map((m) => Math.max(m.spent, m.budget)));
@@ -572,6 +580,7 @@ export function buildBudgetChart(
     direction: "spending",
     measure: "budget",
     against: { name: "the budget", total: kept.reduce((s, m) => s + m.budget, 0), now: "Spent" },
+    ...(planned.length > 0 && unplanned > 0 ? { scope: `${unplanned} ${unplanned === 1 ? "month" : "months"} with no budget ${unplanned === 1 ? "is" : "are"} left out.` } : {}),
     ...(lastYm === asOf.slice(0, 7) ? { running: true } : {}),
     ...(ahead > 0 ? { ahead } : {}),
   };

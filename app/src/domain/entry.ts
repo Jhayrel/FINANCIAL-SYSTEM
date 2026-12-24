@@ -363,10 +363,11 @@ function firstDip(rows: readonly Transaction[], wallet: string, from: IsoDate, t
 }
 
 /** "This puts Cash at ...", the day said when it is a past day's close and not today's. */
-export function overdraftWords(balance: RunningBalance): string {
+export function overdraftWords(balance: RunningBalance, /** Counted with the cards waiting above it. */ withAbove = false): string {
+  const puts = withAbove ? "With the cards above it, this puts" : "This puts";
   return balance.after < 0 || !balance.dips
-    ? `This puts ${balance.wallet} at ${money(balance.after)}. Save anyway?`
-    : `This puts ${balance.wallet} at ${money(balance.dips.after)} at the close of ${formatMedium(balance.dips.day)}. Save anyway?`;
+    ? `${puts} ${balance.wallet} at ${money(balance.after)}. Save anyway?`
+    : `${puts} ${balance.wallet} at ${money(balance.dips.after)} at the close of ${formatMedium(balance.dips.day)}. Save anyway?`;
 }
 
 /**
@@ -471,6 +472,13 @@ export function checkDraft(
   debts: readonly Debt[] = [],
   /** Today, for a date far ahead of it or far behind. */
   asOf: IsoDate = today(),
+  /**
+   * What the cards waiting above this one would write. "Withdrew 1000 and
+   * spent it all on groceries" is two cards, and the second said Cash would
+   * go below zero, without the ₱1,000.00 the first puts there (24 December
+   * 2026). Counted in the account's balance and in nothing else.
+   */
+  above: readonly Transaction[] = [],
 ): EntryCheck {
   const errors: EntryIssue[] = [];
   const warnings: EntryIssue[] = [];
@@ -744,12 +752,13 @@ export function checkDraft(
     }
   }
 
-  const balance = runningBalance(draft, transactions, draft.id);
+  const balance = runningBalance(draft, above.length > 0 ? [...transactions, ...above] : transactions, draft.id);
+  const overdraftSaid = balance?.goesNegative ? overdraftWords(balance, above.some((t) => t.fromWallet === balance.wallet || t.toWallet === balance.wallet)) : "";
 
   if (balance?.goesNegative) {
     warnings.push({
       field: "fromWallet",
-      message: overdraftWords(balance),
+      message: overdraftSaid,
     });
   }
 
@@ -846,7 +855,7 @@ export function checkDraft(
          * said inside the one question.
          */
         const overdraft = balance?.goesNegative
-          ? warnings.findIndex((w) => w.field === "fromWallet" && w.message.startsWith(`This puts ${balance.wallet} at `))
+          ? warnings.findIndex((w) => w.field === "fromWallet" && w.message === overdraftSaid)
           : -1;
         if (overdraft >= 0) warnings.splice(overdraft, 1);
         const puts =

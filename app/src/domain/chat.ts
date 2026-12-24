@@ -215,9 +215,11 @@ export function said(
    * needs no change to them. Cut at a line, and said so, when too long.
    */
   working?: string,
+  /** The buttons under it, so "press it here" still has something to press after a refresh. */
+  next?: NextSteps,
 ): ChatMessage {
   const at = new Date().toISOString();
-  const kept = working ? workingRecord(redact(working)) : null;
+  const kept = workingRecord(working ? redact(working) : "", nextRecord(next));
   const described = (files ?? [])
     /**
      * Trimmed before the filter: `Boolean` keeps a line of spaces, which
@@ -244,16 +246,64 @@ export function said(
 
 const CUT_NOTE = "(The rest was too long to keep.)";
 
-/** The working as the `chart` field holds it, inside its bound, or null when there is none. */
-function workingRecord(working: string): string | null {
+/**
+ * What stands under an answer: the screen it opens, and the buttons that say
+ * something next. They went with the session, so after a refresh "Which one?
+ * Press it here" had nothing to press (the owner's notes on what a refresh
+ * loses, gone through again on 24 December 2026).
+ */
+export interface NextSteps {
+  readonly go?: unknown;
+  readonly says?: readonly (string | { readonly label: string; readonly words: string })[] | undefined;
+}
+
+/** Past this the buttons are left out: they never crowd out the figures. */
+const MAX_NEXT = 1200;
+
+function nextRecord(next: NextSteps | undefined): unknown {
+  if (!next || (!next.go && !next.says?.length)) return null;
+  const text = redact(JSON.stringify({ ...(next.go ? { go: next.go } : {}), ...(next.says?.length ? { says: next.says } : {}) }));
+  if (text.length > MAX_NEXT) return null;
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The working and the buttons as the `chart` field holds them, inside its
+ * bound, or null when there is neither. `working` is always written, empty
+ * or not: it is how a page still on the version before this one knows the
+ * field holds no chart.
+ */
+function workingRecord(working: string, next: unknown): string | null {
   const text = working.trim();
-  if (!text) return null;
-  const whole = JSON.stringify({ working: text });
+  if (!text && next === null) return null;
+  const record = (words: string): string => JSON.stringify({ working: words, ...(next === null ? {} : { next }) });
+  const whole = record(text);
   if (whole.length <= MAX_TEXT) return whole;
   const lines = text.split("\n");
-  while (lines.length > 1 && JSON.stringify({ working: `${lines.join("\n")}\n${CUT_NOTE}` }).length > MAX_TEXT) lines.pop();
-  const cut = JSON.stringify({ working: `${lines.join("\n")}\n${CUT_NOTE}` });
+  while (lines.length > 1 && record(`${lines.join("\n")}\n${CUT_NOTE}`).length > MAX_TEXT) lines.pop();
+  const cut = record(`${lines.join("\n")}\n${CUT_NOTE}`);
   return cut.length <= MAX_TEXT ? cut : null;
+}
+
+/** The buttons kept with an answer, or null. Anything not in their shape is left out. */
+export function nextIn(message: ChatMessage): NextSteps | null {
+  if (!message.chart || message.role !== "assistant") return null;
+  try {
+    const next = (JSON.parse(message.chart) as { next?: { go?: unknown; says?: unknown } | null } | null)?.next;
+    if (!next || typeof next !== "object") return null;
+    const go = next.go && typeof (next.go as { screen?: unknown }).screen === "string" && typeof (next.go as { label?: unknown }).label === "string" ? next.go : null;
+    const says = (Array.isArray(next.says) ? next.says : []).filter(
+      (b: unknown): b is string | { label: string; words: string } =>
+        typeof b === "string" || (typeof b === "object" && b !== null && typeof (b as { label?: unknown }).label === "string" && typeof (b as { words?: unknown }).words === "string"),
+    );
+    return go || says.length > 0 ? { ...(go ? { go } : {}), ...(says.length > 0 ? { says } : {}) } : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The working kept with an answer, or null. */

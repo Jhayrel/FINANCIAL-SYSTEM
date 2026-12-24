@@ -210,7 +210,7 @@ export function everydayVerbs(text: string, accounts: readonly string[] = [], is
     const fill = new RegExp(String.raw`\b(?:topped\s+up|top\s+up|reloaded|loaded|re-?load|load|funded|filled(?:\s+up)?|refilled|replenished|added\s+to)\s+(?:my\s+|the\s+|our\s+)?(${account})(?:\s+(?:account|wallet|balance))?\s*(?:with|by|for|of)?\s*(${FIGURE})(?:\s*pesos?)?`, "i").exec(out);
     if (fill) return withSource(out.replace(fill[0], `transferred ${fill[2]} to ${fill[1]}`), account, fill[1]!);
     // "Cash in 500 gcash", "cashed in 500 to maya from cash", "nag cash in ako 500 sa gcash".
-    const cashIn = new RegExp(String.raw`\b(?:i\s+)?(?:nag[- ]?)?cash(?:ed)?[- ]?in(?:\s+(?:ako|kami|ko))?\s+(${FIGURE})(?:\s*pesos?)?\s*(?:to|into|in|on|sa|via)?\s*(?:my\s+|the\s+|aking\s+)?(${account})\b`, "i").exec(out);
+    const cashIn = new RegExp(String.raw`\b(?:i\s+)?(?:nag[- ]?)?cash(?:ed)?[- ]?in(?:\s+(?:ako|kami|ko))?\s+(?:the\s+|that\s+|my\s+|those\s+)?(${FIGURE})(?:\s*pesos?)?\s*(?:to|into|in|on|sa|via)?\s*(?:my\s+|the\s+|aking\s+)?(${account})\b`, "i").exec(out);
     if (cashIn) return withSource(out.replace(cashIn[0], `transferred ${cashIn[1]} to ${cashIn[2]}`), account, cashIn[2]!);
     const cashInto = new RegExp(String.raw`\b(?:i\s+)?(?:nag[- ]?)?cash(?:ed)?[- ]?in(?:\s+(?:ako|kami|ko))?\s*(?:to|into|in|on|sa)?\s*(?:my\s+|the\s+)?(${account})\s+(?:of\s+|worth\s+)?(${FIGURE})`, "i").exec(out);
     if (cashInto) return withSource(out.replace(cashInto[0], `transferred ${cashInto[2]} to ${cashInto[1]}`), account, cashInto[1]!);

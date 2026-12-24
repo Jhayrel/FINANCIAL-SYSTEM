@@ -3,8 +3,8 @@
  * with my discipline? Give me a breakdown and your verdict": every month held
  * to its budget, what pushed the ones that went over, and what that says.
  *
- * 24 December 2026: it drew December's spending by item, named three of the
- * eleven months, and called it "a consistent numerical pattern". The verdict
+ * 24 December 2026: it drew the month's spending by item, named only some of
+ * the months, and called it "a consistent numerical pattern". The verdict
  * is counted here, from the months themselves. Each month that went over has
  * one reason, read in this order:
  *
@@ -53,6 +53,12 @@ const PARTS: readonly (readonly [RecordPart, RegExp])[] = [
 const DOING = /\bhow\s+(?:well|good|bad|badly|am\s+i|have\s+i|did\s+i|do\s+i)\b/i;
 const ELSE = /\b(?:notify|remind|alert|warn|what\s+(?:happens|if)|if\s+i|should\s+i|recommend|suggest|set\s+it)\b|\b(?:set|make|change|raise|lower|increase|put)\s+(?:my\s+|the\s+|a\s+)*(?:\w+\s+)?budget\b/i;
 
+/** "So since starting I didn't have good budgeting?": the record, said as a verdict of their own. */
+const VERDICT =
+  /\b(?:good|bad|poor|terrible|great|proper|decent|better|any)\s+(?:at\s+)?budgeting\b|\bbudgeting\b[^.?!]{0,24}\b(?:good|bad|poor|terrible|great|proper|decent|well|badly)\b/i;
+/** "Look at my budget 2026", "my budget in 2025": a year of it, looked at whole. */
+const YEAR_OF_IT = /\b(?:look|check|see|view|show|review|open|analy[sz]e|summar\w+|how\s+(?:is|was|did))\b[^.?!]{0,24}\bbudgets?\b[^.?!]{0,16}\b20\d\d\b|\b20\d\d\s+budgets?\b/i;
+
 /** How they have kept to their budgets, asked of more than one month. Null for one month, one kind's limit, or a budget to set. */
 export function readBudgetRecord(said: string, asOf: IsoDate, kinds: readonly string[] = []): BudgetRecordAsk | null {
   const t = said.trim();
@@ -64,18 +70,19 @@ export function readBudgetRecord(said: string, asOf: IsoDate, kinds: readonly st
   const part = PARTS.find(([, p]) => p.test(t))?.[0] ?? null;
   // "Which month was the furthest over", "am I getting better at budgeting", "how do I stop going over": one part of it, whichever words ask how often.
   const oneOf = part === "worst" || part === "best" ? /\b(?:which|what)\s+months?\b|\bmonths?\s+(?:was|were|is|came|went|did)\b/i.test(t) : part === "trend" || (part === "step" && held);
-  const often = BUDGET.test(t) && ((held && OFTEN.test(t)) || oneOf);
+  const yearOf = YEAR_OF_IT.test(t) && !MONTH_NAMES.some((m) => new RegExp(String.raw`\b${m}\b`, "i").test(t)) && !/\d{3,}/.test(t.replace(/\b20\d\d\b/g, " "));
+  const often = BUDGET.test(t) && ((held && OFTEN.test(t)) || oneOf || VERDICT.test(t) || yearOf);
   const discipline = DISCIPLINE.test(t) && (BUDGET.test(t) || /\b(?:money|spending|spend|finances?|financial\w*|saving|pera|gastos)\b/i.test(t) || /\bmy\s+(?:self[\s-]?)?(?:disciplin|control)/i.test(t));
   // "I always go over my budget", said and not asked, is answered the same: it is a worry, not an instruction.
   const worry = often && /\b(?:i|ako|kong|akong)\b/i.test(t) && !/\d/.test(t) && t.split(/\s+/).length <= 16;
-  if (!(asked || worry) || !(often || discipline)) return null;
+  if (!(asked || worry || yearOf) || !(often || discipline)) return null;
   // One month, week or day of it, and nothing about how often: that time's own answer.
   if (/\b(?:this|last|next)\s+(?:month|week)\b|\b(?:today|yesterday|tonight)\b/i.test(t) && !OFTEN.test(t)) return null;
   const months = MONTH_NAMES.filter((m) => new RegExp(String.raw`\b(?:in|for|this|last)?\s*${m}\b`, "i").test(t) && !(m === "May" && !/\b(?:in|for|of|this|last)\s+may\b/i.test(t)));
   if (months.length === 1 && !OFTEN.test(t)) return null;
   const year = /\bin\s+(20\d\d)\b|\b(20\d\d)\b/.exec(t);
   const said4 = year ? Number(year[1] ?? year[2]) : /\bthis\s+year\b/i.test(t) ? Number(asOf.slice(0, 4)) : /\blast\s+year\b/i.test(t) ? Number(asOf.slice(0, 4)) - 1 : null;
-  return { part, year: said4, each: /\b(?:break\s*-?\s*down|breakdown|each|every|detail\w*|which|what\s+months|one\s+by\s+one|list|verdict)\b/i.test(t) };
+  return { part, year: said4, each: yearOf || /\b(?:break\s*-?\s*down|breakdown|each|every|detail\w*|which|what\s+months|one\s+by\s+one|list|verdict)\b/i.test(t) };
 }
 
 /**

@@ -42,7 +42,7 @@ const TREND = new RegExp(
   "i",
 );
 const CUT = new RegExp(
-  String.raw`\b(?:what|where|which|how)\s+(?:(?:should|can|could|do|would)\s+(?:i|we|you)\s+)(?:start\s+to\s+|even\s+)?(?:cut|cut\s+(?:down|back)|reduce|trim|lessen|stop\s+(?:buying|spending\s+on)|spend\s+less|save\s+(?:more|money|on|in|from)\b|tipid|lower\s+my\s+(?:spending|expenses))\b|\bwhat(?:\s+is|'?s|\s+are)\s+my\s+(?:worst|bad|biggest\s+bad)\s+(?:${MONEY}\s+)?habits?\b|\b(?:give|any|got|share|need)\b[^.?!]{0,20}\b(?:advice|tips?|suggestions?)\b(?!\s+(?:for|about|on)\s+(?!my\s+(?:money|spending|finances?|budget|saving)|saving|spending|money|how\s+to))|\bwhat\s+am\s+i\s+(?:wasting|overspending|spending\s+too\s+much)\b(?:\s+(?:my\s+)?money)?(?:\s+on)?\b|\bpaano\s+(?:ako\s+)?(?:makaka\w*|mag)\s*(?:tipid|save|ipon)\b`,
+  String.raw`\b(?:what|where|which|how)\s+(?:(?:\d{1,2}|two|three|four|five|one)?\s*(?:items?|things?|kinds?|categor(?:y|ies)|parts?|expenses?|spending)\s+)?(?:(?:should|can|could|do|would)\s+(?:i|we|you)\s+)(?:start\s+to\s+|even\s+|first\s+)?(?:cut|cut\s+(?:down|back)|reduce|trim|lessen|stop\s+(?:buying|spending\s+on)|spend\s+less|save\s+(?:more|money|on|in|from)\b|tipid|lower\s+my\s+(?:spending|expenses))\b|\bwhat(?:\s+is|'?s|\s+are)\s+my\s+(?:worst|bad|biggest\s+bad)\s+(?:${MONEY}\s+)?habits?\b|\b(?:give|any|got|share|need)\b[^.?!]{0,20}\b(?:advice|tips?|suggestions?)\b(?!\s+(?:for|about|on)\s+(?!my\s+(?:money|spending|finances?|budget|saving)|saving|spending|money|how\s+to))|\bwhat\s+am\s+i\s+(?:wasting|overspending|spending\s+too\s+much)\b(?:\s+(?:my\s+)?money)?(?:\s+on)?\b|\bpaano\s+(?:ako\s+)?(?:makaka\w*|mag)\s*(?:tipid|save|ipon)\b`,
   "i",
 );
 /** One kind asked about by name: "is my food getting more expensive", "has gas gone up". */
@@ -67,7 +67,8 @@ const OTHER =
 
 /** What is asked, and the days it is about, or null. */
 export function readHabitsAsk(text: string, transactions: readonly Transaction[], asOf: IsoDate): HabitsAsk | null {
-  const said = text.trim().replace(/\s+/g, " ");
+  // "I have 11 days left this month, what should I cut?": days to come, read as the last eleven (24 December 2026 replay).
+  const said = text.trim().replace(/\s+/g, " ").replace(/\b(?:(?:i|we)(?:'ve|\s+have|\s+still\s+have|\s+only\s+have)?(?:\s+got)?\s+|there(?:'s|\s+are|\s+is)\s+)?(?:only\s+|still\s+)?\d{1,2}\s+(?:more\s+)?days?\s+(?:left|to\s+go|remaining)(?:\s+(?:in|of|this|before|until|till)\s+(?:the\s+|this\s+)?(?:month|end\s+of\s+(?:the\s+)?month))?\s*,?\s*/i, "");
   if (!said || said.length > 160 || said.startsWith("//") || /\n/.test(text.trim())) return null;
   const cuts = CUT.test(said) || SHOULD_ONE.test(said) || VIEW_ONE.test(said);
   const items = [...new Set(transactions.filter(cuts ? everyday : (t) => t.type === "Spending" && costOf(t) > 0).map((t) => t.item.trim()))].filter(Boolean);
@@ -421,12 +422,20 @@ const isPast = (l: CutLine): boolean => l.spent - l.usual >= Math.max(10_000, l.
 const weight = (l: CutLine): number => (isPast(l) ? 1e12 + (l.spent - l.usual) * (l.want ? 2 : 1) : l.want ? l.spent : l.count >= 8 ? l.spent / 2 : 0);
 
 /** Where to cut, in the device's own words. Null when there is no everyday spending in the days asked for. */
-export function cutWords(transactions: readonly Transaction[], span: Span, asOf: IsoDate, kinds: Kinds, money: (c: Centavos) => string): string | null {
+/** How many places to cut were asked for: "which 2 items should I cut first". Null when none was said. */
+export function howManyCuts(text: string): number | null {
+  const m = /\b(?:which|what)\s+(\d{1,2}|one|two|three|four|five)\s+(?:items?|things?|kinds?|categor(?:y|ies)|parts?|expenses?)\b/i.exec(text);
+  if (!m?.[1]) return null;
+  const n = /^\d/.test(m[1]) ? Number(m[1]) : ["one", "two", "three", "four", "five"].indexOf(m[1].toLowerCase()) + 1;
+  return n >= 1 && n <= 8 ? n : null;
+}
+
+export function cutWords(transactions: readonly Transaction[], span: Span, asOf: IsoDate, kinds: Kinds, money: (c: Centavos) => string, most: number | null = null): string | null {
   const lines = cutLines(transactions, span, kinds);
   const total = lines.reduce((v, l) => v + l.spent, 0);
   if (lines.length === 0 || total === 0) return null;
   const running = span.to === asOf;
-  const picked = lines.filter((l) => weight(l) > 0).slice(0, 4);
+  const picked = lines.filter((l) => weight(l) > 0).slice(0, most ?? 4);
   const top = picked.length > 0 ? picked : lines.slice().sort((a, b) => b.spent - a.spent).slice(0, 3);
   const first = top[0]!;
   const overOf = (l: CutLine): Centavos => l.spent - l.usual;
@@ -465,8 +474,8 @@ export function cutWords(transactions: readonly Transaction[], span: Span, asOf:
 }
 
 /** The places to cut beside what those days usually take: the same figures the words name. */
-export function cutChart(transactions: readonly Transaction[], span: Span, asOf: IsoDate, kinds: Kinds): Chart | null {
-  const lines = cutLines(transactions, span, kinds).filter((l) => weight(l) > 0).slice(0, 4);
+export function cutChart(transactions: readonly Transaction[], span: Span, asOf: IsoDate, kinds: Kinds, most: number | null = null): Chart | null {
+  const lines = cutLines(transactions, span, kinds).filter((l) => weight(l) > 0).slice(0, most ?? 4);
   if (lines.length < 2) return null;
   const top = Math.max(1, ...lines.flatMap((l) => [l.spent, l.usual]));
   const rows = lines.map((l) => ({ label: l.name, value: l.spent, share: l.spent / top, count: l.count, previous: l.usual, previousShare: l.usual / top })) as ChartRow[];
