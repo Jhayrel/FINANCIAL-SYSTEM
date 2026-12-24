@@ -18,6 +18,8 @@
  */
 import { namesWindow, windowOf } from "./charts";
 import { addDays, dayInWords, daysBetween, formatMedium, getMonth, getYear, lastOfMonth, MONTH_NAMES } from "./dates";
+import { saidAs } from "./nameSaid";
+import { necessityAsked } from "./wantsAsk";
 import { dayFromWords } from "./dayWords";
 import { itemHintIn, kindForHint, weakHintIn } from "./filipino";
 import { billNamed, readBillsAsk } from "./billsAsk";
@@ -116,7 +118,7 @@ export function thingIn(phrase: string, reference: ReferenceLists): Thing | null
   let rest = ` ${phrase.toLowerCase().replace(/[?!,;:]+|\.(?!\d)/g, " ")} `;
   const take = (names: readonly string[], before = ""): string | null => {
     for (const name of [...names].filter((n) => n.trim().length > 1).sort((a, b) => b.length - a.length)) {
-      const m = new RegExp(`${before}(?<![a-z0-9])${escaped(name)}(?:s|es)?(?![a-z0-9])`, "i").exec(rest);
+      const m = new RegExp(`${before}(?<![a-z0-9])${saidAs(name)}(?![a-z0-9])`, "i").exec(rest);
       if (!m) continue;
       rest = `${rest.slice(0, m.index)} ${rest.slice(m.index + m[0].length)}`;
       return name;
@@ -183,6 +185,8 @@ export function readFigureAsk(said: string, lists: FigureLists): FigureAsk | nul
   const { reference, asOf } = lists;
   const t = said.trim().replace(/\s+/g, " ");
   if (!t || t.split(" ").length > 18 || /\n|#\s*\d/.test(said)) return null;
+  // "How much of my spending is wants" goes by the marks in Settings, not by the word (`wantsAsk.ts`).
+  if (necessityAsked(said)) return null;
   // A figure in it is money, a record or a count; a year or a day of the month is not.
   if (/\d/.test(withoutStretch(t))) return null;
   // "The internet plan" and "my phone plan" are bills by those names, not a plan of the Planner.

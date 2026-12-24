@@ -11,6 +11,7 @@
  * summary in place of an answer.
  */
 import { formatMedium, MONTH_NAMES } from "./dates";
+import { saidAs } from "./nameSaid";
 import { formatMoney, type Centavos } from "./money";
 import { costOf } from "./totals";
 import type { IsoDate, Transaction } from "./types";
@@ -31,7 +32,7 @@ export function readPaceAsk(text: string, items: readonly string[]): PaceAsk | n
     [...items]
       .filter((n) => n.trim().length > 2)
       .sort((a, b) => b.length - a.length)
-      .find((n) => new RegExp(`\\b${n.trim().toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}s?\\b`).test(lower)) ?? null;
+      .find((n) => new RegExp(`\\b${saidAs(n)}\\b`, "i").test(lower)) ?? null;
   return { item };
 }
 

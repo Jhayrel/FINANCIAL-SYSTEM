@@ -9,6 +9,7 @@
  * ten, so one big day does not move it.
  */
 import { dayInWords } from "./dates";
+import { saidAs } from "./nameSaid";
 import type { Centavos } from "./money";
 import type { IsoDate, Transaction } from "./types";
 
@@ -43,7 +44,7 @@ export function itemNamed(text: string, items: readonly string[]): string | null
     [...items]
       .filter((n) => n.trim().length > 2 && !/^(?:unknown|random|spending|revenue|transfer)$/i.test(n.trim()))
       .sort((a, b) => b.length - a.length)
-      .find((n) => new RegExp(`\\b${n.trim().toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}s?\\b`).test(lower)) ?? null
+      .find((n) => new RegExp(`\\b${saidAs(n)}\\b`, "i").test(lower)) ?? null
   );
 }
 
@@ -56,7 +57,7 @@ export function readLastTimeAsk(text: string, items: readonly string[]): LastTim
     [...items]
       .filter((n) => n.trim().length > 1)
       .sort((a, b) => b.length - a.length)
-      .find((n) => new RegExp(`\\b${n.trim().toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}s?\\b`).test(lower)) ?? null;
+      .find((n) => new RegExp(`\\b${saidAs(n)}\\b`, "i").test(lower)) ?? null;
   const words = lower.replace(/[^a-z0-9\s-]/g, " ").split(/\s+/).filter((w) => w.length >= 3 && !LITTLE.has(w));
   const word = item ? null : (words[words.length - 1] ?? null);
   if (!item && !word) return null;

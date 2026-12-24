@@ -210,6 +210,7 @@ import { decisionTalk, decisionWords, decisionWorked, readDecision, weighsFirst,
 import { contradicts } from "../domain/answerSense";
 import { withWholeTable } from "../domain/answerWhole";
 import { habitFactWords, habitQuestion, readHabitFact } from "../domain/habitFact";
+import { inListWords } from "../domain/nameSaid";
 import { budgetRecord, budgetRecordWords, noRecordWords, readBudgetRecord, recordFollow } from "../domain/budgetRecord";
 import { asksAgain, asksPeriodSpent, historyWithoutDropped, leansOn, onTheTable, readDropped, topicNote, withoutDropped } from "../domain/topic";
 import { eatOutAnswer, mealPrice, readEatOutAsk } from "../domain/eatOutAsk";
@@ -389,7 +390,7 @@ import type { AllocationChange } from "../domain/monthAllocation";
 import { billPayWords, incomeIfWords, noSpendWords, readBillPayIf, readIncomeIf, readNoSpendDays, readSkipIf, skipWords } from "../domain/whatIfAsk";
 import { monthAllocations, monthOfDay, monthWords } from "../domain/monthAllocation";
 import { sameMoney, typedOnce } from "../domain/typedOnce";
-import { readSavedAsk, readSavedGood, savedAnswer, savedGoodWords } from "../domain/savedAsk";
+import { readSavedAsk, readSavedGood, savedAnswer, savedGoodWords, readSavedMonths, savedMonthsWords } from "../domain/savedAsk";
 import { debtAnswer, readDebtAsk } from "../domain/debtAsk";
 import { bridgeAnswer, readBridgeAsk, type BridgeAsk } from "../domain/bridgeAsk";
 import { overPeriod, periodOnly } from "../domain/spendAsk";
@@ -7376,8 +7377,11 @@ export function AskPanel({
   const limitedKinds = (): string[] => limitKinds(reference, Object.keys(budgets[asOf.slice(0, 4)]?.categories ?? {}));
 
   /** A question said another way, in the words its own reader knows; the message itself when it is none of these. */
-  const plainAsk = (said: string): string =>
-    listQuestion(said) ?? byMonthQuestion(said, [...reference.spendingTypes.map((k) => k.name), ...reference.bills, ...reference.subscriptions, ...reference.revenueCategories]) ?? habitQuestion(said, reference) ?? said;
+  const plainAsk = (asSaid: string): string => {
+    const names = [...reference.spendingTypes.map((k) => k.name), ...reference.bills, ...reference.subscriptions, ...reference.revenueCategories];
+    const said = inListWords(asSaid, names);
+    return listQuestion(said) ?? byMonthQuestion(said, names) ?? habitQuestion(said, reference) ?? said;
+  };
 
   /** The button under the newest answer that these words press, when they press one (domain/buttonMeant.ts). */
   const typedButton = (said: string): { readonly label: string; readonly words: string; readonly which?: readonly SayButton[] } | null => {
@@ -9419,8 +9423,10 @@ export function AskPanel({
           where: "dashboard",
         };
       }
-      const habit = readHabitFact(ruled, reference);
-      if (habit) return { words: habitFactWords(habit, { rows: reportRows, transactions, asOf }), about: "what they usually do, looked back on", go: { screen: "insights", label: "Insights" }, where: "insights" };
+      const byMonth = readSavedMonths(ruled, asOf);
+      if (byMonth) return { words: savedMonthsWords(byMonth, { rows: reportRows, transactions, wallets: reference.wallets, savings: reference.savings, asOf }), about: "what they moved into savings, month by month", go: { screen: "insights", label: "Insights" }, where: "insights" };
+      const habit = readHabitFact(ruled, reference, asOf);
+      if (habit) return { words: habitFactWords(habit, { rows: reportRows, transactions, asOf, debts }), about: "what they usually do, looked back on", go: { screen: "insights", label: "Insights" }, where: "insights" };
       if (asksUsualMonth(ruled, null, reference, asOf)) return { words: usualMonthWords(transactions, asOf, formatMoney), about: "what a usual month of theirs is made of", go: { screen: "insights", label: "Insights" }, where: "insights" };
       const room = { rows: reportRows, savings: reference.savings, wallets: reference.wallets, asOf };
       const saving = readSavingIf(ruled);

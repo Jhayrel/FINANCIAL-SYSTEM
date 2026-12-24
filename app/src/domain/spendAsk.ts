@@ -16,6 +16,7 @@
 import { groupOf, windowOf } from "./charts";
 import { daysIn } from "./readEntry";
 import { addDays, dayInWords, formatMedium } from "./dates";
+import { saidAs } from "./nameSaid";
 import { dayFromWords } from "./dayWords";
 import { formatMoney, type Centavos } from "./money";
 import { itemHintIn, kindForHint } from "./filipino";
@@ -159,7 +160,7 @@ function readSpendAskOf(asked: string, items: readonly string[], asOf: IsoDate):
   const byName = [...items]
     .filter((name) => name.trim().length > 1)
     .sort((a, b) => b.length - a.length)
-    .find((name) => new RegExp(`\\b${name.trim().toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}s?\\b`).test(lower));
+    .find((name) => new RegExp(`\\b${saidAs(name)}\\b`, "i").test(lower));
   const hint = itemHintIn(text);
   // "On jeep" is Travel, or Transport on a list that calls it that (`kindForHint`).
   const byHint = hint ? items.find((name) => name.trim().toLowerCase() === hint) ?? (kindForHint(hint, items.map((name) => ({ name, remark: "" })), text) || undefined) : undefined;

@@ -14,6 +14,7 @@ import type { Debt } from "./debt";
 import { spendingTrackByKind } from "./kinds";
 import { formatMoney, type Centavos } from "./money";
 import type { Budgets, IsoDate, Transaction } from "./types";
+import { saidAs } from "./nameSaid";
 
 export interface LimitLine {
   readonly kind: string;
@@ -67,7 +68,7 @@ export function asksAboutLimit(text: string, kinds: readonly string[] = []): boo
   const kindBudget = kinds.some((k) => {
     const w = k.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
     // "Food budget", and "my budget for food", "the budget on food" (23 December 2026 sweep: it recommended a whole month's).
-    return w.length > 0 && (flat.includes(` ${w} budget `) || flat.includes(` ${w}s budget `) || new RegExp(` budget (?:for|on|of|sa) (?:my |the )?${w}s? $`).test(flat));
+    return w.length > 0 && (new RegExp(` ${saidAs(w)} budget `).test(flat) || new RegExp(` budget (?:for|on|of|sa) (?:my |the )?${saidAs(w)} $`).test(flat));
   });
   if (!/\b(?:limits?|cap)\b/i.test(t) && !kindBudget) return false;
   if (/\b(?:set|make|change|raise|lower|remove|delete|clear|increase|decrease|cut)\b/i.test(t) && !/\b(?:did|have|has)\b/i.test(t)) return false;

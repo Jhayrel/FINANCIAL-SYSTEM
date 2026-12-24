@@ -44,3 +44,8 @@ describe("what went wrong with the money", () => {
     expect(mistakesWords(mistakesIn(YEAR, { transactions: ROWS, budgets: {}, debts: DEBTS, wants: [] }), formatMoney)).toContain("No budget was set in 2026");
   });
 });
+
+it("reads money wasted as a mistake asked about, never time wasted (24 December 2026)", () => {
+  for (const q of ["what's the biggest waste of money I had", "what did I waste money on", "how much did I waste this month", "where am I wasting money"]) expect(readMistakesAsk(q, TODAY), q).not.toBeNull();
+  for (const q of ["did I waste my time", "what a waste", "don't waste my time"]) expect(readMistakesAsk(q, TODAY), q).toBeNull();
+});

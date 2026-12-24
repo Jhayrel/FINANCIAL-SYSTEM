@@ -6250,6 +6250,17 @@ want a longer answer" was turned into another question with three charts.
   there, the account used the most in `haveAsk.ts` (kind `used`), and the rest
   in the words a reader already knows (`habitQuestion`). "Do I have enough for
   my bills" was looked up as a bill called "Enough for my".
+- **The basics, worked out here** (`habitFact.ts`, `savedAsk.ts`), after a sweep
+  of 48 everyday questions: savings month by month with a tie said as a tie
+  (`readSavedMonths`), what came in on a day or in a week, who paid back, the
+  total of the last few entries, a bill against its own past, more money than
+  before (sent to `worthWhy.ts`), and money wasted (`moneyMistakes.ts`).
+  "How many days since my last salary" used to be how long the money will
+  last. "And my electricity" and "and last week" carry on from these
+  (`carryOn.ts`, shapes `billMoved` and `came`).
+- **A list name in the singular or the plural** (`nameSaid.ts`): "grocery" is
+  Groceries for every reader, put in once in `plainAsk`. Only after a word a
+  name follows, so "can I drink it" never becomes a kind called Drinks.
 - **"Delete it" straight after an entry was added** is that entry, whatever
   card was left open further up. It put the older card away and left the entry
   (found by random runs, 125 pressed actions on a PC and a phone; every figure

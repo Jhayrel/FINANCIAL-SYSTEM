@@ -13,7 +13,9 @@ import type { IsoDate, Transaction } from "./types";
 const RUNWAY =
   /\bhow\s+long\b[^?]{0,40}\b(?:money|cash|wallets?|it|funds?|pera|savings|budget)\b[^?]{0,20}\b(?:last|go|stretch|enough|survive)\b|\bhow\s+long\s+(?:can|could)\s+i\s+(?:last|survive|go)\b|\bwhen\s+will\s+i\s+(?:run\s+out|be\s+broke|have\s+nothing)\b|\buntil\s+when\b[^?]{0,30}\b(?:money|pera)\b|\bhanggang\s+kailan\b|\bhow\s+many\s+days\b[^?]{0,30}\b(?:money|cash|wallets?|left|last)\b/i;
 
-export const asksRunway = (text: string): boolean => RUNWAY.test(text);
+/** "How many days since my last salary" looks back: it got how long the money will last (24 December 2026). */
+const LOOKS_BACK = /\bhow\s+(?:many\s+(?:days|weeks|months)|long)\s+(?:has\s+it\s+been\s+|is\s+it\s+|ago\s+|na\s+)?(?:since|was)\b/i;
+export const asksRunway = (text: string): boolean => RUNWAY.test(text) && !LOOKS_BACK.test(text);
 
 /** What a day of spending has come to over the thirty days to today, bills and subscriptions apart (they are set aside on their own). */
 export function recentPace(rows: readonly Transaction[], asOf: IsoDate): Centavos {

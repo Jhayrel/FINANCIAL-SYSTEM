@@ -49,6 +49,7 @@ import { readSpendAsk } from "./spendAsk";
 import { formatMoney } from "./money";
 import type { Debt } from "./debt";
 import type { IsoDate, ReferenceLists, Transaction } from "./types";
+import { readHabitFact } from "./habitFact";
 
 export interface CarryLists {
   readonly asOf: IsoDate;
@@ -64,7 +65,7 @@ export interface CarryLists {
 /** The message as a question of its own, or the answer when it can be said here. */
 export type Carried = { readonly text: string } | { readonly say: string };
 
-type Shape = "spend" | "figure" | "list" | "bill" | "last" | "balance" | "owe" | "limit" | "afford" | "safe" | "earn" | "pair" | "periods" | "plans" | "day" | "dearest" | "biggest" | "chart" | "moved" | "ifMoved" | "saved" | "worthWhy" | "goal";
+type Shape = "spend" | "figure" | "list" | "bill" | "last" | "balance" | "owe" | "limit" | "afford" | "safe" | "earn" | "pair" | "periods" | "plans" | "day" | "dearest" | "biggest" | "chart" | "moved" | "ifMoved" | "saved" | "worthWhy" | "goal" | "billMoved" | "came";
 
 /** What the conversation is about: a question, taken apart into what a short message can change. */
 interface Topic {
@@ -163,6 +164,10 @@ function compose(t: Topic, lists: CarryLists): string {
     }
     case "bill":
       return tidy(`${t.when && !(isWholeMonth(t.when) && t.when.from.slice(0, 7) === asOf.slice(0, 7)) ? "was" : "is"} ${what} paid${t.when ? when : " this month"}`);
+    case "billMoved":
+      return `did my ${what} bill go up`;
+    case "came":
+      return tidy(`how much money came in ${t.when ? whenWords(t.when, asOf) : "today"}`);
     case "last":
       return `when did I last ${verb} ${what}`;
     case "limit":
@@ -258,6 +263,9 @@ const topicOf = (raw: string, lists: CarryLists): Topic | null => {
   const all = [...kinds, ...reference.revenueCategories];
   const when = stretchIn(text, asOf);
   const base = { text, of: NOTHING, when };
+  const fact = readHabitFact(text, reference, asOf);
+  if (fact?.kind === "bill") return { ...base, shape: "billMoved", when: null, of: { ...NOTHING, item: fact.item } };
+  if (fact?.kind === "came") return { ...base, shape: "came", when: { from: fact.from, to: fact.to, name: fact.name } };
   const moved = readMovedAsk(text, movedLists(lists));
   if (moved) return { ...base, shape: "moved", moved, when: moved.when };
   const thought = readIfMoved(text, movedLists(lists));
@@ -522,6 +530,10 @@ function changed(topic: Topic, s: Short, lists: CarryLists): string | null {
     case "bill":
       if (word || s.wallet || (s.item && !isBill(s.item, reference))) return null;
       return redo({ ...topic, of: { ...NOTHING, item: s.item ?? topic.of.item }, when: s.when }, ["bill", "figure"]);
+    case "billMoved":
+      return s.item && isBill(s.item, reference) && !s.wallet && !word && !s.when ? redo({ ...topic, of: { ...NOTHING, item: s.item } }) : null;
+    case "came":
+      return s.when && !s.item && !s.wallet && !word ? redo({ ...topic, when: s.when }, ["came", "earn", "figure"]) : null;
     case "last":
       return s.when || s.wallet || s.group ? null : redo({ ...topic, of: { ...NOTHING, item: s.item, word } });
     case "balance":

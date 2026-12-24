@@ -14,9 +14,9 @@ import { costOf } from "./totals";
 import type { IsoDate, Necessity, SpendingType, Transaction } from "./types";
 
 const WANTS =
-  /\b(?:bad|unnecessary|needless|wasteful|wasted|impulse|impulsive|non-?essential|discretionary|luxury|luxuries|frivolous|optional|extra)\s+(?:spending|spendings|expenses?|purchases?|spend|buys?|buying|gastos|stuff|things|habits?)\b|\b(?:spending|spent|spend)\s+on\s+(?:my\s+)?(?:wants|luxuries|non-?essentials)\b|\bmy\s+wants\b|\bwants\s+(?:spending|only|trend|chart)\b|\bluho\b|\bgastos\s+na\s+(?:hindi\s+kailangan|walang\s+kwenta)\b/i;
+  /\b(?:bad|unnecessary|needless|wasteful|wasted|impulse|impulsive|non-?essential|discretionary|luxury|luxuries|frivolous|optional|extra)\s+(?:spending|spendings|expenses?|purchases?|spend|buys?|buying|gastos|stuff|things|habits?)\b|\b(?:spending|spent|spend)\s+on\s+(?:my\s+)?(?:wants|luxuries|non-?essentials)\b|\bmy\s+wants\b|\bwants\s+(?:spending|only|trend|chart)\b|\b(?:spending|spent|money|it|that)\s+(?:is|was|were|are|goes|went)\s+(?:all\s+|just\s+|only\s+|on\s+|to\s+|for\s+)*(?:my\s+)?(?:wants|luxuries|unnecessary|non-?essential|optional)\b|\bluho\b|\bgastos\s+na\s+(?:hindi\s+kailangan|walang\s+kwenta)\b/i;
 const NEEDS =
-  /\b(?:good|necessary|needed|essential|important|basic)\s+(?:spending|spendings|expenses?|purchases?|spend|gastos)\b|\b(?:spending|spent|spend)\s+on\s+(?:my\s+)?(?:needs|essentials|necessities)\b|\bmy\s+needs\b|\bneeds\s+(?:spending|only|trend|chart)\b/i;
+  /\b(?:good|necessary|needed|essential|important|basic)\s+(?:spending|spendings|expenses?|purchases?|spend|gastos)\b|\b(?:spending|spent|spend)\s+on\s+(?:my\s+)?(?:needs|essentials|necessities)\b|\bmy\s+needs\b|\bneeds\s+(?:spending|only|trend|chart)\b|\b(?:spending|spent|money|it|that)\s+(?:is|was|were|are|goes|went)\s+(?:all\s+|just\s+|only\s+|on\s+|to\s+|for\s+)*(?:my\s+)?(?:needs|necessities|essentials?|necessary)\b/i;
 
 /** Which marked kinds the words are about, if they ask about wants or needs. */
 export function necessityAsked(text: string): { readonly necessity: Necessity; readonly label: string; readonly phrase: RegExp } | null {
