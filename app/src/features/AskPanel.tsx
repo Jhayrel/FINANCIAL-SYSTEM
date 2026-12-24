@@ -464,6 +464,8 @@ import { monthsAhead, readMonthsAhead, splitAhead, type AheadAsk, type AheadName
 import { aheadChart, aheadNext, aheadWords, aheadWorked, keepsItsLine } from "../domain/monthsAheadSaid";
 import { buttonMeant } from "../domain/buttonMeant";
 import { asksWhatIsLeft, leftAfter } from "../domain/cardsAfter";
+import { readWorthWhy, worthWhyAnswer } from "../domain/worthWhy";
+import { asksOverAnywhere, limitIfWords, limitOffer, overAnywhereWords, readLimitIf, usualMonthOf } from "../domain/limitMore";
 import { debtTalkAnswer, readDebtTalk } from "../domain/debtTalk";
 import { ifMovedWords, readIfMoved } from "../domain/ifMoved";
 import { canMoveWords, movedAnswer, readCanMove, readMovedAsk } from "../domain/movedAsk";
@@ -9113,6 +9115,51 @@ export function AskPanel({
       });
       return;
     }
+    // "Am I over on anything", "how much would be left of a 2500 food limit" (`limitMore.ts`).
+    const limitTold = ((): { readonly words: string; readonly says?: readonly SayButton[] } | null => {
+      if (files.length > 0 || as || !free || isEssay(note) || plainlyDone(note) || isQuestionList(note)) return null;
+      const [y, m] = [Number(asOf.slice(0, 4)), Number(asOf.slice(5, 7))];
+      const month = { start: firstOfMonth(y, m), end: lastOfMonth(y, m) };
+      if (asksOverAnywhere(ruled)) {
+        const { combined } = monthBrief({ transactions: reportRows, reference, budgets, debts, year: y, month: m, asOf }).tracks;
+        return { words: overAnywhereWords({ budget: combined.budget, spent: combined.spent, limits: limitLines(reportRows, budgets, debts, y, m), allocations: monthAllocations(reference.allocations, reportRows, monthOfDay(asOf), asOf), asOf }) };
+      }
+      const supposed = readLimitIf(ruled, limitKinds(reference, Object.keys(budgets[String(y)]?.categories ?? {})));
+      if (!supposed) return null;
+      const set = budgets[String(y)]?.categories?.[supposed.kind]?.[m - 1] ?? 0;
+      const words = limitIfWords(supposed, { spent: spendingTrackByKind(reportRows, month, debts).get(supposed.kind) ?? 0, usual: usualMonthOf(supposed.kind, reportRows, debts, asOf), set: set > 0 ? set : null, asOf });
+      return { words, ...(sink.canBudget ? { says: [{ label: `Limit ${supposed.kind} to ${formatMoney(supposed.limit)}`, words: `limit ${supposed.kind.toLowerCase()} to ${plainPesos(supposed.limit)}` }] } : {}) };
+    })();
+    if (limitTold) {
+      setDraft("");
+      emptyBox();
+      if (pending) setPending(null);
+      say({ kind: "you", text: note });
+      log(aiEvent("asked", "budget", { text: note }));
+      await aiFirst(note, limitTold.words, {
+        where: "budget",
+        go: { screen: "budget", label: "Budget" },
+        ...(limitTold.says ? { says: limitTold.says } : {}),
+        rules: `This message asks about their limits, budget or allocations. The app worked out the answer below from the Budget screen's own figures. Today is ${formatMedium(asOf)}. Give the answer first, in one or two sentences, with these figures only: never add figures up yourself, and never say a limit was set or changed. Never write a Plan line or an Entry line.`,
+      });
+      return;
+    }
+    // "Why did my net worth go down in August", "what happened to Wallet B this month": every peso between the two days (`worthWhy.ts`).
+    const worthAsked = files.length === 0 && !as && free && !isEssay(note) && !plainlyDone(note) && !isQuestionList(note) && (decisionFor(note)?.talk.since.length ?? 0) === 0 ? readWorthWhy(ruled, reference, asOf) : null;
+    if (worthAsked) {
+      const told = worthWhyAnswer(worthAsked, { transactions, reportRows, reference, debts });
+      setDraft("");
+      emptyBox();
+      if (pending) setPending(null);
+      say({ kind: "you", text: note });
+      log(aiEvent("asked", "dashboard", { text: note }));
+      await aiFirst(note, told.words, {
+        where: "dashboard",
+        go: { screen: "insights", label: "Insights" },
+        rules: `This message asks why what they have changed. The app worked out the answer below from every entry dated then, and its lines add up to the change exactly. Today is ${formatMedium(asOf)}. Give the reason first, in one or two sentences, then the lines as they are, with these figures only: never add figures up yourself, and never call a move between their own accounts spending or income. Never write a Plan line or an Entry line.`,
+      });
+      return;
+    }
     // One debt beyond what is owed on it: late or not, cleared now or not, how long still, what was borrowed (`debtTalk.ts`).
     const debtTalked = files.length === 0 && !as && free && !isEssay(note) && !plainlyDone(note) && !isQuestionList(note) && (decisionFor(note)?.talk.since.length ?? 0) === 0 ? readDebtTalk(ruled, debts, asOf) : null;
     if (debtTalked) {
@@ -11316,7 +11363,9 @@ export function AskPanel({
         }
       }
       const carriesOn = allocationTalk && !asksAllocations(allocNote, month) && followsAllocation(note) && !plainlyDone(note);
-      if (asksAllocations(allocNote, month) || carriesOn) {
+      // "What is my gas allocation at" with none for Gas showed another's: Gas's own is said below (23 December 2026 sweep).
+      const kind = kindAsked(note, reference.spendingTypes.map((t) => t.name), month);
+      if (!kind && (asksAllocations(allocNote, month) || carriesOn)) {
         setDraft("");
         say({ kind: "you", text: note });
         log(aiEvent("asked", "add", { text: note }));
@@ -11354,7 +11403,6 @@ export function AskPanel({
         return;
       }
       // A kind with no allocation: what it has spent and any limit, said here rather than left to a model that may not answer.
-      const kind = kindAsked(note, reference.spendingTypes.map((t) => t.name), month);
       if (kind) {
         setDraft("");
         say({ kind: "you", text: note });
@@ -11365,7 +11413,7 @@ export function AskPanel({
           .filter((t) => t.date.slice(0, 7) === ym && t.item.trim().toLowerCase() === kind.toLowerCase())
           .reduce((sum, t) => sum + Math.max(0, costOf(t)), 0);
         const limit = budgets[String(y)]?.categories?.[kind]?.[m - 1] ?? null;
-        const words = kindLeftWords(kind, month, spent, limit, ym === monthOfDay(asOf) && brief.safe ? { safe: brief.safe.safe, perDay: brief.safe.perDay, until: lastsWords(brief.safe, Number(asOf.slice(5, 7))) } : null);
+        const words = kindLeftWords(kind, month, spent, limit, ym === monthOfDay(asOf) && brief.safe ? { safe: brief.safe.safe, perDay: brief.safe.perDay, until: lastsWords(brief.safe, Number(asOf.slice(5, 7))) } : null, /\ballocat/i.test(allocNote));
         setBusy(true);
         try {
           await askQuestion(note, false, { text: `Worked out by the app from the entries. Answer with these figures. ${SAFE_RULE}\n${words}`, fallback: words });
@@ -14074,7 +14122,9 @@ export function AskPanel({
       setDraft("");
       say({ kind: "you", text: note });
       log(aiEvent("asked", "budget", { text: note }));
-      say({ kind: "assistant", text: noneToLower, from: "this device" });
+      // The kind it names, with none: what a usual month of it is, and a button that sets one there.
+      const offer = budgetAsk?.kind === "limit" ? limitOffer(budgetAsk.name, reportRows, debts, asOf) : null;
+      say({ kind: "assistant", text: [noneToLower, offer?.words].filter(Boolean).join(" "), from: "this device", ...(offer?.button ? { says: [offer.button] } : {}) });
       log(aiEvent("answered", "budget", { text: noneToLower, model: "this device" }));
       return;
     }
@@ -14137,7 +14187,10 @@ export function AskPanel({
         setDraft("");
         say({ kind: "you", text: note });
         log(aiEvent("asked", "budget", { text: note }));
-        say({ kind: "assistant", text: reply, from: "this device" });
+        // One kind asked about that has no limit: what a usual month of it is, and a button that sets one there.
+        const bare = !talk && sink.canBudget ? kinds.find((k) => new RegExp(`^${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} has no limit in `).test(reply)) : undefined;
+        const offer = bare ? limitOffer(bare, reportRows, debts, asOf) : null;
+        say({ kind: "assistant", text: [reply, offer?.words].filter(Boolean).join(" "), from: "this device", ...(offer?.button ? { says: [offer.button] } : {}) });
         log(aiEvent("answered", "budget", { text: reply, model: "this device" }));
         return;
       }

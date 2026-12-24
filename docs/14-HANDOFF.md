@@ -6041,6 +6041,36 @@ all of them put right. Whole conversations were run on both versions side by
 side. Tests: `chartTalk`, `movedAsk`, `billsTalk`, `talkMore`, `ifMoved`,
 `buttonMeant`.
 
+### 2026-12-24: debts, limits, open cards and reasons, talked about
+
+Conversations about debts, limits, statements and net worth, held the same
+way as the ones before. Each reader is a file of its own in `src/domain/`,
+with its tests beside it.
+
+| Said | What it does now | Where |
+|---|---|---|
+| After what is owed: "when is it due", "is it late", "can I pay it off", "which one is the biggest" | Answered about that debt, with a "Pay it off" button that opens a card | `debtTalk.ts` |
+| Paying a debt with only interest and fees left | The card opens and the payment covers them. It was refused before | `debt.ts`, `debtSentence.ts` |
+| Under an open card: "how much will be left", "how much will I still owe" | What the wallets would hold once the card is added, worked out with the saving rules | `cardsAfter.ts` |
+| Under a statement card: "as pdf", "as excel" | The same months and cut in the other format | `exportAsk.ts` (`inFormat`) |
+| "how much did I spend in August without bills", "without food" | The sum, average, chart or share without them, and what was left out is named | `leaveOut.ts` |
+| "why did my net worth change", "why did my savings go down" | From, to, and parts that add up to the change exactly | `worthWhy.ts` |
+| "raise my food limit by 500" with no limit | Says there is none and offers the usual month as a button. It made a limit of 500.00 before | `limitMore.ts` |
+| "how much would be left of a 2500 food limit", "am I over on anything", "which allocation is over" | The answer first, from the Budget screen's own figures | `limitMore.ts`, `allocationAsk.ts` |
+
+Rules worth keeping:
+
+- A limit is only ever offered as a button that opens the usual budget card.
+  Nothing here sets one.
+- The parts of a net worth change must add up to it. Whatever fits no other
+  part has a line of its own, so nothing is hidden in rounding or left out.
+- "Without bills" stays in a follow-up until another kind is asked about.
+
+Still thin, and answered by the model: "by how much" after "am I over on
+anything", "is that good" after what was saved this year, how far a goal is
+when none is set, and "and for august" after a July statement, which makes it
+July to August.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

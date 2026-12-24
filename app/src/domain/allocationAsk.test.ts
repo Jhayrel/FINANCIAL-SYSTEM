@@ -38,6 +38,15 @@ describe("what the chat takes as an allocation question", () => {
 });
 
 describe("the answer", () => {
+  it("says which one is over, or that none is, before the list of them all", () => {
+    expect(allocationWords("which allocation is over", month, null, asOf)).toMatch(/^\*\*None is over in November 2026\.\*\*/);
+    const over = monthAllocations([gas, gym], [...rows, spend("2026-11-08", "Gas", 90_000)], "2026-11", asOf);
+    expect(allocationWords("which allocation is over", over, null, asOf)).toMatch(/^\*\*Gas is over, by ₱200\.00\*\*: ₱1,400\.00 of ₱1,200\.00\./);
+    expect(allocationWords("which allocation has the most left", month, null, asOf)).toMatch(/^\*\*Gas has the most left: ₱700\.00\*\*/);
+    // The whole list, asked plainly, opens as it did.
+    expect(allocationWords("my allocations", month, null, asOf)).not.toMatch(/^\*\*/);
+  });
+
   it("one line when it names one, with the week and the safe-to-spend rule", () => {
     const w = allocationWords("how much is left for gas", month, { safe: 123_456, perDay: 5_000 });
     expect(w).toContain("Gas: ₱500.00 spent of ₱1,200.00, ₱700.00 left");
@@ -111,5 +120,14 @@ describe("a kind with no allocation (heavy test, 9 November 2026)", () => {
     );
     expect(kindLeftWords("Food", month, 400_000, 300_000, null)).toContain("It is ₱1,000.00 over its ₱3,000.00 limit.");
     expect(kindLeftWords("Food", month, 1_000, null, null).includes(String.fromCharCode(0x2014))).toBe(false);
+  });
+
+  it("answers about the one asked for, though it has none, and names the ones there are", async () => {
+    const { kindAsked, kindLeftWords } = await import("./allocationAsk");
+    const kinds = ["Gas", "Food", "Self Care"];
+    for (const said of ["what is my food allocation at", "how is my food allocation", "did I use up my food allocation"]) expect(kindAsked(said, kinds, month), said).toBe("Food");
+    // Making one, or asking whether to, is not asking what there is; a limit is not an allocation.
+    for (const said of ["allocate 500 for food", "should I add a food allocation", "how much is left of my food limit", "what is my gas allocation at"]) expect(kindAsked(said, kinds, month), said).toBeNull();
+    expect(kindLeftWords("Food", month, 1_000, null, null, true)).toMatch(/The (?:one allocation there is|allocations there are): Gas, /);
   });
 });

@@ -25,6 +25,7 @@ import { debtNamedIn, debtTalkAgain, firstRanked, debtTalkQuestion, readDebtTalk
 import { ifMovedAgain, ifMovedQuestion, readIfMoved, type IfMoved } from "./ifMoved";
 import { movedAgain, movedQuestion, readMovedAsk, type MovedAsk, type MovedLists } from "./movedAsk";
 import { asksAboutLimit } from "./limitAsk";
+import { limitAgain, limitSetIn, readLimitIf } from "./limitMore";
 import { asksNothing } from "./drawBack";
 import { asksSafeToSpend } from "./safeAsk";
 import { asksWhyBelowZero } from "./belowZero";
@@ -37,6 +38,8 @@ import { plainlyDone } from "./intent";
 import { readDebtAsk } from "./debtAsk";
 import { readEarnAsk } from "./earnAsk";
 import { readLastTimeAsk } from "./lastTimeAsk";
+import { leftOutWords, readLeftOut } from "./leaveOut";
+import { worthWhyQuestion } from "./worthWhy";
 import { readListAsk, PERIOD_WORDS, type ListAsk } from "./ledgerList";
 import { periodLast } from "./periodPhrase";
 import { readQuickAsk } from "./quickAsk";
@@ -82,6 +85,10 @@ interface Topic {
   readonly debtTalk?: DebtTalk;
   /** A move only being thought about: "can I transfer 3000 to savings". */
   readonly ifMoved?: IfMoved;
+  /** A limit they said to set, and its figure: the card's, until it is pressed. */
+  readonly limitSaid?: number | null;
+  /** That figure was only supposed, so it is the one meant whether or not a card is open. */
+  readonly limitIf?: boolean;
   /** Several accounts asked about at once: "how much is in Cash and Savings Bank". */
   readonly accounts?: readonly string[] | undefined;
 }
@@ -129,7 +136,7 @@ export function whenWords(w: Stretch, asOf: IsoDate): string {
 
 const bothNames = (names: readonly string[]): string => `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 const thing = (of: Thing): string => of.word ?? of.item ?? (of.group ? of.group.toLowerCase() : "");
-const fromWallet = (of: Thing): string => (of.wallet ? ` from ${of.wallet}` : "");
+const fromWallet = (of: Thing): string => `${of.wallet ? ` from ${of.wallet}` : ""}${of.but && of.but.length > 0 ? ` without ${leftOutWords(of.but)}` : ""}`;
 const tidy = (s: string): string => s.replace(/\s+/g, " ").trim();
 
 /** The question a topic asks, in the words its own reader knows. */
@@ -211,6 +218,8 @@ function composeFigure(t: Topic, when: string, what: string, verb: string): stri
       return tidy(`why was my ${what || (f.income ? "income" : "spending")} ${!f.said ? "like that" : f.said === "less" || f.said === "low" ? "so low" : "so high"}${fromWallet(t.of)}${when}`);
     case "sum":
       return tidy(`how much did I spend on ${f.items.length === 2 ? f.items.join(" and ") : `${f.items.slice(0, -1).join(", ")} and ${f.items[f.items.length - 1]}`}${fromWallet(t.of)}${when}`);
+    case "rest":
+      return tidy(`how much did I spend${what ? ` on ${what}` : ""}${fromWallet(t.of)}${when}`);
     case "cost":
       return `how much is my ${what}`;
     case "paid":
@@ -258,7 +267,12 @@ const topicOf = (raw: string, lists: CarryLists): Topic | null => {
     const { set } = list;
     return { ...base, shape: "list", of: { item: set.item ?? null, word: null, group: set.category === "Bills" || set.category === "Subscriptions" ? set.category : null, wallet: set.wallet ?? null }, when: set.from && set.to ? { from: set.from, to: set.to, name: set.when ?? "" } : null, list };
   }
+  // "How much would be left of a 5000 food limit": the figure stays with what is asked next.
+  const supposed = readLimitIf(text, kinds);
+  if (supposed) return { ...base, shape: "limit", when: null, of: { ...NOTHING, item: supposed.kind }, limitSaid: supposed.limit, limitIf: true };
   if (asksAboutLimit(text, kinds)) return { ...base, shape: "limit", of: { ...NOTHING, item: kindSaid(text, reference) } };
+  const limitSet = limitSetIn(text, kinds);
+  if (limitSet) return { ...base, shape: "limit", when: null, of: { ...NOTHING, item: limitSet.kind }, limitSaid: limitSet.limit };
   if (asksBiggestDay(text)) return { ...base, shape: "day" };
   if (asksDearest(text)) return { ...base, shape: "dearest" };
   if (asksSafeToSpend(text)) return { ...base, shape: "safe" };
@@ -371,6 +385,8 @@ interface Short {
   readonly when: Stretch | null;
   /** What is left once the rest is read: a thing on no list, two words at most. */
   readonly rest: string;
+  /** Kinds it leaves out: "and without bills". */
+  readonly but: readonly string[] | null;
 }
 
 function readShort(said: string, topic: Topic, lists: CarryLists): Short | null {
@@ -379,7 +395,8 @@ function readShort(said: string, topic: Topic, lists: CarryLists): Short | null 
   if (!typed || typed.split(/\s+/).length > 9 || /\n|#/.test(typed)) return null;
   const about = ABOUT.test(typed);
   const lead = LEAD.test(typed);
-  let t = ` ${typed.replace(/[?!]+/g, " ").replace(/\.(?!\d)/g, " ").replace(LEAD, " ").replace(TAIL, " ")} `;
+  const without = readLeftOut(typed, reference);
+  let t = ` ${(without?.rest ?? typed).replace(/[?!]+/g, " ").replace(/\.(?!\d)/g, " ").replace(LEAD, " ").replace(TAIL, " ")} `;
   const take = (names: readonly string[]): string | null => {
     const name = named(t, names);
     if (name) t = t.replace(new RegExp(`(?:\\b(?:in|from|using|with|on|for|to|of|sa)\\s+)?(?:\\b(?:my|the)\\s+)?(?<![a-z0-9])${esc(name)}(?:s|es)?(?![a-z0-9])`, "i"), " ");
@@ -418,7 +435,7 @@ function readShort(said: string, topic: Topic, lists: CarryLists): Short | null 
   const amount = money?.[1] ? `${money[1]}${money[2] ?? ""}` : null;
   if (money) t = t.replace(money[0], " ");
   const rest = t.replace(FILL, " ").replace(/[^a-z0-9ñ' -]+/gi, " ").replace(/\s+/g, " ").trim();
-  return { lead, asks: about || /\?\s*$/.test(typed), item, group, wallet, person, amount, when, rest };
+  return { lead, asks: about || /\?\s*$/.test(typed), item, group, wallet, person, amount, when, rest, but: without?.but ?? null };
 }
 
 /* ── Putting the two together ───────────────────────────────────────────── */
@@ -431,7 +448,7 @@ const same = (text: string, shape: Shape | readonly Shape[], lists: CarryLists):
 
 function changed(topic: Topic, s: Short, lists: CarryLists): string | null {
   const { reference, asOf } = lists;
-  const given = [s.item, s.group, s.wallet, s.person, s.amount, s.when, s.rest || null].filter((x) => x !== null).length;
+  const given = [s.item, s.group, s.wallet, s.person, s.amount, s.when, s.rest || null, s.but].filter((x) => x !== null).length;
   if (given === 0) return null;
   const word = s.rest && s.rest.split(" ").length <= 2 && s.rest.length >= 3 && /^[a-zñ' -]+$/i.test(s.rest) && !ASIDE.test(s.rest) ? s.rest.toLowerCase() : null;
   if (s.rest && !word) return null;
@@ -444,6 +461,8 @@ function changed(topic: Topic, s: Short, lists: CarryLists): string | null {
     word: word ?? (s.item || s.group ? null : topic.of.word),
     group: s.group ?? (s.item || word ? null : topic.of.group),
     wallet: s.wallet ?? topic.of.wallet,
+    // "And without bills", then "in july?": still without them, until another kind is asked about.
+    ...(s.but || (topic.of.but && !s.item && !word && !s.group) ? { but: [...new Set([...(topic.of.but ?? []), ...(s.but ?? [])])] } : {}),
   });
   const when = s.when ?? topic.when;
   const redo = (t: Topic, shape: Shape | readonly Shape[] = t.shape): string | null => same(compose(t, lists), shape, lists);
@@ -456,13 +475,22 @@ function changed(topic: Topic, s: Short, lists: CarryLists): string | null {
   if (s.person) {
     return topic.shape === "owe" && !s.item && !s.wallet ? redo({ ...topic, person: s.person, when: past(s.when, topic.when) }) : null;
   }
+  // Leaving something out is asked of a sum, an average or the like, never of a balance or a bill.
+  if (s.but) {
+    if (s.item || s.group || word) return null;
+    // Under a chart, or what the most went to: the chart of the rest.
+    if (topic.shape === "chart" && !s.when && !s.wallet) return same(`${topic.text.replace(/[?!.\s]+$/, "")} without ${leftOutWords(s.but)}`, "chart", lists);
+    if (topic.shape === "biggest") return same(tidy(`chart my spending without ${leftOutWords(s.but)}${when ? ` ${whenWords(when, asOf)}` : ""}`), "chart", lists);
+    if ((topic.shape !== "spend" && topic.shape !== "figure") || topic.of.item !== null || topic.of.word !== null) return null;
+  }
   switch (topic.shape) {
     case "spend":
-      return income ? redo({ ...topic, shape: "earn", of: { ...NOTHING, item: s.item }, when }) : redo({ ...topic, of: swap(), when });
+      return income ? redo({ ...topic, shape: "earn", of: { ...NOTHING, item: s.item }, when }) : redo({ ...topic, of: swap(), when }, s.but ? ["spend", "figure"] : "spend");
     case "earn":
       return s.wallet || word ? null : s.item && !income ? redo({ ...topic, shape: "spend", of: { ...NOTHING, item: s.item }, when }) : redo({ ...topic, of: { ...NOTHING, item: s.item ?? topic.of.item }, when });
     case "figure": {
       const f = topic.figure;
+      if (f?.kind === "rest") return income ? null : redo({ ...topic, shape: "spend", of: swap(), when }, ["spend", "figure"]);
       if (!f || f.kind === "sum") return income || !f ? null : s.item || word || s.group ? redo({ ...topic, shape: "spend", of: { ...swap() }, when }) : redo({ ...topic, of: swap(), when });
       if (f.kind === "peak" && word) return null;
       if (f.kind === "cost" || f.kind === "paid") return !s.item || s.wallet || word ? (s.when && !s.item && f.kind === "paid" ? redo({ ...topic, when }) : null) : isBill(s.item, reference) ? redo({ ...topic, of: { ...NOTHING, item: s.item }, when }, ["figure", "bill"]) : redo({ ...topic, shape: "spend", of: { ...NOTHING, item: s.item }, when: s.when });
@@ -553,6 +581,7 @@ const COMPARE = /^(?:(?:and|so|ok|now|then|please)\s+)?(?:compare|contrast)\s+(?
 const BESIDE =
   /^(?:(?:and|so|ok(?:ay)?|now|then|please|can\s+you|what\s+about|how\s+about|how\s+(?:is|does|did)\s+(?:it|that)(?:\s+look)?)\s+)*(?:(?:compared?|set|put|check|stack(?:\s+up)?)\s+(?:(?:it|that|this|them|those|these)\s+)?(?:up\s+)?(?:with|to|against|beside|vs\.?|versus)|vs\.?|versus|against)\s+(?:(?:in|that\s+of|what\s+(?:it\s+)?(?:was|i\s+spent)\s+in)\s+)?(.+)$/i;
 const WHY = /^(?:(?:and|but|so|ok|then|wait)\s+)?(?:why|bakit|how\s+come|what\s+happened)(?:\s+(?:is|was)\s+(?:it|that|this)(?:\s+(?:so|too|that)?\s*(?:high|much|big|expensive|low))?|\s+(?:so|that|ganon|ganun)(?:\s+(?:much|high|big|low))?|\s+then|\s+though|\s+kaya)?$/i;
+const WHY_MOVED = /^(?:(?:and|but|so|ok|then|wait)\s+)?(?:(?:why|bakit|how\s+come)(?:\s+(?:is|was|did|has|does)?\s*(?:it|that|this|they)?(?:\s+(?:so|too|that|much|even|a\s+lot))*\s*(?:low(?:er)?|high(?:er)?|less|more|small(?:er)?|big(?:ger)?|chang(?:e|ed)|go(?:ne)?\s+(?:up|down)|went\s+(?:up|down)|drop(?:ped)?|f[ae]ll(?:en)?|increased?|decreased?|gr[eo]w)?)?|what\s+(?:happened|changed)(?:\s+(?:to|with)\s+(?:it|them))?|what\s+made\s+(?:it|them)\s+(?:change|drop|fall|grow|go\s+(?:up|down)))(?:\s+(?:then|though|kaya|since\s+then))?$/i;
 const ROWS = /^(?:(?:and|ok|so|now|please|can\s+you)\s+)?(?:(?:show|list|give|let\s+me\s+see|see|view)\s+(?:me\s+)?(?:(?:all\s+)?(?:of\s+)?(?:the\s+|those\s+|these\s+|its\s+)?(?:entries|transactions|records|rows|purchases|list)|them(?:\s+all)?|those|these|all\s+of\s+(?:them|it))|(?:what|which)\s+(?:were|are)\s+(?:they|those|these|the\s+entries)|(?:which|what)\s+(?:entries|ones|purchases)|what\s+did\s+i\s+(?:buy|get|spend\s+it\s+on)|on\s+what|what\s+(?:exactly|on)|(?:the\s+)?entries)(?:\s+(?:one\s+by\s+one|then|please))?$/i;
 const COUNT = /^(?:(?:and|ok|so)\s+)?(?:how\s+many\s+(?:times|entries|purchases|was\s+that|is\s+that|were\s+(?:there|they))|how\s+often(?:\s+(?:is\s+that|do\s+i|was\s+(?:that|it)))?|ilang\s+beses)$/i;
 const USUAL = /^(?:(?:and|ok|so|but)\s+)?(?:(?:(?:what|how\s+much)\s+(?:is|was)\s+(?:the|my|that|it)\s*)?(?:on\s+)?average(?:\s+(?:a|per)\s+(day|week|month))?|(?:how\s+much\s+(?:is\s+(?:that|it)\s+)?)?(?:a|per|each|every)\s+(day|week|month)|(?:(?:is|was)\s+(?:that|it|this)\s+)(?:a\s+lot|normal|usual|too\s+(?:much|high)|high|low|ok(?:ay)?|good|bad)|(?:what\s+(?:is|do\s+i)\s+)?(?:my\s+)?usual(?:ly)?(?:\s+spend)?)$/i;
@@ -660,6 +689,11 @@ function aside(said: string, state: State, lists: CarryLists): Carried | null {
   const low = lowest !== null && kindsOf(reference).includes(lowest) ? lowest : null;
   if (figure?.kind === "lowest" && MOST_TOO.test(t)) return { text: tidy(`what did I spend the most on${figure.of.wallet ? ` from ${figure.of.wallet}` : ""} ${inWhen(figure.when)}`) };
   if (low && figure?.kind === "lowest" && ROWS.test(t)) return again({ ...topic, of: { ...topic.of, item: low }, when: figure.when, shape: "list", list: { set: {}, count: null, order: "newest", how: "list" } }, "list");
+  // "Why did it change", "why is it lower", after what an account or everything came to: what moved it (`worthWhy.ts`).
+  if (topic.shape === "balance" && !(topic.accounts && topic.accounts.length > 1) && !/\b(?:negative|minus|below|under)\b/i.test(t) && WHY_MOVED.test(t)) {
+    const days = !topic.when ? "" : topic.when.from === topic.when.to ? `since ${formatMedium(addDays(topic.when.to, 1))}` : whenWords(topic.when, asOf);
+    return { text: worthWhyQuestion(topic.of.wallet ? "account" : topic.held === "worth" ? "worth" : topic.held === "savings" ? "savings" : "money", topic.of.wallet, days) };
+  }
   if (WHY.test(t)) {
     if (topic.shape === "balance" && topic.of.wallet && /\b(?:negative|minus|below)\b/i.test(said)) return { text: `why is ${topic.of.wallet} negative` };
     // "Why", after what the least went to: why that one was so little.
@@ -831,6 +865,11 @@ function resolve(said: string, state: State, lists: CarryLists): Carried | null 
     const ranked = state.topic.debtTalk?.kind === "ranked" ? firstRanked(state.topic.debtTalk, lists.debts, lists.transactions, lists.asOf) : null;
     const again = debtTalkAgain(said, { person: state.topic.person ?? ranked, toMe: state.topic.toMe ?? false }, lists.debts, lists.asOf);
     if (again && again.toLowerCase() !== said.trim().toLowerCase()) return { text: again };
+  }
+  // "How much is left of it", "is that enough", after a limit.
+  if (state.topic?.shape === "limit" && state.topic.of.item) {
+    const again = limitAgain(said, state.topic.of.item, lists.card || state.topic.limitIf ? (state.topic.limitSaid ?? null) : null);
+    if (again) return { text: again };
   }
   // "From Wallet B?", "and 5000?", after a move they were only thinking about.
   if (state.topic?.ifMoved) {

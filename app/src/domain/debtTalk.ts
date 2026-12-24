@@ -52,6 +52,8 @@ export function readDebtTalk(said: string, debts: readonly Debt[], asOf: IsoDate
     if (debt) return { kind: "late", debt };
     if (/\b(?:debts?|loans?|utang|payments?|credits?)\b/i.test(t)) return { kind: "late", debt: null };
   }
+  // "Do I have any late payments on my debts", "which debts are overdue", "any late debt payments?".
+  if (LATE.test(t) && /\b(?:debts?|loans?|utang|lenders?)\b/i.test(t) && !/\b(?:bills?|subscriptions?|rent)\b/i.test(t) && /^(?:do|have|did|which|what|any|may|show|list)\b/i.test(t)) return { kind: "late", debt };
   if (!debt) return null;
   if (debt.form === "pass-through") return null;
   const soFar = /^(?:how\s+much|magkano|what)\b/i.test(t);

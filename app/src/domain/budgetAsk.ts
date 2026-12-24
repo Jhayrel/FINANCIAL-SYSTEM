@@ -1006,18 +1006,21 @@ export function byItsVerb(ask: BudgetAsk, said: string, budgets: Budgets): Budge
 export function nothingToLower(ask: BudgetAsk, said: string, budgets: Budgets): string | null {
   if (ask.kind === "copy") return null;
   const lowers = /\b(?:lower|reduce|cut|decrease|bawasan|babaan|take|remove|minus|less)\b/i.test(respell(said)) && !new RegExp(String.raw`\b(?:to|at|=)\s+(?:₱|php\s*)?\d`, "i").test(respell(said));
-  if (!lowers) return null;
+  // "Raise my food limit by 500" with none set made one of ₱500.00 (23 December 2026 sweep).
+  const raises = !lowers && ask.by === true && /\b(?:raise|increase|higher|bump|up|dagdagan|taasan|more|add)\b/i.test(respell(said));
+  if (!lowers && !raises) return null;
+  const what = lowers ? "lower" : "raise";
   const month = `${MONTH_NAMES[ask.month - 1] ?? ""} ${ask.year}`;
   if (ask.kind === "limit") {
     const was = budgetForYear(budgets, ask.year).categories?.[ask.name]?.[ask.month - 1] ?? 0;
     // The whole of it taken off is a removal, which the plan answers in its own words (`planBudget`).
     if (ask.by === undefined && ask.value === 0) return null;
-    return was > 0 ? null : `${ask.name} has no limit in ${month}, so there is nothing to lower. To set one, say "limit ${ask.name.toLowerCase()} to" and the figure.`;
+    return was > 0 ? null : `${ask.name} has no limit in ${month}, so there is nothing to ${what}. To set one, say "limit ${ask.name.toLowerCase()} to" and the figure.`;
   }
   const now = budgetForMonth(budgets, ask.year, ask.month);
   const bills = ask.billsSubs !== undefined && ask.spending === undefined;
   if ((bills ? now.billsSubs : now.spending + now.billsSubs) > 0) return null;
-  return `No ${bills ? "budget for bills and subscriptions" : "budget"} is set for ${month}, so there is nothing to lower. To set one, say "set my ${bills ? "bills" : "budget"} to" and the figure.`;
+  return `No ${bills ? "budget for bills and subscriptions" : "budget"} is set for ${month}, so there is nothing to ${what}. To set one, say "set my ${bills ? "bills" : "budget"} to" and the figure.`;
 }
 
 /** The figures typed on a budget card, a month. */

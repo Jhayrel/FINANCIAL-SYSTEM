@@ -370,6 +370,27 @@ export function coveredWords(month: MonthAllocations, safe: SafeForAllocations):
     : `Covered: not fully. The spending wallets hold ${formatMoney(safe.wallets)}, and ${setAside} are set aside out of that, which is ${formatMoney(-free)} more than the wallets hold. Until money comes in, ${formatMoney(-free)} of what is set aside is not there.`;
 }
 
+/** "Which allocation is over", "which one has the most left": the one asked for, said before the list of them all. */
+function whichLine(text: string, month: MonthAllocations): string | null {
+  const t = text.toLowerCase();
+  if (!/\b(?:which|what|any|alin|ano|is|are)\b/.test(t)) return null;
+  const at = (s: AllocationStatus): string => `${formatMoney(s.spent)} of ${formatMoney(s.line.amount)}`;
+  if (/\b(?:over|past|exceed\w*|overspen[dt]|used\s+up|gone|empty|short)\b/.test(t)) {
+    const over = month.lines.filter((s) => s.left < 0).sort((a, b) => a.left - b.left);
+    const full = month.lines.filter((s) => s.left === 0 && s.line.amount > 0);
+    if (over.length === 0) return `**None is over in ${monthWords(month.month)}.**${full.length > 0 ? ` ${full.map((s) => s.name).join(" and ")} ${full.length === 1 ? "has" : "have"} nothing left.` : ""}`;
+    return over.length === 1 ? `**${over[0]!.name} is over, by ${formatMoney(-over[0]!.left)}**: ${at(over[0]!)}.` : `**${over.length} are over**: ${over.map((s) => `${s.name}, by ${formatMoney(-s.left)}`).join("; ")}.`;
+  }
+  const most = /\b(?:most|biggest|largest|highest)\b/.test(t);
+  if ((most || /\b(?:least|smallest|lowest)\b/.test(t)) && month.lines.length > 1) {
+    const left = LEFT_FOR.test(t);
+    const ranked = [...month.lines].sort((a, b) => (left ? a.left - b.left : a.line.amount - b.line.amount));
+    const one = most ? ranked[ranked.length - 1]! : ranked[0]!;
+    return left ? `**${one.name} has the ${most ? "most" : "least"} left: ${formatMoney(Math.max(0, one.left))}**, ${at(one)} used.` : `**${one.name} is the ${most ? "largest" : "smallest"}: ${formatMoney(one.line.amount)}**, ${formatMoney(one.spent)} of it used.`;
+  }
+  return null;
+}
+
 export function allocationWords(text: string, month: MonthAllocations, safe: SafeForAllocations | null, asOf?: IsoDate): string {
   if (month.lines.length === 0) {
     // A month that has ended cannot take one, so it is not offered.
@@ -391,6 +412,8 @@ export function allocationWords(text: string, month: MonthAllocations, safe: Saf
       parts.push(times ?? statusWords(s, month.phase));
     }
   } else {
+    const lead = whichLine(text, month);
+    if (lead) parts.push(lead);
     parts.push(monthWordsFor(month));
   }
   // Whether the money held covers them, first, so it is the answer and not a guess.
@@ -424,7 +447,9 @@ export function allocationWords(text: string, month: MonthAllocations, safe: Saf
  * said only "The AI model is not working" (heavy test, 9 November 2026).
  */
 export function kindAsked(text: string, kinds: readonly string[], month: MonthAllocations): string | null {
-  if (!LEFT_FOR.test(text)) return null;
+  // "Left of my food limit" is the limit's (`limitAsk.ts`); "what is my gas allocation at" is this, though Gas has none (23 December 2026 sweep: it showed another's).
+  const asksOfOne = SAYS_ALLOCATION.test(text) && linesNamed(text, month.lines.map((s) => s.line)).length === 0 && /^\s*(?:(?:and|so|but|ok(?:ay)?)\s+)*(?:how|what|what's|where|show|do\s+i\s+have|is\s+there|did\s+i|have\s+i|my|the|check|magkano|may)\b/i.test(text) && !/\d|\b(?:should|would|could|can|add|need|want|set\s+up|make|create|best|right|enough|if)\b/i.test(text);
+  if ((!LEFT_FOR.test(text) && !asksOfOne) || /\b(?:limits?|cap|budget)\b/i.test(text)) return null;
   const t = text.toLowerCase();
   const kind = [...kinds]
     .sort((a, b) => b.length - a.length)
@@ -442,6 +467,8 @@ export function kindLeftWords(
   limit: number | null,
   /** `until` is how long safe to spend lasts ("until September 27", `lastsWords`); without it, the month's end. */
   safe: { readonly safe: number; readonly perDay: number; readonly until?: string } | null,
+  /** Asked about its allocation by name: the ones there are, are said too. */
+  others = false,
 ): string {
   const name = monthWords(month.month);
   const parts = [`${kind} has no allocation for ${name}, so nothing is set aside for it: ${formatMoney(spent)} spent on it so far.`];
@@ -449,6 +476,7 @@ export function kindLeftWords(
     parts.push(spent > limit ? `It is ${formatMoney(spent - limit)} over its ${formatMoney(limit)} limit.` : `It has a ${formatMoney(limit)} limit: ${formatMoney(limit - spent)} left of it.`);
   }
   if (safe && month.phase === "running") parts.push(`What you can still spend on it comes out of safe to spend: ${formatMoney(Math.max(0, safe.safe))} ${safe.until ?? `until ${name.split(" ")[0]} ends`}, ${formatMoney(Math.max(0, safe.perDay))} today.`);
+  if (others && month.lines.length > 0) parts.push(`${month.lines.length === 1 ? "The one allocation there is" : "The allocations there are"}: ${month.lines.map((s) => `${s.name}, ${s.left < 0 ? `${formatMoney(-s.left)} over` : `${formatMoney(s.left)} left`} of ${formatMoney(s.line.amount)}`).join("; ")}.`);
   parts.push(`To set money aside for ${kind}, add an allocation on Budget, under Allocations.`);
   return parts.join(" ");
 }

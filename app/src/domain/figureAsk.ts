@@ -26,6 +26,7 @@ import { entryLine, PERIOD_WORDS, pickedRows, readListAsk, type ListAsk } from "
 import { kindOf } from "./kinds";
 import { formatMoney, type Centavos } from "./money";
 import { daysIn } from "./readEntry";
+import { isLeftOut, leftOutWords, manyLeftOut, readLeftOut, type LeftOut } from "./leaveOut";
 import { costOf, incomeOf } from "./totals";
 import type { IsoDate, ReferenceLists, Transaction } from "./types";
 
@@ -37,6 +38,8 @@ export interface Thing {
   readonly word: string | null;
   readonly group: "Bills" | "Subscriptions" | null;
   readonly wallet: string | null;
+  /** Kinds left out of it: "without bills" (`leaveOut.ts`). */
+  readonly but?: readonly string[] | undefined;
 }
 
 export interface Stretch {
@@ -57,6 +60,8 @@ export type FigureAsk =
   | { readonly kind: "lowest"; readonly of: Thing; readonly when: Stretch }
   | { readonly kind: "why"; readonly of: Thing; readonly when: Stretch; /** Of money that came in: "why was my income low in june". */ readonly income?: boolean; /** Which way they take it to have gone: "why did I spend more", "why is food so high". Said plainly when it went the other way. */ readonly said?: "more" | "less" | "high" | "low" }
   /** Two or more kinds added together: "how much on food and transport in july". */
+  /** What was spent with some kinds left out: "how much did I spend in august without bills". */
+  | { readonly kind: "rest"; readonly of: Thing; readonly when: Stretch }
   | { readonly kind: "sum"; readonly items: readonly string[]; readonly wallet: string | null; readonly when: Stretch }
   /** What a bill or subscription costs: "how much is my internet". */
   | { readonly kind: "cost"; readonly name: string; /** The others asked with it: "how much is Netflix and Water in total". */ readonly also?: readonly string[] }
@@ -182,6 +187,9 @@ export function readFigureAsk(said: string, lists: FigureLists): FigureAsk | nul
   if (NOT_THIS.test(withoutBillPlan(t, [...reference.bills, ...reference.subscriptions]))) return null;
   const q = t.replace(LEAD, "").replace(/\s*[?.!]+\s*$/, "").replace(/\bwhat['\u2019]?s\b/gi, "what is").trim();
 
+  const without = readLeftOut(q, reference);
+  if (without) return readWithout(without, lists);
+
   const one = readOne(q, lists);
   if (one) return one;
 
@@ -295,6 +303,23 @@ export function readFigureAsk(said: string, lists: FigureLists): FigureAsk | nul
   return null;
 }
 
+/** "How much do I spend a month without bills": the same question of what is left, or the sum of it. */
+function readWithout({ rest, but }: LeftOut, lists: FigureLists): FigureAsk | null {
+  const { reference, asOf } = lists;
+  const ask = readFigureAsk(rest, lists);
+  if (ask) {
+    const takes = ask.kind === "times" || ask.kind === "average" || ask.kind === "peak" || ask.kind === "lowest" || ask.kind === "why" || (ask.kind === "ofIncome" && !ask.saved);
+    if (!takes || ask.of.item !== null || ask.of.word !== null || ("income" in ask && ask.income)) return null;
+    return { ...ask, of: { ...ask.of, but } };
+  }
+  const body = withoutStretch(rest).replace(/\b(?:on\s+)?(?:everything|anything|all\s+of\s+it)\b/gi, " ");
+  // Entries to look at are a list, not a sum.
+  if (/\b(?:show|list|see|find|entries|entry|transactions?|compare[ds]?|vs|versus|than)\b/i.test(body)) return null;
+  if (!/\b(?:spend|spent|spending|expenses?|gastos|nagastos|ginastos|gumastos)\b/i.test(body)) return null;
+  const thing = thingIn(body, reference);
+  return thing && thing.item === null && thing.word === null ? { kind: "rest", of: { ...thing, but }, when: stretchIn(rest, asOf) ?? thisMonth(asOf) } : null;
+}
+
 export function thisMonth(asOf: IsoDate): Stretch {
   const w = windowOf("this month", asOf);
   return { from: w.from, to: w.to, name: w.name };
@@ -396,6 +421,7 @@ function rowsOf(of: Thing, rows: readonly Transaction[], from: IsoDate, to: IsoD
     if (of.group && t.category !== of.group) return [];
     if (of.wallet && (income ? t.toWallet : t.fromWallet) !== of.wallet) return [];
     if (word && !word.test(`${t.description} ${t.notes}`)) return [];
+    if (of.but && isLeftOut(t, of.but)) return [];
     return [{ t, value }];
   });
 }
@@ -416,8 +442,10 @@ const endOf = (ym: string): IsoDate => lastOfMonth(Number(ym.slice(0, 4)), Numbe
 /** "Food", "the bills", "\"jeep\"", "spending from Cash": what is counted, in words. */
 export function thingWords(of: Thing, bare = "spending"): string {
   const what = of.word ? `"${of.word}"` : of.item ?? (of.group ? of.group.toLowerCase() : bare);
-  return `${what}${of.wallet ? ` from ${of.wallet}` : ""}`;
+  return `${what}${of.wallet ? ` from ${of.wallet}` : ""}${butSaid(of)}`;
 }
+/** " without bills", or nothing. */
+const butSaid = (of: Thing): string => (of.but && of.but.length > 0 ? ` without ${leftOutWords(of.but)}` : "");
 
 /** "No Food entry", "No entry that says \"jeep\"": said when there is none. */
 const noEntry = (of: Thing, income = false): string => `No ${of.word ? `entry that says "${of.word}"` : `${of.item ?? (of.group === "Bills" ? "bill" : of.group ? "subscription" : income ? "income" : "spending")} entry`}${of.wallet ? ` ${income ? "into" : "from"} ${of.wallet}` : ""}`;
@@ -458,6 +486,8 @@ export function figureAnswer(ask: FigureAsk, transactions: readonly Transaction[
       return lowestAnswer(ask, live, asOf);
     case "why":
       return whyAnswer(ask, live, saved, first, asOf);
+    case "rest":
+      return restAnswer(ask, live, first, asOf);
     case "sum":
       return sumAnswer(ask, live, asOf);
     case "cost":
@@ -482,7 +512,7 @@ function timesAnswer(ask: Extract<FigureAsk, { kind: "times" }>, live: readonly 
   if (n === 0) out.push(`**Not once ${inWhen(w)}.** ${noEntry(ask.of)} is dated then.`);
   else {
     const days = new Set(list.map((x) => x.t.date)).size;
-    out.push(`**${every ? many(n, "spending entry", "spending entries") : many(n, "time")} ${inWhen(w)}**${every ? "" : ` for ${thingWords(ask.of)}`}, ${formatMoney(sum(list))} in all${n > 1 ? `, ${formatMoney(Math.round(sum(list) / n))} each on average` : ""}.${days < n && days > 1 ? ` That is over ${many(days, "different day")}.` : ""}`);
+    out.push(`**${every ? `${many(n, "spending entry", "spending entries")}${butSaid(ask.of)}` : many(n, "time")} ${inWhen(w)}**${every ? "" : ` for ${thingWords(ask.of)}`}, ${formatMoney(sum(list))} in all${n > 1 ? `, ${formatMoney(Math.round(sum(list) / n))} each on average` : ""}.${days < n && days > 1 ? ` That is over ${many(days, "different day")}.` : ""}`);
   }
   // One paid on another day and shared over these ones is in the figure and not in a list of what is dated here: said, or the two disagree.
   const shared = [...new Map(list.filter((x) => x.t.coveredBy).map((x) => [x.t.coveredBy!, x])).keys()].map((id) => saved.find((t) => t.id === id)).filter((t): t is Transaction => t !== undefined && (t.date < w.from || t.date > to));
@@ -527,6 +557,31 @@ function sumAnswer(ask: Extract<FigureAsk, { kind: "sum" }>, live: readonly Tran
     words: `**${formatMoney(all)} on ${names}${from} ${inWhen(w)}**: ${each.map((x) => `${x.item} ${x.value === 0 ? "none" : `${formatMoney(x.value)} over ${many(x.n, "entry", "entries")}`}`).join(", ")}.`,
     ...(ask.wallet || each.filter((x) => x.value > 0).length < 2 ? {} : { draw: { asked: `${names} ${/^since/.test(w.name) ? "all time" : w.name}`, by: "item" as const } }),
   };
+}
+
+/** What was spent with some kinds left out, what those came to, and the month before counted the same way. */
+function restAnswer(ask: Extract<FigureAsk, { kind: "rest" }>, live: readonly Transaction[], first: IsoDate, asOf: IsoDate): FigureAnswer {
+  const w = ask.when;
+  const to = w.to > asOf ? asOf : w.to;
+  const but = ask.of.but ?? [];
+  const list = rowsOf(ask.of, live, w.from, to);
+  const value = sum(list);
+  const all = sum(rowsOf({ ...ask.of, but: undefined }, live, w.from, to));
+  const names = leftOutWords(but);
+  const what = `${ask.of.group ? ` on ${ask.of.group.toLowerCase()}` : ""}${ask.of.wallet ? ` from ${ask.of.wallet}` : ""}`;
+  if (all === 0) return { words: `Nothing was spent${what} ${inWhen(w)}.` };
+  const out = [
+    `**${formatMoney(value)}${what} ${inWhen(w)}, without ${names}**, over ${many(entriesIn(list), "entry", "entries")}.`,
+    all > value ? `${cap(names)} ${manyLeftOut(but) ? "were" : "was"} ${formatMoney(all - value)} of the ${formatMoney(all)} in all.` : `Nothing went to ${names} then, so that is all of it.`,
+  ];
+  if (w.from.endsWith("-01") && w.from.slice(0, 7) === w.to.slice(0, 7)) {
+    const prev = shiftMonth(w.from.slice(0, 7), -1);
+    const running = to < endOf(w.from.slice(0, 7));
+    const last = endOf(prev);
+    const until = running && to.slice(8) < last.slice(8) ? `${prev}-${to.slice(8)}` : last;
+    if (`${prev}-01` >= `${first.slice(0, 7)}-01`) out.push(`${until < last ? `The same days of ${monthName(prev)}` : monthName(prev)} came to ${formatMoney(sum(rowsOf(ask.of, live, `${prev}-01`, until)))} counted the same way.`);
+  }
+  return { words: out.join(" "), ...(value > 0 && !ask.of.wallet && !ask.of.group ? { draw: { asked: `my spending without ${names} ${/^since/.test(w.name) ? "all time" : w.name}`, by: "item" as const } } : {}) };
 }
 
 /** What a bill costs, going by its own entries: the last one, the ones before it, and whether it moves. */
@@ -586,7 +641,7 @@ function whole(per: "week" | "month" | "year", from: IsoDate, to: IsoDate): { re
 
 function averageAnswer(ask: Extract<FigureAsk, { kind: "average" }>, live: readonly Transaction[], first: IsoDate, asOf: IsoDate): FigureAnswer {
   const what = ask.income ? (ask.of.item ?? "money that came in") : thingWords(ask.of);
-  const verb = ask.of.item || ask.of.word ? `${cap(what)} comes to` : ask.of.group ? `${cap(what)} come to` : ask.income ? "You receive" : `You spend${ask.of.wallet ? ` from ${ask.of.wallet}` : ""}`;
+  const verb = ask.of.item || ask.of.word ? `${cap(what)} comes to` : ask.of.group ? `${cap(what)} come to` : ask.income ? "You receive" : `${ask.of.but ? `Without ${leftOutWords(ask.of.but)}, you spend` : "You spend"}${ask.of.wallet ? ` from ${ask.of.wallet}` : ""}`;
   // The month the records begin counts from its first day: nothing says it was a part of one.
   const start = `${first.slice(0, 7)}-01`;
   const asked = ask.when ? { from: ask.when.from < start ? start : ask.when.from, to: ask.when.to > asOf ? asOf : ask.when.to } : null;
@@ -647,7 +702,7 @@ function averageAnswer(ask: Extract<FigureAsk, { kind: "average" }>, live: reado
     out.push(`This ${per} so far: ${now === 0 ? "none" : formatMoney(now)}.`);
   }
   const drawn = !ask.of.word && !ask.of.wallet && !ask.of.group && !ask.income && units.length > 1;
-  return { words: out.join(" "), ...(drawn ? { draw: { asked: `${ask.of.item ?? ""} spending by ${per}${ask.when && !/^since/.test(ask.when.name) ? ` ${ask.when.name}` : ""}`.trim(), by: per } } : {}) };
+  return { words: out.join(" "), ...(drawn ? { draw: { asked: `${ask.of.item ?? ""} spending${butSaid(ask.of)} by ${per}${ask.when && !/^since/.test(ask.when.name) ? ` ${ask.when.name}` : ""}`.trim(), by: per } } : {}) };
 }
 
 function shareAnswer(ask: Extract<FigureAsk, { kind: "share" }>, live: readonly Transaction[], asOf: IsoDate): FigureAnswer {
@@ -692,7 +747,7 @@ function ofIncomeAnswer(ask: Extract<FigureAsk, { kind: "ofIncome" }>, live: rea
     ? kept >= 0
       ? `**You kept ${Math.max(0, 100 - pct)}% of your income ${inWhen(w)}**: ${formatMoney(kept)} of ${formatMoney(came)}.`
       : `**You kept none of your income ${inWhen(w)}**: ${formatMoney(spent)} was spent against ${formatMoney(came)} received, ${formatMoney(-kept)} more than came in.`
-    : `**You spent ${pct}% of your income ${inWhen(w)}**: ${formatMoney(spent)} of ${formatMoney(came)}${kept < 0 ? `, ${formatMoney(-kept)} more than came in` : `, with ${formatMoney(kept)} kept`}.`;
+    : `**You spent ${pct}% of your income ${inWhen(w)}${butSaid(ask.of)}**: ${formatMoney(spent)} of ${formatMoney(came)}${ask.of.but ? "" : kept < 0 ? `, ${formatMoney(-kept)} more than came in` : `, with ${formatMoney(kept)} kept`}.`;
   return { words: `${lead} ${left}` };
 }
 
@@ -712,7 +767,7 @@ function peakAnswer(ask: Extract<FigureAsk, { kind: "peak" }>, live: readonly Tr
   // The one still running is not over, so it cannot be the least.
   const ranked = [...by].filter(([k]) => !(ask.least && k === running && by.size > 1)).sort((a, b) => (ask.least ? a[1] - b[1] : b[1] - a[1]) || a[0].localeCompare(b[0]));
   const [top, ...rest] = ranked;
-  const on = isEverything(ask.of) || ask.income ? "" : ` on ${what}`;
+  const on = ask.income ? "" : isEverything(ask.of) ? butSaid(ask.of) : ` on ${what}`;
   const did = ask.income ? "received" : "spent";
   const tied = rest.filter(([, v]) => v === top![1]);
   const Name = name(top![0]).charAt(0).toUpperCase() + name(top![0]).slice(1);
@@ -738,7 +793,7 @@ function peakAnswer(ask: Extract<FigureAsk, { kind: "peak" }>, live: readonly Tr
   if (!ask.when && first.slice(0, 7) !== asOf.slice(0, 7)) out.push(`Going by your entries since ${formatMedium(first)}.`);
   // By day needs a stretch to draw, and no more of one than can be read.
   const drawn = !ask.of.word && !ask.of.wallet && !ask.of.group && by.size > 1 && (ask.unit !== "day" || (ask.when !== null && daysBetween(from, to) < 93));
-  return { words: out.join(" "), ...(drawn ? { draw: { asked: `${ask.income ? "income" : `${ask.of.item ?? ""} spending`.trim()} by ${ask.unit}${ask.when && !/^since/.test(ask.when.name) ? ` ${ask.when.name}` : ask.unit === "month" ? " all time" : ""}`, by: ask.unit } } : {}) };
+  return { words: out.join(" "), ...(drawn ? { draw: { asked: `${ask.income ? "income" : `${ask.of.item ?? ""} spending${butSaid(ask.of)}`.trim()} by ${ask.unit}${ask.when && !/^since/.test(ask.when.name) ? ` ${ask.when.name}` : ask.unit === "month" ? " all time" : ""}`, by: ask.unit } } : {}) };
 }
 
 /** Every kind with something spent on it in a stretch, the least first, under the names Insights files them by. Fees and interest are charged, not spent on, so they are no answer to "what did I spend the least on". */
@@ -762,7 +817,7 @@ export const lowestKind = (ask: Extract<FigureAsk, { kind: "lowest" }>, live: re
 /** What the least went to, the next ones up, and what the most went to. Only kinds with something spent: the others are no small spending. */
 function lowestAnswer(ask: Extract<FigureAsk, { kind: "lowest" }>, live: readonly Transaction[], asOf: IsoDate): FigureAnswer {
   const w = ask.when;
-  const from = ask.of.wallet ? ` from ${ask.of.wallet}` : "";
+  const from = `${ask.of.wallet ? ` from ${ask.of.wallet}` : ""}${butSaid(ask.of)}`;
   const [low, ...rest] = byKind(ask, live, asOf);
   if (!low) return { words: `Nothing was spent${from} ${inWhen(w)}, so no category is the lowest.` };
   if (rest.length === 0) return { words: `**${low[0]}** is the only thing ${from ? `paid${from}` : "you spent on"} ${inWhen(w)}: ${formatMoney(low[1].value)}, over ${many(low[1].n.size, "entry", "entries")}.` };

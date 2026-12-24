@@ -1278,8 +1278,12 @@ export function leftOut(question: string, names: readonly string[]): { readonly 
   return { rest: rest.replace(/\s+/g, " ").trim(), without: [...new Set(without)], once };
 }
 
+/** All bills, or all subscriptions, left out by one word: "without bills" drew the bills alone (23 December 2026 sweep). */
+const GROUP_SAID: Readonly<Record<string, string>> = { bill: "bills", subscription: "subscriptions", sub: "subscriptions", "transfer fee": "Transaction Fee", "money sent": "Money Send" };
+const GROUP_OF: Readonly<Record<string, string>> = { bills: "Bills", subscriptions: "Subscriptions" };
+
 function focusOf(asked: string, transactions: readonly Transaction[]): Focus {
-  const out = leftOut(asked, transactions.map(itemName));
+  const out = leftOut(asked, [...transactions.map(itemName), ...Object.keys(GROUP_SAID)]);
   const question = out.rest;
   const allItems = namedAll(question, transactions.map((t) => t.item));
   const items = allItems.length >= 2 ? allItems : [];
@@ -1305,7 +1309,7 @@ function focusOf(asked: string, transactions: readonly Transaction[]): Focus {
      * reserved fund" matched nothing at all before.
      */
     wallet,
-    without: out.without,
+    without: [...new Set(out.without.map((w) => GROUP_SAID[w] ?? w))],
     once: out.once,
   };
 }
@@ -1915,12 +1919,13 @@ export function buildChart(
    * answers nothing.
    */
   const named0 = new Set(focus.without.map((w) => w.toLowerCase()));
+  const groupOut = (t: Transaction): string | undefined => focus.without.find((w) => GROUP_OF[w] !== undefined && GROUP_OF[w] === t.category);
   const leftAside = new Map<string, number>();
   const spanLast = period.to < asOf ? period.to : asOf;
   const months = period.from > "1000" && monthOf(period.from) !== monthOf(spanLast);
   const seen = new Map<string, { months: Set<string>; count: number }>();
   for (const t of asWindow) {
-    if (valueOf(t) <= 0 || named0.has(itemName(t).toLowerCase())) continue;
+    if (valueOf(t) <= 0 || groupOut(t) || named0.has(itemName(t).toLowerCase())) continue;
     const s0 = seen.get(itemName(t)) ?? { months: new Set<string>(), count: 0 };
     s0.months.add(monthOf(t.date));
     s0.count += 1;
@@ -1929,8 +1934,9 @@ export function buildChart(
   const onceOut = focus.once ? [...seen.entries()].filter(([, v]) => (months ? v.months.size === 1 : v.count === 1)).map(([k]) => k.toLowerCase()) : [];
   const dropped = new Set([...named0, ...(onceOut.length < seen.size ? onceOut : [])]);
   const inWindow = dropped.size === 0 ? asWindow : asWindow.filter((t) => {
-    const name = itemName(t);
-    if (!dropped.has(name.toLowerCase())) return true;
+    const group = groupOut(t);
+    const name = group ?? itemName(t);
+    if (!group && !dropped.has(name.toLowerCase())) return true;
     const v = valueOf(t);
     if (v > 0) leftAside.set(name, (leftAside.get(name) ?? 0) + v);
     return false;
