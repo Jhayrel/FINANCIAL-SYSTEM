@@ -293,6 +293,26 @@ export function kindChart(transactions: readonly Transaction[], item: string, sp
  * days, the accounts and its limit. Null when there is none of it in those
  * days, which another answer says.
  */
+/** What a longer answer about one kind adds: every entry of it, and the same kind month by month (24 December 2026: "I want a longer answer" got the same one). */
+export function kindInFull(transactions: readonly Transaction[], item: string, span: Span, asOf: IsoDate, money: (c: Centavos) => string): string {
+  const rows = [...ofKind(transactions, item, span)].sort((a, b) => a.date.localeCompare(b.date) || a.recordNumber - b.recordNumber);
+  const most = 40;
+  const oneYear = span.from.slice(0, 4) === span.to.slice(0, 4);
+  const table =
+    rows.length > FEW
+      ? [
+          `**Every entry**${rows.length > most ? `, the last ${most} of ${rows.length}` : ""}`,
+          "",
+          "| Entry | Day | What | Amount |",
+          "|---|---|---|---:|",
+          ...rows.slice(-most).map((t) => `| #${String(t.recordNumber).padStart(4, "0")} | ${MONTH_NAMES[Number(t.date.slice(5, 7)) - 1]!.slice(0, 3)} ${Number(t.date.slice(8))}${oneYear ? "" : `, ${t.date.slice(0, 4)}`} | ${(t.description.trim() || item).replace(/\|/g, "/").slice(0, 60)} | ${money(costOf(t))} |`),
+        ].join("\n")
+      : "";
+  // Not asked "is it", so not answered with a yes or a no.
+  const months = (trendOneWords(transactions, item, asOf, money) ?? "").replace(/^(\**)(?:Yes|No), (.)/, (_, b: string, c: string) => `${b}${c.toUpperCase()}`);
+  return [table, months ? `**Month by month**\n\n${months}` : ""].filter(Boolean).join("\n\n");
+}
+
 export function kindWords(transactions: readonly Transaction[], item: string, span: Span, asOf: IsoDate, money: (c: Centavos) => string, limit: Centavos = 0, drawn = false): string | null {
   const all = transactions.filter((t) => t.type === "Spending" && costOf(t) > 0 && t.item.trim() === item);
   const rows = ofKind(transactions, item, span);

@@ -18,6 +18,7 @@
  * wallets; money still to come only decides whether next month's bills have
  * to be kept out of today's.
  */
+import { looksBack } from "./habitFact";
 import { isAffordQuestion, pricesOf, readAffordAsk, usualCost } from "./affordAsk";
 import { addDays, daysBetween, MONTH_NAMES } from "./dates";
 import { positionsOf, type Debt } from "./debt";
@@ -56,10 +57,13 @@ const SOON = /\b(?:today|tonight|now|later|tomorrow|this\s+(?:morning|afternoon|
 /** The records themselves, which cost nothing to look at. */
 const RECORDS = /\b(?:totals?|lists?|summar(?:y|ies)|reports?|breakdown|details?|entr(?:y|ies)|records?|transactions?|figures?|overview|copy|history|screen|page|tab)\b/i;
 
+/** "Which wallet do I use the most", "what accounts do I have": about their own accounts, never a thing to buy. "Which should I use" still is one. */
+const WHICH_ACCOUNT = /^\W*(?:(?:so|and|but|ok(?:ay)?|hey|now)\s+)*(?:which|what|alin(?:g)?)(?:'s|\s+is)?\s+(?:of\s+)?(?:my\s+)?(?:(?:most|least)[\s-]+used\s+)?(?:wallets?|accounts?|banks?)\b(?!\s+(?:should|shall|can|could|would|must|to)\b)/i;
+
 /** A question whether to go ahead with something that costs money, with or without a figure. */
 export function opensDecision(text: string): boolean {
   const t = text.trim();
-  if (!t || t.startsWith("//") || SYSTEM_ACT.test(t)) return false;
+  if (!t || t.startsWith("//") || SYSTEM_ACT.test(t) || WHICH_ACCOUNT.test(t) || looksBack(t)) return false;
   if (/\bhow\s+(?:much|many)\b|\bwhat\s+can\s+i\b/i.test(t) && !readEatOutAsk(t)) return false;
   if (/\bafford\b/i.test(t) || readEatOutAsk(t) !== null) return true;
   // Money held for later, to be let go of and used now: it names allocations or bills, and is still a decision.

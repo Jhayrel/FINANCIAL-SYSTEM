@@ -104,12 +104,32 @@ const NOT_THAT_FIGURE = /^\s*(?:(?:no+|nope|but|hey|wait|hindi|eh)[\s,]+)*(?:it|
 const CHECK =
   /\b(?:are|r)\s+(?:you|u)\s+(?:really\s+|very\s+)?sure\b|\bsigurado\s+ka\b|\b(?:check|look|count|compute|calculate|verify|read)\s+(?:(?:it|that|this|them|(?:the|my)\s+(?:numbers?|figures?|entries|records?|math|computation))\s+)?(?:again|properly|carefully|twice)\b|\b(?:re-?\s?check|double\s*-?\s*check|recount|recompute|recalculate|verify)\b|\b(?:see|look\s+at|check)\s+(?:the|my)\s+(?:numbers?|figures?|entries|records?|math)\b|\b(?:that|this|it|yan)\s*(?:'?s|\s+is|\s+looks?)?\s+(?:wrong|incorrect|inaccurate|not\s+(?:right|correct|true|accurate|possible))\b|\bmali\s+(?:yan|yun|ata)\b|\b(?:should|must|has\s+to|supposed\s+to)\s+be\s+(?:(?:way|much|a\s+lot|a\s+bit)\s+)?(?:higher|lower|more|less|bigger|smaller|different)\b|\b(?:is|'?s|looks?|seems?)\s+(?:too|so)\s+(?:low|high|small|big)\b/i;
 
+/**
+ * "Thats a question read it", "try again, that's a question", "answer it
+ * properly": the question before, asked once more. The first was told
+ * "Nothing was set up or saved" and the second was answered as a remark
+ * (24 December 2026).
+ */
+const DO_AGAIN =
+  /\b(?:(?:try|ask|answer|read)\s+(?:(?:it|that|this|mine|me|(?:the|my)\s+(?:last\s+)?(?:question|message|one))\s+)?(?:again|properly|carefully|correctly|once\s+more|one\s+more\s+time)|re-?read|re-?answer|re-?try|(?:read|answer)\s+(?:it|that|this|me|(?:the|my)\s+(?:last\s+)?(?:question|message))|(?:ulitin|basahin|sagutin)\s+mo(?:\s+ulit)?)\b/i;
+const IT_WAS_ASKED = /\b(?:that'?w?s|thats|that\s+is|that\s+was|it'?s|its|it\s+is|it\s+was|this\s+is|i\s+said)\s+(?:an?\s+|my\s+)?(?:question|tanong)\b|^\W*(?:an?\s+)?question\W*$/i;
+
+/** The question before is asked for again, and nothing else is said. Never "just asking" or "not an entry", which only turn a card down. */
+export function asksAgain(text: string): boolean {
+  const t = text.trim();
+  if (!t || t.startsWith("//") || /[\d\n?]/.test(t) || words(t).length > 14) return false;
+  if (!DO_AGAIN.test(t) && !(IT_WAS_ASKED.test(t) && !/\b(?:not|don'?t|dont|just|only|lang|huwag|wag)\b/i.test(t))) return false;
+  const own = t.replace(new RegExp(DO_AGAIN.source, "gi"), " ").replace(new RegExp(IT_WAS_ASKED.source, "gi"), " ").replace(/\b(?:nga|muna|ulit|correctly|properly|carefully|didn'?t|didnt)\b/gi, " ").replace(FILL, " ");
+  return words(own).filter((w) => w.length > 2).length === 0;
+}
+
 const words = (t: string): string[] => t.toLowerCase().replace(/[^a-z0-9ñ'\s]+/gi, " ").split(/\s+/).filter(Boolean);
 
 /** How a message leans on the question before it, or null when it has something of its own to be about. */
 export function leansOn(text: string): Lean | null {
   const t = text.trim();
   if (!t || t.startsWith("//") || /\n/.test(t) || words(t).length > 18) return null;
+  if (asksAgain(t)) return "missed";
   const doubts = NOT_THAT_FIGURE.test(t);
   if (/\d/.test(t.replace(NOT_THAT_FIGURE, " "))) return null;
   const how: Lean | null = doubts || CHECK.test(t) ? "check" : MISSED.test(t) || (STAY_ON.test(t) && words(t).length <= 12) ? "missed" : OPINION.test(t) ? "opinion" : WHY.test(t) ? "why" : MORE.test(t) ? "more" : null;

@@ -83,9 +83,30 @@ describe("which account holds the most", () => {
     expect(said("which wallet has the most", { Cash: -5_000 })).toMatch(/^\*\*Wallet A holds the most: ₱2,500\.00\*\*\. Next/);
     expect(said("which wallet has the most", { "Wallet B": 250_000 })).toBe("**Wallet A and Wallet B hold the most, the same ₱2,500.00 each.**");
   });
-  it("leaves the one used the most to its own reader", () => {
-    expect(readHaveAsk("which wallet do i use the most", LISTS)).toBeNull();
+  it("is not the one used the most, nor the biggest bill", () => {
+    expect(readHaveAsk("which wallet do i use the most", LISTS)?.kind).toBe("used");
     expect(readHaveAsk("what is my biggest bill", LISTS)).toBeNull();
+  });
+});
+
+describe("which account is used the most", () => {
+  it.each(["which wallet do I use the most", "what wallet do I use most often?", "which account do I pay with the most", "my most used wallet", "which wallet do I usually use"])("%s", (q) => {
+    expect(readHaveAsk(q, LISTS)).toMatchObject({ kind: "used", least: false });
+  });
+  it("reads the least too, and leaves what it holds to the other reader", () => {
+    expect(readHaveAsk("which wallet do I use the least", LISTS)).toMatchObject({ kind: "used", least: true });
+    expect(readHaveAsk("which wallet has the most", LISTS)).toMatchObject({ kind: "top" });
+    expect(readHaveAsk("which wallet should I use for a 500 dinner", LISTS)).toBeNull();
+  });
+  it("is never weighed as a purchase", () => {
+    for (const q of ["which wallet do I use the most", "what accounts do I have", "which account do I pay with the most"]) expect(opensDecision(q), q).toBe(false);
+    expect(opensDecision("should I buy a new bag")).toBe(true);
+  });
+  it("counts the entries in or out of each, and what was paid from it", () => {
+    const words = said("which wallet do I use the most")!;
+    const cash = ROWS.filter((t) => (t.fromWallet === "Cash" || t.toWallet === "Cash") && t.date <= TODAY);
+    expect(words.startsWith(`**You use Cash the most: ${cash.length} entries so far in 2026.**`)).toBe(true);
+    expect(words).toContain(`| Cash | ${cash.length} |`);
   });
 });
 

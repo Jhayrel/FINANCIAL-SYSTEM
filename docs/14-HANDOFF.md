@@ -6205,6 +6205,57 @@ after the renaming release, and what turned up while closing them.
 nothing on Add scrolls inside itself at four PC window sizes with the AI on;
 the sync run (entries made in the chat, then checked on every screen).
 
+### 2026-12-24, the last one: how they keep to their budgets, and a question asked again
+
+From the owner's Coder view of the morning: "do I always exceed my budget, is
+something wrong with my discipline, give me a breakdown and your verdict" drew
+the month's spending by item, named three of the eleven months over, and gave
+no verdict. "That's a question, read it" was told nothing was saved, and "I
+want a longer answer" was turned into another question with three charts.
+
+- **`domain/budgetRecord.ts`** (new). `readBudgetRecord` hears the question in
+  any words: always, how often, which months, ever, discipline, "bad at
+  budgeting". Never one month, one category's limit, or a budget to set.
+  `budgetRecord` holds every full month that had a budget to it, and gives each
+  month over one reason, in this order: the budget was under a usual month
+  (`low`), one payment is as big as the overrun (`one`, its days added back
+  together), or the everyday spending ran higher (`daily`). The verdict is a
+  count of those reasons, so it can be checked. It also says which of the
+  months took more than came in, and which had their budget raised when it was
+  nearly used up (`budgetRaise.ts`).
+- **What to do about it** is read from the same months. When more goes out than
+  comes in, the budget suggested is what comes in, never what is spent.
+- **Its follow-ups** (`recordFollow`): "why", "which was the worst", "which
+  came closest", "am I getting better", "what should I do", "and in 2025?".
+  "Why" alone used to open one entry the answer had named.
+- **One chart**: the months against their budgets (`buildBudgetChart`), and the
+  words beside it do not list those figures again.
+- **`domain/answerWhole.ts`** (new). `withWholeTable` puts the app's table back
+  when a model's answer left rows out of it: in place of its short copy, or
+  above its closing advice. Asked for with `whole: true` in `aiFirst`.
+- **A question asked again** (`asksAgain` in `topic.ts`): "that's a question,
+  read it", "try again, that's a question", "answer it properly". The question
+  before is asked again as one that was missed. "Just asking" and "not an
+  entry" still only turn a card down, and "try again" after a picture is still
+  the picture.
+- **"I want a longer answer"** stays on the question it was said about. For one
+  category it adds every entry and the months, where it gave the same answer
+  again (`kindInFull` in `habitsAsk.ts`).
+- **A habit is not a purchase** (`looksBack` in the new `domain/habitFact.ts`).
+  "When do I usually get paid", "do I eat out too much", "which wallet do I use
+  the most" and "do I use Wallet B at all" were all weighed as something to buy
+  ("It depends on the price"), because paying, eating and using are words of a
+  decision too. A decision is about something to do; these look back. The pay
+  day, weekends against weekdays and whether an account is used are answered
+  there, the account used the most in `haveAsk.ts` (kind `used`), and the rest
+  in the words a reader already knows (`habitQuestion`). "Do I have enough for
+  my bills" was looked up as a bill called "Enough for my".
+- **"Delete it" straight after an entry was added** is that entry, whatever
+  card was left open further up. It put the older card away and left the entry
+  (found by random runs, 125 pressed actions on a PC and a phone; every figure
+  in the chat, Dashboard, Insights and Statements matched sums kept apart from
+  the app).
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

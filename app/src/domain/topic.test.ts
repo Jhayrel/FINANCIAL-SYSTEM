@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { contradicts, echoes, headingsApart, withoutTags } from "./answerSense";
 import { formatMoney } from "./money";
-import { alreadyTold, asksPeriodSpent, headingsUsed, historyWithoutDropped, leansOn, onTheTable, readDropped, topicNote, withoutDropped } from "./topic";
+import { alreadyTold, asksAgain, asksPeriodSpent, headingsUsed, historyWithoutDropped, leansOn, onTheTable, readDropped, topicNote, withoutDropped } from "./topic";
 
 /** 23 December 2026: "Forget the 500k thats just scenario" was a purchase of PHP 500,000.00, and "thats not the question" the same answer again. Figures invented. */
 
@@ -124,5 +124,18 @@ describe("asked for more of the same", () => {
 
   it("a tag is only its word, and an entry keeps its number", () => {
     expect(withoutTags("PHP 400.00 is set aside for #gas, and #0045 stays.")).toBe("PHP 400.00 is set aside for gas, and #0045 stays.");
+  });
+});
+
+describe("the question before, asked again", () => {
+  it.each(["Thats a question read it", "Try again thats a question", "that's a question", "read it again", "answer it properly", "no, answer me properly", "you didn't read it", "try again", "basahin mo ulit"])("%s", (q) => {
+    expect(asksAgain(q)).toBe(true);
+    expect(leansOn(q)).toBe("missed");
+  });
+  it.each(["I'm just asking", "that's a question, not an entry", "read my receipt again", "try again tomorrow", "do it again", "add it again", "read #0045", "is that a question?", "100 food cash", "//thats a question"])("not %s", (q) => {
+    expect(asksAgain(q)).toBe(false);
+  });
+  it("finds the question behind them", () => {
+    expect(onTheTable(["do I always go over my budget?", "Thats a question read it", "try again thats a question"])).toBe("do I always go over my budget?");
   });
 });
