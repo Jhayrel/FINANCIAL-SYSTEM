@@ -6139,6 +6139,72 @@ open Settings.
 - Smaller: "Whan can you do?" is understood; a "#word" in a model's answer is
   only its word; one question is written in the log once.
 
+### 2026-12-24, later that night: the last open chat questions, and one person on both sides
+
+"Finish all remaining like finish all untill all done." Every case left open
+after the renaming release, and what turned up while closing them.
+
+**Money read the wrong way round (fixed).**
+
+- "Ana paid me 100", "Ana paid 100", "nagbayad si Ana ng 100": read as the
+  owner paying Ana, money out, on a second line. Only "paid me back" was
+  known. The one named is the one paying: `THEY_PAID_ME` and `whoPaid` in
+  `debtSentence.ts`, held to the line there is in `debtFill.ts`.
+- One person on both sides (Ana owes the owner, and the owner owes Ana), which
+  the app itself sets up: "how much do I owe Ana" gave what Ana owes, the chart
+  added both together, and both were listed as "Ana" to pick from, where
+  picking the second took the first. Now read by the side asked about
+  (`sideAsked`), said as two lines with what they come to against each other,
+  drawn one side at a time, and told apart in every list (`lineLabel`: "Ana
+  (owes you)", "Ana (you owe)"), on the chat's card and on the Add form.
+  Pinned in `twoSides.test.ts`.
+- A lender or someone who owes nothing "paid me 5000": it was a payment on the
+  line, money out. It lands in the wallet now, and what it is (borrowed or
+  not) is picked on the card, as with "Ben gave me 100".
+- "My mom paid my tuition 5000", "Dan covered my ride 150": a Spending card out
+  of Cash, though nothing left it. The chat says so and adds nothing
+  (`coveredBy`). "I owe it back" makes the two cards: what is owed, and the
+  spending. For someone with a debt line those two cards come at once.
+- "Did Ana pay me this month", "have I paid Bank Loan yet": read as a payment
+  to plan. Now what is on record, from the side asked about (`debtTalk.ts`).
+- "How much do I owe Mom", with a settled On behalf line and an open debt:
+  "settled" stood for both. Every open line with that name is counted, and
+  money on someone's behalf is never set against a debt.
+
+**Questions that were read as something else (fixed).**
+
+- "Which wallets do I have", "do I have a wallet called Gcash", "what do I
+  have" were weighed as a purchase, since "have" is also said of a coffee
+  (`HOLDING` in `decision.ts`). What is on their lists, how many, whether a
+  name is there and which account holds the most: `haveAsk.ts`. A list a screen
+  already lays out is asked for in the words its own reader knows, so one list
+  has one answer.
+- "Food per month", "show my food by month", "transfers per month": a chart of
+  it (`byMonthQuestion`). With a figure it stays a limit or an entry.
+- "Transfer 500 from the first to the second", after an answer that listed the
+  accounts: those accounts, in that order (`placesAsNames`).
+- "What is in it", "break it down", after a usual month: each kind's part over
+  the same full months, adding up to the centavo (`usualMonth.ts`).
+- "Is saving 30000 this year good", "how much should I give my sister every
+  month": held to what their last three full months leave over
+  (`monthlyRoom.ts`). No outside rule is brought in, and what is right to give
+  is left to them.
+- "And in July?", "and my savings?", after why their net worth changed, stays
+  the reason; "how much more do I need", after a goal, stays the goal
+  (`carryOn.ts`).
+- "Do it" with nothing to press was read of the entry or the chart above it.
+  With a model it is the model's; without one it says that nothing is waiting
+  and what can be said instead (`goesAhead`, `NOTHING_WAITS`).
+- "Parking 50 cash" is asked "PHP 50.00 from Cash for parking. Which category
+  is it?", never "What was it for?" (`saidWhatFor`).
+- "How much is left of it", after allocating to a kind without a name of its
+  own, is about that allocation. A tie for the most in a month names every
+  month. A plan's change card says "Pay by, new" and "Amount, new".
+
+**Looked at and right.** Every button on Settings, on a phone and a PC;
+nothing on Add scrolls inside itself at four PC window sizes with the AI on;
+the sync run (entries made in the chat, then checked on every screen).
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

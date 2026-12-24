@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { amend, applyReply, blanksIn, matchItem, nextQuestion } from "./capture";
+import { amend, applyReply, blanksIn, matchItem, nextQuestion, saidWhatFor } from "./capture";
 import { checkDraft, emptyDraft, type Draft } from "./entry";
 import type { ReferenceLists } from "./types";
 
@@ -517,5 +517,16 @@ describe("applyReply: the wallet and the item in one answer (14 December 2026 ch
     expect(applyReply(d, "fromWallet", "food cash", reference)).toMatchObject({ fromWallet: "Cash", item: "Food" });
     expect(applyReply(d, "fromWallet", "cash", reference)).toMatchObject({ fromWallet: "Cash", item: "" });
     expect(applyReply({ ...d, item: "Food" }, "fromWallet", "gcash", reference)).toMatchObject({ fromWallet: "Gcash", item: "Food" });
+  });
+});
+
+describe("what an entry was for, said already", () => {
+  it("is named, with its article, so only the category is asked", () => {
+    expect(saidWhatFor("parking", "parking 50 cash")).toBe("parking");
+    expect(saidWhatFor("chair", "bought a chair 1200 cash")).toBe("a chair");
+    expect(saidWhatFor("birthday cake", "paid 300 for my birthday cake")).toBe("my birthday cake");
+  });
+  it("is nothing where the words name nothing", () => {
+    for (const words of ["", "something", "the stuff", "cash", "it", "3 of them", "one two three four five six seven"]) expect(saidWhatFor(words, words), words).toBeNull();
   });
 });

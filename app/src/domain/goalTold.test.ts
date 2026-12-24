@@ -11,7 +11,7 @@ const say = (said: string, accounts: readonly Account[], rows: readonly Transact
 
 describe("asking how a goal is doing", () => {
   it("hears it, and leaves a goal being made or a sum to save to their own readers", () => {
-    for (const said of ["how far am I from my goal", "am I on track with my goals?", "how much more for my goal", "how are my goals", "how close am I to my Camping goal", "when will I reach my goal"]) expect(asksGoalTold(said), said).toBe(true);
+    for (const said of ["how far am I from my goal", "am I on track with my goals?", "how much more for my goal", "how are my goals", "how close am I to my Camping goal", "when will I reach my goal", "how am I doing on my goal"]) expect(asksGoalTold(said), said).toBe(true);
     expect(asksGoalTold("how far am I from Camping", ["Camping"])).toBe(true);
     for (const said of ["add a goal", "I want to save 50000 by June", "what is my balance", "how much is in Camping", "should I set a goal"]) expect(asksGoalTold(said, ["Camping"]), said).toBe(false);
   });

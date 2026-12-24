@@ -81,6 +81,7 @@ import {
   detectAlsoIn,
   matchItem,
   nextQuestion,
+  saidWhatFor,
   type Blank,
 } from "../domain/capture";
 import { didNotHappen, partComesBack, workedEntry } from "../domain/entrySums";
@@ -397,8 +398,8 @@ import type { Draft } from "../domain/entry";
 import type { Proposal } from "../domain/proposal";
 import { choicesFor, effectsFor, feeWasOwed, interestOnTop, netWorth, outstandingOf, owedChange, asAmountAndFees, owedParts, parentOf, positionsOf, withFeeCounted, withFeesPaid, feeReadTwice, type Debt, type DebtEffect } from "../domain/debt";
 import { planDebtLines } from "../domain/planDebt";
-import { BEHALF_EFFECTS, BEHALF_SIDE_LABEL, ON_BEHALF, behalfAfter, behalfBrief, effectInline, effectLabel, type BehalfSide } from "../domain/debtWords";
-import { debtCardIntro } from "../domain/debtSentence";
+import { BEHALF_EFFECTS, BEHALF_SIDE_LABEL, ON_BEHALF, behalfAfter, behalfBrief, effectInline, effectLabel, lineLabel, type BehalfSide } from "../domain/debtWords";
+import { coveredBy, debtCardIntro } from "../domain/debtSentence";
 import { splitsWhose } from "../domain/behalfFor";
 import { entryLineIn } from "../domain/intent";
 import { fillDebt, personDebt } from "../domain/debtFill";
@@ -466,12 +467,15 @@ import { readVisualReview, visualReview, visualReviewWorked, type ReviewExtra, t
 import { budgetLine, cutChart, kindChart, cutOneWords, kindWords, cutWords, habitsWorked, readHabitsAsk, trendOneWords, trendWords, worryLead } from "../domain/habitsAsk";
 import { monthsAhead, readMonthsAhead, splitAhead, type AheadAsk, type AheadNames, type MonthsAhead } from "../domain/monthsAhead";
 import { aheadChart, aheadNext, aheadWords, aheadWorked, keepsItsLine } from "../domain/monthsAheadSaid";
-import { buttonMeant } from "../domain/buttonMeant";
+import { buttonMeant, goesAhead, NOTHING_WAITS } from "../domain/buttonMeant";
 import { asksWhatIsLeft, leftAfter } from "../domain/cardsAfter";
 import { readWorthWhy, worthWhyAnswer } from "../domain/worthWhy";
 import { asksGoalTold, goalToldWords } from "../domain/goalTold";
+import { byMonthQuestion, haveWords, listQuestion, placesAsNames, readHaveAsk } from "../domain/haveAsk";
+import { giveWords, readGiveAsk, readSavingIf, savingIfWords } from "../domain/monthlyRoom";
+import { asksUsualMonth, USUAL_LAID_OUT, usualMonthWords } from "../domain/usualMonth";
 import { asksOverAnywhere, limitIfWords, limitOffer, overAnywhereWords, readLimitIf, usualMonthOf } from "../domain/limitMore";
-import { debtTalkAnswer, readDebtTalk } from "../domain/debtTalk";
+import { debtNamedIn, debtTalkAnswer, readDebtTalk } from "../domain/debtTalk";
 import { ifMovedWords, readIfMoved } from "../domain/ifMoved";
 import { canMoveWords, movedAnswer, readCanMove, readMovedAsk } from "../domain/movedAsk";
 import { habitCompare, habitCompareChart, habitCompareWords, habitCompareWorked, payGoalWords, readHabitCompare, readPayGoal } from "../domain/habitCompare";
@@ -4072,9 +4076,11 @@ export function AskPanel({
      */
     const d = ready.draft;
     const account = d.flow === "Revenue" ? d.toWallet : d.fromWallet;
-    const has = asked.blank === "item" && d.amount ? `**${formatMoney(d.amount)}**${account ? ` ${d.flow === "Revenue" ? "into" : "from"} **${account}**` : ""}. ` : "";
+    // "Parking 50 cash" says what it was for: only its category is missing (`saidWhatFor`).
+    const whatFor = asked.blank === "item" && d.flow === "Spending" ? saidWhatFor(d.description.trim() || describedAs(ready.said ?? hint, reference), ready.said ?? hint) : null;
+    const has = asked.blank === "item" && d.amount ? `**${formatMoney(d.amount)}**${account ? ` ${d.flow === "Revenue" ? "into" : "from"} **${account}**` : ""}${whatFor ? ` for ${whatFor}` : ""}. ` : "";
     const how = sum.notes[0] && !sum.notes[0].startsWith(`${formatMoney(d.amount ?? 0)}:`) ? `${sum.notes[0]} ` : (sum.notes[0] ?? "").replace(/^[^:]+: /, "It is ").replace(/$/, sum.notes[0] ? " " : "");
-    const question = asked.blank === "item" && d.flow === "Revenue" ? "What kind of income is it?" : asked.question;
+    const question = asked.blank === "item" && d.flow === "Revenue" ? "What kind of income is it?" : whatFor && has ? "Which category is it?" : asked.question;
     say({ kind: "assistant", ephemeral: true, text: whyAsked ? whyAsked.replace(/ Say (?:what it was for|how much it was|what it came to in pesos, as the account was charged)\.$/, ` ${asked.question}`) : `${has}${how}${question}`, from: "this device" });
     return null;
   };
@@ -6223,7 +6229,7 @@ export function AskPanel({
      * (3 October 2026).
      */
     const chartJustShown = drawn.length === 0 && !worked ? [...turns.slice(-3)].reverse().find(isChart)?.chart : undefined;
-    if (chartJustShown && question.split(/\s+/).length <= 15 && /\b(?:that|this|it|these|those|the (?:chart|graph|trend|pie|bars?|line)|explain|why|what does|what do you (?:think|see)|meaning|mean|summari[sz]e|tell me more|ano ibig)\b/i.test(question)) {
+    if (chartJustShown && !goesAhead(question) && question.split(/\s+/).length <= 15 && /\b(?:that|this|it|these|those|the (?:chart|graph|trend|pie|bars?|line)|explain|why|what does|what do you (?:think|see)|meaning|mean|summari[sz]e|tell me more|ano ibig)\b/i.test(question)) {
       worked = {
         text: `The chart just shown, which "that", "this" and "it" in the message mean. Answer about it and its figures, not the whole month:\n${chartsWorked([chartJustShown], chartAsText)}`,
         fallback: chartReading(chartJustShown),
@@ -6448,7 +6454,7 @@ export function AskPanel({
      * under it says why the model is not the one answering.
      */
     // Dates the model is given to be exact ("2026-08-01 to 2026-08-29") are not for reading.
-    const plain = (worked?.fallback ?? (picked ? pickAnswer(picked) : undefined))?.replace(/ \((20\d{2}-\d{2}-\d{2}) to (20\d{2}-\d{2}-\d{2})\)/g, "");
+    const plain = (worked?.fallback ?? (picked ? pickAnswer(picked) : confirmsProposal(question) || goesAhead(question) ? NOTHING_WAITS : undefined))?.replace(/ \((20\d{2}-\d{2}-\d{2}) to (20\d{2}-\d{2}-\d{2})\)/g, "");
     // Doubted ("are you sure", "its not 0"): worked out again, and said so, rather than the same words a second time.
     const fallback = plain && lean && leansOn(lean) === "check" ? `Worked out again from your entries:\n\n${plain}` : plain;
     if (answer.source !== "model" && fallback) {
@@ -6742,7 +6748,7 @@ export function AskPanel({
       planner: {
         rows: [
           { label: "Pay by, now", value: whenOf(p) },
-          { label: "New", value: whenOf(next) },
+          { label: "Pay by, new", value: whenOf(next) },
         ],
         save: { plan: next, action: "plan.move", summary: `Moved "${p.title}" from ${lower(whenOf(p))} to ${lower(whenOf(next))}, from the chat.`, before: p },
       },
@@ -6972,10 +6978,12 @@ export function AskPanel({
     const onCard = bills ?? (files.length === 0 && !as && !kindNamed && !pressed ? cardReply((typed ?? draft).trim()) : null);
     // About one saved entry, by its number or as "that": read first, whatever chart is on screen (domain/entryAbout.ts).
     const free = freeOfQuestion(typed ?? draft);
+    // "Do it", "go ahead": what was proposed, never the entry or the chart above it (domain/buttonMeant.ts).
+    const ahead = goesAhead(typed ?? draft);
     const saidSoFar = turns.filter(isSaid).filter((t) => t.kind === "you").map((t) => t.text);
     // "What if I earn 40k" after "can I buy a 45k laptop if I earn 30k a month" is about the pay, never a thing bought.
     const payTalk = readPayGoal(typed ?? draft, [...saidSoFar].reverse()) !== null || readHabitCompare(typed ?? draft, [...saidSoFar].reverse()) !== null || readDayColour(typed ?? draft, [...saidSoFar].reverse(), calendarShown(), asOf) !== null;
-    const entry = files.length === 0 && !as && free && !onCard && !readActivityAsk(typed ?? draft, clockDay(new Date()), trailNames) ? aboutEntry(typed ?? draft) : null;
+    const entry = files.length === 0 && !as && free && !onCard && !ahead && !readActivityAsk(typed ?? draft, clockDay(new Date()), trailNames) ? aboutEntry(typed ?? draft) : null;
     // "What do you think about it?" after "what did I spend on last month": the month, not the one entry its answer named.
     const about = entry?.kind === "explain" && !/#\s*\d/.test(typed ?? draft) && asksPeriodSpent(onTheTable(saidSoFar)) && leanedOn(typed ?? draft, saidSoFar) !== null ? null : entry;
     const cut = files.length === 0 && !as && pending === null && !onCard && !about ? messageParts(typed ?? draft, { accounts: [...reference.wallets, ...reference.savings], open: turns.some((t) => isOffer(t) && t.state === "open"), kinds: reference.spendingTypes.map((k) => k.name), names: [...reference.spendingTypes.map((k) => k.name), ...reference.bills, ...reference.subscriptions, ...reference.revenueCategories], together: budgetTogether(typed ?? draft) }) : null;
@@ -6984,18 +6992,26 @@ export function AskPanel({
     const parts = cut ?? beside?.map((text): MessagePart => ({ text, kind: "question" })) ?? null;
     // "Delete the first one", "how much in all?": about what was just shown (domain/followUps.ts).
     // "What went up the most", "why", "show its entries" under a chart: about that chart (domain/chartTalk.ts). "What changed" there is no question about the activity trail.
-    const chartSaid = files.length === 0 && !as && free && !payTalk && !onCard && !parts && !about && pending === null ? chartTalkNow(typed ?? draft) : null;
+    // "What is in it" under a usual month is about that month, not the chart beside it.
+    const laidOut = files.length === 0 && !as && free && !onCard && !parts && pending === null && asksUsualMonth(typed ?? draft, onTheTable(saidSoFar), reference, asOf);
+    const chartSaid = files.length === 0 && !as && free && !payTalk && !laidOut && !ahead && !onCard && !parts && !about && pending === null ? chartTalkNow(typed ?? draft) : null;
     const trail = files.length === 0 && !as && free && !onCard && !parts && !about && !chartSaid ? trailAsked(typed ?? draft) : null;
+    /*
+     * The question as its readers know it: a category's old name as its new
+     * one, "which wallets do I have" as "list my wallets", "food per month"
+     * as its chart, "what is in it" after a usual month as that month laid
+     * out (`oldNames.ts`, `haveAsk.ts`, `usualMonth.ts`).
+     */
+    const asNow = files.length === 0 && !as && free ? (laidOut ? USUAL_LAID_OUT : plainAsk(withNewNames(placesAsNames(typed ?? draft, lastAnswerWords(), [...reference.wallets, ...reference.savings]), oldNames))) : (typed ?? draft);
     /*
      * "Whats your say about this?" after "break down my food": the breakdown,
      * never the one entry it named in passing (23 December 2026). It is that
      * entry only when an entry is all that was asked for.
      */
-const asNow = files.length === 0 && !as && free ? withNewNames(typed ?? draft, oldNames) : (typed ?? draft);
-        const lean = !payTalk && files.length === 0 && !as && pending === null && free && !onCard && !parts && !about && !trail ? leansOn(asNow) : null;
+    const lean = !payTalk && !ahead && files.length === 0 && !as && pending === null && free && !onCard && !parts && !about && !trail ? leansOn(asNow) : null;
     const next = lean ? leanedOn(asNow, saidSoFar) : null;
     const leansFirst = next !== null && (lean === "missed" || next !== onTheTable(saidSoFar));
-    const talks = !leansFirst && !payTalk && files.length === 0 && !as && free && !onCard && !parts && !about && !trail;
+    const talks = !leansFirst && !payTalk && !ahead && files.length === 0 && !as && free && !onCard && !parts && !about && !trail;
     const charted = talks ? chartSaid : null;
     const follows = talks && !charted ? readFollowUp(asNow, justShown()) : null;
     // "What did I buy that month", after an answer that named one: that month, never this one.
@@ -7335,6 +7351,10 @@ const asNow = files.length === 0 && !as && free ? withNewNames(typed ?? draft, o
     const at = aheadMonthIn(table, asOf) ?? { year: Number(asOf.slice(0, 4)), month: Number(asOf.slice(5, 7)) };
     return `full breakdown of my budget for ${MONTH_NAMES[at.month - 1]} ${at.year}`;
   };
+
+  /** A question said another way, in the words its own reader knows; the message itself when it is none of these. */
+  const plainAsk = (said: string): string =>
+    listQuestion(said) ?? byMonthQuestion(said, [...reference.spendingTypes.map((k) => k.name), ...reference.bills, ...reference.subscriptions, ...reference.revenueCategories]) ?? said;
 
   /** The button under the newest answer that these words press, when they press one (domain/buttonMeant.ts). */
   const typedButton = (said: string): { readonly label: string; readonly words: string; readonly which?: readonly SayButton[] } | null => {
@@ -9328,6 +9348,61 @@ const asNow = files.length === 0 && !as && free ? withNewNames(typed ?? draft, o
         ...(limitTold.says ? { says: limitTold.says } : {}),
         rules: `This message asks about their ${limitTold.savings ? "savings" : "limits, budget or allocations"}. The app worked out the answer below from ${limitTold.savings ? "their own entries" : "the Budget screen's own figures"}. Today is ${formatMedium(asOf)}. Give the answer first, in one or two sentences, with these figures only: never add figures up yourself, and never say a limit was set or changed. Never write a Plan line or an Entry line.`,
       });
+      return;
+    }
+    /*
+     * What is on their lists, what a usual month is made of, and a sum a
+     * month held to what their months leave over (`haveAsk.ts`,
+     * `usualMonth.ts`, `monthlyRoom.ts`; 24 December 2026).
+     */
+    const plainTold = ((): { readonly words: string; readonly about: string; readonly go: GoPlace; readonly where: AiWhere } | null => {
+      if (files.length > 0 || as || !free || isEssay(note) || plainlyDone(note) || isQuestionList(note) || (decisionFor(note)?.talk.since.length ?? 0) > 0) return null;
+      const have = readHaveAsk(ruled, reference);
+      if (have) {
+        const kinds = have.kind === "top" || (have.kind === "count" ? have.of === "wallets" || have.of === "savings" || have.of === "accounts" : [...reference.wallets, ...reference.savings].some((a) => a.toLowerCase() === have.name.toLowerCase()) || have.of === "wallets" || have.of === "accounts" || have.of === "savings");
+        return {
+          words: haveWords(have, { lists: reference, transactions, holds: (a) => walletBalance(transactions, a), asOf }),
+          about: "what is on their own lists of accounts and categories",
+          go: kinds ? { screen: "settings", tab: "accounts", label: "Settings, Accounts" } : { screen: "settings", tab: "categories", label: "Settings, Categories" },
+          where: "dashboard",
+        };
+      }
+      if (asksUsualMonth(ruled, null, reference, asOf)) return { words: usualMonthWords(transactions, asOf, formatMoney), about: "what a usual month of theirs is made of", go: { screen: "insights", label: "Insights" }, where: "insights" };
+      const room = { rows: reportRows, savings: reference.savings, wallets: reference.wallets, asOf };
+      const saving = readSavingIf(ruled);
+      if (saving) return { words: savingIfWords(saving, room, formatMoney), about: "whether a sum is good to save, by what their own months leave over", go: { screen: "insights", label: "Insights" }, where: "insights" };
+      const give = readGiveAsk(ruled, [...reference.wallets, ...reference.savings]);
+      return give ? { words: giveWords(give, room, formatMoney), about: "how much a month they could give someone, by what their own months leave over", go: { screen: "insights", label: "Insights" }, where: "insights" } : null;
+    })();
+    if (plainTold) {
+      setDraft("");
+      emptyBox();
+      if (pending) setPending(null);
+      say({ kind: "you", text: note });
+      log(aiEvent("asked", plainTold.where, { text: note }));
+      await aiFirst(note, plainTold.words, {
+        where: plainTold.where,
+        go: plainTold.go,
+        rules: `This message asks ${plainTold.about}. The app worked out the answer below from their own records. Today is ${formatMedium(asOf)}. Give the answer first, then only what helps, with these names and figures only: never add figures up yourself, never bring in a rule of thumb from outside, and leave out no name on a list. Keep a table as a table. Never write a Plan line or an Entry line.`,
+      });
+      return;
+    }
+    /*
+     * "My mom paid my tuition 5000": someone else paid, so nothing left an
+     * account. It was a Spending card out of Cash (24 December 2026). If it is
+     * owed back is theirs to say. Someone with a debt line is read as owed; an
+     * On behalf line is money held for them, and says nothing of it.
+     */
+    const coverer = files.length === 0 && !as && free && !debtNamedIn(note, debts.filter((d) => d.form !== "pass-through")) ? coveredBy(note, [...reference.wallets, ...reference.savings]) : null;
+    if (coverer) {
+      const words = `**${coverer} paid for it**, so nothing left your accounts and there is nothing to add. If you owe it back, it is two cards: what you owe, and the spending.`;
+      setDraft("");
+      emptyBox();
+      if (pending) setPending(null);
+      say({ kind: "you", text: note });
+      log(aiEvent("asked", "add", { text: note }));
+      say({ kind: "assistant", text: words, from: "this device", says: [{ label: "I owe it back", words: `${note.trim().replace(/[.!\s]+$/, "")}, I will pay it back` }] });
+      log(aiEvent("answered", "add", { text: words, model: "this device" }));
       return;
     }
     // "Why did my net worth go down in August", "what happened to Wallet B this month": every peso between the two days (`worthWhy.ts`).
@@ -11553,7 +11628,7 @@ const asNow = files.length === 0 && !as && free ? withNewNames(typed ?? draft, o
         say({ kind: "you", text: note });
         log(aiEvent("asked", "add", { text: note }));
         // A follow-up is about the line being talked about, named so the words are about it.
-        const about = allocationTalk && talkedLine && linesNamed(allocNote, month.lines.map((l) => l.line)).length === 0 ? `${allocNote} (${talkedLine.name} allocation)` : allocNote;
+        const about = allocationTalk && talkedLine && linesNamed(allocNote, month.lines.map((l) => l.line)).length === 0 ? `${allocNote} (${talkedLine.name || talkedLine.kind} allocation)` : allocNote;
         const words = allocationWords(about, month, brief.safe ? { safe: brief.safe.safe, perDay: brief.safe.perDay, wallets: brief.safe.wallets, bills: brief.safe.reservedBills, debts: brief.safe.reservedDebt, plans: brief.safe.reservedPlans } : null, asOf);
         /*
          * Drawn beside the words when a picture helps (owner, 9 November
@@ -12484,7 +12559,7 @@ const asNow = files.length === 0 && !as && free ? withNewNames(typed ?? draft, o
           card(
             `"${p.title}" from ${lower(whenOf(p))} to ${lower(whenOf(next))}.${next.due === NO_DATE ? " With no date it is counted nowhere until it has one." : p.due === NO_DATE ? ` ${countsSentence(next, asOf)}` : p.status === "open" && p.due < asOf ? " It is no longer overdue; the move is kept on the plan." : " The move is kept on the plan."}`,
             next.due === NO_DATE ? "Save with no date" : "Move it",
-            [{ label: "Pay by, now", value: whenOf(p) }, { label: "New", value: whenOf(next) }],
+            [{ label: "Pay by, now", value: whenOf(p) }, { label: "Pay by, new", value: whenOf(next) }],
             {
             rows: [],
             save: { plan: next, action: "plan.move", summary: `Moved "${p.title}" from ${lower(whenOf(p))} to ${lower(whenOf(next))}, from the chat.`, before: p },
@@ -12503,7 +12578,7 @@ const asNow = files.length === 0 && !as && free ? withNewNames(typed ?? draft, o
           card(
             `"${p.title}" from ${money(p.amount)} to ${money(planAsk.amount)}.${settled ? ` ${money(paidOn)} is paid on it, so at this amount it is paid in full and is marked paid.` : paidOn > 0 ? ` ${money(paidOn)} is paid on it; ${money(planAsk.amount - paidOn)} is left.` : ""}`,
             "Change it",
-            [{ label: "Amount, now", value: money(p.amount) }, { label: "New", value: money(planAsk.amount) }],
+            [{ label: "Amount, now", value: money(p.amount) }, { label: "Amount, new", value: money(planAsk.amount) }],
             {
               rows: [],
               save: { plan: next, action: settled ? "plan.paid" : "plan.update", summary: `Edited "${p.title}": amount ${money(p.amount)} to ${money(planAsk.amount)}${settled ? ", paid in full" : ""}, from the chat.`, before: p },
@@ -12578,7 +12653,7 @@ const asNow = files.length === 0 && !as && free ? withNewNames(typed ?? draft, o
                 : ""
             }`,
             "Save the change",
-            planAsk.changes.flatMap((c) => [{ label: `${c.label}, now`, value: c.before }, { label: "New", value: c.after }]),
+            planAsk.changes.flatMap((c) => [{ label: `${c.label}, now`, value: c.before }, { label: `${c.label}, new`, value: c.after }]),
             { rows: [], save: { plan: next, action: "plan.update", summary: `Edited "${p.title}": ${said}, from the chat.`, before: p } },
           );
           return;
@@ -22708,7 +22783,7 @@ function DebtCard({
           {sink.canAddDebt && (behalf || toYou || turn.newPerson) && <option value={NEW}>Someone new</option>}
           {options.map((d) => (
             <option key={d.id} value={d.id}>
-              {d.name}
+              {lineLabel(d, options)}
               {d.archived ? " (archived, reopens)" : ""}
             </option>
           ))}

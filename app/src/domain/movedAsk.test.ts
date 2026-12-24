@@ -120,3 +120,12 @@ describe("how much can still be moved", () => {
     expect(readCanMove("how much can I spend", lists)).toBeNull();
   });
 });
+
+describe("the most in a month, when two months tie", () => {
+  it("names both", () => {
+    // April 500.00 (not a full month), May 1,900.00, June 1,000.00, July 1,900.00.
+    const tied = [...rows, move(20, "2026-04-20", "Wallet B", "Savings Bank", 50_000), move(21, "2026-05-10", "Wallet B", "Savings Bank", 190_000)];
+    const said = movedAnswer(read("chart my transfers by month")!, tied, { savings: LISTS.savings, asOf: TODAY }).words;
+    expect(said).toContain("The most in a month was May and July 2026, ₱1,900.00; the least June 2026, ₱1,000.00.");
+  });
+});

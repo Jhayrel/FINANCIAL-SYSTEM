@@ -641,6 +641,18 @@ function whole(per: "week" | "month" | "year", from: IsoDate, to: IsoDate): { re
   return out;
 }
 
+/** The full months an average month is taken over when no days are named, and every row in them: what `usualMonth.ts` lays out by kind. */
+export function usualMonthRows(transactions: readonly Transaction[], asOf: IsoDate): { readonly months: number; readonly span: string; readonly rows: readonly { readonly t: Transaction; readonly value: Centavos }[] } | null {
+  const live = spreadCovered(transactions.filter((t) => !(t as Row).deletedAt));
+  const first = live.reduce((a, t) => (t.date < a ? t.date : a), asOf);
+  const start = `${shiftMonth(asOf.slice(0, 7), -6)}-01`;
+  const units = whole("month", start < first ? first : start, asOf);
+  const last = units[units.length - 1];
+  if (!units[0] || !last) return null;
+  const span = units.length === 1 ? last.name : `${units[0].name.replace(/ \d{4}$/, (y) => (last.name.endsWith(y) ? "" : y))} to ${last.name}`;
+  return { months: units.length, span, rows: rowsOf(NOTHING, live, units[0].from, last.to) };
+}
+
 function averageAnswer(ask: Extract<FigureAsk, { kind: "average" }>, live: readonly Transaction[], first: IsoDate, asOf: IsoDate): FigureAnswer {
   const what = ask.income ? (ask.of.item ?? "money that came in") : thingWords(ask.of);
   const verb = ask.of.item || ask.of.word ? `${cap(what)} comes to` : ask.of.group ? `${cap(what)} come to` : ask.income ? "You receive" : `${ask.of.but ? `Without ${leftOutWords(ask.of.but)}, you spend` : "You spend"}${ask.of.wallet ? ` from ${ask.of.wallet}` : ""}`;

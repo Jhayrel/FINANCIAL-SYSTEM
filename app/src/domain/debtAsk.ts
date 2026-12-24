@@ -5,6 +5,7 @@
  * (19 October 2026 audit), and with it they were left to the model's sums.
  */
 import { namesPerson } from "./behalfFor";
+import { sideAsked } from "./debtWords";
 import { debtDue, positionsOf, type Debt } from "./debt";
 import { formatMedium } from "./dates";
 import { formatMoney, type Centavos } from "./money";
@@ -65,9 +66,11 @@ export function readDebtAsk(said: string, debts: readonly Debt[]): DebtAsk | nul
    */
   const hasOne = HAS_LOAN.test(t);
   if (!asked && !hasOne && !payOff && !history) return null;
+  // Someone with a line on each side: the side asked about.
+  const side = sideAsked(t);
   const named = [...debts]
     .filter((d) => !d.archived || /\barchived\b/i.test(t))
-    .sort((a, b) => b.name.length - a.name.length)
+    .sort((a, b) => b.name.length - a.name.length || Number(b.kind === side) - Number(a.kind === side))
     .find((d) =>
       [d.name.trim(), d.counterparty.trim()]
         .filter((w) => w.length >= 3)
@@ -148,7 +151,35 @@ export function debtAnswer(ask: DebtAsk, debts: readonly Debt[], transactions: r
       ? `${describe(lines[0]!)} Nothing has been entered on ${d.name} yet: Record borrowing on the Debt screen, or tell me here, adds the first.`
       : `${describe(lines[0]!)} Its ${rows.length === 1 ? "one movement" : `${Math.min(rows.length, 10)} latest movements`}, newest first: ${shown.join("; ")}.${more}`;
   }
-  if (ask.debt) return `${describe(lines[0]!)}${movements(ask.debt)}`;
+  if (ask.debt) {
+    const d = ask.debt;
+    const side = sideAsked(ask.said ?? "");
+    /*
+     * Every open line with that name. Someone can have what they owe, what is
+     * owed to them, and money on their behalf, each on its own line: "how much
+     * do I owe Ana" gave what Ana owes, and "Mom: nothing open" stood for a
+     * settled On behalf line beside an open debt (24 December 2026).
+     */
+    const others = debts.filter((x) => x.id !== d.id && !x.archived && x.name.trim().toLowerCase() === d.name.trim().toLowerCase());
+    const open = [lines[0]!, ...positionsOf(others, transactions, asOf)].filter((p) => p.outstanding !== 0);
+    const [first] = open;
+    if (!first) return `${describe(lines[0]!)}${movements(d)}`;
+    if (open.length === 1) {
+      // Asked of the side there is nothing on: that first, then how it stands.
+      const turned = side !== null && side !== first.debt.kind && first.debt.form !== "pass-through" && first.outstanding > 0;
+      if (turned) return `**${side === "payable" ? `You owe ${d.name} nothing` : `${d.name} owes you nothing`}.** It is the other way round: ${describe(first).replace(/^You /, "you ")}`;
+      return `${describe(first)}${movements(first.debt)}`;
+    }
+    const all = [...open].sort((x, y) => Number(y.debt.kind === side) - Number(x.debt.kind === side)).map(describe).join(" ");
+    // Money on their behalf is never set against a debt: it is not the owner's to spend.
+    if (open.some((p) => p.debt.form === "pass-through")) return `${all} These are kept apart.`;
+    const sum = (kind: Debt["kind"]): Centavos => open.filter((p) => p.debt.kind === kind).reduce((s, p) => s + p.outstanding, 0);
+    const [theirs, yours] = [sum("receivable"), sum("payable")];
+    const net = theirs - yours;
+    if (theirs > 0 && yours > 0)
+      return `${all} They are two lines, kept apart. ${net === 0 ? "Set against each other, they come out even." : `Set against each other, ${net > 0 ? `${d.name} owes you` : `you owe ${d.name}`} ${money(Math.abs(net))}.`}`;
+    return `${all} That is **${money(theirs + yours)}** in all.`;
+  }
   if (lines.length === 0) return "There are no debt or On behalf lines yet. The Debt screen adds one.";
   const youOwe = lines.filter((p) => p.debt.form !== "pass-through" && p.debt.kind === "payable").reduce((s, p) => s + Math.max(0, p.outstanding), 0);
   const owedYou = lines.filter((p) => p.debt.kind === "receivable").reduce((s, p) => s + Math.max(0, p.outstanding), 0);

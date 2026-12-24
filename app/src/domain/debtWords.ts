@@ -25,6 +25,7 @@
  */
 
 import type { Debt, DebtEffect } from "./debt";
+import { formatMedium } from "./dates";
 import { formatMoney, type Centavos } from "./money";
 
 type Shape = Pick<Debt, "kind"> & { readonly form?: Debt["form"] };
@@ -47,6 +48,26 @@ export const BEHALF_EFFECTS: Record<BehalfSide, readonly DebtEffect[]> = {
   owed: ["lend", "collect", "writeoff"],
   held: ["draw", "repay", "writeoff"],
 };
+
+/** Whose debt a message asks of: what they owe ("how much does Ana owe me"), what the owner owes ("how much do I owe Ana"), or neither. */
+export function sideAsked(text: string): Debt["kind"] | null {
+  if (/\bow(?:es?|ed|ing)\s+(?:to\s+)?me\b|\b(?:i|we)\s+(?:lent|loaned|lend)\b|\bpa(?:y|id|ys)\s+me\b|\butang\s+(?:niya|nya|nila|ni)\b|\bsa\s+akin\b|\bcollect(?:ed)?\b/i.test(text)) return "receivable";
+  if (/\b(?:i|we)\s+(?:still\s+|even\s+)*owe\b|\b(?:i|we)\s+borrow(?:ed)?\b|\butang\s+ko\b|\b(?:i|we)\s+(?:still\s+)?(?:have\s+to\s+|need\s+to\s+)?(?:pay|paid|repay|repaid)\b|\bpay(?:ing)?\s+(?:back|off)\b/i.test(text)) return "payable";
+  return null;
+}
+
+/**
+ * A line's name where lines are listed to pick from. One person can have
+ * two: what they owe the owner, and what the owner owes them, kept apart.
+ * Both were listed as "Ana", and picking the second took the first
+ * (24 December 2026).
+ */
+export function lineLabel(d: Pick<Debt, "id" | "name" | "kind" | "openedDate">, all: readonly Pick<Debt, "id" | "name" | "kind">[]): string {
+  const twins = all.filter((x) => x.id !== d.id && x.name.trim().toLowerCase() === d.name.trim().toLowerCase());
+  if (twins.length === 0) return d.name;
+  const side = d.kind === "receivable" ? "owes you" : "you owe";
+  return `${d.name} (${side}${twins.some((x) => x.kind === d.kind) ? `, since ${formatMedium(d.openedDate)}` : ""})`;
+}
 
 /** The side a movement is on, when the movement alone says so. */
 export function sideOfEffect(effect: DebtEffect | undefined): BehalfSide | undefined {

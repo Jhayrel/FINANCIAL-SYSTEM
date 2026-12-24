@@ -37,3 +37,15 @@ export function buttonMeant(said: string, buttons: readonly MeantButton[], asked
   if (NO.test(t)) return buttons.find((b) => b.words === "") ?? (real.length > 0 ? { label: said.trim(), words: "" } : null);
   return null;
 }
+
+/**
+ * "Do it", "go ahead", "sige, gawin mo": a go-ahead with nothing named. Its
+ * "it" is what was proposed, never the entry or the chart above it: "do it"
+ * after what Food came to explained one Food entry (24 December 2026).
+ */
+export const goesAhead = (said: string): boolean =>
+  /^(?:(?:ok(?:ay)?|yes|yeah|yep|sure|sige|oo|please|pls|then|now|so|alright|fine|can\s+you|just)[\s,]+)*(?:do\s+(?:it|that|this)|go\s+ahead|go\s+for\s+it|proceed|make\s+it\s+happen|gawin\s+mo|ituloy\s+mo)(?:[\s,]+(?:please|pls|now|then|na|for\s+me|and\s+do\s+it))*[.!\s]*$/i.test(said.trim());
+
+/** Said to a go-ahead when no model answers and nothing in the chat is waiting for one. */
+export const NOTHING_WAITS =
+  'Nothing here is waiting for a yes, so nothing was done. Say what to do in full, like "limit food to 3000" or "50 lunch cash", and I make the card for it.';

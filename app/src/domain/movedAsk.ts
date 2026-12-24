@@ -218,6 +218,14 @@ const LISTS_AT_MOST = 6;
 const sum = (rows: readonly Transaction[]): Centavos => rows.reduce((s, t) => s + t.amount, 0);
 const no = (t: Transaction): string => `#${String(t.recordNumber).padStart(4, "0")}`;
 const many = (n: number): string => `${n.toLocaleString()} ${n === 1 ? "transfer" : "transfers"}`;
+/** Every month that came to a figure: "February, May and August 2026" when it is a tie, which named only the first (24 December 2026). */
+const monthsAt = (months: readonly { readonly key: string; readonly value: Centavos }[], value: Centavos): string => {
+  const keys = months.filter((m) => m.value === value).map((m) => m.key).sort();
+  const last = keys[keys.length - 1] ?? "";
+  if (keys.length > 3) return `${keys.length} months, ${monthName(last)} the latest`;
+  const said = keys.map((k) => (k !== last && k.slice(0, 4) === last.slice(0, 4) ? monthName(k).slice(0, -5) : monthName(k)));
+  return said.length < 2 ? (said[0] ?? "") : `${said.slice(0, -1).join(", ")} and ${said[said.length - 1]!}`;
+};
 const monthName = (key: string): string => `${MONTH_NAMES[Number(key.slice(5, 7)) - 1]} ${key.slice(0, 4)}`;
 const nextMonth = (key: string): string => addDays(lastOfMonth(Number(key.slice(0, 4)), Number(key.slice(5, 7))), 1).slice(0, 7);
 const route = (t: Transaction): string => `${t.fromWallet} to ${t.toWallet}`;
@@ -380,7 +388,7 @@ export function movedAnswer(ask: MovedAsk, transactions: readonly Transaction[],
           ? `${formatMoney(back)} went into it in the same time.`
           : "",
     also,
-    chart?.by === "month" && whole.length > 2 && high && low && high.value > low.value ? `The most in a month was ${monthName(high.key)}, ${formatMoney(high.value)}; the least ${monthName(low.key)}, ${low.value === 0 ? "nothing" : formatMoney(low.value)}.` : "",
+    chart?.by === "month" && whole.length > 2 && high && low && high.value > low.value ? `The most in a month was ${monthsAt(whole, high.value)}, ${formatMoney(high.value)}; the least ${monthsAt(whole, low.value)}, ${low.value === 0 ? "nothing" : formatMoney(low.value)}.` : "",
     ask.from || ask.to ? "" : "It is still yours, so none of it is spending or income.",
   ].filter(Boolean);
 

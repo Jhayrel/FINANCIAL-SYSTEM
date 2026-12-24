@@ -108,6 +108,21 @@ export function blanksIn(
   });
 }
 
+/**
+ * What an entry was for, in its own words, when no category of theirs is
+ * that: "parking 50 cash" was asked "What was it for?", which it had just
+ * said (24 December 2026). Only the category is still missing then. Null
+ * when the words name nothing.
+ */
+export function saidWhatFor(words: string, said = ""): string | null {
+  const w = words.trim().replace(/\s+/g, " ");
+  if (!w || /\d/.test(w) || w.split(" ").length > 6 || w.length > 44) return null;
+  return /^(?:(?:some|any|my|the|a)\s+)?(?:something|anything|stuff|things?|items?|it|that|this|one|others?|misc(?:ellaneous)?|cash|money|pesos?|spend(?:ing)?|expenses?|entry|payment|bought|buy|paid|pay)$/i.test(w)
+    ? null
+    : // "Bought a chair": for a chair, not "for chair".
+      `${new RegExp(`\\b((?:an?|the|my|our|some)\\s+)${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w])`, "i").exec(said)?.[1]?.toLowerCase() ?? ""}${w}`;
+}
+
 /** The question to put next, or null when nothing is missing. */
 export function nextQuestion(
   draft: Draft,

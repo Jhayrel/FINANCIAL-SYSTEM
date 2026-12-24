@@ -40,7 +40,8 @@ import { readDebtAsk } from "./debtAsk";
 import { readEarnAsk } from "./earnAsk";
 import { readLastTimeAsk } from "./lastTimeAsk";
 import { leftOutWords, readLeftOut } from "./leaveOut";
-import { worthWhyQuestion } from "./worthWhy";
+import { readWorthWhy, worthWhyQuestion, type WorthWhy } from "./worthWhy";
+import { asksGoalTold } from "./goalTold";
 import { readListAsk, PERIOD_WORDS, type ListAsk } from "./ledgerList";
 import { periodLast } from "./periodPhrase";
 import { readQuickAsk } from "./quickAsk";
@@ -63,7 +64,7 @@ export interface CarryLists {
 /** The message as a question of its own, or the answer when it can be said here. */
 export type Carried = { readonly text: string } | { readonly say: string };
 
-type Shape = "spend" | "figure" | "list" | "bill" | "last" | "balance" | "owe" | "limit" | "afford" | "safe" | "earn" | "pair" | "periods" | "plans" | "day" | "dearest" | "biggest" | "chart" | "moved" | "ifMoved" | "saved";
+type Shape = "spend" | "figure" | "list" | "bill" | "last" | "balance" | "owe" | "limit" | "afford" | "safe" | "earn" | "pair" | "periods" | "plans" | "day" | "dearest" | "biggest" | "chart" | "moved" | "ifMoved" | "saved" | "worthWhy" | "goal";
 
 /** What the conversation is about: a question, taken apart into what a short message can change. */
 interface Topic {
@@ -80,6 +81,8 @@ interface Topic {
   readonly toMe?: boolean;
   /** A balance asked of the savings or of everything, less what is owed, and not of the wallets. */
   readonly held?: BalanceThen["of"];
+  /** Why what they have changed: of everything, the savings, the wallets or one account. */
+  readonly why?: WorthWhy["of"];
   /** Money moved between their own accounts: which way, and what of it was asked. */
   readonly moved?: MovedAsk;
   /** What was asked about a debt beyond what is owed: whether it is late, what was borrowed. */
@@ -166,6 +169,10 @@ function compose(t: Topic, lists: CarryLists): string {
       return `what is my ${what} limit`;
     case "saved":
       return `how much did I save ${bareWhen(t.when!, lists.asOf)}`;
+    case "worthWhy":
+      return worthWhyQuestion(t.why ?? "worth", t.of.wallet, t.when ? whenWords(t.when, asOf) : "");
+    case "goal":
+      return "how much more do I need for my goal";
     case "owe": {
       if (t.debtTalk) {
         const debt = t.person ? debtNamedIn(t.person, lists.debts) : null;
@@ -259,6 +266,10 @@ const topicOf = (raw: string, lists: CarryLists): Topic | null => {
   const below = asksWhyBelowZero(text, accountsOf(reference));
   // Why an account is under zero is still about what it holds: "and wallet b?" next is its balance.
   if (below) return { ...base, shape: "balance", of: { ...NOTHING, wallet: below } };
+  // "Why did my net worth change this month", then "and in july?": why, of that month (24 December 2026).
+  const worth = readWorthWhy(text, reference, asOf);
+  if (worth) return { ...base, shape: "worthWhy", why: worth.of, of: { ...NOTHING, wallet: worth.account }, when: { from: worth.from, to: worth.to, name: "" } };
+  if (asksGoalTold(text)) return { ...base, shape: "goal", when: null };
   const pair = eitherAsked(text, kinds);
   if (pair) return { ...base, shape: "pair", pair };
   if (comparedPeriods(text, asOf)) return { ...base, shape: "periods", of: thingIn(withoutStretch(text).replace(/\b(?:compare[ds]?|with|and|vs\.?|versus|against|to|than|difference|between|changed?|how)\b/gi, " "), reference) ?? NOTHING };
@@ -517,6 +528,9 @@ function changed(topic: Topic, s: Short, lists: CarryLists): string | null {
       // "And in june?", "and last month?": the same accounts at the end of those days; "and now?" is today's.
       if (s.item || word || (!s.wallet && !s.when)) return null;
       return redo({ ...topic, of: s.wallet ? { ...NOTHING, wallet: s.wallet } : topic.of, ...(s.wallet ? { held: "wallet" as const, accounts: undefined } : {}), when: past(s.when, topic.when) });
+    case "worthWhy":
+      // "And in july?", "and wallet b?", after why something changed.
+      return s.item || word || (!s.when && !s.wallet) ? null : redo({ ...topic, ...(s.wallet ? { why: "account" as const, of: { ...NOTHING, wallet: s.wallet } } : {}), when: s.when ?? topic.when });
     case "owe":
       // "And in june?", after what was owed to one of them.
       return s.item || word || s.wallet || !s.when ? null : redo({ ...topic, when: past(s.when, topic.when) });
@@ -598,6 +612,9 @@ const COUNT = /^(?:(?:and|ok|so)\s+)?(?:how\s+many\s+(?:times|entries|purchases|
 const USUAL = /^(?:(?:and|ok|so|but)\s+)?(?:(?:(?:what|how\s+much)\s+(?:is|was)\s+(?:the|my|that|it)\s*)?(?:on\s+)?average(?:\s+(?:a|per)\s+(day|week|month))?|(?:how\s+much\s+(?:is\s+(?:that|it)\s+)?)?(?:a|per|each|every)\s+(day|week|month)|(?:(?:is|was)\s+(?:that|it|this)\s+)(?:a\s+lot|normal|usual|too\s+(?:much|high)|high|low|ok(?:ay)?|good|bad)|(?:what\s+(?:is|do\s+i)\s+)?(?:my\s+)?usual(?:ly)?(?:\s+spend)?)$/i;
 const PERCENT = /^(?:(?:and|ok|so)\s+)?(?:what|how\s+many)\s+(?:percent(?:age)?|share|part|%)(?:\s+(?:is|was)\s+(?:that|it|this))?(?:\s+of\s+(?:the\s+total|my\s+(?:total\s+)?spending|everything|all\s+of\s+it|it\s+all))?$|^how\s+much\s+of\s+(?:my\s+)?(?:total\s+)?spending\s+(?:is|was)\s+(?:that|it)$/i;
 const TOP = /^(?:(?:and|ok|so)\s+)?(?:(?:what|which)(?:\s+(?:one|entry|purchase))?\s*(?:'?s|\s+is|\s+was)?|show(?:\s+me)?)\s+(?:the\s+|my\s+)?(biggest|largest|highest|most\s+expensive|cheapest|smallest|lowest)(?:\s+(?:one|entry|purchase|of\s+(?:them|those)))?$/i;
+/** What is still missing for a goal just asked about. */
+const MORE_NEEDED =
+  /^(?:(?:and|so|ok|but|then)\s+)*(?:how\s+much\s+(?:more|is\s+(?:still\s+)?(?:left|missing|needed)|(?:do|would|will)\s+i\s+(?:still\s+)?need)|(?:how\s+much|what)(?:'s|\s+is)?\s+(?:still\s+)?(?:left|missing)|how\s+(?:far|long|close)|when\s+(?:will|would|can)\s+i|am\s+i\s+on\s+track|will\s+i\s+(?:make|reach|hit)|magkano\s+pa)\b(?!.*\d)(?:\s+(?:do|does|would|will|i|it|is|to|there|save|go|need|still|take|reach|make|hit|get|until|till|be|on|pa|ang|kulang|kailangan|ko|then|now))*$/i;
 /** One account more, beside the ones just asked about. */
 const WITH = /^(?:(?:and|ok|so|now|what\s+about|how\s+about)\s+)*(?:(?:together\s+|also\s+)?with|plus|add(?:ing)?|includ(?:e|ing))\b/i;
 /** The accounts just asked about, taken as one sum. */
@@ -660,6 +677,12 @@ function aside(said: string, state: State, lists: CarryLists): Carried | null {
   };
   const has = !isEverything(topic.of);
   const when = topic.when;
+  // "And my savings?", after why everything changed: why the savings did, over the same days.
+  if (topic.shape === "worthWhy") {
+    const other = /^(?:(?:and|but|so|what\s+about|how\s+about)\s+)+(?:my\s+|the\s+)?(savings?|ipon|net\s*-?\s*worth|wallets?|money)$/i.exec(t)?.[1]?.toLowerCase();
+    const why = !other ? null : /^(?:saving|ipon)/.test(other) ? ("savings" as const) : /worth/.test(other) ? ("worth" as const) : ("money" as const);
+    if (why && why !== topic.why) return again({ ...topic, why, of: NOTHING }, "worthWhy");
+  }
   const figure = topic.shape === "figure" ? topic.figure : undefined;
   const amount = topic.shape === "spend" || topic.shape === "list" || (figure !== undefined && ["times", "share", "why", "average"].includes(figure.kind));
 
@@ -887,6 +910,8 @@ function resolve(said: string, state: State, lists: CarryLists): Carried | null 
     const again = limitAgain(said, state.topic.of.item, lists.card || state.topic.limitIf ? (state.topic.limitSaid ?? null) : null);
     if (again) return { text: again };
   }
+  // "How much more do I need", "how much is left", "how long will it take", after how a goal is doing: the goal, never what is safe to spend.
+  if (state.topic?.shape === "goal" && MORE_NEEDED.test(said.trim().replace(/[?!.\s]+$/, ""))) return { text: compose(state.topic, lists) };
   // "From Wallet B?", "and 5000?", after a move they were only thinking about.
   if (state.topic?.ifMoved) {
     const again = ifMovedAgain(said, state.topic.ifMoved, movedLists(lists));

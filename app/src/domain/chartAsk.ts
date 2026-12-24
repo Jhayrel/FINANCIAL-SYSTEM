@@ -52,6 +52,7 @@ import type { AllocationStatus, MonthAllocations } from "./monthAllocation";
 import { onDayWords, type SafeToSpend } from "./monthPlan";
 import { asksUpcoming } from "./upcoming";
 import { owedChange, type Debt } from "./debt";
+import { sideAsked } from "./debtWords";
 import { costOf, monthTotals } from "./totals";
 import type { Budgets, IsoDate, ReferenceLists, Transaction } from "./types";
 import { walletDelta } from "./balances";
@@ -701,9 +702,15 @@ export function buildOwedChart(
   asOf: IsoDate,
 ): Chart | null {
   const name = namedIn(question, debts.map((d) => d.name));
-  const chosen = name
-    ? debts.filter((d) => d.name.trim().toLowerCase() === name.toLowerCase())
-    : debts.filter((d) => d.kind === "payable" && d.form !== "pass-through");
+  const theirs = name ? debts.filter((d) => d.name.trim().toLowerCase() === name.toLowerCase()) : [];
+  /*
+   * Someone with a line on each side: one of the two, never both added up
+   * (24 December 2026). The side asked about, or the one with more on it.
+   */
+  const both = theirs.some((d) => d.kind === "payable") && theirs.some((d) => d.kind === "receivable");
+  const standing = (kind: Debt["kind"]): number => transactions.filter((t) => theirs.some((d) => d.kind === kind && d.id === t.debtId)).reduce((s, t) => s + owedChange(t), 0);
+  const side = both ? (sideAsked(question) ?? (standing("receivable") >= standing("payable") ? "receivable" : "payable")) : null;
+  const chosen = name ? theirs.filter((d) => side === null || d.kind === side) : debts.filter((d) => d.kind === "payable" && d.form !== "pass-through");
   if (chosen.length === 0) return null;
   const ids = new Set(chosen.map((d) => d.id));
   const rowsOf = transactions.filter((t) => t.debtId !== undefined && ids.has(t.debtId)).sort((a, b) => a.date.localeCompare(b.date));
@@ -741,7 +748,7 @@ export function buildOwedChart(
   const by: ChartBy = /^\w{3} \d{1,2}$/.test(steps[0]?.label ?? "") ? "day" : "month";
   const span = window ? window.name : `${monthName(from.slice(0, 7))} to today`;
   return {
-    title: `Owed on ${who} by ${by}, ${span}`,
+    title: side ? `${side === "receivable" ? `What ${who} owes you` : `What you owe ${who}`} by ${by}, ${span}` : `Owed on ${who} by ${by}, ${span}`,
     by,
     kind: "line",
     rows: rows.map((r) => ({ ...r, share: Math.max(0, r.value) / top })),

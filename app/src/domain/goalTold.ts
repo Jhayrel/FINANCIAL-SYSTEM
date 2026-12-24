@@ -16,7 +16,7 @@ export function asksGoalTold(said: string, goals: readonly string[] = []): boole
   const named = goals.some((g) => g.trim().length > 1 && t.includes(g.trim().toLowerCase()));
   if (!named && !/\bgoals?\b/.test(t)) return false;
   if (/\b(?:add|make|create|set|change|edit|delete|remove|rename|new|plan|should|move|put|transfer)\b/.test(t)) return false;
-  return /^(?:(?:so|and|ok(?:ay)?|but)\s+)*(?:how\s+(?:far|close|near|much\s+more|much\s+(?:is\s+)?left|(?:is|are)\s+my|'?s\s+my|long\s+(?:until|till|before))|am\s+i|are\s+we|did\s+i\s+(?:reach|hit|make)|have\s+i\s+(?:reached|hit|made)|when\s+will\s+i|will\s+i|what(?:'s|\s+is|\s+are)\s+my|show(?:\s+me)?\s+my|check\s+my|my\s+goals?)\b/.test(t) && !(named && !/\bgoals?\b/.test(t) && !/\b(?:far|close|near|more|reach|hit|track|until|till)\b/.test(t));
+  return /^(?:(?:so|and|ok(?:ay)?|but)\s+)*(?:how\s+(?:am\s+i\s+(?:doing|going)|far|close|near|much\s+more|much\s+(?:is\s+)?left|(?:is|are)\s+my|'?s\s+my|long\s+(?:until|till|before))|am\s+i|are\s+we|did\s+i\s+(?:reach|hit|make)|have\s+i\s+(?:reached|hit|made)|when\s+will\s+i|will\s+i|what(?:'s|\s+is|\s+are)\s+my|show(?:\s+me)?\s+my|check\s+my|my\s+goals?)\b/.test(t) && !(named && !/\bgoals?\b/.test(t) && !/\b(?:far|close|near|more|reach|hit|track|until|till)\b/.test(t));
 }
 
 const at = (p: GoalProgress): string => `${formatMoney(p.saved)} of ${formatMoney(p.target)}, ${Math.floor(p.progress * 100)}%`;

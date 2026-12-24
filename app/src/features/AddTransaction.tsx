@@ -32,7 +32,7 @@ import type { Debt, DebtEffect, FeeWasOwed } from "../domain/debt";
 import { billClosingFor, choicesFor, debtDue, effectsFor, feeWasOwed, interestOnTop, makeDebtId, movementsOf, outstandingOf, owedChange, parentOf, partOf, positionOf, positionsOf, unpaidCharges, withFeeCounted, withFeesPaid } from "../domain/debt";
 import { archivedNamed } from "../domain/debtFill";
 import { creditRoom, limitOn, takesLimit, usedAfterOne, usedOn } from "../domain/creditLimit";
-import { BEHALF_EFFECTS, BEHALF_SIDE_LABEL, ON_BEHALF, effectInline, effectLabel, effectMeaning, partWords, type BehalfSide } from "../domain/debtWords";
+import { BEHALF_EFFECTS, BEHALF_SIDE_LABEL, ON_BEHALF, effectInline, effectLabel, effectMeaning, lineLabel, partWords, type BehalfSide } from "../domain/debtWords";
 import { formatMoney, type Centavos } from "../domain/money";
 import type { Settlement } from "../domain/settleLine";
 import {
@@ -1408,9 +1408,11 @@ export function AddTransaction({
             d.archived ? "Archived" : leftOf(d) === 0 ? "Paid off" : d.kind === "receivable" ? "Owed to you" : "You owe";
           const rank = (d: Debt): number => ({ "You owe": 0, "Owed to you": 1, "Paid off": 2, Archived: 3 })[groupOf(d)] ?? 4;
           const listed = [...debtChoices].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+          // One person can have a line on each side: told apart, so the one picked is the one meant.
+          const labelOf = (d: Debt): string => lineLabel(d, listed);
           return (
             <Select
-              value={selectedDebt?.name ?? ""}
+              value={selectedDebt ? labelOf(selectedDebt) : ""}
               onChange={(name) => {
                 if (name === NEW) {
                   setNewPerson("");
@@ -1420,13 +1422,13 @@ export function AddTransaction({
                 setNewPerson(null);
                 setPersonKind(null);
                 setDraft((d) => {
-                  const debt = listed.find((x) => x.name === name);
+                  const debt = listed.find((x) => labelOf(x) === name);
                   return debt ? pickDebt(d, debt) : { ...d, debtId: undefined };
                 });
               }}
-              options={[...listed.map((d) => d.name), ...(onAddDebt ? [NEW] : [])]}
-              details={Object.fromEntries(listed.map((d) => [d.name, statusOf(d)]))}
-              groups={{ ...Object.fromEntries(listed.map((d) => [d.name, groupOf(d)])), [NEW]: "Add" }}
+              options={[...listed.map(labelOf), ...(onAddDebt ? [NEW] : [])]}
+              details={Object.fromEntries(listed.map((d) => [labelOf(d), statusOf(d)]))}
+              groups={{ ...Object.fromEntries(listed.map((d) => [labelOf(d), groupOf(d)])), [NEW]: "Add" }}
               placeholder="Pick a debt"
               ariaLabel="Which debt"
               invalid={Boolean(errorFor("debt"))}

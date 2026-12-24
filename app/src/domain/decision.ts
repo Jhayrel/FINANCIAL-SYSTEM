@@ -46,6 +46,9 @@ const OWN_SUBJECT =
 /** Something done that costs money, so leave asked for a list or a look is not one. */
 const COSTS =
   /\b(?:buy|get|order|purchase|spend|pay|treat|go(?:ing)?|eat(?:ing)?|dine|drink|join|attend|give|donate|travel|visit|watch|play|upgrade|subscribe|rent|hire|splurge|celebrate|party|date|have|use|borrow|loan|hiram\w*|humiram|bili\w*|bumili|bilhin|mag\s*-?(?:shopping|gala|travel|grab|kain|lakad|date)|gastos\w*|gumastos|kain|kumain|punta|pumunta|sumama|gumala|libre|ilibre|manlibre)\b/i;
+/** "Which wallets do I have", "do I have a food category": having something already, never getting it (24 December 2026). */
+const HOLDING = /\b(?:do|did|does)\s+(?:i|we)\s+(?:(?:still|even|already|actually|really|currently|now)\s+)*have\b(?!\s+(?:to\b|enough\b|₱|php\b|\d|anything\b|something\b|(?:any\s+|the\s+|some\s+|a\s+)?(?:money|cash|budget|pera|extra|room|space|funds?)\b))/gi;
+const costs = (t: string): boolean => COSTS.test(t.replace(HOLDING, " "));
 /** Asked for the call itself, about something they say they want: "I want to spend 300 on food tonight. Whats your say?" */
 const ASKS_CALL =
   /\b(?:your|ur)\s+(?:say|verdict|take|opinion|thoughts?|call|view|advi[cs]e|decision)\b|\bwhat\s+(?:do|would)\s+(?:you|u)\s+(?:think|say|suggest|recommend|advise)\b|\bwhat\s+say\s+you\b/i;
@@ -60,9 +63,9 @@ export function opensDecision(text: string): boolean {
   if (/\bhow\s+(?:much|many)\b|\bwhat\s+can\s+i\b/i.test(t) && !readEatOutAsk(t)) return false;
   if (/\bafford\b/i.test(t) || readEatOutAsk(t) !== null) return true;
   // Money held for later, to be let go of and used now: it names allocations or bills, and is still a decision.
-  if (leavesOut(t) && COSTS.test(t) && (ASKS_LEAVE.test(t) || ASKS_CALL.test(t) || /\?\s*$|\bwhat\s+(?:if|happens?|will|would)\b/i.test(t))) return true;
-  if (ASKS_CALL.test(t) && COSTS.test(t) && (sums(t).length > 0 || SOON.test(t)) && !OWN_SUBJECT.test(t) && !RECORDS.test(t)) return true;
-  return (isAffordQuestion(t) || (ASKS_LEAVE.test(t) && COSTS.test(t))) && !OWN_SUBJECT.test(t) && !RECORDS.test(t);
+  if (leavesOut(t) && costs(t) && (ASKS_LEAVE.test(t) || ASKS_CALL.test(t) || /\?\s*$|\bwhat\s+(?:if|happens?|will|would)\b/i.test(t))) return true;
+  if (ASKS_CALL.test(t) && costs(t) && (sums(t).length > 0 || SOON.test(t)) && !OWN_SUBJECT.test(t) && !RECORDS.test(t)) return true;
+  return (isAffordQuestion(t) || (ASKS_LEAVE.test(t) && costs(t))) && !OWN_SUBJECT.test(t) && !RECORDS.test(t);
 }
 
 export interface DecisionTalk {

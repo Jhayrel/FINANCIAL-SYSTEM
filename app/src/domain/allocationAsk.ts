@@ -529,7 +529,7 @@ export function allocationMeant(text: string, live: readonly AllocationLine[], t
   const pesos = figure?.[1] ? Number(figure[1].replace(/,/g, "")) : null;
   if (pesos === null || pesos <= 0 || pesos >= 3000) return text;
   if (!/\b(?:up|raise|higher|increase|lower|decrease|less|more|make|change|set|to|add)\b/i.test(text)) return text;
-  return text.replace(/\b(?:the\s+|my\s+)?budget\b/i, `the ${talked.name.toLowerCase()} allocation`);
+  return text.replace(/\b(?:the\s+|my\s+)?budget\b/i, `the ${(talked.name || talked.kind).toLowerCase()} allocation`);
 }
 
 /**

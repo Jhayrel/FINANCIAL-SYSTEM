@@ -20,7 +20,7 @@
  * in the reply, and the card shows it before anything is saved.
  */
 
-import { PAID_FOR_ME, payBackClauseAt } from "./debtSentence";
+import { PAID_FOR_ME, PAID_TO_ME, payBackClauseAt, whoPaid } from "./debtSentence";
 import { namesPerson } from "./behalfFor";
 import { debtDue, makeDebtId, positionOf, type Debt, type DebtEffect } from "./debt";
 import { withDebtEffect, type Draft } from "./entry";
@@ -191,6 +191,27 @@ export function fillDebt(
   }
 
   /*
+   * "Ana paid 100", when Ana owes them: Ana is the one paying, so it comes
+   * in. By the one acting and the line there is, never by "paid" alone.
+   */
+  const payer = next.debtEffect === "repay" && !next.behalf ? whoPaid(text) : null;
+  const theirLine = payer ? live.find((d) => d.kind === "receivable" && d.form !== "pass-through" && d.counterpartyType === "person" && namesPerson(payer, d.name)) : undefined;
+  if (theirLine) next = { ...withDebtEffect(next, "collect"), debtId: theirLine.id };
+
+  /*
+   * "Bank Loan paid me 5000", "Ben paid me 100" with Ben owing them nothing:
+   * money in, read as a payment on the line, money out. Whether it is
+   * borrowed is theirs to say, as with "Ben gave me 100", so it is asked.
+   */
+  if (!next.behalf && (next.debtEffect === "repay" || next.debtEffect === "collect") && PAID_TO_ME.test(text)) {
+    const word = (name: string): boolean => name.trim().length > 2 && ` ${text.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `.includes(` ${name.trim().toLowerCase().replace(/[^a-z0-9]+/g, " ")} `);
+    const givers = live.filter((d) => d.form !== "pass-through" && word(d.name)).sort((a, b) => b.name.length - a.name.length);
+    const owing = givers.find((d) => d.kind === "receivable");
+    if (owing) next = { ...withDebtEffect(next, "collect"), debtId: owing.id };
+    else if (givers[0]) next = { ...next, debtEffect: undefined, debtId: givers[0].id, toWallet: next.toWallet || next.fromWallet, fromWallet: "" };
+  }
+
+  /*
    * A person is on one side at a time. Lending Ben 700 while owing him was
    * turned into borrowing from him, money out read as money in, because the
    * one Ben on the list was someone owed (22 December 2026 sweep). A
@@ -232,7 +253,8 @@ export function fillDebt(
      * its history (App's `reopened`). "I paid 1000 to PNB loan" asked which
      * debt, and "lent 300 to Tita" offered a second Tita (20 October 2026).
      */
-    const fitting = (d: Debt): boolean => named(d) && !wrongSide(d);
+    // What they paid for the owner is the owner's to pay back, never money held or paid for them.
+    const fitting = (d: Debt): boolean => named(d) && !wrongSide(d) && !(d.form === "pass-through" && PAID_FOR_ME.test(text));
     const byName = person ? (live.find(fitting) ?? debts.find((d) => d.archived && fitting(d))) : undefined;
     const other = byName ? undefined : (apart ?? (person ? live.find((d) => named(d) && wrongSide(d)) : undefined));
     if (other) keptApart(other);

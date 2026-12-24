@@ -11,6 +11,7 @@
  */
 import { formatMedium } from "./dates";
 import { debtDue, positionsOf, type Debt, type DebtPosition } from "./debt";
+import { sideAsked } from "./debtWords";
 import { inWhen, stretchIn, withoutStretch, type Stretch } from "./figureAsk";
 import { formatMoney, type Centavos } from "./money";
 import type { IsoDate, Transaction } from "./types";
@@ -19,7 +20,7 @@ export type DebtTalk =
   | { readonly kind: "payoff"; readonly debt: Debt }
   | { readonly kind: "until"; readonly debt: Debt }
   | { readonly kind: "late"; readonly debt: Debt | null }
-  | { readonly kind: "so-far"; readonly debt: Debt; readonly what: "out" | "back"; readonly when: Stretch | null }
+  | { readonly kind: "so-far"; readonly debt: Debt; readonly what: "out" | "back"; readonly when: Stretch | null; /** Asked of the side they have no line on. */ readonly none?: true }
   | { readonly kind: "ranked"; readonly toMe: boolean; readonly least: boolean };
 
 const esc = (w: string): string => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -29,7 +30,9 @@ const flat = (said: string): string => said.trim().replace(/[’]/g, "'").replac
 /** The debt a message names, by its own name or who it is with; the longest name wins. */
 export function debtNamedIn(text: string, debts: readonly Debt[]): Debt | null {
   const at = (name: string): boolean => name.trim().length > 2 && new RegExp(String.raw`(?<![a-z0-9])${esc(name.trim()).replace(/\s+/g, "\\s+")}(?![a-z0-9])`, "i").test(text);
-  const live = debts.filter((d) => !d.archived).sort((a, b) => b.name.length - a.name.length);
+  // Someone with a line on each side is read by the side asked about: "how much do I owe Ana" is never what Ana owes.
+  const side = sideAsked(text);
+  const live = debts.filter((d) => !d.archived).sort((a, b) => b.name.length - a.name.length || Number(b.kind === side) - Number(a.kind === side));
   return live.find((d) => at(d.name)) ?? live.find((d) => at(d.counterparty)) ?? null;
 }
 
@@ -56,6 +59,16 @@ export function readDebtTalk(said: string, debts: readonly Debt[], asOf: IsoDate
   if (LATE.test(t) && /\b(?:debts?|loans?|utang|lenders?)\b/i.test(t) && !/\b(?:bills?|subscriptions?|rent)\b/i.test(t) && /^(?:do|have|did|which|what|any|may|show|list)\b/i.test(t)) return { kind: "late", debt };
   if (!debt) return null;
   if (debt.form === "pass-through") return null;
+  /*
+   * "Did Ana pay me this month", "have I paid Bank Loan yet": what is on
+   * record, from the side asked about. Both were read as a payment to plan
+   * ("How much will it cost to pay Ana?", 24 December 2026).
+   */
+  const paidYet = /^(?:did|has|have|does)\s+(i|we)?\b.*\b(?:pay|paid|repaid|repay|return(?:ed)?|gave|give|given|settled?)\b/i.exec(t);
+  if (paidYet && !/\b(?:interest|fees?|bills?|enough|to\s+pay)\b/i.test(t) && (paidYet[1] || /\b(?:me|us|back)\b/i.test(t))) {
+    const mine = Boolean(paidYet[1]);
+    return { kind: "so-far", debt, what: "back", when: stretchIn(t, asOf), ...(mine === (debt.kind === "payable") ? {} : { none: true as const }) };
+  }
   const soFar = /^(?:how\s+much|magkano|what)\b/i.test(t);
   if (/^(?:can|could|should|may)\s+i\b/i.test(t) && (CLEAR.test(t) || new RegExp(String.raw`^(?:can|could|should)\s+i\s+(?:already\s+|now\s+|just\s+)?pay\s+(?:back\s+)?(?:my\s+|the\s+)?${esc(debt.name)}(?:\s+(?:now|today|already|na|early))*$`, "i").test(t))) return { kind: "payoff", debt };
   if (/^(?:do\s+i\s+have|is\s+(?:my\s+money|it|this)|may)\b.*\benough\b/i.test(t) && /\b(?:pay|clear|settle|bayad)/i.test(t)) return { kind: "payoff", debt };
@@ -182,6 +195,10 @@ export function debtTalkAnswer(ask: DebtTalk, f: DebtTalkFacts): { readonly word
   const theirs = debt.kind === "receivable";
   const movements = f.transactions.filter((t) => t.debtId === debt.id && t.date <= f.asOf).sort((a, b) => b.date.localeCompare(a.date) || b.recordNumber - a.recordNumber);
 
+  if (ask.kind === "so-far" && ask.none) {
+    const standing = owed > 0 ? ` ${theirs ? `${debt.name} owes you` : `You owe ${debt.name}`} ${formatMoney(owed)}.` : "";
+    return say(`**${theirs ? `You owe ${debt.name} nothing` : `${debt.name} owes you nothing`}**, so there is no payment ${theirs ? "of yours " : ""}to look for.${standing}`);
+  }
   if (ask.kind === "so-far") {
     const back = theirs ? "collect" : "repay";
     const out = theirs ? "lend" : "draw";

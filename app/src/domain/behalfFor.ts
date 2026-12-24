@@ -21,7 +21,7 @@
  */
 
 import { owedChange } from "./debt";
-import { readBehalf } from "./debtSentence";
+import { PAID_FOR_ME, readBehalf } from "./debtSentence";
 import { formatMoney } from "./money";
 import type { Centavos } from "./money";
 import type { BehalfPerson, DebtEffect, IsoDate, Transaction } from "./types";
@@ -153,6 +153,8 @@ export function behalfFor(
   ignore: readonly string[] = [],
 ): BehalfRead | null {
   if (people.length === 0) return null;
+  // "Mom paid my tuition, I will pay it back": Mom's money, spent on the owner. Never the owner's, spent for Mom.
+  if (PAID_FOR_ME.test(text)) return null;
   const said = readBehalf(text);
   /** What stands on a line today: what they owe on one side, what is held for them on the other. */
   const standing = (id: string): Centavos => transactions.filter((t) => t.debtId === id && t.date <= asOf).reduce((sum, t) => sum + owedChange(t), 0);

@@ -112,18 +112,54 @@ const PAID_WITH =
   /\b(?:with|using|via|thru|through|gamit|by)\s+(?:my\s+|the\s+|ang\s+)?(?:[a-z]+\s+){0,2}(?:credit|loan|spaylater|paylater)\b/i;
 
 /** The one acting is someone else: a name or a pronoun at the front, never "I", a day, or a word about when. */
-const OTHER = String.raw`^\s*(?:then\s+|and\s+|also\s+)?(?:my\s+)?(?!(?:i|we|ako|kami|tayo|just|also|then|today|yesterday|earlier|already|last|this|kanina|kahapon|borrowed|money|cash|cashier|store|shop|seller|vendor|driver|merchant|restaurant|bank|shopee|lazada|grab|gcash|maya|system|app|record|add|log|not|never|and|on|had|have|re)\b)[a-z][a-z'-]*\s+(?:just\s+|already\s+|also\s+|has\s+)?`;
+const OTHER = String.raw`^\s*(?:then\s+|and\s+|also\s+)?(?:my\s+)?(?!(?:i|we|ako|kami|tayo|just|also|then|today|yesterday|earlier|already|last|this|kanina|kahapon|borrowed|money|cash|cashier|store|shop|seller|vendor|driver|merchant|restaurant|bank|shopee|lazada|grab|gcash|maya|system|app|record|add|log|not|never|and|on|had|have|re|finally|fully|partially|partly|recently|completely|immediately|actually|accidentally|personally|previously|eventually|directly|only|mostly|nearly|almost|half|now|later|tonight|so|ok|okay|yes|did|was|who|what)\b)[a-z][a-z'-]*\s+(?:just\s+|already\s+|also\s+|has\s+)?`;
 /** "Ana borrowed 300", never "Ana borrowed 300 from Ben" nor "borrowed 300 from Ana". */
 const THEY_BORROWED = new RegExp(String.raw`${OTHER}(?:borrowed|borrows|nangutang|umutang|hiniram|nanghiram)\b(?![^.]*\bfrom\s+(?!me\b|my\b))`, "i");
 const THEY_GAVE_BACK = new RegExp(String.raw`${OTHER}(?:(?:gave|paid|returned|sent)\s+(?:me\s+)?back|(?:gave|paid|returned|sent)\s+(?:me\s+)?(?:it|(?:₱|php\s*)?[\d,.]+k?(?:\s*pesos?)?)\s+back|returned\s+(?:₱|php\s*)?\d)\b`, "i");
+/**
+ * "Ana paid me 100", "nagbayad si Ana ng 100": the one named is paying, so
+ * it is money coming in. Only "paid me back" was known, and the rest was
+ * read as paying Ana: money out, on a second line of what the owner owes
+ * Ana (24 December 2026).
+ */
+const THEY_PAID_ME = new RegExp(String.raw`${OTHER}(?:paid|payed|settled|remitted|repaid)\s+(?:up\s+|back\s+)?(?:to\s+)?(?:me|us)\b|\bnagbayad\s+(?:na\s+|po\s+|din\s+|rin\s+)*(?:si|sina)\s+[a-z]`, "i");
+/**
+ * Who is paying, in "Ana paid 100": the name before the verb, when a sum
+ * follows it and nothing it was for. Null for "I paid", and for a payment
+ * told by its lender ("Bank Loan paid 480").
+ */
+export function whoPaid(text: string): string | null {
+  const m = new RegExp(String.raw`^\s*(?:then\s+|and\s+|also\s+)?(?:my\s+)?([a-z][a-z'-]*)\s+(?:just\s+|already\s+|also\s+|has\s+)?(?:paid|payed|repaid)\s+(?:₱|php\s*)?\d(?![^.]*\b(?:for|to|kay)\b)`, "i").exec(text);
+  return m && new RegExp(`${OTHER}(?:paid|payed|repaid)\\b`, "i").test(text) ? m[1]! : null;
+}
+/** "Ana paid for my lunch 120": theirs to cover, so nothing left a wallet and it is owed to them. It was read as paying Ana (24 December 2026). */
+const COVERED_ME = new RegExp(String.raw`${OTHER}(?:paid|covered|shouldered)\s+(?:(?:₱|php\s*)?[\d,.]+k?\s*(?:pesos?\s+)?)?(?:for\s+(?:me|us)\b|(?:for\s+)?(?:my|our)\s+(?!\d|money\b|share\b|(?:[a-z]+\s+){0,3}(?:loans?|credit|cards?|debts?|utang|balance|installments?|hulog)\b))`, "i");
+/** Money handed to the owner by whoever is named, a person or a lender: "Bank Loan paid me 5000", "Ana Cruz paid me 100". */
+export const PAID_TO_ME = /^(?!\s*(?:i|we|ako|kami)\b).*\b(?:paid|payed)\s+(?:(?:₱|php\s*)?[\d,.]+k?\s*(?:pesos?\s+)?)?(?:to\s+)?(?:me|us)\b(?!\s+back)/i;
 /**
  * Someone paid for something of the owner's, and is owed for it: "Dan paid
  * for my lunch 120, I will pay him later", "I owe Dan 300 for lunch". No
  * wallet moved: it is borrowed from them and spent at once, the same two
  * cards as buying with a credit line. It asked which wallet it came out of.
  */
-export const PAID_FOR_ME = /^\s*(?:my\s+)?(?!i\b|we\b)[a-z][a-z'-]*\s+(?:just\s+|already\s+)?(?:paid|covered|shouldered)\s+(?:for\s+)?(?:my|me|our)\b[^.]*\b(?:i(?:'ll|\s+will|\s+need\s+to|\s+have\s+to|\s+must|\s+should)?\s+(?:pay|repay|owe)|i'?ll\s+(?:pay|repay))\b/i;
+export const PAID_FOR_ME = /^\s*(?:my\s+)?(?!i\b|we\b)[a-z][a-z'-]*\s+(?:just\s+|already\s+)?(?:paid|covered|shouldered)\s+(?:(?:₱|php\s*)?[\d,.]+k?\s*(?:pesos?\s+)?)?(?:for\s+)?(?:my|me|our)\b[^.]*\b(?:i(?:'ll|\s+will|\s+need\s+to|\s+have\s+to|\s+must|\s+should)?\s+(?:pay|repay|owe)|i'?ll\s+(?:pay|repay))\b/i;
 const OWE_FOR = /^\s*i\s+(?:now\s+|still\s+)?owe\s+(?:my\s+)?[a-z][a-z'-]*\s+(?:₱|php\s*)?[\d,.]+k?\s*(?:pesos?\s+)?for\s+(?!(?:him|her|them)\b)[a-z]/i;
+/**
+ * Who paid for something of the owner's, told on its own: "my mom paid my
+ * tuition 5000", "Dan covered my ride 150". It was a Spending card out of
+ * Cash, though nothing left it. Null when an account of theirs is named,
+ * when it says it is owed back (that is a debt), and with more than the one
+ * thing in it.
+ */
+export function coveredBy(text: string, accounts: readonly string[]): string | null {
+  if (!COVERED_ME.test(text) || PAID_FOR_ME.test(text)) return null;
+  const said = text.trim().replace(/^(?:then|and|also)\s+/i, "");
+  if ((said.match(/\d[\d,.]*/g) ?? []).length !== 1 || /[?;]|\b(?:and|then|tapos|saka|but|owe|owes|utang|back)\b/i.test(said)) return null;
+  const flat = ` ${said.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
+  if (accounts.some((a) => a.trim() && flat.includes(` ${a.trim().toLowerCase().replace(/[^a-z0-9]+/g, " ")} `))) return null;
+  const [, my, name] = /^(my\s+)?([a-z][a-z'-]*)/i.exec(said)!;
+  return my ? `Your ${name!.toLowerCase()}` : name!.charAt(0).toUpperCase() + name!.slice(1);
+}
 /** Read as debt by who acts, where no debt word says so. */
 export const actsAsDebt = (text: string): boolean => PAID_FOR_ME.test(text) || THEY_GAVE_BACK.test(text);
 
@@ -240,8 +276,8 @@ export function readDebtSentence(
   if (!/\b(?:me\s+back|back\s+to\s+me|sa\s+akin)\b/i.test(text) && /\b(?:i|ako)\s+(?:already\s+|just\s+)?(?:gave|returned|paid|sent|ibinalik|binalik)\b[^.]*\b(?:back|i\s+borrowed|i\s+owe|utang\s+ko|hiniram\s+ko)\b/i.test(text)) return plain("repay");
   // Someone else did the borrowing or the giving back: "Ana borrowed 300" is lending, and "she gave back 100" is money coming in (22 December 2026 sweep).
   if (THEY_BORROWED.test(text)) return plain("lend");
-  if (THEY_GAVE_BACK.test(text)) return plain("collect");
-  if (PAID_FOR_ME.test(text) || OWE_FOR.test(text)) return { ...plain("draw"), bought: true };
+  if (THEY_GAVE_BACK.test(text) || (THEY_PAID_ME.test(text) && !PAID_FOR_ME.test(text))) return plain("collect");
+  if (PAID_FOR_ME.test(text) || OWE_FOR.test(text) || COVERED_ME.test(text)) return { ...plain("draw"), bought: true };
   if (/\bborrow(?:ed|s)?\b[^.]{0,30}\bfrom\s+me\b|\b(?:nangutang|umutang)\s+sa\s+akin\b|\butang\s+(?:niya|nya|nila)\s+sa\s+akin\b/i.test(text)) return plain("lend");
   if (/\b(?:lent|loaned|lend)\s+(?:it\s+|the\s+money\s+|(?:₱|php\s*)?[\d,.]+k?\s+)?(?:to\s+)?me\b|\bpinahiram\s+(?:niya\s+|nya\s+)?(?:ako|sa\s+akin)\b/i.test(text)) return plain("draw");
   if (COLLECT_VERB.test(text)) {
@@ -455,6 +491,8 @@ const HOLDING = /\b(?:hold|holding|safekeep\w*|keeping|itinatago)\b[^.]{0,30}?\b
  */
 export function readBehalf(said: string): { side: "owed" | "held"; effect: DebtEffect } | null {
   const text = spelledOut(said);
+  // Paid for the owner, who will pay it back: owed to them, and never money paid for them ("will pay it back" read alone says that).
+  if (PAID_FOR_ME.test(text)) return null;
   if (RETAIN.test(text)) return { side: "held", effect: "writeoff" };
   if (WRITE_OFF.test(text) || NAME_WONT_PAY.test(text)) return { side: "owed", effect: "writeoff" };
   // Let go between two people: only when the words say who owes whom, so a lender waiving a fee is never On behalf.

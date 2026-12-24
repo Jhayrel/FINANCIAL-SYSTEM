@@ -3,6 +3,7 @@
  * "and june?", "which was higher", "why", "pay it", "and cash?". Each is
  * turned into the whole question, so it is answered like one typed in full.
  */
+import { readWorthWhy } from "./worthWhy";
 import { describe, expect, it } from "vitest";
 
 import { carryOn, type CarryLists } from "./carryOn";
@@ -131,5 +132,26 @@ describe("the month just asked about, set beside another", () => {
   it("is not a balance, nor a comparison of its own", () => {
     expect(talk("what is my balance", "vs june")).toEqual([null]);
     expect(talk("how much did I spend on food in june", "compare gas in june and may")).toEqual([null]);
+  });
+});
+
+describe("why what they have changed, carried on", () => {
+  it("stays the reason, of another month, account or part of it", () => {
+    const [july, account] = talk("why did my net worth change this month", "and in july?", "and wallet b?");
+    expect(readWorthWhy(july!, LISTS, TODAY)).toMatchObject({ of: "worth", from: "2026-07-01", to: "2026-07-31" });
+    expect(readWorthWhy(account!, LISTS, TODAY)).toMatchObject({ of: "account", account: "Wallet B", from: "2026-07-01", to: "2026-07-31" });
+    expect(readWorthWhy(talk("why did my net worth change this month", "and my savings?")[0]!, LISTS, TODAY)).toMatchObject({ of: "savings", from: "2026-08-01" });
+  });
+  it("is not taken over by a kind of spending", () => {
+    expect(talk("why did my net worth change this month", "and food?")).toEqual([null]);
+  });
+});
+
+describe("a goal, carried on", () => {
+  it("is still the goal when what is missing is asked", () => {
+    for (const said of ["how much more do i need", "how long will it take", "am i on track", "how much is left"]) expect(talk("how am i doing on my goal", said), said).toEqual(["how much more do I need for my goal"]);
+  });
+  it("is not, when something else is asked", () => {
+    for (const said of ["how much did i spend on food", "how much is left for food"]) expect(talk("how am i doing on my goal", said)[0], said).not.toBe("how much more do I need for my goal");
   });
 });
