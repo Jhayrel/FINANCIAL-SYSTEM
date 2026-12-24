@@ -15,6 +15,7 @@
  * an AI row is a typed row that someone else did the typing for.
  */
 
+import type { RenameKind } from "../domain/kindRenameCard";
 import type { KindList } from "../domain/kindRename";
 import type { GoalForPlan } from "../domain/planGoal";
 import type { OwnerDetails } from "../domain/owner";
@@ -81,6 +82,8 @@ export interface SinkInput {
   readonly onSaveOwner?: ((owner: OwnerDetails) => void) | undefined;
   /** A new category its card was pressed for (domain/kindAdd.ts); why it was refused, or null when it was added. */
   readonly onAddKind?: ((list: KindList, name: string) => string | null) | undefined;
+  /** A category renamed once its card is pressed (domain/kindRenameCard.ts); why it was refused, or null when it was done. */
+  readonly onRenameKind?: ((rename: RenameKind) => string | null) | undefined;
   /** An allocation changed from the chat, through App's one path; why it was refused, or null (docs/17 A9). */
   readonly onAllocation?: ((change: AllocationChange) => string | null) | undefined;
 }
@@ -217,6 +220,9 @@ export function useProposalSink(input: SinkInput): ProposalSink {
       canAddKind: Boolean(input.onAddKind),
       // Null when it was added, so never read through `??` (see payPlan above).
       addKind: (list, name) => (handlers.current.onAddKind ? handlers.current.onAddKind(list, name) : "Categories cannot be added from here. Open Settings, under Categories."),
+      canRenameKind: Boolean(input.onRenameKind),
+      // Null when it was done, as above.
+      renameKind: (rename) => (handlers.current.onRenameKind ? handlers.current.onRenameKind(rename) : "Categories cannot be renamed from here. Open Settings, under Categories."),
       canAllocate: Boolean(input.onAllocation),
       // Null when it was saved: never read through `??`, which took that null for no handler (see payPlan above).
       allocate: (change) => (handlers.current.onAllocation ? handlers.current.onAllocation(change) : "Allocations cannot be changed from here. Open Budget, under Allocations."),

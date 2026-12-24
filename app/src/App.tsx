@@ -66,8 +66,8 @@ import { financeAlerts, type Alert as Finding } from "./domain/alerts";
 import { bellNeedles } from "./domain/bellTarget";
 import { billStatuses } from "./domain/bills";
 import { dropLimitKind, renameLimitKind, type MonthBill } from "./domain/budgetView";
-import { checkAdd, entriesCategory, limitsAfterEntries, moveEntriesRows, moveRowsBetween, type EntriesMove, type MoveCategory } from "./domain/kindRename";
-import { canUndo, undoBudgets, undoRows, undoSettings, type KindUndo, type UndoResult } from "./domain/kindUndo";
+import { checkAdd, checkRename, entriesCategory, limitsAfterEntries, moveEntriesRows, moveRowsBetween, namesOn, renameInLists, type EntriesMove, type MoveCategory } from "./domain/kindRename";
+import { canUndo, saveUndo, undoBudgets, undoRecord, undoRows, undoSettings, type KindUndo, type UndoResult } from "./domain/kindUndo";
 import { formatMoney, type Centavos } from "./domain/money";
 import { costOf } from "./domain/totals";
 import { totalSavingsBalance, totalWalletBalance, walletBalance, walletBalances } from "./domain/balances";
@@ -1792,7 +1792,7 @@ export default function App() {
    * `saveMany` merges, and a binned row's `deletedAt` is not part of what it
    * writes, so a renamed row in the bin stays in the bin.
    */
-  const handleRename = (kind: "account" | "item", from: string, to: string): void => {
+  const handleRename = (kind: "account" | "item", from: string, to: string, fromChat = false): void => {
     /**
      * What else names the thing being renamed.
      *
@@ -1809,7 +1809,8 @@ export default function App() {
     if (kind === "account") {
       pendingAccountRenames.current.push([from, to]);
     } else {
-      pendingItemRenames.current.push([from, to]);
+      // Settings sends its lists straight after, and the plans follow then. The chat has already sent its own (`onRenameKind`).
+      if (!fromChat) pendingItemRenames.current.push([from, to]);
       const moved = renameLimitKind(budgets, from, to);
       if (moved.years.length > 0) {
         setBudgets(moved.budgets);
@@ -1838,9 +1839,14 @@ export default function App() {
        * one, so what the assistant learned under the old name follows it
        * (`correctionsFrom`). 3 October 2026: every list can be renamed now.
        */
-      record(settingsChanged(`Renamed the kind "${from}" to "${to}": ${changed.length === 1 ? "1 entry" : `${changed.length.toLocaleString()} entries`} now carry the new name`));
+      record(
+        settingsChanged(
+          `Renamed the kind "${from}" to "${to}"${fromChat ? " from the chat" : ""}: ${changed.length === 1 ? "1 entry" : `${changed.length.toLocaleString()} entries`} now carry the new name`,
+          ...(fromChat ? [{ actor: "ai", via: "ai_chat" } as const] : []),
+        ),
+      );
       void aiLogStore(cloud.uid ?? null)
-        .record(aiEvent("edited", "add", { field: "item", proposed: from, corrected: to, text: "Renamed in Settings" }))
+        .record(aiEvent("edited", "add", { field: "item", proposed: from, corrected: to, text: fromChat ? "Renamed in the chat" : "Renamed in Settings" }))
         .catch(() => {});
     }
     if (changed.length === 0) return;
@@ -2873,6 +2879,35 @@ export default function App() {
             : { ...s, [list]: [...reference[list], check.name] },
         { actor: "ai", via: "ai_chat" },
       );
+      return null;
+    },
+    /*
+     * One renamed (owner, 24 December 2026: "Allow renaming"), as Save on
+     * Settings does it: checked again at the press, remembered first so Undo
+     * on Settings takes it back too, then its rows, limits, plans and
+     * allocations. Two joined into one stay on Settings.
+     */
+    onRenameKind: ({ list, from, to }) => {
+      const lists = { ...reference, stopped: settings.stopped };
+      if (!namesOn(lists, list).includes(from)) return `${from} is not on that list any more.`;
+      const check = checkRename(lists, list, from, to, { accounts: settings.accounts.map((a) => a.name), credits: settings.credits.map((c) => c.name) });
+      if (!check.ok) return check.reason;
+      if (check.merge) return `You already have ${check.to}. Joining two into one is done on Settings, under Categories.`;
+      const patch = renameInLists(lists, list, from, check.to);
+      saveUndo(
+        undoRecord({
+          what: `Renamed "${from}" to "${check.to}"`,
+          at: new Date().toISOString(),
+          change: { kind: "name", from, to: check.to, plansFollow: true },
+          rows: [...transactions, ...deleted],
+          settings,
+          listsPatch: patch,
+          budgets,
+          budgetsAfter: renameLimitKind(budgets, from, check.to).budgets,
+        }),
+      );
+      handleRename("item", from, check.to, true);
+      setSettings((s) => ({ ...s, ...patch, plans: renamePlans(s.plans ?? [], "item", from, check.to), allocations: renameAllocations(s.allocations, "kind", from, check.to) }));
       return null;
     },
     // The owner's details from the chat: which parts changed goes on the trail, never what they now say.

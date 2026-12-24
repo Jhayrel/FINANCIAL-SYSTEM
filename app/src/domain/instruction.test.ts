@@ -75,7 +75,9 @@ describe("the assistant is not told to deny what the app does", () => {
   // A new category may be added since 22 December 2026, on a card the owner approves; the rest of Settings may not.
   it("names the rest of settings as the one thing it cannot change", () => {
     const told = chatInstruction.toLowerCase();
-    expect(told).toContain("the one thing neither of you can change is the rest of settings: accounts, renaming, moving or removing a category");
+    expect(told).toContain("the one thing neither of you can change is the rest of settings: accounts, moving or removing a category, joining two into one");
+    // Renaming one, on a card as well, since 24 December 2026 ("Allow renaming").
+    expect(told).toContain("a category it can also rename, the same way (rename food to meals)");
     expect(told).toContain("as a card they approve (add a category called pets");
     expect(told).toContain("never say it is added");
   });

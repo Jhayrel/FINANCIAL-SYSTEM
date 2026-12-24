@@ -80,3 +80,11 @@ describe("what can be drawn", () => {
     expect(answer.includes(String.fromCharCode(0x2014))).toBe(false);
   });
 });
+
+describe("asked what it can do", () => {
+  it("is understood misspelled", () => {
+    for (const q of ["Whan can you do?", "wht can u do", "what can you do"]) expect(wantsCapabilities(q), q).toBe(true);
+    for (const q of ["when can you do the laundry money", "what can I do with 500"]) expect(wantsCapabilities(q), q).toBe(false);
+    expect(capabilitiesAnswer()).toContain("rename Food to Meals");
+  });
+});

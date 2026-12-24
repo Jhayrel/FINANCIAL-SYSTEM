@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readIncomeSplit } from "./incomePlan";
+import { incomePlanChart, incomePlanWords, readBudgetPay, readIncomeSplit, usualSplit } from "./incomePlan";
 
 describe("a month laid out from a pay to come", () => {
   it("reads a list written as a message", () => {
@@ -61,5 +61,34 @@ describe("a month laid out from a pay to come", () => {
   it("is nothing without a pay to split", () => {
     expect(readIncomeSplit("5k groceries, 3k bills")).toBeNull();
     expect(readIncomeSplit("I spent 2,500 on groceries this month")).toBeNull();
+  });
+});
+
+/** 24 December 2026: "help me budget a 50k monthly" was answered with one month's allocation, and the split was the model's own. */
+describe("a pay to budget, with no parts listed", () => {
+  const advice = { items: [{ name: "Food", amount: 300_000 }, { name: "Transport", amount: 100_000 }, { name: "Pets", amount: 50_000 }], wants: ["Pets"], fees: 2_000, interest: 0, billsSubs: 150_000 } as unknown as Parameters<typeof usualSplit>[1];
+  it("is read from the pay alone, never from a budget being set or a list of parts", () => {
+    expect(readBudgetPay("Can you help me budget a 50k monthly? Show me breakdowns and allocations etc")).toBe(5_000_000);
+    expect(readBudgetPay("how do i budget 30k a month")).toBe(3_000_000);
+    for (const q of ["set my budget to 50k", "I got paid 50k", "how much is my budget", "budget 50k monthly:\n8k groceries\n5k bills"]) expect(readBudgetPay(q), q).toBeNull();
+  });
+
+  it("starts from their usual month, sets a fifth aside first, and never gives out more than the pay", () => {
+    const plan = usualSplit(5_000_000, advice);
+    expect(plan.parts.map((p) => [p.label, p.amount])).toEqual([["Set aside first", 1_000_000], ["Food", 300_000], ["Transport", 100_000], ["Pets", 50_000], ["Bills and subscriptions", 150_000], ["Fees and interest", 2_000]]);
+    const chart = incomePlanChart(plan)!;
+    expect(chart.rows.reduce((v, r) => v + r.value, 0)).toBe(5_000_000);
+    const tight = usualSplit(650_000, advice);
+    expect(tight.parts.reduce((v, p) => v + p.amount, 0)).toBeLessThanOrEqual(650_000);
+    expect(tight.parts[0]).toEqual({ label: "Set aside first", amount: 40_000 });
+  });
+
+  it("asked for in detail, says each part by the week and what to do on payday", () => {
+    const plan = usualSplit(5_000_000, advice);
+    expect(incomePlanWords(plan)).not.toContain("On payday");
+    const fuller = incomePlanWords(plan, null, undefined, true);
+    expect(fuller).toContain("| Part | A month | A week | Share |");
+    expect(fuller).toContain("1. Move ₱10,000.00 to savings first, before anything is spent.");
+    expect(fuller).toContain("3. Live on ₱4,520.00 for everything else: about ₱150.66 a day.");
   });
 });

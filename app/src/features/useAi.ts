@@ -15,7 +15,7 @@
  *     walks 441 rows.
  */
 
-import { echoes, headingsApart } from "../domain/answerSense";
+import { echoes, headingsApart, withoutTags } from "../domain/answerSense";
 import { sumNote } from "../domain/sumCheck";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -394,7 +394,7 @@ export function useAi({
         answered = better && !echoes(options.question, better) ? { ...again, text: better } : { ...answered, text: "" };
         if (!answered.text) return answered;
       }
-      if (task === "chat") answered = { ...answered, text: headingsApart(answered.text) };
+      if (task === "chat") answered = { ...answered, text: withoutTags(headingsApart(answered.text)) };
 
       /*
        * The conversation counts as a source: a figure the device worked out a

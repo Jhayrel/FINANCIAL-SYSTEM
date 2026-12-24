@@ -547,7 +547,7 @@ export function patternFindings({ transactions, asOf, wallets }: PatternInput): 
     out.push({
       id: `streak-${streak.category}`,
       kind: "streak",
-      detail: `${streak.days} days without a ${streak.category} entry ended on ${formatMedium(streak.brokenOn)}, with ${php(streak.amount)}.`,
+      detail: `${streak.days} days without ${/^[aeiou]/i.test(streak.category) ? "an" : "a"} ${streak.category} entry ended on ${formatMedium(streak.brokenOn)}, with ${php(streak.amount)}.`,
       weight: 55,
       on: streak.brokenOn,
     });

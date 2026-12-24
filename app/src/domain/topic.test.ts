@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contradicts, echoes, headingsApart } from "./answerSense";
+import { contradicts, echoes, headingsApart, withoutTags } from "./answerSense";
 import { formatMoney } from "./money";
 import { alreadyTold, asksPeriodSpent, headingsUsed, historyWithoutDropped, leansOn, onTheTable, readDropped, topicNote, withoutDropped } from "./topic";
 
@@ -112,5 +112,17 @@ describe("an answer that is one", () => {
     expect(headingsApart("These are the figures. ## **The choice** Take the first.")).toBe("These are the figures.\n\n## The choice\nTake the first.");
     expect(headingsApart("Entry #0123 is on the 5th.")).toBe("Entry #0123 is on the 5th.");
     expect(headingsApart("## Where it goes\n- Food")).toBe("## Where it goes\n- Food");
+  });
+});
+
+/** 24 December 2026: "I want detailed" after a question about a pay lost the question, and an answer spoke of "#gas". */
+describe("asked for more of the same", () => {
+  it("is heard in the ways it is said", () => {
+    for (const q of ["I want detailed", "more details", "elaborate", "more please", "tell me more", "in detail", "I want a detailed one"]) expect(leansOn(q), q).toBe("more");
+    for (const q of ["detailed list of my food entries in july", "add details to #0045"]) expect(leansOn(q), q).not.toBe("more");
+  });
+
+  it("a tag is only its word, and an entry keeps its number", () => {
+    expect(withoutTags("PHP 400.00 is set aside for #gas, and #0045 stays.")).toBe("PHP 400.00 is set aside for gas, and #0045 stays.");
   });
 });

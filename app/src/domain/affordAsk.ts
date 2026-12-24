@@ -169,8 +169,8 @@ const NOT_A_THING = new Set(
   "can could should would will the and for but with from into look usual usually expense expenses cost costs much how what when where today tomorrow tommorrow now this that these those you your mine afford buy get pay paid spend spent money cash balance budget go going went want need still also just like please pls bill bills subscription subscriptions next month week year someone somebody anyone anybody everyone something anything everything possible maybe really tonight out outside inside home friend friends cousin cousins family mama papa mom dad brother sister girlfriend boyfriend call credit loan borrow park ocean beach".split(" "),
 );
 
-/** What one of these usually costs: the middle of the last ninety days' purchases, or by description over a year. */
-export function usualCost(transactions: readonly Transaction[], item: string, asOf: IsoDate): Centavos | null {
+/** What it has cost, the least first: the last ninety days' purchases, or by description over a year. */
+export function pricesOf(transactions: readonly Transaction[], item: string, asOf: IsoDate): readonly Centavos[] {
   const since = addDays(asOf, -90);
   const key = item.toLowerCase();
   let paid = transactions
@@ -184,6 +184,12 @@ export function usualCost(transactions: readonly Transaction[], item: string, as
       .map((t) => t.total)
       .sort((a, b) => a - b);
   }
+  return paid;
+}
+
+/** What one of these usually costs: the middle of those. */
+export function usualCost(transactions: readonly Transaction[], item: string, asOf: IsoDate): Centavos | null {
+  const paid = pricesOf(transactions, item, asOf);
   if (paid.length === 0) return null;
   const mid = Math.floor(paid.length / 2);
   return paid.length % 2 === 1 ? paid[mid]! : Math.round((paid[mid - 1]! + paid[mid]!) / 2);

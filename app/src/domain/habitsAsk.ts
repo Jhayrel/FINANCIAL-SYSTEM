@@ -34,7 +34,7 @@ const REVIEW = new RegExp(
   String.raw`\b(?:review|analy[sz]e|assess|evaluate|judge|rate|check|look\s+at|study)\s+(?:all\s+)?(?:of\s+)?my\s+(?:whole\s+|entire\s+|overall\s+)?(?:${HABITS}|${MONEY})\b|\b(?:what|how)\s+(?:do|did|would)\s+(?:you|u)\s+(?:think|feel|say)\s+(?:about|of)\s+(?:the\s+way\s+i\s+spend|my\s+(?:${HABITS}|${MONEY}))\b|\b(?:what|how)(?:\s+(?:is|are)|'?s)\s+my\s+${HABITS}\b|\b(?:tell|explain|describe)\s+(?:me\s+)?(?:about\s+)?my\s+${HABITS}\b|\b(?:summar(?:y|i[sz]e)|recap)\b[^.?!]{0,40}\bmy\s+${HABITS}\b|\b(?:what|everything|all)\s+(?:do\s+)?(?:you|u)\s+know\s+about\s+my\s+(?:${HABITS}|${MONEY})\b|\bam\s+i\s+(?:good|bad|careful|responsible|wise|smart)\s+(?:with|at)\s+(?:my\s+)?(?:money|spending|budgeting|saving)\b`,
   "i",
 );
-const MONTH = /^\s*(?:so\s+|ok(?:ay)?\s+|hey\s+)?(?:how\s+(?:am|have)\s+i\s+(?:doing|been\s+doing|been)|how(?:'s|\s+is|\s+are|\s+was)\s+my\s+(?:month|finances?|money|spending)|how\s+do\s+i\s+stand|what(?:'?s|\s+is)\s+my\s+(?:financial\s+|money\s+|current\s+|overall\s+)*(?:status|standing|situation|condition)|kumusta\s+(?:na\s+)?(?:ang\s+)?(?:pera|gastos|finances?)\s*(?:ko)?)(?:\s+(?:going|doing|looking|so\s+far|this\s+month|last\s+month|financially|with\s+(?:my\s+)?(?:money|spending|finances?|budget)|today|lately|now|in\s+[a-z]+(?:\s+\d{4})?|these\s+days))*\s*[?.!]*\s*$/i;
+const MONTH = /^\s*(?:so\s+|ok(?:ay)?\s+|hey\s+)?(?:how\s+(?:am|have)\s+i\s+(?:doing|been\s+doing|been)|how(?:'s|\s+is|\s+are|\s+was)\s+my\s+(?:month|finances?|money|spending)|how(?:'s|\s+is|\s+was|\s+has)\s+(?:this|the|last)\s+month(?:\s+been)?|how\s+(?:did|has)\s+(?:my|this|the|last)\s+month\s+(?:go|gone)|how\s+do\s+i\s+stand|what(?:'?s|\s+is)\s+my\s+(?:financial\s+|money\s+|current\s+|overall\s+)*(?:status|standing|situation|condition)|kumusta\s+(?:na\s+)?(?:ang\s+)?(?:pera|gastos|finances?)\s*(?:ko)?)(?:\s+(?:going|doing|looking|so\s+far|this\s+month|last\s+month|financially|with\s+(?:my\s+)?(?:money|spending|finances?|budget)|today|lately|now|in\s+[a-z]+(?:\s+\d{4})?|these\s+days))*\s*[?.!]*\s*$/i;
 const WORRY = /^\s*(?:so\s+|ok(?:ay)?\s+)?(?:(?:should|must|do)\s+i\s+(?:need\s+to\s+|have\s+to\s+|really\s+)*(?:slow\s+down|hold\s+back|spend\s+less|stop\s+spending|be\s+(?:more\s+)?careful|tighten\s+(?:up|my\s+belt))|(?:am\s+i|did\s+i|have\s+i(?:\s+been)?)\s+(?:over\s*spen[dt]\w*|spen[dt]\w*\s+too\s+much)|should\s+i\s+(?:be\s+)?(?:worr(?:y|ied)|panic|concerned)|do\s+i\s+(?:need|have)\s+to\s+worry|am\s+i\s+(?:doing\s+)?(?:ok(?:ay)?|alright|fine|well|good|broke|in\s+trouble))(?:\s+(?:about|with|on)\s+(?:my\s+)?(?:money|spending|finances?|budget)|\s+(?:this\s+month|financially|now|right\s+now|so\s+far))*\s*[?.!]*\s*$/i;
 const WHERE = /\bwhere\s+(?:is|are|does|do|did|has|have)\s+(?:all\s+)?(?:of\s+)?my\s+(?:money|cash|income|salary|pay)\s+(?:all\s+)?(?:go|goes|going|gone|went|disappear\w*)\b|\bsaan\s+(?:napupunta|pumupunta|napunta)\s+(?:ang\s+)?(?:pera|gastos)\b/i;
 const TREND = new RegExp(
@@ -235,14 +235,67 @@ function sameDaysBefore(span: Span): { from: IsoDate; to: IsoDate }[] {
   });
 }
 
+/** Entries few enough to be shown one by one rather than added up by what they were. */
+const FEW = 8;
+
+interface WhatFor {
+  readonly name: string;
+  readonly n: number;
+  readonly sum: Centavos;
+}
+/** A kind's entries added up by what each says it was, the largest first. */
+function whatFor(rows: readonly Transaction[], item: string): WhatFor[] {
+  const groups = new Map<string, WhatFor>();
+  for (const t of rows) {
+    const said = t.description.trim();
+    const own = said !== "" && said.toLowerCase() !== item.toLowerCase();
+    const key = own ? said.toLowerCase() : "";
+    const g = groups.get(key) ?? { name: own ? `${said.charAt(0).toUpperCase()}${said.slice(1)}` : BLANK, n: 0, sum: 0 };
+    groups.set(key, { ...g, n: g.n + 1, sum: g.sum + costOf(t) });
+  }
+  return [...groups.values()].sort((a, b) => b.sum - a.sum);
+}
+const BLANK = "No description";
+/** Most of it says nothing of what it was, so adding it up by that tells nothing. */
+const mostlyBlank = (lines: readonly WhatFor[], total: Centavos): boolean => (lines.find((g) => g.name === BLANK)?.sum ?? 0) * 2 > total;
+const ofKind = (transactions: readonly Transaction[], item: string, span: Span): Transaction[] =>
+  transactions.filter((t) => t.type === "Spending" && costOf(t) > 0 && t.item.trim() === item && t.date >= span.from && t.date <= span.to);
+
+/**
+ * The one picture of a kind in full, and only one that is the answer itself:
+ * what it went on, when that is more than can be read one by one. Two lines
+ * of a chart, by day and by month, stood over three purchases when "what are
+ * those?" was asked (owner, 24 December 2026: "the charting is so random
+ * like it show random charts"). Null when the entries are few enough to be
+ * shown themselves, or say too little to be told apart.
+ */
+export function kindChart(transactions: readonly Transaction[], item: string, span: Span): Chart | null {
+  const rows = ofKind(transactions, item, span);
+  const lines = whatFor(rows, item);
+  if (rows.length <= FEW || lines.length < 3 || mostlyBlank(lines, sum(rows))) return null;
+  const shown = lines.length > 10 ? lines.slice(0, 9) : lines;
+  const rest = lines.slice(shown.length);
+  const all = [...shown, ...(rest.length > 0 ? [{ name: `${rest.length} more`, n: rest.reduce((v, g) => v + g.n, 0), sum: rest.reduce((v, g) => v + g.sum, 0) }] : [])];
+  const top = Math.max(1, ...all.map((g) => g.sum));
+  return {
+    title: `What ${item} went on, ${span.name}`,
+    by: "item",
+    kind: "bars",
+    rows: all.map((g) => ({ label: g.name.length > 40 ? `${g.name.slice(0, 38).trim()}...` : g.name, value: g.sum, share: g.sum / top, count: g.n })),
+    total: sum(rows),
+    othersCount: 0,
+    direction: "spending",
+  };
+}
+
 /**
  * One kind in full: what it came to beside its usual, what it went on, the
  * days, the accounts and its limit. Null when there is none of it in those
  * days, which another answer says.
  */
-export function kindWords(transactions: readonly Transaction[], item: string, span: Span, asOf: IsoDate, money: (c: Centavos) => string, limit: Centavos = 0): string | null {
+export function kindWords(transactions: readonly Transaction[], item: string, span: Span, asOf: IsoDate, money: (c: Centavos) => string, limit: Centavos = 0, drawn = false): string | null {
   const all = transactions.filter((t) => t.type === "Spending" && costOf(t) > 0 && t.item.trim() === item);
-  const rows = all.filter((t) => t.date >= span.from && t.date <= span.to);
+  const rows = ofKind(transactions, item, span);
   if (rows.length === 0) return null;
   const total = sum(rows);
   const oneMonth = span.from.slice(0, 7) === span.to.slice(0, 7) && span.from.endsWith("-01");
@@ -251,20 +304,27 @@ export function kindWords(transactions: readonly Transaction[], item: string, sp
   const over = total - usual;
   const running = oneMonth && span.to === asOf;
   const beside = !oneMonth || usual === 0 ? "" : Math.abs(over) < Math.max(10_000, usual / 20) ? `, about what ${running ? "the same days usually take" : "a usual month takes"}` : `, ${money(Math.abs(over))} ${over > 0 ? "more" : "less"} than ${running ? "the same days usually take" : "a usual month"}`;
-  const groups = new Map<string, { name: string; n: number; sum: Centavos }>();
-  for (const t of rows) {
-    const said = t.description.trim();
-    const own = said !== "" && said.toLowerCase() !== item.toLowerCase();
-    const key = own ? said.toLowerCase() : "";
-    const g = groups.get(key) ?? { name: own ? `${said.charAt(0).toUpperCase()}${said.slice(1)}` : "No description", n: 0, sum: 0 };
-    groups.set(key, { ...g, n: g.n + 1, sum: g.sum + costOf(t) });
-  }
-  const lines = [...groups.values()].sort((a, b) => b.sum - a.sum);
+  const lines = whatFor(rows, item);
   const shown = lines.length > 8 ? lines.slice(0, 7) : lines;
   const rest = lines.slice(shown.length);
   const cell = (t: string): string => t.replace(/\|/g, "/").slice(0, 60);
-  const table =
-    lines.length < 2
+  /*
+   * "What are those?": the entries themselves, each by its number, when they
+   * are few enough to read. Two lines of a chart by day and by month stood
+   * over three purchases (24 December 2026: "the charting is so random").
+   */
+  const few = rows.length > 1 && rows.length <= FEW;
+  const table = few || drawn || (rows.length > FEW && mostlyBlank(lines, total))
+    ? [
+        ...(few ? [] : ["The largest of them:", ""]),
+        "| Entry | Day | What | Amount |",
+        "|---|---|---|---:|",
+        ...[...rows]
+          .sort((a, b) => costOf(b) - costOf(a) || b.date.localeCompare(a.date))
+          .slice(0, few ? FEW : 5)
+          .map((t) => `| #${String(t.recordNumber).padStart(4, "0")} | ${MONTH_NAMES[Number(t.date.slice(5, 7)) - 1]!.slice(0, 3)} ${Number(t.date.slice(8))}${oneMonth ? "" : `, ${t.date.slice(0, 4)}`} | ${cell(t.description.trim() || "No description")} | ${money(costOf(t))} |`),
+      ].join("\n")
+    : lines.length < 2
       ? ""
       : [
           "| What | Times | Total |",
@@ -285,7 +345,7 @@ export function kindWords(transactions: readonly Transaction[], item: string, sp
     `**${item} is ${money(total)} ${running ? "so far this month" : `in ${span.name}`}**${beside}. ${rows.length === 1 ? "It is one entry" : `It is ${rows.length} entries on ${days.size} ${days.size === 1 ? "day" : "days"}, about ${money(each)} each`}.`,
     table,
     [
-      rows.length > 2 && days.size > 1 ? `The most in one day is ${money(top[1])}, on ${formatMedium(top[0] as IsoDate)}.` : "",
+      rows.length > (few ? 4 : 2) && days.size > 1 ? `The most in one day is ${money(top[1])}, on ${formatMedium(top[0] as IsoDate)}.` : "",
       accounts.length > 1 ? `Paid from ${listed(accounts.map(([name, v]) => `${name} ${money(v)}`))}.` : accounts.length === 1 ? `All paid from ${accounts[0]![0]}.` : "",
       limit > 0 ? (total > limit ? `Its limit is ${money(limit)}: ${money(total - limit)} past it.` : `Its limit is ${money(limit)}: ${money(limit - total)} left.`) : "",
     ]

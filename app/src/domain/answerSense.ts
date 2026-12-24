@@ -46,6 +46,9 @@ export function contradicts(call: string, answer: string): boolean {
   return ours !== null && theirs !== null && ours !== theirs;
 }
 
+/** "PHP 400.00 for #gas": a tag is nothing here, and a "#" is an entry's number. The word stays (24 December 2026). */
+export const withoutTags = (text: string): string => text.replace(/(^|[\s(,])#(?=[A-Za-z][A-Za-z-]+)/g, "$1");
+
 /** A heading written into the middle of a line ("... figures. ## **The Verdict**") put on a line of its own. */
 export function headingsApart(text: string): string {
   return text

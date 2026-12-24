@@ -104,6 +104,10 @@ export interface AiLogStore {
   subscribeCorrections(onChange: (events: AiEvent[]) => void): () => void;
 }
 
+/** Who is listening for corrections without an account, and what they hear. */
+const told = new Set<(events: AiEvent[]) => void>();
+const edited = (): AiEvent[] => memory.filter((e) => e.action === "edited");
+
 /** The session's one read, per account. */
 const onceBy = new Map<string, Promise<AiEvent[]>>();
 
@@ -114,6 +118,8 @@ export function aiLogStore(uid: string | null): AiLogStore {
         memory.unshift(event);
         memory.splice(PAGE);
         writes += 1;
+        // A change made this minute is known at once, as the signed-in store's own listener has it.
+        if (event.action === "edited") for (const tell of told) tell(edited());
       },
       async recent() {
         return [...memory].sort(byNewest);
@@ -128,8 +134,9 @@ export function aiLogStore(uid: string | null): AiLogStore {
         return memory.filter((e) => e.field === PAPER_FIELD);
       },
       subscribeCorrections(onChange) {
-        onChange(memory.filter((e) => e.action === "edited"));
-        return () => {};
+        told.add(onChange);
+        onChange(edited());
+        return () => told.delete(onChange);
       },
     };
   }

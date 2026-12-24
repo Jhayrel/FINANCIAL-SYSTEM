@@ -5353,7 +5353,8 @@ charge are read now.
   until the category is approved, then gets its own card. A waiting category
   card can be renamed or moved to another list by saying so.
 
-Renaming, merging and removing a category stay on Settings. The chat still
+Merging and removing a category stay on Settings (renaming one came to the
+chat on 24 December 2026, below). The chat still
 only points there.
 
 **Fixed while checking**
@@ -6084,6 +6085,59 @@ entries in one message. The chat, Dashboard, Insights and Statements agreed
 to the centavo each time. The unsigned-in copy of the app renumbers by date
 on every write, so a test ledger must be numbered by day first; the live
 ledger keeps its numbers.
+
+### 2026-12-24, night: renaming from the chat, and one evening of wrong answers
+
+The owner allowed one more thing ("Allow renaming") and sent the Coder view of
+the evening before with "fix all". Two notes of theirs were in it: "//fix this",
+under "I want detailed", and "//the charting is so random like it show random
+charts fix it".
+
+**Renaming a category from the chat** (`domain/kindRenameCard.ts`). "Rename food to
+meals" makes a card: the name now, the new one, its list, how many entries take
+it, and the limits, plans and allocations that follow. Its button does what
+Save on Settings does (`App.tsx`, `onRenameKind`): the same check
+(`checkRename`), the same rows live and in the bin, and the same Undo, so
+Settings offers it too. "Call it Dining instead" amends the card, "change it
+back" or "undo that" makes the same card the other way round, and an entry card
+still open takes the new name. Any other open card that names the old one is
+set aside, since pressing it would bring that name back. Joining two into one,
+moving one to another list, removing one and anything about an account still
+open Settings.
+
+- **The old name is still understood in a question** (`domain/oldNames.ts`),
+  after a rename or a merge made anywhere. Never in a message with a figure in
+  it: "120 cat food" is a description.
+- **A message may hold a rename and something else**: "rename food to meals and
+  transport to commute", "... and log 50 lunch cash" (`messageParts`).
+
+**What was wrong that evening, each by its cause:**
+
+- **"I want detailed" lost the question.** It was not on the list of ways to
+  ask for more (`topic.ts`), and a question about a budget was turned into the
+  current month's. The question before is asked again, with more in it.
+- **Charts nobody asked about.** One kind asked about ("what are those?") got a
+  chart by day and one by month over three purchases. A few entries are listed
+  by number with no chart; many are drawn once, by what they went on; a month's
+  spending is drawn as its split, and the months beside it only when the words
+  look past that month.
+- **"All bad financial decisions this year"** drew needs against wants.
+  `domain/moneyMistakes.ts` goes through the months past their budget, the
+  months more went out than came in, borrowing, interest, fees and the wants.
+- **"Help me budget 50k a month"** had no answer of the app's, so the model
+  made a split up. `usualSplit` starts from their own usual month, sets a fifth
+  aside first, and never gives out more than the pay. Parts they listed before
+  for the same pay are used instead.
+- **"Show me my budget and where it all goes"** left out half of the budget
+  (`domain/budgetBreakdown.ts`).
+- **"Can I afford groceries, or do I just loan?"** led with borrowing. It leads
+  with what can be done without it, by what theirs have cost. "That will break
+  my budget, just what is missing" stays on the groceries and keeps inside the
+  budget (`decision.ts`).
+- **Two paces for one month.** The review counted the bills in its figure a day
+  and the alerts do not. Both are everyday spending now.
+- Smaller: "Whan can you do?" is understood; a "#word" in a model's answer is
+  only its word; one question is written in the log once.
 
 ## 6. What the owner has to do
 

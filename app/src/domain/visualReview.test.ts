@@ -72,6 +72,13 @@ describe("a review drawn and explained", () => {
     expect(visualReviewWorked(august)).toContain(august.words);
   });
 
+  it("a day's pace is the everyday spending, as the budget and the alerts count it", () => {
+    const bill = { ...row("2026-08-10", "Water", 200_000), category: "Bills" as const };
+    const words = visualReview([...ROWS, bill], { from: "2026-08-01", to: TODAY, name: "August 2026" }, TODAY, formatMoney)!.words;
+    const everyday = ROWS.filter((t) => t.type === "Spending" && t.date >= "2026-08-01" && t.date <= TODAY).reduce((v, t) => v + t.total, 0);
+    expect(words).toContain(`- About ${formatMoney(Math.floor(everyday / 20))} a day went to everyday spending so far, bills and subscriptions apart.`);
+  });
+
   it("has nothing to draw when nothing was spent", () => {
     expect(visualReview(ROWS, { from: "2026-03-01", to: "2026-03-31", name: "March 2026" }, TODAY, formatMoney)).toBeNull();
   });

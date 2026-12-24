@@ -240,7 +240,9 @@ import { asksAboutLimit, limitAnswer, limitLines } from "../domain/limitAsk";
 import { spendingTrackByKind } from "../domain/kinds";
 import { borrowedMoney, lenderNames, ownIn } from "../domain/borrowed";
 import { planWorked } from "../domain/planRate";
-import { incomePlanWords, incomePlanWorked, readIncomeSplit } from "../domain/incomePlan";
+import { incomePlanChart, incomePlanWords, incomePlanWorked, readBudgetPay, readIncomeSplit, usualSplit, type IncomePlan } from "../domain/incomePlan";
+import { mistakesChartAsk, mistakesIn, mistakesWords, mistakesWorked, readMistakesAsk } from "../domain/moneyMistakes";
+import { budgetBreakdownWords, budgetBreakdownWorked, readBudgetBreakdown } from "../domain/budgetBreakdown";
 import { notPaidIn, notPaidWords, paidAlready, paidDraftFor, paperDueDay, pastDueWords, planToPay, saysItWasPaid, type NotPaid } from "../domain/notPaid";
 import { classifyPaper, PAPER_KINDS, PAPER_WORDS, UNPAID, type PaperKind } from "../domain/paperKind";
 import { maskNumbers, nearestTaught, paperEvent, papersFrom, printedIn, taughtFromCard, trainingFrom, wantsTraining, type TaughtPaper } from "../domain/paperMemory";
@@ -348,7 +350,9 @@ import { asksAboutThat, entryFacts, readAboutEntry } from "../domain/entryAbout"
 import { entriesTold, entryOnLine, openingOf } from "../domain/entryRefs";
 import { entryNumber } from "../domain/entryWords";
 import { readSettingsAsk, readSettingsReply, type SettingsAsk } from "../domain/settingsAsk";
-import { KIND_LIST_WORD, checkRename, namesOn } from "../domain/kindRename";
+import { KIND_LIST_WORD, checkRename, kindImpact } from "../domain/kindRename";
+import { renamedNames, withNewNames } from "../domain/oldNames";
+import { amendRename, asksAnotherList, kindRenamedWords, listHolding, renameKindCard, renameOf, saysTheName, wantsOldName, type RenameKind, type RenameKindCard } from "../domain/kindRenameCard";
 import { readRowFix } from "../domain/rowFix";
 import { readRowsAsk, rowsPlan } from "../domain/swapAsk";
 import { asksIfMuch, CHARTS_THEM, messageParts, type MessagePart } from "../domain/messageParts";
@@ -459,7 +463,7 @@ import { addDays, dayInWords, daysInMonth, daysLeftInMonth, firstOfMonth, format
 import { chatHistory, earlierSessions, keepInMind } from "../domain/memory";
 import { readRunningBudget, runningBudget, runningBudgetWorked, runningBudgetWords, budgetWhyWords, runningSplitWords, type RunningBudget } from "../domain/runningBudget";
 import { readVisualReview, visualReview, visualReviewWorked, type ReviewExtra, type VisualReview } from "../domain/visualReview";
-import { budgetLine, cutChart, cutOneWords, kindWords, cutWords, habitsWorked, readHabitsAsk, trendOneWords, trendWords, worryLead } from "../domain/habitsAsk";
+import { budgetLine, cutChart, kindChart, cutOneWords, kindWords, cutWords, habitsWorked, readHabitsAsk, trendOneWords, trendWords, worryLead } from "../domain/habitsAsk";
 import { monthsAhead, readMonthsAhead, splitAhead, type AheadAsk, type AheadNames, type MonthsAhead } from "../domain/monthsAhead";
 import { aheadChart, aheadNext, aheadWords, aheadWorked, keepsItsLine } from "../domain/monthsAheadSaid";
 import { buttonMeant } from "../domain/buttonMeant";
@@ -582,6 +586,9 @@ export interface ProposalSink {
   /** A new category, once its card is pressed (domain/kindAdd.ts): why it was refused, or null when it was added. */
   readonly canAddKind?: boolean | undefined;
   readonly addKind?: ((list: KindList, name: string) => string | null) | undefined;
+  /** One renamed, the same way (domain/kindRenameCard.ts). */
+  readonly canRenameKind?: boolean | undefined;
+  readonly renameKind?: ((rename: RenameKind) => string | null) | undefined;
   readonly canAllocate?: boolean | undefined;
   /** Why it was refused, or null when it was saved. */
   readonly allocate?: ((change: AllocationChange) => string | null) | undefined;
@@ -615,8 +622,8 @@ interface Settling {
    */
   /** A part of the owner's details changed from the chat; `next` lives in this session only. */
   readonly owner?: { readonly next?: OwnerDetails };
-  /** A new category (domain/kindAdd.ts). `add` lives in this session only: a card back from the record is shown, not applied. */
-  readonly category?: { readonly rows: readonly { readonly label: string; readonly value: string }[]; readonly add?: AddKindCard["add"]; readonly then?: string };
+  /** A new category (domain/kindAdd.ts), or one renamed (domain/kindRenameCard.ts). `add` and `rename` live in this session only: a card back from the record is shown, not applied. */
+  readonly category?: { readonly rows: readonly { readonly label: string; readonly value: string }[]; readonly add?: AddKindCard["add"]; readonly then?: string; readonly rename?: RenameKind };
   /**
    * An allocation added, changed, extended, stopped, removed, put back or
    * marked done from the chat (domain/allocationChange.ts). `change` lives in
@@ -1583,6 +1590,8 @@ function cardWords(turn: Turn, state: StoredCard["state"]): string {
   if (isExporting(turn)) return `${state === "applied" ? "File saved" : state === "discarded" ? "File not saved" : "File offered"}: ${fileTitle(turn.ask)}${fileFigures(turn.ask) ? `: ${fileFigures(turn.ask)}` : ""}`;
   if (isSettling(turn) && turn.planner) return `${state === "applied" ? "Planner, done" : state === "discarded" ? "Planner left as it was. Not applied" : "Planner"}: ${turn.words}`;
   if (isSettling(turn) && turn.allocation) return `${state === "applied" ? "Allocation, done" : state === "discarded" ? "Allocation left as it was. Not applied" : "Allocation"}: ${turn.words}`;
+  const renames = isSettling(turn) && turn.category ? renameOf(turn.category.rows) : null;
+  if (renames) return state === "applied" ? `Category renamed: ${renames.from} is ${renames.to} now, on every entry.` : `${state === "discarded" ? "Category not renamed, left as it was" : "To rename a category, not done yet"}: ${renames.from} to ${renames.to}.`;
   if (isSettling(turn) && turn.category) return `${state === "applied" ? "Category added" : state === "discarded" ? "Category not added" : "A new category, not added yet"}: ${turn.category.rows.map((r) => r.value).join(", ")}.`;
   if (isSettling(turn) && turn.bin) return `${state === "applied" ? "Moved back to the bin" : state === "discarded" ? "Left as it was. Not applied" : "To move back to the bin"}: ${turn.words}`;
   if (isSettling(turn) && turn.detail) return `${state === "applied" ? "Changed" : state === "discarded" ? "Left as it was. Not applied" : "To change"}: ${turn.words}`;
@@ -2084,6 +2093,8 @@ export function AskPanel({
    * the word. Kept raw because the lists can change while the panel is open.
    */
   const [learnedEvents, setLearnedEvents] = useState<readonly AiEvent[]>([]);
+  /** Names changed on the lists, old to what each is called now. */
+  const oldNames = useMemo(() => renamedNames(learnedEvents, itemsKnown(reference)), [learnedEvents, reference]);
   /** The papers the owner taught, and the paper reader trained on them (domain/paperMemory.ts). */
   const [taught, setTaught] = useState<readonly TaughtPaper[]>([]);
   const training = useMemo(() => trainingFrom(taught), [taught]);
@@ -2118,7 +2129,18 @@ export function AskPanel({
    * corrections it learns from. Never awaited and never able to fail a turn:
    * the answer is already on screen.
    */
+  const askedLast = useRef<{ text: string; at: number }>({ text: "", at: 0 });
   const log = (event: AiEvent): void => {
+    /*
+     * One question, one line. The reader that answers and the one that
+     * passed it on both wrote it down, so the Coder view listed an answered
+     * question again under "Said, and nothing happened" (24 December 2026).
+     */
+    if (event.action === "asked" && event.text) {
+      const now = Date.now();
+      if (askedLast.current.text === event.text && now - askedLast.current.at < 20_000) return;
+      askedLast.current = { text: event.text, at: now };
+    }
     void aiLogStore(uid).record(event).catch(() => {});
   };
 
@@ -6069,8 +6091,10 @@ export function AskPanel({
    * What is worth seeing depends on what the figures cover, not on a word in
    * the question: both directions want what came in beside what went out over
    * the months, then where it went; one direction over a single month wants
-   * its split, then how that month sits among the ones before it. A question
-   * about one kind or one account gets its own chart, as it did.
+   * its split, and the months beside it only when the words look past that
+   * month: a second chart nobody asked about read as a random one (owner, 24
+   * December 2026: "the charting is so random"). A question about one kind or
+   * one account gets its own chart, as it did.
    */
   const picturesFor = (asked: string, hint: ChartHint | null, words: string, both: boolean): Chart[] => {
     const narrow = itemNamed(asked, knownItems) !== null || [...reference.wallets, ...reference.savings].some((w) => w && asked.toLowerCase().includes(w.toLowerCase())) || comparedPeriods(asked, asOf) !== null;
@@ -6085,7 +6109,8 @@ export function AskPanel({
     };
     const moved = chartsFor(`${both ? "income vs spending" : /\b(?:income|earn\w*|revenue|salary|sahod)\b/i.test(asked) ? "income" : "spending"} by month ${over}`, null, null).filter((c) => c.rows.filter((r) => r.value > 0 || (r.previous ?? 0) > 0).length >= 2).slice(0, 1);
     const split1 = both ? [...split("spending"), ...split("revenue")] : own;
-    const all = both ? [...moved, ...split1] : [...split1, ...moved];
+    const looksBack = !oneMonth || /\b(?:trends?|compar\w*|histor\w*|patterns?|over\s+time|lately|months|usual(?:ly)?|graphs|charts|visual\w*)\b/i.test(asked);
+    const all = both ? [...moved, ...split1] : looksBack ? [...split1, ...moved] : split1;
     return all.filter((c, i) => all.findIndex((d) => d.title === c.title) === i).slice(0, 3);
   };
 
@@ -6176,7 +6201,11 @@ export function AskPanel({
     /** Given the model's answer once it is said: "make up a budget and chart it" draws the answer's own figures (`answerChart.ts`). */
     after?: (answer: string) => void,
   ): Promise<void> => {
-    if (echo) say({ kind: "you", text: question });
+    if (echo) {
+      say({ kind: "you", text: question });
+      // Every question is in the log, whichever reader worked its answer out.
+      log(aiEvent("asked", "insights", { text: question }));
+    }
     const opens = { ...(worked?.go ? { go: worked.go } : {}), ...(worked?.says && worked.says.length > 0 ? { says: worked.says } : {}) };
     for (const chart of drawn) drawChart(chart, true);
     /*
@@ -6949,7 +6978,7 @@ export function AskPanel({
     const entry = files.length === 0 && !as && free && !onCard && !readActivityAsk(typed ?? draft, clockDay(new Date()), trailNames) ? aboutEntry(typed ?? draft) : null;
     // "What do you think about it?" after "what did I spend on last month": the month, not the one entry its answer named.
     const about = entry?.kind === "explain" && !/#\s*\d/.test(typed ?? draft) && asksPeriodSpent(onTheTable(saidSoFar)) && leanedOn(typed ?? draft, saidSoFar) !== null ? null : entry;
-    const cut = files.length === 0 && !as && pending === null && !onCard && !about ? messageParts(typed ?? draft, { accounts: [...reference.wallets, ...reference.savings], open: turns.some((t) => isOffer(t) && t.state === "open"), kinds: reference.spendingTypes.map((k) => k.name), together: budgetTogether(typed ?? draft) }) : null;
+    const cut = files.length === 0 && !as && pending === null && !onCard && !about ? messageParts(typed ?? draft, { accounts: [...reference.wallets, ...reference.savings], open: turns.some((t) => isOffer(t) && t.state === "open"), kinds: reference.spendingTypes.map((k) => k.name), names: [...reference.spendingTypes.map((k) => k.name), ...reference.bills, ...reference.subscriptions, ...reference.revenueCategories], together: budgetTogether(typed ?? draft) }) : null;
     // The months ahead beside something else ("my budget next month, also how will next year look"): each answered (domain/monthsAhead.ts).
     const beside = !cut && files.length === 0 && !as && pending === null && !onCard && !about ? splitAhead(typed ?? draft, asOf, aheadNames()) : null;
     const parts = cut ?? beside?.map((text): MessagePart => ({ text, kind: "question" })) ?? null;
@@ -6962,24 +6991,25 @@ export function AskPanel({
      * never the one entry it named in passing (23 December 2026). It is that
      * entry only when an entry is all that was asked for.
      */
-    const lean = !payTalk && files.length === 0 && !as && pending === null && free && !onCard && !parts && !about && !trail ? leansOn(typed ?? draft) : null;
-    const next = lean ? leanedOn(typed ?? draft, saidSoFar) : null;
+const asNow = files.length === 0 && !as && free ? withNewNames(typed ?? draft, oldNames) : (typed ?? draft);
+        const lean = !payTalk && files.length === 0 && !as && pending === null && free && !onCard && !parts && !about && !trail ? leansOn(asNow) : null;
+    const next = lean ? leanedOn(asNow, saidSoFar) : null;
     const leansFirst = next !== null && (lean === "missed" || next !== onTheTable(saidSoFar));
     const talks = !leansFirst && !payTalk && files.length === 0 && !as && free && !onCard && !parts && !about && !trail;
     const charted = talks ? chartSaid : null;
-    const follows = talks && !charted ? readFollowUp(typed ?? draft, justShown()) : null;
+    const follows = talks && !charted ? readFollowUp(asNow, justShown()) : null;
     // "What did I buy that month", after an answer that named one: that month, never this one.
-    const pointed = talks && !charted && !follows && pending === null ? withPeriodSpoken(typed ?? draft, lastAnswerWords(), asOf) : null;
+    const pointed = talks && !charted && !follows && pending === null ? withPeriodSpoken(asNow, lastAnswerWords(), asOf) : null;
     // "And june?", "which was higher", "pay him 100": read with the question before it (domain/carryOn.ts).
-    const carried = talks && !charted && !follows && !pointed ? carriedOn(typed ?? draft) : null;
+    const carried = talks && !charted && !follows && !pointed ? carriedOn(asNow) : null;
     // "How much was last month's food": the same as "food last month", which every reader knows (domain/periodPhrase.ts).
     // Never one of a decision: "January's bill money tonight" is January's money used now, not a look at January.
-    const plainly = !leansFirst && files.length === 0 && !as && free && !onCard && !parts && !about && !trail && !charted && !follows && !pointed && !carried && !opensDecision(typed ?? draft) ? periodLast(typed ?? draft) : null;
+    const plainly = !leansFirst && files.length === 0 && !as && free && !onCard && !parts && !about && !trail && !charted && !follows && !pointed && !carried && !opensDecision(asNow) ? periodLast(asNow) : null;
     // "I want a full breakdown", "whats your say?", "thats not the question": the question before, asked again for it (domain/topic.ts).
     const leaned = !charted && !follows && !pointed && !carried && !plainly ? next : null;
     // "Ok I bought it, 700 cash" after "should I buy a new bag?": the bag (domain/decision.ts).
     const didIt = !payTalk && files.length === 0 && !as && pending === null && !onCard && !parts && !about && !trail && !charted && !follows && !pointed && !carried && !plainly
-      ? withTheThing(saidSoFar, typed ?? draft)
+      ? withTheThing(saidSoFar, asNow)
       : null;
     try {
       if (pressed?.which) {
@@ -7002,6 +7032,7 @@ export function AskPanel({
         await sendFollowUp((typed ?? draft).trim(), { text: leaned });
       }
       else if (didIt) await sendFollowUp((typed ?? draft).trim(), { text: didIt });
+      else if (asNow !== (typed ?? draft)) await sendFollowUp((typed ?? draft).trim(), { text: asNow.trim() });
       else await sendNow(typed, as);
       // A Planner card waiting on an answer that took a route of its own still comes.
       flushPlans();
@@ -7158,7 +7189,7 @@ export function AskPanel({
   };
 
   /** What is said back to a change of a name on the lists, and the row Settings opens on. */
-  const settingsReply = (ask: SettingsAsk): { readonly words: string; readonly go?: GoPlace; readonly question?: { readonly name: string; readonly what: "kind" | "account" } } => {
+  const settingsReply = (ask: SettingsAsk): { readonly words: string; readonly go?: GoPlace; readonly question?: { readonly name: string; readonly what: "kind" | "account" }; readonly card?: RenameKindCard } => {
     const { act, name, what, to } = ask;
     const accounts = what === "account";
     const tab = accounts ? ("accounts" as const) : ("categories" as const);
@@ -7191,12 +7222,68 @@ export function AskPanel({
     const taken = accounts ? settings.accounts.find((a) => a.name.trim().toLowerCase() === to.toLowerCase() && a.name !== name) : undefined;
     if (taken) return { words: `${taken.name} is already one of your accounts, and two with one name would share a balance. What should ${name} be called instead?`, question: { name, what } };
     if (!accounts) {
-      const list = (Object.keys(KIND_LIST_WORD) as KindList[]).find((l) => namesOn(settings, l).includes(name));
-      const check = list ? checkRename(settings, list, name, to, { accounts: settings.accounts.map((a) => a.name), credits: settings.credits.map((c) => c.name) }) : null;
+      const lists = { ...reference, stopped: settings.stopped };
+      const list = listHolding(lists, name);
+      const check = list ? checkRename(lists, list, name, to, { accounts: settings.accounts.map((a) => a.name), credits: settings.credits.map((c) => c.name) }) : null;
       if (check && !check.ok) return { words: `${check.reason} What should ${name} be called instead?`, question: { name, what } };
       if (check?.ok && check.merge) return { words: `You already have ${check.to}, so this joins ${name} into it. ${uses}${rows > 0 ? ` They become ${check.to}; amounts and dates stay.` : ""} Press the button, then Save there.`, go: at("rename", `Join ${name} into ${check.to}`) };
+      // A true rename is done from here, once its card is approved (owner, 24 December 2026: "Allow renaming").
+      if (list && check?.ok && sink.canRenameKind) {
+        const card = renameKindCard({ list, from: name, to: check.to }, kindImpact(name, { live: transactions, binned: deleted, budgets, settings }, asOf));
+        return { words: card.words, card };
+      }
     }
     return { words: `**${name}** becomes **${to}**. ${uses}${rows > 0 ? " Each takes the new name, the ones in the bin too. Amounts and dates stay, so no balance moves." : ""} Press the button, then Save there: nothing changes before that.`, go: at("rename", `Rename to ${to}`) };
+  };
+
+  /** What `settingsReply` came to: a card to approve, or words and the row on Settings it is done on. */
+  const tellSettings = (told: ReturnType<typeof settingsReply>): void => {
+    if (told.card) {
+      const { rows, words, action, rename } = told.card;
+      say({ kind: "settle", debtId: "", words, action, state: "open", category: { rows, rename } });
+      return;
+    }
+    if (told.question) namingAsk.current = { ...told.question, question: told.words };
+    say({ kind: "assistant", text: told.words, from: "this device", ...(told.go ? { go: told.go } : {}) });
+    log(aiEvent("answered", "settings", { text: told.words, model: "this device" }));
+  };
+
+  /** The rename "change it back" is about: the last thing done here, or the last rename when the words name it. */
+  const renamedHere = (said: string): RenameKind | null => {
+    if (!wantsOldName(said)) return null;
+    const done = turns
+      .map((t) => current(t))
+      .reverse()
+      .find((t) =>
+        saysTheName(said)
+          ? isSettling(t) && t.state === "applied" && t.category !== undefined && renameOf(t.category.rows) !== null
+          : (isOffer(t) && t.state === "added") || ((isChanging(t) || isSettling(t) || isBudgeting(t)) && t.state === "applied") || (isDebt(t) && t.state === "settled") || (isFound(t) && t.done.length > 0),
+      );
+    return done && isSettling(done) && done.category ? renameOf(done.category.rows) : null;
+  };
+
+  /*
+   * Cards still open when a category is renamed. An entry waiting takes the
+   * new name. Any other card holds whole rows or figures worked out under the
+   * old one, so it is set aside: pressed later, it would bring that name back.
+   */
+  const followRename = ({ from, to }: RenameKind): void => {
+    const was = from.trim().toLowerCase();
+    const put = (d: Draft): Draft => (d.item !== undefined && d.item.trim().toLowerCase() === was ? { ...d, item: to } : d);
+    const next = (t: Turn): Turn => {
+      if (isOffer(t) && t.state === "open") {
+        const draft = put(t.proposal.draft);
+        const live = t.live ? put(t.live) : undefined;
+        return draft === t.proposal.draft && live === t.live ? t : { ...t, proposal: { ...t.proposal, draft }, ...(live ? { live } : {}) };
+      }
+      const holds = (isChanging(t) || isBudgeting(t) || (isSettling(t) && !t.category)) && t.state === "open" && JSON.stringify(t).toLowerCase().includes(JSON.stringify(was));
+      return holds ? ({ ...t, state: "discarded" } as Turn) : t;
+    };
+    for (const t of turns) {
+      const now = next(t);
+      if (now !== t && (isOffer(now) || isChanging(now) || isBudgeting(now) || isSettling(now))) recordCard(now);
+    }
+    setTurns((prev) => prev.map(next));
   };
 
   /** What of the open card was asked for ("What should the fee be?"), by the message it was asked under: only the next one answers it. */
@@ -7244,7 +7331,7 @@ export function AskPanel({
       const aMonth = seen ? !seen.item && (seen.kind === "month" || seen.kind === "where") : !item && w !== null && /\b(?:spen[dt]|spending|gast\w*|expenses?)\b/i.test(table);
       if (aMonth && month) return how === "more" ? `review my spending habits in ${month}` : how === "opinion" ? (month === day(asOf) ? "should I slow down?" : `review my spending habits in ${month}`) : table;
     }
-    if (how !== "more" || !asksBudgetAdvice(table)) return table;
+    if (how !== "more" || !asksBudgetAdvice(table) || readBudgetPay(table) !== null || readBudgetBreakdown(table, asOf) !== null) return table;
     const at = aheadMonthIn(table, asOf) ?? { year: Number(asOf.slice(0, 4)), month: Number(asOf.slice(5, 7)) };
     return `full breakdown of my budget for ${MONTH_NAMES[at.month - 1]} ${at.year}`;
   };
@@ -7450,6 +7537,7 @@ export function AskPanel({
       const of = change && (change.kind === "add" || change.kind === "edit") ? change.input.name || change.input.kind : "";
       if (t.allocation) return of ? `the ${of} allocation card` : "the allocation card";
       if (t.category?.add) return `the ${t.category.add.name} category card`;
+      if (t.category?.rename) return `the card renaming ${t.category.rename.from} to ${t.category.rename.to}`;
     }
     return "the card";
   };
@@ -8087,6 +8175,22 @@ export function AskPanel({
       };
     }
 
+    // "Call it Dining instead" under a card that renames one: that name, checked again.
+    if (isSettling(card) && card.category?.rename && last) {
+      const { rename } = card.category;
+      const list = asksAnotherList(note, rename);
+      if (list) return async () => answer(`That moves ${rename.from} to your ${KIND_LIST_WORD[list]}, which is done on Settings, under Categories. The card above only changes its name.`);
+      const name = amendRename(note, rename);
+      if (!name) return null;
+      return async () => {
+        cleared();
+        decide(at, "discarded");
+        say({ kind: "you", text: typed });
+        log(aiEvent("asked", "settings", { text: typed }));
+        tellSettings(settingsReply({ act: "rename", name: rename.from, what: "kind", to: name }));
+      };
+    }
+
     // "As a spreadsheet", "only june", "expenses only" under a statement's card: that statement, put right.
     if (isExporting(card) && last) {
       const ask = amendFile(card.ask, note, asOf, { transactions, reference, debts }) ?? inFormat(card.ask, note);
@@ -8524,6 +8628,7 @@ export function AskPanel({
       note.split(/\s+/).length <= 12 &&
       // "Undo that" is the last thing done here, by its own reader: as "undo #0049" it was a record to find.
       !asksUndoLast(note) &&
+      !renamedHere(note) &&
       IT.test(note) &&
       /\b(?:change|edit|make|set|move|switch|transfer|delete|remove|bin|trash|undo|put\s+(?:it\s+|that\s+)?back|restore|recover|bring\s+(?:it\s+)?back|fix|correct)\b/i.test(note);
     const aboutIt = pointsAtIt && itsNumber
@@ -8535,7 +8640,7 @@ export function AskPanel({
      * The sentence with its command words spelled right, for the rules to
      * read (`domain/typos.ts`). What is shown and stored is always `note`.
      */
-    const ruled = withCommandWordsFixed(aboutIt);
+    const ruled = withCommandWordsFixed(withNewNames(aboutIt, oldNames));
     /*
      * A long message is read whole by the model; the shortcuts below see only
      * its first line (`isEssay`), so a paragraph about a ₱40,000 arrival is
@@ -8667,6 +8772,41 @@ export function AskPanel({
       }
     }
     /*
+     * "All bad things that happened this year, all bad financial decisions":
+     * what went wrong, each with what it cost, and a chart of the first of
+     * them (`moneyMistakes.ts`). "Bad" was read as wants, and a chart of
+     * needs and wants stood over an answer about the budget.
+     */
+    const mistakesAsk = files.length === 0 && !as && !essay ? readMistakesAsk(note, asOf) : null;
+    if (mistakesAsk) {
+      const words = mistakesWords(
+        mistakesIn(mistakesAsk, { transactions: reportRows, budgets, debts, wants: reference.spendingTypes.filter((t) => t.necessity === "discretionary").map((t) => t.name) }),
+        formatMoney,
+      );
+      const asked = mistakesChartAsk(mistakesAsk);
+      setDraft("");
+      if (typed === undefined) setDraftState("");
+      await askQuestion(note, true, { text: mistakesWorked(words), fallback: words, go: { screen: "insights", label: "Insights" } }, noPicture(note) ? [] : chartsFor(asked, localHint(asked, reference.credits ?? []), null).filter((c) => !oneBar(c)).slice(0, 1));
+      return;
+    }
+    /*
+     * "Show me my budget this month and where all it goes": the budget laid
+     * out, never a new one suggested (`budgetBreakdown.ts`).
+     */
+    const laidBudget = files.length === 0 && !as && !essay ? readBudgetBreakdown(note, asOf, [...reference.spendingTypes.map((t) => t.name), ...reference.bills, ...reference.subscriptions]) : null;
+    if (laidBudget) {
+      const brief = monthBrief({ transactions: reportRows, reference, budgets, debts, year: laidBudget.year, month: laidBudget.month, asOf });
+      const month = `${MONTH_NAMES[laidBudget.month - 1]} ${laidBudget.year}`;
+      const drawn = noPicture(note) ? null : buildChart(`spending by item ${month}`, reportRows, asOf, "spending", null, 200);
+      // Already on screen from the question before: its rows are listed instead of drawn twice.
+      const picture = drawn && drawn.rows.length > 2 && !drawnAlready(drawn) ? drawn : null;
+      const words = budgetBreakdownWords(brief, asOf, formatMoney, picture !== null);
+      setDraft("");
+      if (typed === undefined) setDraftState("");
+      await askQuestion(note, true, { text: budgetBreakdownWorked(words), fallback: words, go: { screen: "budget", label: "Budget" } }, picture ? [picture] : []);
+      return;
+    }
+    /*
      * "What do you think about my spending habits", "what should I cut", "is
      * my spending getting worse", "how am I doing": worked out first, then
      * worded by the model, and said as they are when none answers
@@ -8692,12 +8832,19 @@ export function AskPanel({
       const held = running && (habits.kind === "month" || habits.kind === "worry") ? budgetLookedAt() : null;
       const seen =
         habits.kind === "review" ? reviewed(running ? ["where", "side", "flow"] : undefined) : habits.kind === "month" || habits.kind === "worry" ? reviewed(["side"]) : habits.kind === "where" ? reviewed(["where", "side"]) : null;
+      /*
+       * One picture, and only of what was asked. A kind in full came with a
+       * line of its days and a line of other months over it (owner, 24
+       * December 2026: "the charting is so random like it show random charts
+       * fix it"): it is drawn by what it went on, or its entries are shown.
+       */
+      const itsParts = habits.kind === "kind" && habits.item && !noPicture(note) ? kindChart(reportRows, habits.item, habits.span) : null;
       const words =
         habits.item
           ? habits.kind === "cut"
             ? cutOneWords(reportRows, habits.item, habits.span, asOf, formatMoney, habits.should)
             : habits.kind === "kind"
-            ? kindWords(reportRows, habits.item, habits.span, asOf, formatMoney, habits.span.from.slice(0, 7) === habits.span.to.slice(0, 7) ? (categoryLimits(budgets[habits.span.from.slice(0, 4)], Number(habits.span.from.slice(5, 7))).get(habits.item) ?? 0) : 0)
+            ? kindWords(reportRows, habits.item, habits.span, asOf, formatMoney, habits.span.from.slice(0, 7) === habits.span.to.slice(0, 7) ? (categoryLimits(budgets[habits.span.from.slice(0, 4)], Number(habits.span.from.slice(5, 7))).get(habits.item) ?? 0) : 0, itsParts !== null)
             : trendOneWords(reportRows, habits.item, asOf, formatMoney)
           : habits.kind === "cut"
           ? cutWords(reportRows, habits.span, asOf, kinds, formatMoney)
@@ -8712,12 +8859,20 @@ export function AskPanel({
                   .join("\n\n")
               : null;
       if (words) {
-        const drawn = habits.item ? buildChart(`${habits.item} by month in the last 7 months`, reportRows, asOf, "spending") : habits.kind === "cut" ? cutChart(reportRows, habits.span, asOf, kinds) : habits.kind === "trend" ? buildChart("spending by month in the last 7 months", reportRows, asOf, "spending") : null;
+        const drawn = noPicture(note)
+          ? null
+          : habits.item
+            ? habits.kind === "trend"
+              ? buildChart(`${habits.item} by month in the last 7 months`, reportRows, asOf, "spending")
+              : itsParts
+            : habits.kind === "cut"
+              ? cutChart(reportRows, habits.span, asOf, kinds)
+              : habits.kind === "trend"
+                ? buildChart("spending by month in the last 7 months", reportRows, asOf, "spending")
+                : null;
         setDraft("");
         if (typed === undefined) setDraftState("");
-        // One kind in full: its days in the time asked for, then its months.
-        const itsDays = habits.kind === "kind" && habits.item && habits.span.from.slice(0, 7) === habits.span.to.slice(0, 7) ? buildChart(`${habits.item} by day in ${habits.span.name}`, reportRows, asOf, "spending") : null;
-        await askQuestion(note, true, { text: habitsWorked(habits.kind, words), fallback: words, go: { screen: "insights", label: "Insights" } }, seen ? seen.charts : [...(itsDays && itsDays.rows.length > 2 ? [itsDays] : []), ...(drawn ? [drawn] : [])]);
+        await askQuestion(note, true, { text: habitsWorked(habits.kind, words), fallback: words, go: { screen: "insights", label: "Insights" } }, seen ? (noPicture(note) ? [] : seen.charts) : drawn ? [drawn] : []);
         return;
       }
     }
@@ -8744,6 +8899,30 @@ export function AskPanel({
         await askQuestion(note, true, { text: habitCompareWorked(both, formatMoney), fallback: habitCompareWords(both, formatMoney) }, [habitCompareChart(both, formatMoney)].filter((c) => c !== null));
         return;
       }
+    }
+    /*
+     * "Can you help me budget a 50k monthly? Show me breakdowns and
+     * allocations": the pay laid out, by the parts they listed for it before
+     * when they did, else from their own usual month (`incomePlan.ts`). It
+     * was handed this month's gas allocation (owner, 24 December 2026).
+     */
+    const payAsked = files.length === 0 && !as && !essay ? readBudgetPay(note) : null;
+    if (payAsked !== null) {
+      const saidThen = [...theirsBefore, ...[...savedChat.current].reverse().filter((m) => m.role === "you").map((m) => m.text)];
+      const listed = saidThen.map((t) => readIncomeSplit(t)).find((p) => p !== null && p.income === payAsked && p.parts.length >= 2) ?? null;
+      const ahead = Number(asOf.slice(5, 7)) === 12 ? { year: Number(asOf.slice(0, 4)) + 1, month: 1 } : { year: Number(asOf.slice(0, 4)), month: Number(asOf.slice(5, 7)) + 1 };
+      const usual = forecastFor(ahead.year, ahead.month);
+      const usualMonth = usual ? { spending: usual.spending, bills: usual.billsSubs } : null;
+      const plan: IncomePlan = listed
+        ? { ...listed, from: "before" }
+        : usualSplit(payAsked, budgetAdvice({ transactions: reportRows, year: ahead.year, month: ahead.month, asOf, stopped: settings.stopped ?? [], debts, spendingTypes: reference.spendingTypes }));
+      // Asked for it in detail after it was drawn: the fuller words, and not the same picture again.
+      const fuller = leaning.current !== null || /\bdetail\w*\b/i.test(note);
+      const picture = noPicture(note) ? null : incomePlanChart(plan);
+      setDraft("");
+      if (typed === undefined) setDraftState("");
+      await askQuestion(note, true, { text: incomePlanWorked(plan, usualMonth, fuller), fallback: incomePlanWords(plan, usualMonth, formatMoney, fuller) }, picture && !drawnAlready(picture) ? [picture] : []);
+      return;
     }
     /*
      * The months ahead as a whole: "how will next year look", "how much will
@@ -9875,10 +10054,7 @@ export function AskPanel({
       emptyBox();
       say({ kind: "you", text: note });
       log(aiEvent("asked", "settings", { text: note }));
-      const told = settingsAsk === "drop" ? { words: "Left as it is." } : settingsReply(settingsAsk);
-      if ("question" in told && told.question) namingAsk.current = { ...told.question, question: told.words };
-      say({ kind: "assistant", text: told.words, from: "this device", ...("go" in told && told.go ? { go: told.go } : {}) });
-      log(aiEvent("answered", "settings", { text: told.words, model: "this device" }));
+      tellSettings(settingsAsk === "drop" ? { words: "Left as it is." } : settingsReply(settingsAsk));
       return;
     }
 
@@ -11611,8 +11787,22 @@ export function AskPanel({
       };
 
       // "Undo", "undo that": the last thing done from this chat, as a card that puts it back.
-      if (asksUndoLast(lead) || (goneByMistake(lead, asOf)?.phrase === "" && removedHere())) {
+      const oldName = renamedHere(lead);
+      if (asksUndoLast(lead) || oldName || (goneByMistake(lead, asOf)?.phrase === "" && removedHere())) {
         const done = lastDoneHere();
+        // A rename goes back by the same card the other way round, so entries added since follow it too.
+        const named = oldName ?? (done && isSettling(done) && done.category ? renameOf(done.category.rows) : null);
+        if (named) {
+          setDraft("");
+          say({ kind: "you", text: note });
+          log(aiEvent("asked", "settings", { text: note }));
+          tellSettings(
+            listHolding({ ...reference, stopped: settings.stopped }, named.to)
+              ? settingsReply({ act: "rename", name: named.to, what: "kind", to: named.from })
+              : { words: `The last thing done here was renaming ${named.from} to ${named.to}, and ${named.to} is not on your lists now, so there is nothing to change back.`, go: { screen: "settings", tab: "categories", label: "Settings, Categories" } },
+          );
+          return;
+        }
         // The review fixes are put back together, by their own reader further down.
         const reviewFix = done && isChanging(done) && (done.group !== undefined || (done.title !== undefined && done.title !== "Put it back as it was"));
         if (!reviewFix) {
@@ -11831,15 +12021,13 @@ export function AskPanel({
         return;
       }
 
-      // "Rename food to meals": on Settings, which says what it rewrites and asks first.
+      // "Rename food to meals", said inside a longer message: the same card, or Settings where it is not a plain rename.
       const renaming = asksToRenameName(lead, planKinds(reference).options, [...reference.wallets, ...reference.savings]);
       if (renaming) {
-        const rows = transactions.filter((t) => (renaming.what === "kind" ? t.item === renaming.from : t.fromWallet === renaming.from || t.toWallet === renaming.from)).length;
-        answer(
-          `Renaming ${renaming.from} to ${renaming.to} rewrites the ${rows === 1 ? "one entry" : `${rows} entries`} that ${renaming.what === "kind" ? "are filed under it" : "use it"}, in the ledger and the bin; amounts and dates stay, so no balance moves. It is done on Settings, under ${renaming.what === "kind" ? "Categories" : "Accounts"}: press Rename beside ${renaming.from}, and it asks before changing anything.`,
-          "settings",
-          { screen: "settings", tab: renaming.what === "kind" ? "categories" : "accounts", label: `Settings, ${renaming.what === "kind" ? "Categories" : "Accounts"}` },
-        );
+        setDraft("");
+        say({ kind: "you", text: note });
+        log(aiEvent("asked", "settings", { text: note }));
+        tellSettings(settingsReply({ act: "rename", name: renaming.from, what: renaming.what, to: renaming.to }));
         return;
       }
 
@@ -18671,7 +18859,7 @@ export function AskPanel({
                 turn.bin
                   ? Boolean(turn.bin.again)
                   : turn.category
-                  ? Boolean(sink.canAddKind && turn.category.add)
+                  ? Boolean(turn.category.rename ? sink.canRenameKind : sink.canAddKind && turn.category.add)
                   : turn.allocation
                   ? Boolean(sink.canAllocate && turn.allocation.change)
                   : turn.owner
@@ -18689,6 +18877,22 @@ export function AskPanel({
                   sink.binAgain(turn.bin.again);
                   log(aiEvent("accepted", "add", { entry: turn.words }));
                   decide(i, "applied");
+                  return;
+                }
+                if (turn.category?.rename) {
+                  // Checked again by App at the press, and counted here before the names change.
+                  const { rename } = turn.category;
+                  if (!sink.renameKind) return;
+                  const impact = kindImpact(rename.from, { live: transactions, binned: deleted, budgets, settings }, asOf);
+                  const why = sink.renameKind(rename);
+                  if (why) {
+                    say({ kind: "assistant", text: `Not renamed: ${why}`, from: "this device", go: { screen: "settings", tab: "categories", label: "Settings, Categories" } });
+                    return;
+                  }
+                  log(aiEvent("accepted", "settings", { entry: `Category renamed: ${rename.from} to ${rename.to}` }));
+                  decide(i, "applied");
+                  followRename(rename);
+                  say({ kind: "assistant", text: kindRenamedWords(rename, impact), from: "this device", says: [{ label: "Change it back", words: `rename ${rename.to} to ${rename.from}` }] });
                   return;
                 }
                 if (turn.category) {
@@ -20676,6 +20880,7 @@ function SettleCard({
 }) {
   const { detail, planner, owner, allocation, category } = turn;
   const rows = planner?.rows ?? allocation?.rows ?? category?.rows ?? [];
+  const renames = category ? renameOf(category.rows) !== null : false;
   /*
    * An allocation card with its Now and After rows says the change once:
    * the sentence that said it again, and "Nothing is saved until you press",
@@ -20687,19 +20892,19 @@ function SettleCard({
     <div className="fms-proposal">
       <div className="fms-proposalhead">
         <span className="t-label" style={{ color: "var(--ink-2)" }}>
-          {turn.bin ? "Bin" : category ? "New category" : owner ? "Your details" : planner ? "Planner" : allocation ? "Allocation" : detail ? "Change a line" : "Clear a line"}
+          {turn.bin ? "Bin" : renames ? "Rename a category" : category ? "New category" : owner ? "Your details" : planner ? "Planner" : allocation ? "Allocation" : detail ? "Change a line" : "Clear a line"}
         </span>
         <span className="t-micro" style={{ color: "var(--ink-3)" }}>
-          {turn.state === "applied" ? (turn.bin ? "moved to the bin" : category ? "added" : owner ? "saved" : planner || allocation ? "done" : detail ? "changed" : "cleared") : turn.state === "discarded" ? "left as it was" : "nothing is saved yet"}
+          {turn.state === "applied" ? (turn.bin ? "moved to the bin" : renames ? "renamed" : category ? "added" : owner ? "saved" : planner || allocation ? "done" : detail ? "changed" : "cleared") : turn.state === "discarded" ? "left as it was" : "nothing is saved yet"}
         </span>
       </div>
       {rows.length > 0 && (
         <dl className="fms-pdetails fms-pdetails--rows">
-          {rows.map((r) => {
+          {rows.map((r, n) => {
             // An allocation said whole: the amount first, in the money face, and the rest under it.
             const line = allocation ? summaryParts(r.value) : null;
             return (
-              <div key={r.label} className="fms-pdetail">
+              <div key={`${n} ${r.label}`} className="fms-pdetail">
                 <dt className="t-micro">{r.label}</dt>
                 {line ? (
                   <dd className="fms-allocrow">

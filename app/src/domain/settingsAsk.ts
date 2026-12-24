@@ -54,6 +54,9 @@ export function tidyNewName(raw: string): string {
   const name = raw
     .trim()
     .replace(/[.!?,\s]+$/, "")
+    // "Meals please, it's misspelled", "Meals because it is wrong": why is not part of the name.
+    .replace(/(?:[\s,]+(?:please|pls))?\s*[,;]\s*(?:it'?s|it\s+is|its|that|the|i|so|kasi|para)\b.*$/i, "")
+    .replace(/\s+(?:because|since|coz|cause|kasi)\b.*$/i, "")
     .replace(/(?:[\s,]+(?:instead|please|pls|po|now|na\s+lang|nalang|in\s+(?:the\s+)?settings?|for\s+me|ok(?:ay)?|thanks|thank\s+you))+$/i, "")
     .replace(/^(?:just\s+|be\s+|be\s+called\s+|["'\u201c\u2018])+/i, "")
     .replace(/["'\u201d\u2019]+$/, "")
@@ -103,7 +106,8 @@ export function readSettingsAsk(said: string, { kinds, accounts, entryOpen = fal
     for (const s of shapes) {
       const m = new RegExp(s, "i").exec(t);
       const got = m?.[1] ? tidyNewName(m[1].replace(/^(?:be\s+(?:called|named)\s+)/i, "")) : "";
-      if (got && got.toLowerCase() !== name.trim().toLowerCase()) return got;
+      // The same letters spelled another way ("Food to FOOD") are a new spelling, not the name repeated.
+      if (got && got !== name.trim() && (got.toLowerCase() !== name.trim().toLowerCase() || /[A-Z]/.test(m?.[1] ?? ""))) return got;
     }
     return "";
   };

@@ -390,3 +390,17 @@ describe("a question that leans on the words before it", () => {
     for (const s of ["im getting 5000 on friday, how much can i spend until then", "my salary comes on the 30th. how much can I spend before it comes?"]) expect([s, messageParts(s)]).toEqual([s, null]);
   });
 });
+
+/* 24 December 2026, once the chat could rename a category: the rest of the message became part of the name. */
+describe("a rename beside something else", () => {
+  const names = ["Food", "Transport", "Water", "Disney"];
+  const cut = (said: string): string[] | null => messageParts(said, { names })?.map((p) => `${p.kind}: ${p.text}`) ?? null;
+  it("is its own part, and the next rename needs no verb", () => {
+    expect(cut("rename food to meals and transport to commute")).toEqual(["kind: rename food to meals", "kind: rename transport to commute"]);
+    expect(cut("rename food to meals and log 50 lunch cash")?.[0]).toBe("kind: rename food to meals");
+    expect(cut("rename food to meals and log 50 lunch cash")?.[1]).toMatch(/^entry: .*50 lunch cash/);
+  });
+  it("a name of two things stays one name", () => {
+    expect(cut("rename food to meals and snacks")).toBeNull();
+  });
+});

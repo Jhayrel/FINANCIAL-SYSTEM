@@ -201,7 +201,7 @@ export function lessonSource(events: readonly AiEvent[], field: string, words: s
     .sort((a, b) => (a.at < b.at ? -1 : 1))
     .pop();
   if (!last) return "";
-  return last.text === "Renamed in Settings" ? "renamed in Settings" : last.text === "Merged in Settings" ? "merged in Settings" : "from an entry you changed";
+  return last.text === "Renamed in Settings" ? "renamed in Settings" : last.text === "Renamed in the chat" ? "renamed in the chat" : last.text === "Merged in Settings" ? "merged in Settings" : "from an entry you changed";
 }
 
 export function correctionsFrom(

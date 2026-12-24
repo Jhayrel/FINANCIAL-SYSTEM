@@ -2131,6 +2131,8 @@ function CategoriesSection({
    */
   const [undo, setUndo] = useState<KindUndo | null>(() => loadUndo());
   const [undoNote, setUndoNote] = useState<string | null>(null);
+  // One renamed in the chat beside this screen is the last change too, and its Undo is offered here.
+  useEffect(() => setUndo(loadUndo()), [settings.bills, settings.subscriptions, settings.revenueCategories, settings.spendingTypes]);
   const remember = (what: string, change: KindChange, listsPatch: Partial<AppSettings>, budgetsAfter: Budgets = budgets): void => {
     const u = undoRecord({ what, at: new Date().toISOString(), change, rows: everyRow, settings, listsPatch, budgets, budgetsAfter });
     saveUndo(u);

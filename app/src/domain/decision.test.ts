@@ -243,3 +243,25 @@ describe("letting next month go, and staying on the question", () => {
     expect(words).toMatch(/\| Nothing \|[^\n]+\n\| ₱300\.00 \|[^\n]+\n\| ₱500\.00 \|/);
   });
 });
+
+/** 24 December 2026: groceries, "or do i just loan?", was told to borrow, and "that will break my budget, just what is missing" lost the groceries. */
+describe("something with a usual price, borrowed for or bought smaller", () => {
+  const GROCERIES = [row("2026-07-05", "Food", 30_000, { description: "groceries" }), row("2026-07-19", "Food", 250_000, { description: "groceries" }), row("2026-08-06", "Food", 260_000, { description: "groceries" })];
+  const given = input(ledger([...PAY, ...GROCERIES]), { budgets: { "2026": { spending: Array.from({ length: 12 }, () => 2_000_000), billsSubs: Array.from({ length: 12 }, () => 200_000) } } as unknown as DecisionInput["budgets"] });
+  const ASKED = "Can I afford to buy groceries today or do i just loan?";
+
+  it("leads with what can be done without borrowing, by what theirs have cost", () => {
+    const words = decisionWords(read([], ASKED, given), formatMoney);
+    expect(words.split("\n")[0]).toMatch(/without borrowing/);
+    expect(words).toContain("groceries usually come to ₱2,500.00: 3 of them, from ₱300.00 to ₱2,600.00");
+    expect(words).toMatch(/\| Nothing \|[^\n]+\n\| ₱300\.00 \|/);
+  });
+
+  it("stays on them when the budget is the worry, and keeps to what is held", () => {
+    const now = "That will break my budget, so work it out on what I already have, just the missing ingredients";
+    expect(weighsFirst([ASKED], now)).toBe(true);
+    const d = read([ASKED], now, given);
+    expect(d.insideBudget).toBe(true);
+    expect(decisionWords(d, formatMoney).split("\n")[0]).toMatch(/^\*\*Yes, for what is missing: up to about ₱[\d,.]+/);
+  });
+});

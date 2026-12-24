@@ -6,8 +6,8 @@
  * this one part of it: a new category, from the chat, "with approval". So this
  * reads the request and prepares a card. Nothing is added until its button is
  * pressed, and App runs the same check Settings does (`checkAdd`) again then.
- * Renaming, moving and removing one stay on Settings, since those rewrite
- * entries already saved.
+ * One is renamed the same way since 24 December 2026 (`kindRenameCard.ts`).
+ * Moving and removing one stay on Settings.
  */
 
 import { checkAdd, KIND_LIST_WORD, LIST_TITLE, namesOn, type KindList } from "./kindRename";

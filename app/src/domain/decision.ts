@@ -18,7 +18,7 @@
  * wallets; money still to come only decides whether next month's bills have
  * to be kept out of today's.
  */
-import { isAffordQuestion, readAffordAsk, usualCost } from "./affordAsk";
+import { isAffordQuestion, pricesOf, readAffordAsk, usualCost } from "./affordAsk";
 import { addDays, daysBetween, MONTH_NAMES } from "./dates";
 import { positionsOf, type Debt } from "./debt";
 import { creditRoom } from "./creditLimit";
@@ -92,6 +92,19 @@ const ANOTHER_DAY = /\b(?:tomorrow|tmrw|bukas|tonight|later|mamaya|weekend|satur
 const GOING = /\b(?:go|goes|going|out|outside|gala|lakad|outing|trip|date|party|stay\s+home)\b/i;
 
 /**
+ * What the thing would do to the budget, said of the thing: "that will break
+ * my budget literally, so work out on what I already have". It names the
+ * budget and is still the groceries being weighed; it was answered with the
+ * money that came in since the budget was set (24 December 2026).
+ */
+const BREAKS_IT = /\b(?:that|this|it|which)\b[^.?!]{0,20}\b(?:break|breaks|blow|blows|ruin|ruins|wreck|wrecks|hurt|hurts|exceed|exceeds|go(?:es)?\s+(?:over|past)|sira)\b[^.?!]{0,16}\bbudget\b/i;
+/** Held to the money there is: "on what I already have", "with what I have now". */
+const WITH_WHAT_IS_HELD = /\b(?:on|with|from|using|within|out\s+of)\s+(?:just\s+|only\s+)?(?:what|the\s+money)\s+(?:that\s+)?i\s+(?:al{1,2}r?e{0,2}a?dy\s+|still\s+|currently\s+|only\s+)*(?:have|got|hold)\b/i;
+/** Only part of it this time: "just some missing ingredients", "kulang na lang". */
+const ONLY_PART = /\b(?:just|only|some|few|couple)\b[^.?!]{0,24}\b(?:missing|lacking|left\s+to\s+(?:buy|get)|ingredients?|kulang)\b|\bkulang\s+na\s+lang\b|\btop[\s-]?up\s+(?:only|lang)\b/i;
+const saysMore = (t: string): boolean => BREAKS_IT.test(t) || WITH_WHAT_IS_HELD.test(t);
+
+/**
  * Whether a reply is about the decision before it, by what it says: a
  * figure, the call, where the money comes from, what to leave out, another
  * day, or the thing itself. "Why 18 is red?", asked after one, is none of
@@ -103,6 +116,8 @@ function belongs(reply: string, opened: string): boolean {
   // "Forget the 500k, that was just a scenario", "thats not the question": still this decision, whatever words they use.
   if (readDropped(t, [opened]) || /\b(?:just|only)\s+(?:a\s+)?(?:scenario|example)\b/i.test(t) || leansOn(t)) return true;
   if (leavesOut(t) && !sums(t).some((c) => c > 5_000_000)) return true;
+  // The budget named for what this would do to it, or the money there is: the same thing, whatever else is said.
+  if (saysMore(t) && !SYSTEM_ACT.test(t)) return true;
   if (OWN_SUBJECT.test(t) || SYSTEM_ACT.test(t) || DOES.test(t) || t.split(/\s+/).length > 14) return false;
   const shares = [GOING, MEAL_OUT, TREAT].some((re) => re.test(t) && re.test(opened));
   const words = (s: string): string[] => (s.toLowerCase().match(/[a-z]{4,}/g) ?? []).filter((w) => !COMMON.has(w));
@@ -147,7 +162,7 @@ export function weighsFirst(said: readonly string[], now: string): boolean {
   if (readDropped(now, said)) return talk.since.length > 0;
   if (leavesOut(now)) return true;
   if (talk.since.length === 0) return ASKS_CALL.test(now) && !/\bafford\b/i.test(now);
-  return leansOn(now) !== null || ASKS_CALL.test(now) || (ALTERNATIVE.test(now) && sums(now).length > 0);
+  return leansOn(now) !== null || ASKS_CALL.test(now) || saysMore(now) || (ALTERNATIVE.test(now) && sums(now).length > 0);
 }
 
 const DID_IT = /\b(bought|got|ordered|purchased|paid(?:\s+for)?|watched|rented|booked)\s+(?:it|that|one|them|those)\b/i;
@@ -234,6 +249,10 @@ export interface DecisionRead {
   /** What costs nothing but the way there: "the ocean", "the park". */
   readonly places: readonly string[];
   readonly asOf: IsoDate;
+  /** What it has cost before: the least and the most, and how many times. With one price or none, null. */
+  readonly past: { readonly count: number; readonly low: Centavos; readonly high: Centavos } | null;
+  /** Held to what the budget has left as well as the money: only part of it is wanted, or it was said to break the budget. */
+  readonly insideBudget: boolean;
 }
 
 const LATER = String.raw`(?:next\s+(?:month|year)|${MONTH_NAMES.join("|")}|(?:the\s+)?(?:future|upcoming|coming)(?:\s+(?:month|year))?)(?:'?s)?`;
@@ -351,6 +370,11 @@ export function readDecision(talk: DecisionTalk, input: DecisionInput): Decision
     return null;
   })();
 
+  // A meal is priced by the meal; anything else by what it has cost each time.
+  const costs = usual && usual.name !== meal?.name ? pricesOf(transactions, usual.name, asOf) : [];
+  const past = costs.length > 1 && costs[0] !== costs[costs.length - 1] ? { count: costs.length, low: costs[0]!, high: costs[costs.length - 1]! } : null;
+  const insideBudget = named.length === 0 && talk.since.some((t) => saysMore(t) || ONLY_PART.test(t));
+
   const amounts = [...new Set(named)].slice(0, 4).map((amount): AmountRead => {
     const leaves = room - amount;
     return { amount, leaves, perDay: daysAfter > 0 ? Math.floor(Math.max(0, leaves) / daysAfter) : Math.max(0, leaves), fit: amount <= most ? "yes" : leaves >= 0 ? "tight" : "no" };
@@ -389,6 +413,8 @@ export function readDecision(talk: DecisionTalk, input: DecisionInput): Decision
     food,
     most,
     usual,
+    past,
+    insideBudget,
     amounts,
     budgetLeft: safe.budgetLeft,
     credit,
@@ -413,12 +439,26 @@ const goingOut = (d: DecisionRead): boolean => {
 /** Enough for something: less than a meal is not a treat. */
 const worthwhile = (d: DecisionRead): boolean => d.most >= Math.max(10_000, d.usual ? Math.min(d.usual.amount, 20_000) : 0);
 
+/** "groceries usually come to PHP 1,200.00", "gas usually comes to PHP 300.00". */
+const usually = (name: string, sum: string): string =>
+  `${/^(?:[A-Z]{2,}|i[A-Z])/.test(name) ? name : `${name.charAt(0).toLowerCase()}${name.slice(1)}`} usually ${/ies$|(?:shoes|clothes|treats|snacks|drinks|ingredients|repairs|needs|things|supplies)$/i.test(name) ? "come" : "comes"} to ${sum}`;
+
 /** The call in one sentence, and the figure it goes by. */
 function theCall(d: DecisionRead, money: Money): { readonly words: string; readonly spend: Centavos } {
   const got = callOn(d, money);
   if (d.borrowing) {
     const sum = d.amounts[0]?.amount ?? 0;
     if (sum > 0 && sum <= d.most) return { words: `No need to borrow: ${money(sum)} is in your wallets.`, spend: sum };
+    /*
+     * "Can I afford groceries today ... or do I just loan?" named a thing and
+     * no figure, and got the line about loans with no price in it (24
+     * December 2026). What the thing usually costs is the figure.
+     */
+    if (sum === 0 && d.usual) {
+      if (d.usual.amount <= d.most) return { words: `Yes, and with no need to borrow: ${usually(d.usual.name, money(d.usual.amount))}, and that is in your wallets.`, spend: d.usual.amount };
+      if (worthwhile(d)) return { words: `A smaller one, yes, and without borrowing: up to about ${money(d.most)}. ${usually(d.usual.name, money(d.usual.amount)).replace(/^./, (c) => c.toUpperCase())}, which is more than there is.`, spend: d.most };
+      return { words: `Not from what you hold: ${usually(d.usual.name, money(d.usual.amount))}. Borrow only if it cannot wait.`, spend: 0 };
+    }
     return { words: `Only if it cannot wait: ${sum > 0 ? money(sum) : "what you borrow"} is owed back out of next month's money.`, spend: 0 };
   }
   if (!d.credit || got.spend === 0) return got;
@@ -433,6 +473,12 @@ function callOn(d: DecisionRead, money: Money): { readonly words: string; readon
   if (d.amounts.length > 0) {
     if (worthwhile(d)) return { words: `Not ${list(no, "or")}, but ${go ? "you can still go: " : ""}${go ? "keep it to about" : "up to about"} ${money(d.most)}${go ? "" : " works"}.`, spend: d.most };
     return { words: `No, not ${list(no, "or")}.`, spend: 0 };
+  }
+  if (d.insideBudget) {
+    const inside = d.budgetLeft === null ? d.most : Math.min(d.most, roundDown(Math.max(0, d.budgetLeft)));
+    if (inside >= 5_000) return { words: `Yes, for what is missing: up to about ${money(inside)}${d.budgetLeft === null ? "" : ` stays inside ${monthOf(d.asOf)}'s budget`}, and it is money you already hold.`, spend: inside };
+    if (d.most >= 5_000) return { words: `Only what cannot wait: about ${money(d.most)} is in hand, and ${monthOf(d.asOf)}'s spending budget has nothing left.`, spend: d.most };
+    return { words: "Not today: nothing is free until the next money comes.", spend: 0 };
   }
   if (d.usual && d.usual.amount <= d.most) return { words: `Yes${go ? ", go" : ""}: ${d.usual.name} usually comes to ${money(d.usual.amount)}, and that fits.`, spend: d.usual.amount };
   if (d.leftOut && worthwhile(d)) return { words: `Yes, if you keep it to about ${money(d.most)}.`, spend: d.most };
@@ -504,16 +550,25 @@ const budgetLine = (d: DecisionRead, spend: Centavos, money: Money): string =>
 const letGoLine = (d: DecisionRead, money: Money): string =>
   d.leftOut && d.ahead.length > 0 ? `Left for later: ${list(d.ahead.slice(0, 6).map((a) => `${a.name} ${money(a.amount)} on ${onDayWords(a.on)}`))}${d.ahead.length > 6 ? ` and ${d.ahead.length - 6} more` : ""}.` : "";
 
+/** The figures worth setting side by side: the ones they named, or with none named and a usual price that does not fit, what it has cost at the least, the most there is, and the usual. */
+const choicesOf = (d: DecisionRead, spend: Centavos = 0): Centavos[] =>
+  d.insideBudget && spend > 0 ? [...new Set([...(d.past && d.past.low < d.most ? [d.past.low] : []), spend, d.most])] :
+  d.amounts.length > 0 || !d.usual || !d.past || d.usual.amount <= d.most ? d.amounts.map((a) => a.amount) : [...new Set([d.past.low, ...(d.most > 0 ? [d.most] : []), d.usual.amount])];
+/** What it has cost before, in one line. */
+const pastLine = (d: DecisionRead, money: Money): string =>
+  d.usual && d.past && d.amounts.length === 0 && (d.borrowing || d.insideBudget || d.usual.amount > d.most) ? `From your own entries, ${usually(d.usual.name, money(d.usual.amount))}: ${d.past.count} of them, from ${money(d.past.low)} to ${money(d.past.high)}.` : "";
+
 /** Two or more figures side by side, as a table: what each leaves, in all and a day. */
-function choicesTable(d: DecisionRead, money: Money): string {
-  if (d.room <= 0 || d.amounts.length < 2) return "";
+function choicesTable(d: DecisionRead, spend: Centavos, money: Money): string {
+  const options = choicesOf(d, spend);
+  if (d.room <= 0 || options.length < 2) return "";
   const row = (amount: Centavos): string => {
     const left = d.room - amount;
     const a = amount === 0 ? "Nothing" : money(amount);
     if (left < 0) return `| ${a} | ${money(-left)} short | |`;
     return `| ${a} | ${money(left)} | ${d.daysAfter > 0 ? money(Math.floor(left / d.daysAfter)) : money(left)} |`;
   };
-  const rows = [0, ...[...d.amounts].map((a) => a.amount).sort((a, b) => a - b)];
+  const rows = [0, ...[...options].sort((a, b) => a - b)];
   return [`| You spend | Leaves | A day until ${onDayWords(d.until)} |`, "|---|---|---|", ...rows.map(row)].join("\n");
 }
 
@@ -527,7 +582,7 @@ const placeLine = (d: DecisionRead, money: Money): string => {
 /** The app's own answer, said when no model does. A reply that adds nothing new gets the call again, briefly. */
 export function decisionWords(d: DecisionRead, money: Money): string {
   const last = d.talk.since[d.talk.since.length - 1] ?? "";
-  const adds = sums(last).length > 0 || ON_CREDIT.test(last) || leavesOut(last) || FROM_SAVINGS.test(last);
+  const adds = sums(last).length > 0 || ON_CREDIT.test(last) || leavesOut(last) || FROM_SAVINGS.test(last) || saysMore(last);
   const { words: call, spend } = theCall(d, money);
   const lean = last ? leansOn(last) : null;
   const dropped = last ? readDropped(last, [d.talk.opened, ...d.talk.since.slice(0, -1)]) : null;
@@ -544,12 +599,14 @@ export function decisionWords(d: DecisionRead, money: Money): string {
     if (lean === "opinion") return [`**${words}** ${[leavesLine(spend, d, money), placeLine(d, money)].filter(Boolean).join(" ")}`, budgetLine(d, spend, money), ifLate(d, spend, money)].filter(Boolean).join("\n\n");
     return `**${words}** ${leavesLine(spend, d, money)}${d.places.length > 0 ? ` ${placeLine(d, money)}` : ""}`;
   }
-  const table = choicesTable(d, money);
+  const table = choicesTable(d, spend, money);
   const lines = [
     ...(d.room > 0 && !table ? d.amounts.map((a) => leavesLine(a.amount, d, money)) : []),
     ...(table && d.food && d.daysAfter > 0 ? [`Your ${d.food.name.toLowerCase()} usually takes ${money(d.food.perDay)} a day.`] : []),
-    ...(spend > 0 && !d.amounts.some((a) => a.amount === spend) ? [leavesLine(spend, d, money)] : []),
-    ...(d.usual && spend > 0 && d.usual.amount > spend ? [`${d.usual.name} usually comes to ${money(d.usual.amount)}, so this is a smaller one than usual.`] : []),
+    ...(spend > 0 && !d.amounts.some((a) => a.amount === spend) && !(table && choicesOf(d, spend).includes(spend)) ? [leavesLine(spend, d, money)] : []),
+    ...(d.usual && spend > 0 && d.usual.amount > spend && !d.past ? [`${d.usual.name} usually comes to ${money(d.usual.amount)}, so this is a smaller one than usual.`] : []),
+    pastLine(d, money),
+    ...(d.insideBudget && d.budgetLeft !== null && spend > 0 && d.most > spend ? [`If it must be more, about ${money(d.most)} is in hand, and that goes ${money(d.most - Math.max(0, d.budgetLeft))} past the budget.`] : []),
     placeLine(d, money),
     ...creditLines(d, spend, money),
     budgetLine(d, spend, money),
@@ -572,7 +629,9 @@ export function decisionWorked(d: DecisionRead, money: Money): string {
     why(d, money),
     `In the wallets now: ${money(d.wallets)}${d.held.length > 0 ? ` (${d.held.map((w) => `${w.name} ${money(w.balance)}`).join(", ")})` : ""}.`,
     ...(d.room > 0 ? [`The most it can be with the days after it still fed: ${leavesLine(d.most, d, money)}`, ...d.amounts.map((a) => `They named ${leavesLine(a.amount, d, money)}`)] : []),
-    d.usual ? `${d.usual.name} usually comes to ${money(d.usual.amount)}, going by their own entries.` : "",
+    d.usual ? pastLine(d, money) || `${d.usual.name} usually comes to ${money(d.usual.amount)}, going by their own entries.` : "",
+    ...(d.amounts.length === 0 && choicesOf(d, spend).length > 1 && d.room > 0 ? [`The choices, worked out, to be shown as this table:\n${choicesTable(d, spend, money)}`] : []),
+    ...(d.insideBudget && d.budgetLeft !== null && spend > 0 && d.most > spend ? [`If it must be more, about ${money(d.most)} is in hand, and that goes ${money(d.most - Math.max(0, d.budgetLeft))} past the budget.`] : []),
     placeLine(d, money),
     letGoLine(d, money),
     ...creditLines(d, spend, money),

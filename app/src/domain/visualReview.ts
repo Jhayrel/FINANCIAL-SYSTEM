@@ -92,6 +92,7 @@ export function visualReview(transactions: readonly Transaction[], span: Span, a
   const out = rows.filter((t) => costOf(t) > 0);
   const total = sum(out, costOf);
   if (total === 0) return null;
+  const everydayOut = total - sum(out.filter((t) => t.type === "Spending" && (t.category === "Bills" || t.category === "Subscriptions")), costOf);
   const came = sum(rows, incomeOf);
   const month = monthOf(span, asOf);
   const year = /^\d{4}-01-01$/.test(span.from) && span.from.slice(0, 4) === span.to.slice(0, 4) && (span.to.slice(5) === "12-31" || span.to === asOf) ? span.from.slice(0, 4) : null;
@@ -212,7 +213,8 @@ export function visualReview(transactions: readonly Transaction[], span: Span, a
   // ── What it means ──
   const wants = ranked.filter((k) => (extra.wants ?? []).includes(k.name));
   const means = [
-    days >= 3 ? `- About ${money(Math.round(total / days))} a day went out${month?.running ? " so far" : ""}.` : "",
+    // The day to day only, as the budget and "Needs attention" count it: with the bills in, one month had two paces side by side (24 December 2026).
+    days >= 3 && everydayOut > 0 ? `- About ${money(Math.floor(everydayOut / days))} a day went to everyday spending${month?.running ? " so far" : ""}${everydayOut < total ? ", bills and subscriptions apart" : ""}.` : "",
     month?.running && extra.safe
       ? `- Safe to spend today is ${money(Math.max(0, extra.safe.perDay))}${extra.safe.held > 0 ? `: ${money(extra.safe.held)} of what your wallets hold is set aside for what is still to pay` : ""}.`
       : "",

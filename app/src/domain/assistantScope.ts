@@ -14,8 +14,11 @@ import { asksSafeToSpend } from "./safeAsk";
 export function wantsCapabilities(text: string): boolean {
   return /\b(what (can|could) (you|my ai|the ai|the assistant|this ai) do|what are you able to do|what can i ask( you)?|how (do|can|should) i use (you|the ai|the assistant|this chat|this system|the system|this app|the app)|how to use (this|the) (system|app|ai|chat)|how does (this|the) (app|system) work|paano gamitin|what do you do|your (features|capabilities)|help me use (you|the ai))\b/i.test(
     text,
-  ) || /^\s*(help|\?)\s*$/i.test(text);
+  ) || /^\s*(help|\?)\s*$/i.test(text) || MISSPELT.test(text);
 }
+
+/** "Whan can you do?": a slip in the first word, which no other question starts with (24 December 2026). */
+const MISSPELT = /^\s*(?:(?:so|ok(?:ay)?|hey|hi|and)[\s,]+)*(?:w[a-z]{1,4}|hwat|ano\s+(?:ang\s+)?(?:kaya|pwede)(?:ng)?)\s+(?:can|cna|could|kaya|pwede)\s*(?:you|u|yuo|yo|mo(?:ng)?)\s+(?:do|gawin)(?:\s+(?:for\s+me|here|po))?\s*[?.!]*\s*$/i;
 
 /**
  * "WHAT KIND OF TABLE CAN MY SYSTEM PROVIDE LIKE CHARTS, TRENDS ETC??", 6
@@ -137,7 +140,7 @@ export const SIGN_IN_IS_GOOGLE =
   "You sign in with your Google account, so there is no password in this app: a password is changed at Google, on your Google account's security page. Signing out of this device is in Settings, Data. The button below opens it.";
 
 export const SETTINGS_ARE_YOURS =
-  "Settings are yours to change: accounts, categories, bills and subscriptions, a credit line's rate, alerts, the theme and the AI itself. The button below opens the right tab. Everything else I can do from here: add, edit, move, bin and restore entries, set budgets and limits, a credit line's limit and due day, find where a difference went, and hand you a backup or a spreadsheet.";
+  "Settings are yours to change: accounts, which list a category is on, a credit line's rate, alerts, the theme and the AI itself. The button below opens the right tab. Everything else I can do from here: add, edit, move, bin and restore entries, add or rename a category once you approve its card, set budgets and limits, a credit line's limit and due day, find where a difference went, and hand you a backup or a spreadsheet.";
 
 /**
  * How editing and the bin work, asked in general: "can I edit an entry after
@@ -203,6 +206,7 @@ export function capabilitiesAnswer(): string {
     "- **A plan for today is today's money**: \"I plan to buy food at the mall today\" or \"my plan tonight is dinner out\" gets today's breakdown (what it usually costs you, today's figure, what it leaves), never a plan or an entry.",
     "**The screens**: Dashboard (today and the month), Add (a new entry), Database (every entry, search and edit), Debt, Insights (charts over any window), Budget, Statements (PDF and spreadsheet), Planner (spending ahead), Bin, Activity (what changed) and Settings.",
     "- **A new category, with your approval**: \"add a category called Pets\", \"add Disney to my subscriptions\", \"add an income category called Freelance\". A card says which list it goes on, and nothing is added until you press it.",
-    "**Settings stay yours**: accounts, renaming or removing a category, a credit line's rate, alerts, the theme and the AI's own switches are changed on the Settings screen, not by me. Ask for one and I open the right tab.",
+    "- **A category's new name, with your approval**: \"rename Food to Meals\". A card says how many entries, limits and plans take the new name, no amount changes, and \"change it back\" undoes it.",
+    "**Settings stay yours**: accounts, moving, joining or removing a category, a credit line's rate, alerts, the theme and the AI's own switches are changed on the Settings screen, not by me. Ask for one and I open the right tab.",
   ].join("\n");
 }

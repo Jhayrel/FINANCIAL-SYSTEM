@@ -80,12 +80,15 @@ const FIGURE_FIRST = (t: string, accounts: readonly string[]): boolean =>
 
 const hasAmount = (t: string): boolean => AMOUNT.test(t.replace(new RegExp(NUM.source, "gi"), " ").replace(MEASURED, " "));
 
+/** "Rename food to meals": a name on a list, said whole. */
+const RENAMES = /^rename\s+(?:the\s+|my\s+)?\S.*?\s+(?:to|into|as)\s+\S/i;
+
 function kindOf(raw: string, accounts: readonly string[] = []): { readonly kind: PartKind | null; readonly whole: boolean } {
   const t = raw.replace(POLITE, "").trim();
   const numbered = NUM.test(t);
   const none = { kind: null, whole: true } as const;
   if (!t || HYPO.test(t)) return none;
-  if (KIND.test(t)) return { kind: "kind", whole: true };
+  if (KIND.test(t) || (RENAMES.test(t) && !numbered)) return { kind: "kind", whole: true };
   // The record of what was done has a reader and a file of its own (activityAsk.ts).
   if (namesTheTrail(t)) return { kind: "trail", whole: true };
   if (AGAIN.test(t)) return { kind: "entry", whole: true };
@@ -191,11 +194,13 @@ export interface PartsContext {
   readonly open?: boolean;
   /** The kinds of spending, so "and transport 1000" after a limit is the next limit, and "and lunch 120" is not. */
   readonly kinds?: readonly string[];
+  /** Every name on their lists, so "and transport to commute" after a rename is the next rename. */
+  readonly names?: readonly string[];
   /** The whole of it is limits or budget lines one reader takes together ("limit food to 2000 and transport to 1000"), or it is not. */
   readonly together?: boolean;
 }
 
-export function messageParts(said: string, { accounts = [], open = false, kinds: named = [], together }: PartsContext = {}): MessagePart[] | null {
+export function messageParts(said: string, { accounts = [], open = false, kinds: named = [], names = named, together }: PartsContext = {}): MessagePart[] | null {
   const text = said.trim();
   if (together) return null;
   if (text.length < 12 || text.length > 400 || /^\s*\/\//.test(text) || WHOLE.test(text) || /["“”]/.test(text)) return null;
@@ -227,6 +232,14 @@ export function messageParts(said: string, { accounts = [], open = false, kinds:
       if (next) {
         if ("add" in next) before.text += a.joint + a.text;
         else parts.push({ text: next.text, kind: "limit", whole: true, describes: false });
+        continue;
+      }
+    }
+    // "Rename food to meals and transport to commute": the second is a rename too, when it starts with a name of theirs. "Meals and snacks" is one name.
+    if (before?.kind === "kind" && kind === null && RENAMES.test(before.text.replace(POLITE, "").trim())) {
+      const next = /^(?:the\s+|my\s+)?(\S.*?)\s+(?:to|into|as)\s+\S/i.exec(bare)?.[1]?.trim().toLowerCase();
+      if (next && names.some((k) => k.trim().toLowerCase() === next)) {
+        parts.push({ text: `rename ${bare}`, kind: "kind", whole: true, describes: false });
         continue;
       }
     }

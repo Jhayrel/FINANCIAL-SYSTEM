@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { chartInBrief, comparedPeriods, type Chart } from "./charts";
-import { budgetLine, cutChart, cutLines, cutOneWords, cutWords, habitsWorked, kindWords, noteFor, readHabitsAsk, trendOneWords, trendWords, worryLead } from "./habitsAsk";
+import { budgetLine, cutChart, cutLines, cutOneWords, cutWords, habitsWorked, kindChart, kindWords, noteFor, readHabitsAsk, trendOneWords, trendWords, worryLead } from "./habitsAsk";
 import { formatMoney } from "./money";
 import { costOf } from "./totals";
 import type { Transaction } from "./types";
@@ -150,7 +150,7 @@ describe("one kind in full, and whether to cut it", () => {
     expect(words).toContain(`**Food is ${formatMoney(total)} so far this month**`);
     expect(words).toContain("Its limit is ");
     expect(kindWords(ROWS, "Boats", span, TODAY, formatMoney)).toBeNull();
-    const mixed = [...ROWS, row("2026-08-03", "Food", 5_000, "coffee"), row("2026-08-09", "Food", 7_000, "coffee")];
+    const mixed = [...ROWS.map((t) => (t.item === "Food" ? { ...t, description: "rice meal" } : t)), row("2026-08-03", "Food", 5_000, "coffee"), row("2026-08-09", "Food", 7_000, "coffee")];
     const table = kindWords(mixed, "Food", span, TODAY, formatMoney)!;
     expect(table).toContain(`| Coffee | 2 | ${formatMoney(12_000)} |`);
   });
@@ -172,4 +172,28 @@ describe("what do you think of one kind (23 December 2026)", () => {
     const month = readHabitsAsk("what do you think of my food?", ROWS, TODAY)!.span;
     expect(cutOneWords(ROWS, "Food", month, TODAY, formatMoney, "view")).toMatch(/^\*\*(?:High|A little high|Normal|Low|New) for you\.\*\* \*\*Food is/);
   });
+});
+
+/** 24 December 2026: three purchases asked about were answered with a chart by day and another by month. "the charting is so random". */
+describe("one kind, and a picture only where it tells something", () => {
+  const few = [row("2026-08-04", "Hobby", 30_000, "a book"), row("2026-08-11", "Hobby", 25_000, "paint"), row("2026-08-15", "Hobby", 3_000, "tape")];
+  it("a few entries are listed by number, with no chart", () => {
+    const words = kindWords(few, "Hobby", span, TODAY, formatMoney)!;
+    for (const t of few) expect(words).toContain(`| #${String(t.recordNumber).padStart(4, "0")} | Aug ${Number(t.date.slice(8))} | ${t.description} | ${formatMoney(t.amount)} |`);
+    expect(kindChart(few, "Hobby", span)).toBeNull();
+  });
+
+  it("many are drawn by what they went on, and the bars add up", () => {
+    const many = [...Array.from({ length: 5 }, (_, i) => row(`2026-08-0${i + 1}`, "Hobby", 10_000, "paint")), ...Array.from({ length: 4 }, (_, i) => row(`2026-08-1${i}`, "Hobby", 20_000, "books")), row("2026-08-20", "Hobby", 5_000, "tape")];
+    const chart = kindChart(many, "Hobby", span)!;
+    expect(chart.rows.map((r) => [r.label, r.value])).toEqual([["Books", 80_000], ["Paint", 50_000], ["Tape", 5_000]]);
+    expect(chart.total).toBe(135_000);
+    expect(kindWords(many, "Hobby", span, TODAY, formatMoney, 0, true)).toContain("The largest of them:");
+  });
+
+  it("is not drawn when most of it has no description", () => {
+    expect(kindChart([...Array.from({ length: 9 }, (_, i) => row(`2026-08-0${i + 1}`, "Hobby", 10_000)), row("2026-08-20", "Hobby", 5_000, "tape"), row("2026-08-21", "Hobby", 5_000, "glue")], "Hobby", span)).toBeNull();
+  });
+
+  it.each(["How is this month going?", "how was last month", "how did my month go"])("%s", (q) => expect(kindOf(q)).toBe("month"));
 });
