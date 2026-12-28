@@ -35,7 +35,7 @@ const php = formatMoney;
 /** Below zero as a shortfall in words is easier to read than a minus sign in a cell. */
 const change = (label: string, now: Centavos, then: Centavos): string => `| ${label} | ${php(now)} | ${php(then)} |`;
 
-export function incomingEffectWords(inc: Incoming, f: EffectFacts, month: MonthMoney | null, what = "it", saidBefore = ""): string {
+export function incomingEffectWords(inc: Incoming, f: EffectFacts, month: MonthMoney | null, what = "it", saidBefore = "", /** It comes in that month itself, not carried into it. */ arrives = false): string {
   const amount = inc.amount;
   const out: string[] = [];
   const freeThen = f.free + amount;
@@ -61,7 +61,7 @@ export function incomingEffectWords(inc: Incoming, f: EffectFacts, month: MonthM
       ...(short ? [change(`Still short by ${until.replace(/, \d{4}$/, "")}`, -f.free, Math.max(0, -freeThen))] : []),
       change("Safe to spend", Math.max(0, f.free), Math.max(0, freeThen)),
       change("A day, from tomorrow", perDay(f.free), perDay(freeThen)),
-      change(`${f.monthName}'s income`, f.monthIncome, f.monthIncome + amount),
+      change(`${arrives && month ? month.name.split(" ")[0]! : f.monthName}'s income`, arrives ? 0 : f.monthIncome, (arrives ? 0 : f.monthIncome) + amount),
       change("Net worth", f.netWorth, f.netWorth + amount),
     ].join("\n"),
   );
@@ -83,7 +83,7 @@ export function incomingEffectWords(inc: Incoming, f: EffectFacts, month: MonthM
         ...(month.outs.length > 0
           ? [
               needNow > 0
-                ? `Carried into ${name} whole, ${what} lowers what ${name} still needs from ${php(needNow)} to ${php(needThen)}${needThen === 0 ? ", so everything due in it is covered" : ""}.`
+                ? `${arrives ? `Coming in ${name}` : `Carried into ${name} whole`}, ${what} lowers what ${name} still needs from ${php(needNow)} to ${php(needThen)}${needThen === 0 ? ", so everything due in it is covered" : ""}.`
                 : `${name}'s dues are covered without it, so ${what} raises what is left for the month from ${php(expected + nowFor - month.outAll)} to ${php(expected + thenFor - month.outAll)}, before any everyday spending.`,
             ]
           : []),

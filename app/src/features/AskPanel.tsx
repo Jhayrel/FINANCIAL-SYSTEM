@@ -393,7 +393,7 @@ import { billPayWords, incomeIfWords, noSpendWords, readBillPayIf, readIncomeIf,
 import { monthAllocations, monthOfDay, monthWords } from "../domain/monthAllocation";
 import { understood } from "../domain/understood";
 import { incomingEffectWords } from "../domain/incomingEffect";
-import { asksMonthMoney, budgetOf as budgetOnMoney, followsMonthMoney, monthMoney, monthMoneyChart, monthMoneyWords, monthTalkFrom, type MoneyIn, type MonthMoney } from "../domain/monthMoney";
+import { asksMonthMoney, budgetOf as budgetOnMoney, followsMonthMoney, monthMoney, monthMoneyChart, monthMoneyWords, monthMoneyWorking, monthTalkFrom, type MoneyIn, type MonthMoney } from "../domain/monthMoney";
 import { asksMonthStory, meansThisMonth, monthInstead, monthStory, monthStoryChart, monthStoryWords } from "../domain/monthStory";
 import { besidePicture, feeFromOwed } from "../domain/besidePicture";
 import { fromWords, sameMoney, typedOnce } from "../domain/typedOnce";
@@ -462,7 +462,7 @@ import { plainAnswer, readPlainQuestion } from "../domain/plainQuestion";
 import { earnAnswer, readEarnAsk } from "../domain/earnAsk";
 import { readLedgerSearch, readRecordsShown, searchLedger } from "../domain/ledgerSearch";
 import { dayFromWords, monthDayIn } from "../domain/dayWords";
-import { entryLine, lastCount, listAnswer, newestFirst, pickedRows, readListAsk, readPick, readWholeSet, recordNumbersIn, rowsIn, saysNewest, setWords, sumsOf } from "../domain/ledgerList";
+import { entryLine, lastCount, listAnswer, newestFirst, pickedRows, readListAsk, readPick, readWholeSet, recordNumbersIn, rowsIn, saysNewest, setFilter, setWords, sumsOf } from "../domain/ledgerList";
 import { auditAnswer, forgotAnswer, readCheckAsk, twiceAnswer } from "../domain/ledgerChecks";
 import { copiesFor, readCopyAsk } from "../domain/copyEntry";
 import { EntryPeekContext, EntryRow, RefText } from "../components/EntryRefs";
@@ -7384,6 +7384,8 @@ export function AskPanel({
 
   /** What a short message was read as, by what was typed: the list "and june?" asked for is June's transport, not those two words. */
   const readAs = useRef(new Map<string, string>());
+  /** The month last laid out on money to come, and when: asked again, it is the calculation (`monthMoney.ts`). */
+  const monthTold = useRef<{ readonly what: string; readonly at: number } | null>(null);
   /** The small model's clear version of a message, while the app works that out (`understood.ts`). */
   const clearedAs = useRef<{ readonly text: string; readonly routed: NonNullable<Awaited<ReturnType<typeof routeMessage>>> } | null>(null);
   /** The words a pressed button stands for, while its label is sent (`tapSay`). */
@@ -7538,6 +7540,8 @@ export function AskPanel({
     const before = ahead ? monthTalkFrom(saidLately(), asOf, monthToPlan) : null;
     const incomes = before && ahead && before.year === ahead.year && before.month === ahead.month ? before.incomes : [];
     const gift = /\b(?:gift|regalo|christmas|birthday|pamasko|aguinaldo)\b/i.test(note);
+    // "If I get 3000 in January" comes in January; "a 700 gift this week, how will that affect January" comes now.
+    const arrives = ahead !== null && new RegExp(`\\b(?:rec[ei]+v\\w*|get(?:ting)?|got|earn\\w*|expect\\w*|have|given|coming|comes?|arriv\\w*)\\b(?:(?!\\b(?:affect|effect|impact|help|change|budget|today|tomorrow|tonight|this|what|how)\\b)[^.?!]){0,50}\\b(?:in|on|by|next|come|sa)\\s+(?:month\\b|${(MONTH_NAMES[ahead.month - 1] ?? "").slice(0, 3)})`, "i").test(note);
     const like = gift ? /\b(?:gift|christmas|birthday|regalo|pamasko)\b/i : null;
     const into = new Map<string, number>();
     for (const t of transactions) if (t.type === "Revenue" && t.toWallet && reference.wallets.includes(t.toWallet) && (like ? like.test(`${t.description} ${t.item}`) : t.date >= addDays(asOf, -120))) into.set(t.toWallet, (into.get(t.toWallet) ?? 0) + 1);
@@ -7560,6 +7564,8 @@ export function AskPanel({
         },
         ahead ? monthOn(ahead.year, ahead.month, incomes) : null,
         gift ? "the gift" : "it",
+        "",
+        arrives,
       ),
       month: ahead ? (MONTH_NAMES[ahead.month - 1] ?? "") : "",
       says: [
@@ -9150,13 +9156,18 @@ export function AskPanel({
         m.left > 0 && b.spending + b.billsSubs > 0
           ? [{ label: `Set ${m.name.split(" ")[0]}'s budget`, words: `set ${m.name} budget to ${formatMoney(b.spending, { symbol: false }).replace(/,/g, "")} for spending and ${formatMoney(b.billsSubs, { symbol: false }).replace(/,/g, "")} for bills and subscriptions` }]
           : [];
-      const words = monthMoneyWords(m, { full, asOf });
+      // The same month asked for again straight after: worked out line by line, never the same answer twice.
+      const told = `${m.name} ${m.inAll} ${full}`;
+      const toldAt = turns.filter((t) => t.kind === "you").length;
+      const twice = monthTold.current !== null && monthTold.current.what === told && toldAt - monthTold.current.at <= 2;
+      monthTold.current = twice ? null : { what: told, at: toldAt };
+      const words = twice ? monthMoneyWorking(m) : monthMoneyWords(m, { full, asOf });
       say({ kind: "you", text: note });
       log(aiEvent("asked", "budget", { text: note }));
       await aiFirst(note, words, {
         go: { screen: "budget", label: "Budget" },
         where: "budget",
-        rules: `They are planning ${m.name} on the money they say is coming in it. The app worked it out below from their bills, debts, plans and usual month; every figure is right, so use them as they are and add nothing up yourself. Open with what is left after everything already due and what that means for them, then where the money goes in the order it is due, then how to use what is left and what would have to change. Connect the parts: say why one leads to the next. The incomes are the ones they said: never call them salary unless they did. Nothing is set or saved: add no Entry, Plan or Budget line.${full ? " They asked for the full breakdown: keep every line of the table and of the split." : ""}${picture ? " A chart of where the money goes is above your answer: explain it, and do not list its bars a second time." : ""}`,
+        rules: `They are planning ${m.name} on the money they say is coming in it. The app worked it out below from their bills, debts, plans and usual month; every figure is right, so use them as they are and add nothing up yourself. Open with what is left after everything already due and what that means for them, then where the money goes in the order it is due, then how to use what is left and what would have to change. Connect the parts: say why one leads to the next. The incomes are the ones they said: never call them salary unless they did. Nothing is set or saved: add no Entry, Plan or Budget line.${twice ? " They were already given this month and asked again: this is the calculation behind it, so keep every step and every way to close the gap, and do not repeat the last answer." : full ? " They asked for the full breakdown: keep every line of the table and of the split." : ""}${picture ? " A chart of where the money goes is above your answer: explain it, and do not list its bars a second time." : ""}`,
         charts: picture && !drawnAlready(picture) ? [picture] : [],
         says: setIt,
         whole: full,
@@ -11007,7 +11018,8 @@ export function AskPanel({
       const listing = readListAsk(lead, reference, asOf);
       if (listing) {
         const listed = listAnswer(listing, transactions);
-        deviceSays(listed.words, "database", listed.more > 0 ? { screen: "database", label: "Database" } : undefined);
+        const show = setFilter(listing.set);
+        deviceSays(listed.words, "database", listed.more > 0 ? { screen: "database", label: "Database", ...(show ? { show } : {}) } : undefined);
         return;
       }
     }

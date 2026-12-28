@@ -27,7 +27,8 @@ import { CoderView } from "./features/CoderView";
 import { Budget } from "./features/Budget";
 import { Dashboard } from "./features/Dashboard";
 import { AlertsSummary } from "./features/AlertsSummary";
-import { Database } from "./features/Database";
+import { Database, type LedgerView } from "./features/Database";
+import type { LedgerFilter } from "./domain/ledgerFilter";
 import { DebtScreen } from "./features/DebtScreen";
 import { Insights, type InsightsAt } from "./features/Insights";
 import type { GoPlace, SettingsEdit } from "./domain/goAsk";
@@ -277,7 +278,8 @@ export default function App() {
    * (owner, 15 December 2026: "it redirect me to this section like it doesnt
    * even relate").
    */
-  const [dbQuery, setDbQuery] = useState<{ query: string; at: number; notice?: { title: string; detail: string; keepIds?: readonly string[] | undefined } } | null>(null);
+  const dbView = useRef<LedgerView | null>(null);
+  const [dbQuery, setDbQuery] = useState<{ query: string; at: number; filter?: LedgerFilter; notice?: { title: string; detail: string; keepIds?: readonly string[] | undefined } } | null>(null);
   /** Where Insights opens when another screen sends the owner there: a month, a year, a kind's entries. */
   const [insightsAt, setInsightsAt] = useState<{ to: InsightsAt; at: number } | null>(null);
   /**
@@ -3072,6 +3074,9 @@ export default function App() {
   const title = screen === "ai" ? "AI assistant" : (NAV.find((n) => n.id === screen)?.label ?? "");
 
   const go = (id: Screen): void => {
+    // The Database is found as it was left only when coming back from the Add form, where Edit leads.
+    if (id !== "add" && id !== screen && !(screen === "add" && id === "database")) dbView.current = null;
+    setDbFilter("all");
     setScreen(id);
     setChatOpen(false);
     // The bell's note is about the screen it opened: it ends when you go elsewhere (`openAlert` sets it again after this).
@@ -3130,6 +3135,7 @@ export default function App() {
     }
     if (place.tab) setSettingsOpenTab({ tab: place.tab, at: Date.now(), edit: place.edit });
     if (place.screen === "database") setDbFilter(place.review ? "flagged" : "all");
+    if (place.show) setDbQuery({ query: place.show.query, filter: place.show.filter, at: Date.now() });
     if (place.month) setInsightsAt({ to: { period: { kind: "month", year: Number(place.month.slice(0, 4)), month: Number(place.month.slice(5, 7)) } }, at: Date.now() });
   };
 
@@ -3213,8 +3219,8 @@ export default function App() {
         go("planner");
         break;
       case "review":
-        setDbFilter("flagged");
         go("database");
+        setDbFilter("flagged");
         break;
       default:
         go("dashboard");
@@ -3607,6 +3613,9 @@ export default function App() {
               reference={reference}
               accounts={settings.accounts}
               initialQuery={dbQuery?.query}
+              initial={dbQuery?.filter}
+              view={dbView}
+              asLeft={dbQuery === null && dbFilter === "all"}
               notice={dbQuery?.notice}
               onDelete={handleDelete}
               onDeleteMany={handleDeleteMany}

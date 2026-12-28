@@ -5,7 +5,7 @@
  * sideways on a phone.
  */
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 
 import {
   Alert,
@@ -22,14 +22,17 @@ import { SearchInput } from "../components/forms";
 import { Icon } from "../components/Icon";
 import { useConfirm } from "../components/Confirm";
 import { Sheet } from "../components/Sheet";
+import { DayRange } from "../components/DayRange";
 import { FilterChip } from "../components/FilterChip";
 import { useMediaQuery } from "./useMediaQuery";
 import { formatAmount } from "../domain/money";
 import { parentOf, partOf } from "../domain/debt";
 import { DataTable, type Column } from "../components/DataTable";
-import { formatShort, getYear } from "../domain/dates";
-import { inPeriod, matchesSearch, parseSearch, PERIODS, type Period } from "../domain/search";
-import { yearsCovered } from "../domain/year";
+import { formatShort } from "../domain/dates";
+import { daysPeriod } from "../domain/activityFilter";
+import { customContext } from "../domain/customStatement";
+import { asListed, dateOptions, datesPicked, filterWords, kindOptions, kindsOf, LEDGER_TYPES, ledgerPasser, narrowed, NO_FILTER, typedDays, withType, type LedgerFacts, type LedgerFilter, type LedgerType } from "../domain/ledgerFilter";
+import { matchesSearch, parseSearch } from "../domain/search";
 import { checkIntegrity, type Issue } from "../domain/integrity";
 import { explainFlag, firstSentence, flagSummary, keptAsIs } from "../domain/reviewExplain";
 import type { ReferenceLists, Transaction, TransactionType } from "../domain/types";
@@ -39,23 +42,16 @@ import type { Plan } from "../domain/planner";
 import { ON_BEHALF } from "../domain/debtWords";
 import { binQuestion, flowSign, rowTitle, toneOf, walletPath } from "../domain/entryWords";
 import { EntrySheet } from "./EntrySheet";
+import { useReportScreen } from "./screenReport";
 
-type FilterId = "all" | TransactionType | "behalf" | "flagged";
-
-/*
- * On behalf is its own filter, as it is its own type on the Add form. Its
- * rows are stored as debt movements on a person whose form is `pass-through`,
- * so the Debt filter leaves them out and this one finds them.
- */
-const FILTERS: { id: FilterId; label: string }[] = [
-  { id: "all", label: "All" },
-  { id: "Revenue", label: "Revenue" },
-  { id: "Spending", label: "Spending" },
-  { id: "Transfer", label: "Transfer" },
-  { id: "Debt", label: "Debt" },
-  { id: "behalf", label: ON_BEHALF },
-  { id: "flagged", label: "Needs review" },
-];
+/** The list as it stands, to come back to. */
+export interface LedgerView {
+  readonly filter: LedgerFilter;
+  readonly query: string;
+  readonly sortKey: string;
+  readonly sortDir: "asc" | "desc";
+  readonly limit: number;
+}
 
 const TONE: Record<TransactionType, FlowTone> = {
   Revenue: "revenue",
@@ -77,6 +73,9 @@ const PAGE = 25;
 export function Database({
   transactions,
   initialFilter = "all",
+  initial,
+  view,
+  asLeft = false,
   initialQuery = "",
   onDelete,
   onDeleteMany,
@@ -97,7 +96,13 @@ export function Database({
   /** The wallet and savings lists, and Settings' accounts, for the Wallet filter's headings. */
   reference?: Pick<ReferenceLists, "wallets" | "savings"> | undefined;
   accounts?: readonly Account[];
-  initialFilter?: FilterId;
+  initialFilter?: LedgerType;
+  /** The filters a list in the chat was opened with. */
+  initial?: LedgerFilter | undefined;
+  /** How the list was left, kept while one of its entries is edited. */
+  view?: MutableRefObject<LedgerView | null> | undefined;
+  /** Opened with nothing asked for: as it was left, when it was. */
+  asLeft?: boolean;
   /** Words to search for on arrival, from a link on another screen. */
   initialQuery?: string | undefined;
   onDelete?: (id: string) => void;
@@ -122,32 +127,25 @@ export function Database({
   /** Today, for the Today, Yesterday, Last 7 days and This month shortcuts. */
   asOf: string;
 }) {
-  const [query, setQuery] = useState(initialQuery);
+  /** Read once, as the screen opens: what it was left at. */
+  const [back] = useState(() => (asLeft ? (view?.current ?? null) : null));
+  const [query, setQuery] = useState(back?.query ?? initialQuery);
   const [noticeOn, setNoticeOn] = useState(Boolean(notice));
   const toKeep = useMemo(() => (notice?.keepIds ?? []).map((id) => transactions.find((t) => t.id === id)).filter((t): t is Transaction => t !== undefined), [notice, transactions]);
   const behalfIds = useMemo(() => new Set(debts.filter((d) => d.form === "pass-through").map((d) => d.id)), [debts]);
   const onBehalf = (t: Transaction): boolean => t.type === "Debt" && t.debtId !== undefined && behalfIds.has(t.debtId);
   const badge = (t: Transaction) => <FlowBadge flow={TONE[t.type]} label={onBehalf(t) ? ON_BEHALF : undefined} />;
-  const [filter, setFilter] = useState<FilterId>(initialFilter);
-  const [period, setPeriod] = useState<Period>("all");
-  /** A year is a filter on one continuous ledger (docs/08, rule Y1). */
-  const [year, setYear] = useState<number | "all">("all");
-  const years = useMemo(() => yearsCovered(transactions), [transactions]);
-  /** One wallet's rows, money in or out of it. */
-  const [wallet, setWallet] = useState<string>("all");
-  const walletChoices = useMemo(() => {
-    const named: string[] = [...(reference?.wallets ?? []), ...(reference?.savings ?? [])];
-    for (const t of transactions) named.push(t.fromWallet, t.toWallet);
-    return accountGroups(named, accounts, reference);
-  }, [transactions, reference, accounts]);
-  const filtered = filter !== "all" || period !== "all" || year !== "all" || wallet !== "all";
-  const clearFilters = (): void => {
-    setFilter("all");
-    setPeriod("all");
-    setYear("all");
-    setWallet("all");
+  const kindsById = useMemo(() => {
+    const ctx = customContext(reference ?? { wallets: [], savings: [] }, debts);
+    return new Map(transactions.map((t) => [t.id, kindsOf(t, ctx)]));
+  }, [transactions, reference, debts]);
+  const [f, setF] = useState<LedgerFilter>(() => back?.filter ?? (initial ? asListed(initial, transactions, (t) => kindsById.get(t.id) ?? [], asOf) : { ...NO_FILTER, type: initialFilter }));
+  const change = (part: Partial<LedgerFilter>): void => {
+    setF((was) => (part.type ? withType({ ...was, ...part }, part.type, transactions, facts) : { ...was, ...part }));
     setLimit(PAGE);
   };
+  const filtered = narrowed(f);
+  const clearFilters = (): void => change(NO_FILTER);
   /**
    * Newest entry first, by record number rather than by date.
    *
@@ -158,9 +156,9 @@ export function Database({
    * saved. Record order is also the order the Excel's DATABASE sheet kept,
    * where rows are appended and referred to by number.
    */
-  const [sortKey, setSortKey] = useState("record");
-  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
-  const [limit, setLimit] = useState(PAGE);
+  const [sortKey, setSortKey] = useState(back?.sortKey ?? "record");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">(back?.sortDir ?? "desc");
+  const [limit, setLimit] = useState(back?.limit ?? PAGE);
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
   /** The row whose sheet is open on a phone. */
   const [opened, setOpened] = useState<Transaction | null>(null);
@@ -284,6 +282,34 @@ export function Database({
     return map;
   }, [transactions, reference]);
 
+  const facts: LedgerFacts = { asOf, flagged: issuesById, onBehalf, kindsFor: (t) => kindsById.get(t.id) ?? [] };
+
+  const dates = useMemo(() => dateOptions(f.days, transactions, asOf), [f.days, transactions, asOf]);
+  /** The first and last day there is anything on, for the date boxes. */
+  const ends = useMemo(() => {
+    let [first, last] = [asOf, asOf];
+    for (const t of transactions) {
+      if (t.date < first) first = t.date;
+      if (t.date > last) last = t.date;
+    }
+    return { first, last };
+  }, [transactions, asOf]);
+  const typed = typedDays(f.days);
+  // Categories and wallets are counted over what the other filters leave, so no choice leads to an empty list unsaid.
+  const kinds = useMemo(
+    () => kindOptions(transactions.filter(ledgerPasser(f, facts, "kind")), f.kind, facts.kindsFor),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [transactions, f, asOf, issuesById, behalfIds, kindsById],
+  );
+  const walletChoices = useMemo(() => {
+    const named: string[] = [...(reference?.wallets ?? []), ...(reference?.savings ?? [])];
+    for (const t of transactions) named.push(t.fromWallet, t.toWallet);
+    const here = new Map<string, number>();
+    for (const t of transactions.filter(ledgerPasser(f, facts, "wallet"))) for (const w of new Set([t.fromWallet, t.toWallet])) here.set(w, (here.get(w) ?? 0) + 1);
+    return { ...accountGroups(named, accounts, reference), here };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transactions, reference, accounts, f, asOf, issuesById, behalfIds, kindsById]);
+
   /*
    * What a flagged row's problem is, why it matters, what fixing it moves and
    * that keeping it moves nothing (26 October 2026: "I am confused what am I
@@ -312,16 +338,8 @@ export function Database({
   const rows = useMemo(() => {
     const terms = parseSearch(query);
 
-    const filtered = transactions.filter((t) => {
-      if (filter === "flagged" && !issuesById.has(t.id)) return false;
-      if (filter === "behalf" && !onBehalf(t)) return false;
-      if (filter === "Debt" && onBehalf(t)) return false;
-      if (filter !== "all" && filter !== "flagged" && filter !== "behalf" && t.type !== filter) return false;
-      if (!inPeriod(t.date, period, asOf, t.coversTo)) return false;
-      if (year !== "all" && getYear(t.date) !== year) return false;
-      if (wallet !== "all" && t.fromWallet !== wallet && t.toWallet !== wallet) return false;
-      return matchesSearch(t, terms);
-    });
+    const stays = ledgerPasser(f, facts);
+    const filtered = transactions.filter((t) => stays(t) && matchesSearch(t, terms));
 
     const dir = sortDir === "asc" ? 1 : -1;
     return [...filtered].sort((a, b) => {
@@ -339,10 +357,37 @@ export function Database({
       }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [transactions, query, filter, period, year, wallet, asOf, issuesById, sortKey, sortDir, behalfIds]);
+  }, [transactions, query, f, asOf, issuesById, sortKey, sortDir, behalfIds, kindsById]);
 
   const shown = rows.slice(0, limit);
   const flaggedCount = issuesById.size;
+  const said = filterWords(f);
+  /** With other dates it would find some: said where the list is empty. */
+  const otherDates = useMemo(() => {
+    if (rows.length > 0 || f.days === "all") return 0;
+    const terms = parseSearch(query);
+    const stays = ledgerPasser(f, facts, "days");
+    return transactions.filter((t) => stays(t) && matchesSearch(t, terms)).length;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows.length, transactions, query, f, issuesById, behalfIds, kindsById]);
+
+  // Editing an entry and coming back finds the list as it was left (`dbView` in App.tsx).
+  useEffect(() => {
+    if (view) view.current = { filter: f, query, sortKey, sortDir, limit };
+  }, [view, f, query, sortKey, sortDir, limit]);
+
+  // What the assistant is told is on the screen: the filters as they stand, not only that this is the Database.
+  useReportScreen(
+    () => ({
+      screen: "Database",
+      lines: [
+        said.length > 0 ? `Filtered to: ${said.join(", ")}.` : "Showing every row in the ledger.",
+        ...(query.trim() ? [`Searched for "${query.trim()}".`] : []),
+        `${rows.length} of ${transactions.length} entries are listed.`,
+      ],
+    }),
+    [said.join("|"), query, rows.length, transactions.length],
+  );
 
   /**
    * What is picked, in the order the table shows it.
@@ -646,45 +691,26 @@ export function Database({
           <div className="fms-dbfilterrow" role="group" aria-label="Filters">
             <FilterChip
               label="Type"
-              value={filter}
-              on={filter !== "all"}
-              options={FILTERS.map((f) => ({
-                id: f.id,
-                label: f.id === "all" ? "All types" : f.id === "flagged" && flaggedCount > 0 ? `${f.label} (${flaggedCount})` : f.label,
-              }))}
-              onChange={(id) => { setFilter(id as FilterId); setLimit(PAGE); }}
+              value={f.type}
+              on={f.type !== "all"}
+              options={LEDGER_TYPES.map((t) => ({ id: t.id, label: t.id === "flagged" && flaggedCount > 0 ? `${t.label} (${flaggedCount})` : t.label }))}
+              onChange={(id) => change({ type: id as LedgerType })}
             />
-            <FilterChip
-              label="Date"
-              value={period}
-              on={period !== "all"}
-              options={PERIODS}
-              onChange={(id) => { setPeriod(id as Period); setLimit(PAGE); }}
-            />
-            {years.length > 1 && (
-              <FilterChip
-                label="Year"
-                value={String(year)}
-                on={year !== "all"}
-                options={[
-                  { id: "all", label: "All years" },
-                  ...[...years].reverse().map((y) => ({ id: String(y), label: String(y) })),
-                ]}
-                onChange={(id) => { setYear(id === "all" ? "all" : Number(id)); setLimit(PAGE); }}
-              />
-            )}
+            <FilterChip label="Date" value={f.days} on={f.days !== "all"} options={dates} onChange={(id) => change({ days: datesPicked(id, f.days, transactions, asOf) })} />
+            <FilterChip label="Category" value={f.kind} on={f.kind !== "all"} options={kinds} onChange={(kind) => change({ kind })} />
             {walletChoices.options.length > 1 && (
               <FilterChip
                 label="Wallet"
-                value={wallet}
-                on={wallet !== "all"}
+                value={f.wallet}
+                on={f.wallet !== "all"}
                 options={[
                   { id: "all", label: "All wallets" },
-                  ...walletChoices.options.map((w) => ({ id: w, label: w, group: walletChoices.groups[w] })),
+                  ...walletChoices.options.map((w) => ({ id: w, label: `${w} (${(walletChoices.here.get(w) ?? 0).toLocaleString("en-US")})`, group: walletChoices.groups[w] })),
                 ]}
-                onChange={(id) => { setWallet(id); setLimit(PAGE); }}
+                onChange={(wallet) => change({ wallet })}
               />
             )}
+            {typed && <DayRange from={typed.from} to={typed.to} min={ends.first} max={ends.last} onChange={(from, to) => change({ days: daysPeriod(from, to) })} />}
             {filtered && !phone && (
               <button type="button" className="t-caption fms-linkbtn fms-filterclear" onClick={clearFilters}>
                 Clear filters
@@ -701,7 +727,7 @@ export function Database({
               {rows.length !== transactions.length && ` of ${transactions.length.toLocaleString()}`}
               {onDeleteMany && " · press and hold a row to select several"}
             </span>
-            {filtered && (
+            {filtered && phone && (
               <button
                 type="button"
                 className="t-caption fms-linkbtn fms-filterclear"
@@ -743,17 +769,16 @@ export function Database({
         {shown.length === 0 ? (
           <EmptyState
             message={
-              query
-                ? `No results for “${query}”. Check the spelling or clear the filters.`
-                : filter === "flagged"
-                  ? "Nothing needs review: every check passes. Clear the filters to see every entry."
-                  : "Nothing matches these filters."
+              f.type === "flagged" && said.length === 1 && !query
+                ? "Nothing needs review: every check passes. Clear the filters to see every entry."
+                : `No entry matches ${[query.trim() ? `“${query.trim()}”` : "", ...said].filter(Boolean).join(" · ")}.${otherDates > 0 ? ` On other dates there ${otherDates === 1 ? "is 1" : `are ${otherDates.toLocaleString()}`}.` : ""}`
             }
             action={
-              (query || filter !== "all" || period !== "all") && (
-                <Button onClick={() => { setQuery(""); setFilter("all"); setPeriod("all"); }}>
-                  Clear filters
-                </Button>
+              (query || filtered) && (
+                <>
+                  {otherDates > 0 && <Button onClick={() => change({ days: "all" })}>Show any date</Button>}
+                  <Button onClick={() => { setQuery(""); clearFilters(); }}>Clear filters</Button>
+                </>
               )
             }
           />

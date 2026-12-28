@@ -6069,8 +6069,45 @@ button.fms-recent-row:disabled {
   max-width: 420px;
 }
 
-.fms-traildays .fms-control {
+/* Named through its field, or the wider box Insights has wins and the second one leaves a phone's screen. */
+.fms-traildays > .fms-irange-field > .fms-control {
   width: 100%;
+  min-width: 0;
+}
+
+/* Among the Database's filters: on their line, the word beside its box. */
+.fms-dbfilterrow > .fms-traildays {
+  display: flex;
+  align-items: center;
+  width: auto;
+  max-width: none;
+}
+
+.fms-dbfilterrow > .fms-traildays > .fms-irange-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.fms-dbfilterrow > .fms-traildays > .fms-irange-field > .fms-control {
+  width: 9.5rem;
+}
+
+@media (max-width: 639px) {
+  .fms-dbfilterrow > .fms-traildays {
+    display: grid;
+    grid-column: 1 / -1;
+    gap: 6px;
+  }
+
+  .fms-dbfilterrow > .fms-traildays > .fms-irange-field {
+    display: grid;
+    gap: 2px;
+  }
+
+  .fms-dbfilterrow > .fms-traildays > .fms-irange-field > .fms-control {
+    width: 100%;
+  }
 }
 
 .fms-trailsum {

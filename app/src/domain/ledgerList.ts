@@ -11,6 +11,7 @@
  * Strict on purpose. Every word has to be understood, or the message is left
  * to the readers after it: a list of the wrong entries reads as an answer.
  */
+import { daysOf, type LedgerFilter } from "./ledgerFilter";
 import { namesWindow, windowOf } from "./charts";
 import { formatMedium, MONTH_NAMES } from "./dates";
 import { dayFromWords } from "./dayWords";
@@ -346,7 +347,16 @@ export function sumsOf(rows: readonly Transaction[]): string {
   const spent = rows.reduce((s, t) => s + costOf(t), 0);
   const came = rows.reduce((s, t) => s + incomeOf(t), 0);
   const moved = rows.filter((t) => t.type === "Transfer").reduce((s, t) => s + t.amount, 0);
-  return [spent > 0 ? `spent **${money(spent)}**` : "", came > 0 ? `came in **${money(came)}**` : "", moved > 0 ? `moved between accounts **${money(moved)}**` : ""].filter(Boolean).join(", ");
+  /*
+   * Money out of an account in the years before the ledger, kept with no
+   * category because nobody can say whether it was spent or only moved. No
+   * total counts it, so a list that holds some says so: hundreds of
+   * entries stood over a sum of a few of them (28 December 2026).
+   */
+  const apart = rows.filter((t) => t.type === "Spending" && t.total > 0 && costOf(t) === 0).length;
+  const counted = rows.filter((t) => costOf(t) > 0).length;
+  const ofThem = apart === 0 ? "" : ` over ${counted} of them, with ${apart} left out: old records that do not say whether the money was spent or only moved`;
+  return [spent > 0 ? `spent **${money(spent)}**${ofThem}` : apart > 0 ? `nothing counted as spent: ${apart} ${apart === 1 ? "is an old record that does" : "are old records that do"} not say whether the money was spent or only moved` : "", came > 0 ? `came in **${money(came)}**` : "", moved > 0 ? `moved between accounts **${money(moved)}**` : ""].filter(Boolean).join(", ");
 }
 
 const inOrder = (rows: readonly Transaction[], order: ListAsk["order"]): Transaction[] =>
@@ -362,6 +372,21 @@ const inOrder = (rows: readonly Transaction[], order: ListAsk["order"]): Transac
 
 /** How many lines a list in the chat holds. The Database shows the rest. */
 const MOST = 12;
+
+/** The same set as the Database shows it, or null where its filters cannot say it. */
+export function setFilter(set: LedgerSet): { readonly filter: LedgerFilter; readonly query: string } | null {
+  if (set.blank || set.filled) return null;
+  const figure = (c: Centavos): string => `${Math.trunc(c / 100)}${c % 100 === 0 ? "" : `.${String(c % 100).padStart(2, "0")}`}`;
+  return {
+    filter: {
+      type: set.type ?? "all",
+      days: daysOf(set.from ?? "", set.to ?? ""),
+      kind: set.item !== undefined ? `item:${[set.item, ...(set.also ?? [])].join("|")}` : set.category === "Bills" ? "bills" : set.category === "Subscriptions" ? "subscriptions" : "all",
+      wallet: set.wallet ?? "all",
+    },
+    query: [set.over !== undefined ? `>${figure(set.over)}` : "", set.under !== undefined ? `<${figure(set.under)}` : ""].filter(Boolean).join(" "),
+  };
+}
 
 export interface ListAnswer {
   readonly words: string;

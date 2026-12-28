@@ -13,6 +13,7 @@
  * button, rather than the change.
  */
 
+import type { LedgerFilter } from "./ledgerFilter";
 import type { BinSection } from "./binItems";
 import type { StatementPlace } from "./statementPeriod";
 
@@ -34,6 +35,8 @@ export interface GoPlace {
   readonly tab?: SettingsTab;
   /** Database only: the Needs review list rather than every entry. */
   readonly review?: boolean;
+  /** Database only: the entries a list in the chat left off, by the same words it was asked in. */
+  readonly show?: { readonly filter: LedgerFilter; readonly query: string };
   /** Insights only: the month to open on, "2026-09". */
   readonly month?: string;
   /** The Bin only: the part of it to open on. */

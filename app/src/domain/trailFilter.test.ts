@@ -260,7 +260,7 @@ describe("the days on offer", () => {
     const options = dayOptions("all", events);
     expect(options[0]).toEqual({ id: "all", label: "Any time" });
     expect(options.map((o) => o.label)).toContain("November 2026");
-    expect(options[options.length - 1]!.label).toBe("Choose the days");
+    expect(options[options.length - 1]!.label).toBe("Custom dates");
     expect(new Set(options.map((o) => o.id)).size).toBe(options.length);
   });
 

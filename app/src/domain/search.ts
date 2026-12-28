@@ -4,7 +4,8 @@
  * Module1 `SearchDatabase` read one box and decided what the typing meant.
  * Several words all had to match. ">1000" and "<100" meant an amount over or
  * under. "P500" meant exactly that amount. A number on its own was a record.
- * And today, yesterday, the last 7 days and this month were one tap each.
+ * And today, yesterday, the last 7 days and this month were one tap each: the
+ * Date filter has those, with any two dates (`ledgerFilter.ts`).
  *
  * The web search did none of that. It looked for the whole box as one piece
  * of text, so "food gcash" found nothing even though dozens of rows are food
@@ -15,46 +16,11 @@
  * - A number on its own still matches amounts as well as records, because
  *   "5000" is how people look for a PHP 5,000.00 row and the search already
  *   did that. "#442" asks for record 442 and nothing else.
- * - "This month" is the whole calendar month, not the 1st to today: an entry
- *   dated ahead, for a bill due later this month, is still this month's.
  * - Amounts are compared in centavos. The VBA compared doubles.
  */
 
 import { parseAmount, type Centavos } from "./money";
-import { addDays, getMonth, getYear } from "./dates";
-import type { IsoDate, Transaction } from "./types";
-
-export type Period = "all" | "today" | "yesterday" | "week" | "month";
-
-export const PERIODS: readonly { readonly id: Period; readonly label: string }[] = [
-  { id: "all", label: "Any date" },
-  { id: "today", label: "Today" },
-  { id: "yesterday", label: "Yesterday" },
-  { id: "week", label: "Last 7 days" },
-  { id: "month", label: "This month" },
-];
-
-/** Whether a date falls in a period, counted back from `asOf`. */
-export function inPeriod(date: IsoDate, period: Period, asOf: IsoDate, coversTo?: IsoDate): boolean {
-  // A date range is in a period any of its days fall in: "Yesterday" shows the trip that covered yesterday.
-  if (coversTo && coversTo > date && period !== "all") {
-    for (let d = date; d <= coversTo; d = addDays(d, 1)) if (inPeriod(d, period, asOf)) return true;
-    return false;
-  }
-  switch (period) {
-    case "all":
-      return true;
-    case "today":
-      return date === asOf;
-    case "yesterday":
-      return date === addDays(asOf, -1);
-    case "week":
-      // Today and the six days before it, as the VBA's Date - 6 to Date.
-      return date >= addDays(asOf, -6) && date <= asOf;
-    case "month":
-      return getYear(date) === getYear(asOf) && getMonth(date) === getMonth(asOf);
-  }
-}
+import type { Transaction } from "./types";
 
 export type SearchTerm =
   | { readonly kind: "text"; readonly value: string }

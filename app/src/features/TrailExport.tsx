@@ -12,33 +12,23 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { FilterChip } from "../components/FilterChip";
+import { DayRange } from "../components/DayRange";
 import { SearchInput } from "../components/forms";
 import { Alert, Button, SegmentedControl } from "../components/primitives";
 import { Sheet } from "../components/Sheet";
 import { activityStore } from "../data/activityStore";
 import type { ActivityEvent } from "../domain/activity";
-import { chosenDays, dayOptions, daysPeriod, localDay, periodPicked, type Period } from "../domain/activityFilter";
+import { dayOptions, daysPeriod, localDay, periodPicked, type Period } from "../domain/activityFilter";
+import { typedDays } from "../domain/ledgerFilter";
 import { narrowsTrail, pickTrail, reachesPast, TRAIL_KINDS, TRAIL_WHO, trailCounts, trailTally, trailWords, WHOLE_TRAIL, type TrailDetail, type TrailFilter, type TrailKind } from "../domain/trailFilter";
 import { mayGoFurther, saveTrail, trailFor } from "./trailFile";
 import { useMediaQuery } from "./useMediaQuery";
 
 /** The first and last day, when the days are chosen one by one. */
 export function TrailDays({ period, onChange, now }: { period: Period; onChange: (p: Period) => void; now: Date }) {
-  const days = chosenDays(period);
+  const days = typedDays(period);
   if (!days) return null;
-  const today = localDay(now);
-  return (
-    <div className="fms-traildays">
-      <label className="fms-irange-field">
-        <span className="t-label">From</span>
-        <input type="date" className="t-body fms-control" value={days.from} max={today} onChange={(e) => onChange(daysPeriod(e.target.value, days.to))} />
-      </label>
-      <label className="fms-irange-field">
-        <span className="t-label">To</span>
-        <input type="date" className="t-body fms-control" value={days.to} max={today} onChange={(e) => onChange(daysPeriod(days.from, e.target.value))} />
-      </label>
-    </div>
-  );
+  return <DayRange from={days.from} to={days.to} max={localDay(now)} onChange={(from, to) => onChange(daysPeriod(from, to))} />;
 }
 
 const DETAIL: readonly { id: TrailDetail; label: string }[] = [

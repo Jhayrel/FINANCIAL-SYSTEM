@@ -3,6 +3,8 @@ import { incomingEffectWords, type EffectFacts } from "./incomingEffect";
 import { monthNeeds, whereIncomingGoes } from "./monthNeeds";
 import { monthBrief } from "./monthPlan";
 import { DEBTS, LISTS, ROWS, TODAY } from "./smallLedger.testkit";
+import { budgetAdvice } from "./budgetAdvice";
+import { monthMoney } from "./monthMoney";
 import { isWhatIf } from "./chatMeant";
 import { incomeIfWords, skipWords } from "./whatIfAsk";
 
@@ -17,6 +19,13 @@ describe("what money not in yet would change", () => {
     expect(words).toMatch(/Safe to spend \| ₱0\.00 \| ₱0\.00/);
     expect(words).toContain("₱1,500.00");
     expect(words).not.toMatch(/NaN|undefined/);
+  });
+  it("puts money that comes in a later month in that month's income", () => {
+    const input = { transactions: ROWS, reference: LISTS, budgets: {}, debts: DEBTS, asOf: TODAY as never };
+    const next = monthMoney(input, 2026, 9, [], budgetAdvice({ transactions: ROWS, year: 2026, month: 9, asOf: TODAY as never, debts: DEBTS, spendingTypes: LISTS.spendingTypes }), 0);
+    const inc = whereIncomingGoes(needs, 50_000, TODAY as never);
+    expect(incomingEffectWords(inc, facts, next, "it", "", true)).toMatch(/September's income \| ₱0\.00 \| ₱500\.00/);
+    expect(incomingEffectWords(inc, facts, next, "it")).toMatch(/August's income \| ₱5,000\.00 \| ₱5,500\.00/);
   });
   it("is a question however it is worded, so no card is made from it", () => {
     for (const q of ["What will happen if I recieved a 400 gift?", "what would change if I got 400 tomorrow", "if I receive 400 next week, how will that help", "what happens when I get my allowance of 400"]) expect(isWhatIf(q), q).toBe(true);

@@ -281,6 +281,47 @@ export function monthMoneyWords(m: MonthMoney, options: { readonly full?: boolea
 }
 
 /** Where the month's money goes, drawn: each part of what is expected, the everyday money as one bar. */
+/**
+ * The same month as a calculation, line by line, and what would close the
+ * gap: said when the month was already laid out and it is asked for again,
+ * so the same answer never comes twice.
+ */
+export function monthMoneyWorking(m: MonthMoney): string {
+  const month = m.name.split(" ")[0]!;
+  const php = formatMoney;
+  const signed = (c: Centavos): string => (c < 0 ? `\u2212${php(-c)}` : php(c));
+  const needs = m.usual.filter((k) => k.need);
+  const needAll = needs.reduce((s, k) => s + k.amount, 0);
+  const after = m.left - needAll;
+  const carried = m.running ? 0 : Math.max(0, m.wallets);
+  const end = after + carried;
+  const sum = (amounts: readonly Centavos[]): string => (amounts.length > 1 ? `${amounts.map((a) => php(a)).join(" + ")} = ` : "");
+  const lines = [
+    `1. What comes in: ${sum([...m.incomes.map((i) => i.amount), ...(m.running ? [m.wallets] : [])])}**${php(m.inAll)}**`,
+    ...(m.outs.length > 0 ? [`2. Less everything due: ${sum(m.outs.map((o) => o.amount))}**${php(m.outAll)}**, which leaves **${signed(m.left)}**`] : []),
+    ...(needAll > 0 ? [`${m.outs.length > 0 ? 3 : 2}. Less your usual needs (${list(needs.map((k) => k.name))}): ${php(needAll)}, which leaves **${signed(after)}**`] : []),
+    ...(carried > 0 ? [`${(m.outs.length > 0 ? 3 : 2) + (needAll > 0 ? 1 : 0)}. Plus what this month is likely to leave you: ${php(carried)}, which makes it **${signed(end)}**`] : []),
+  ];
+  const out = [`**${month}, worked out step by step**`, lines.join("\n")];
+  if (end >= 0) {
+    out.push(`So ${month} holds, with ${php(end)} for wants and savings. Spend it after the last payment in ${month}, not before.`);
+    return out.join("\n\n");
+  }
+  const ways: string[] = [];
+  let gap = -end;
+  // The largest first: one that can wait does more than ten small cuts.
+  for (const o of m.outs.filter((x) => x.kind === "plan" || x.kind === "allocation").sort((a, b) => b.amount - a.amount).slice(0, 2)) {
+    gap = Math.max(0, gap - o.amount);
+    ways.push(`- ${o.label} (${php(o.amount)}) moved to a later month: ${gap === 0 ? "that closes it" : `${php(gap)} still missing`}`);
+    if (gap === 0) break;
+  }
+  if (gap > 0) ways.push(`- ${ways.length > 0 ? "Then " : ""}${php(gap)} more coming in before the end of ${month}, about ${php(Math.ceil(gap / m.days))} a day`);
+  out.push([`**${php(-end)} is missing. What would close it:**`, ...ways].join("\n"));
+  const last = m.outs.filter((o) => o.kind === "debt")[0];
+  if (last) out.push(`Keep ${last.label} on time whatever else moves: paying it late can add a charge.`);
+  return out.join("\n\n");
+}
+
 export function monthMoneyChart(m: MonthMoney): Chart | null {
   const rows = [...m.outs.map((o) => ({ label: o.kind === "plan" ? `${o.label} (plan)` : o.label, value: o.amount })), ...(m.left > 0 ? [{ label: "Everything else", value: m.left }] : [])].sort((a, b) => b.value - a.value);
   if (rows.length < 2) return null;

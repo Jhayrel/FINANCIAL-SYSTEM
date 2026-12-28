@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { budgetAdvice } from "./budgetAdvice";
-import { asksMonthMoney, budgetOf, followsMonthMoney, incomesSaid, monthMoney, monthMoneyChart, monthMoneyWords, monthTalkFrom } from "./monthMoney";
+import { asksMonthMoney, budgetOf, followsMonthMoney, incomesSaid, monthMoney, monthMoneyChart, monthMoneyWords, monthMoneyWorking, monthTalkFrom } from "./monthMoney";
 import { DEBTS, LISTS, ROWS, TODAY } from "./smallLedger.testkit";
 
 const asOf = TODAY as never;
@@ -45,6 +45,15 @@ describe("a month planned on the money said to be coming", () => {
     const m = at([{ label: "Gift", amount: 10_000 }]);
     if (m.left < 0) expect(monthMoneyWords(m, { asOf })).toMatch(/does not reach/);
     expect(monthMoneyWords(m, { asOf })).not.toMatch(/NaN|undefined/);
+  });
+  it("asked for again, is the calculation, and its steps add up", () => {
+    const short = at([{ label: "Gift", amount: 100_000 }], { ...LISTS, plans });
+    const words = monthMoneyWorking(short);
+    expect(words).toContain("step by step");
+    expect(words).toContain("₱1,000.00");
+    expect(words).toMatch(/Course \(₱2,000\.00\) moved to a later month/);
+    expect(words).not.toBe(monthMoneyWords(short, { asOf, full: true }));
+    expect(monthMoneyWorking(at([{ label: "Allowance", amount: 900_000 }]))).toContain("So September holds");
   });
   it("keeps the month and the incomes over the messages after it", () => {
     const month = (t: string) => (/september/i.test(t) ? { year: 2026, month: 9 } : null);

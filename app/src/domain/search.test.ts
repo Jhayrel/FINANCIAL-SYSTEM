@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { inPeriod, matchesSearch, parseSearch } from "./search";
+import { inDays, ledgerDays, type LedgerDays } from "./ledgerFilter";
+import { matchesSearch, parseSearch } from "./search";
 import type { Transaction } from "./types";
 
 const row = (over: Partial<Transaction> = {}): Transaction => ({
@@ -82,6 +83,7 @@ describe("search: records", () => {
 });
 
 describe("search: date shortcuts", () => {
+  const inPeriod = (date: string, days: LedgerDays, today: string): boolean => inDays({ date }, ledgerDays(days, today));
   const asOf = "2026-08-29";
 
   it("today and yesterday", () => {

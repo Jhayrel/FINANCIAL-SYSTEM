@@ -6363,6 +6363,9 @@ against them, with one second try that is told the exact error.
   "I mean this month" narrows the question before it.
 - "Show it as a pie" under a picture drawn from an answer is the same figures
   in that shape, and "what about November" under a summary is that month's.
+- The same month asked for again straight after is the calculation behind it
+  and what would close the gap (`monthMoneyWorking`), never the same answer
+  twice. Money said to come in a later month is that month's income.
 - "How can I budget my money next year" is the months ahead with a monthly
   budget first, never last year's spending against its budget.
 
@@ -6380,6 +6383,32 @@ against them, with one second try that is told the exact error.
 - A kind called Unknown can be exported, listed and charted like any other,
   "all my <kind>" is the whole ledger, and "I want the entries" after a
   figure lists what is behind it.
+- A list that holds old records kept as not counted says how many its total
+  leaves out, and why (`sumsOf`).
+
+### 2026-12-28: the Database's filters, with any two dates
+
+The owner: "i cannot filter a custom date etc. Fix the logic". Date and Year
+were two filters that knew nothing of each other (This month beside 2024 was
+always empty), a kind of spending could not be picked at all, and a list
+emptied by a wallet or a year offered no way out.
+
+- One rule set, `ledgerFilter.ts`: Type, Date, Category and Wallet. Date holds
+  the near days, **Custom dates** (From and To, either one open), whole years
+  and months, and only those with an entry in them.
+- Category reads a row the way the custom statement does (`claimsOf`), so a
+  fee inside a transfer is under Transaction fees. Old records no total counts
+  are listed apart, as "Food, old".
+- Counts on Category and Wallet are over what the other filters leave. A type
+  with none of the chosen category drops the category.
+- An empty list says what is on, how many there are on other dates, and offers
+  both ways out.
+- Edit and back finds the list as it was left; going anywhere else starts
+  fresh, Needs review included (it used to stay on).
+- "And 12 more" under a list in the chat opens the Database on that same set,
+  and the assistant is told what the filters are.
+- `DayRange.tsx` is the two boxes, here and in Activity. A year being typed
+  ("0002") no longer swaps the boxes under the hand.
 
 ## 6. What the owner has to do
 

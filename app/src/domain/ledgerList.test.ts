@@ -1,6 +1,6 @@
 /** The ledger listed in the chat, on invented data. */
 import { describe, expect, it } from "vitest";
-import { lastCount, listAnswer, pickedRows, readListAsk, readPick, readWholeSet, recordNumbersIn, rowsIn, saysNewest } from "./ledgerList";
+import { lastCount, listAnswer, pickedRows, readListAsk, readPick, readWholeSet, recordNumbersIn, rowsIn, saysNewest, sumsOf } from "./ledgerList";
 import { readRecordsShown } from "./ledgerSearch";
 import type { ReferenceLists, Transaction } from "./types";
 
@@ -143,5 +143,15 @@ describe("may I see my entries (23 December 2026)", () => {
 
   it("and other things asked to be seen are not lists", () => {
     for (const said of ["can i see how much i spent on food", "can i see my budget", "let me see"]) expect([said, readListAsk(said, lists, asOf)]).toEqual([said, null]);
+  });
+});
+
+describe("what a list comes to", () => {
+  it("says which entries its total leaves out", () => {
+    const old = { category: "" as never, item: "Food", description: "Out of Cash, not recorded what for" };
+    const some = [row({ item: "Food", category: "Spending" }), row(old), row(old)];
+    expect(sumsOf(some)).toContain("over 1 of them, with 2 left out");
+    expect(sumsOf([row(old)])).toContain("nothing counted as spent: 1 is an old record");
+    expect(sumsOf([row({ item: "Food", category: "Spending" })])).not.toContain("left out");
   });
 });

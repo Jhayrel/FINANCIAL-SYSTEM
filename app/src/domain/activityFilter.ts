@@ -138,7 +138,7 @@ export function dayOptions(period: Period, events: readonly Pick<ActivityEvent, 
   const on = listed.some((p) => p.id === period) ? [] : [{ id: period, label: periodWords(period, events).label }];
   // A whole month picked day by day reads as that month: said once.
   const rest = listed.slice(1).filter((p) => !on.some((o) => o.label === p.label));
-  return [...listed.slice(0, 1), ...on, ...rest, { id: CHOOSE, label: "Choose the days" }];
+  return [...listed.slice(0, 1), ...on, ...rest, { id: CHOOSE, label: "Custom dates" }];
 }
 
 /** What picking one of `dayOptions` sets: any days start from the ones already showing. */
