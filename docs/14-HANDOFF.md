@@ -6603,6 +6603,34 @@ opened Budget at its top and said no more.
 A new card worth landing on gets a `land` name in `LandPart`, and a line in
 `PARTS` for the words that mean it.
 
+### 28 December 2026: the bell, and forty questions it could not answer
+
+The bell (`domain/bellTarget.ts`, `components/Notifications.tsx`):
+
+- What was cleared came back the next day, because "4 days left" was part of
+  what was compared. Each finding now leaves a note (level, money, words
+  without their dates) and is news only when it is worse, a quarter larger, or
+  the same thing in a new month.
+- Cleared is kept in settings (`bell.cleared`), so it holds on every device and
+  after a refresh. **`normaliseSettings` lists every part it keeps: a new
+  settings field has to be added there or it is dropped on the next load.**
+- The first sentence is shown whole, with More for the rest. Clear has Undo.
+- Money borrowed for wants was reported twice. It is one finding.
+
+The chat, new readers, each asked in `askedNow` (AskPanel):
+
+| Module | Answers |
+|---|---|
+| `dueAsk.ts` | What is due in the days asked about, the next one, what to pay first, whether the bills can be paid, the biggest bill still running, what was missed |
+| `debtNowAsk.ts` | Pay now or later, whether there will be enough on the day, what is left after, the smallest payment (never made up), when it is cleared |
+| `moneyNowAsk.ts` | The next pay, the last one, who pays most, spent since pay (one kind too), a day until pay, earned against spent, bought most, best and worst month, whether savings grow, what stopping a kind frees |
+| `budgetSays.ts` | The budget against safe to spend, and when it starts over |
+| `meantAs.ts` | The same question in other words, handed to the answer that exists |
+
+- Pay still to come is only ever an "if": it is named, never counted as held.
+- "This weekend" with "did", on a weekday, is the weekend that was.
+- "Find 723" searches amounts as well as words.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

@@ -196,7 +196,7 @@ describe("no date, or only a month (owner, 27 October 2026: \"LIKE NO DATE LIKE 
     const many = Array.from({ length: 5 }, (_, i) => makePlan(input({ title: `Late ${i + 1}`, amount: 10_000, due: `2026-10-0${i + 1}` }), "2026-09-20", "owner"));
     const soon = Array.from({ length: 4 }, (_, i) => makePlan(input({ title: `Soon ${i + 1}`, amount: 5_000, due: "2026-10-27" }), "2026-10-01", "owner"));
     const found = planAlerts([...many, ...soon], [], [], asOf, 100_000);
-    expect(found.map((a) => a.id)).toEqual(["plan-overdue-5", "plan-due-4-2026-10-26"]);
+    expect(found.map((a) => a.id)).toEqual(["plan-overdue-5", expect.stringMatching(/^plan-due-many-/)]);
     expect(found[0]?.title).toBe("5 plans are overdue, ₱500.00");
     expect(found[0]?.detail).toMatch(/^Late 1 ₱100\.00, Late 2 ₱100\.00, Late 3 ₱100\.00, and 2 more\./);
     // Three or fewer: one each, as before.

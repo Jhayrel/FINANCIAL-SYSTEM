@@ -3173,6 +3173,8 @@ export default function App() {
     // Opened as a search of the Database: the rows shown are what it is about, so none is singled out.
     setLandOn({ id: finding.id, title: finding.title, detail: finding.detail, at: Date.now(), rows: (Boolean(finding.query) || Boolean(finding.topUp)) && !finding.id.startsWith("bills-") && !finding.id.startsWith("debt-below-zero") && !finding.id.startsWith("firestore-usage") });
   };
+  /** What was cleared from the bell, kept with the settings so every device leaves it out (`bellTarget.ts`). */
+  const clearedInBell = (cleared: Readonly<Record<string, string>>): void => setSettings((s) => ({ ...s, bell: { cleared } }));
   const openAlertScreen = (finding: Finding): void => {
     const feeRow = finding.feeFixId ? transactions.find((t) => t.id === finding.feeFixId) : undefined;
     if (feeRow) {
@@ -3474,7 +3476,10 @@ export default function App() {
             */}
             <Notifications
               alerts={ready ? alerts : NO_FINDINGS}
-              settled={ready}
+              asOf={asOf}
+              settled={ready && (loadedStore === store || settingsFailed)}
+              cleared={settings.bell?.cleared}
+              onCleared={clearedInBell}
               onOpen={openAlert}
               status={unsaved.length === 0 ? sync : null}
               onOpenChange={setBellOpen}

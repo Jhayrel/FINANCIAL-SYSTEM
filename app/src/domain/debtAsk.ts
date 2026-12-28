@@ -200,6 +200,8 @@ export function debtAnswer(ask: DebtAsk, debts: readonly Debt[], transactions: r
       ...(youOwe > 0 ? [`You owe ${money(youOwe)} yourself.`] : []),
     ].join(" ");
   }
+  // One line and nothing else: its own sentence says it all ("You owe 500 in all. You owe Bank Loan 500." said it twice).
+  if (open.length === 1 && youOwe > 0 && open[0]!.outstanding === youOwe && !/\b(?:hold|holding|held)\b/i.test(ask.said ?? "")) return describe(open[0]!);
   return [
     lead,
     ...(open.length > 0 ? open.map(describe) : ["Every debt is at PHP 0.00."]),

@@ -9675,7 +9675,7 @@ button.fms-point {
   right: 0;
   z-index: 45;
   width: min(420px, calc(100vw - var(--space-8)));
-  max-height: min(70vh, 620px);
+  max-height: min(80vh, 760px);
   overflow-y: auto;
   overscroll-behavior: contain;
   background: var(--surface);
@@ -9863,11 +9863,6 @@ button.fms-point {
   line-height: 1.45;
 }
 
-.fms-notify-new {
-  color: var(--brand-700);
-  font-weight: 600;
-}
-
 .fms-notify-go {
   flex: 0 1 auto;
   min-width: 0;
@@ -9909,25 +9904,44 @@ button.fms-point {
   font-weight: 600;
 }
 
-/* Two lines of the detail: the title says what it is, the screen it opens says the rest (owner, 17 November 2026). */
+/*
+ * The first sentence of the detail, whole; More shows the rest in place. It
+ * was cut at two lines with dots and no way to read on (28 December 2026).
+ */
 .fms-notify-detail {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
   color: var(--ink-2);
+  overflow-wrap: anywhere;
 }
 
-/* New since the list was last opened: a dot after the title, and listed first. */
-.fms-notify-dot {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  margin-left: var(--space-2);
-  border-radius: var(--radius-full);
-  background: var(--brand-600);
-  vertical-align: middle;
+/* New, Earlier: the two parts of the list, when there are both. */
+.fms-notify-part {
+  margin: 0;
+  padding: var(--space-3) var(--space-4) var(--space-1);
+  color: var(--ink-3);
+  font-weight: 600;
+}
+section + section > .fms-notify-part {
+  border-top: 1px solid var(--hairline);
+}
+
+/* More and Clear, together at the right. */
+.fms-notify-acts-end {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+}
+
+/* A mouse needs less room than a thumb: more of the list is seen at once. */
+@media (min-width: 640px) and (pointer: fine) {
+  .fms-notify-go,
+  .fms-notify-hide {
+    min-height: 34px;
+  }
+}
+
+/* Only on a phone, where the list covers the screen: a computer's list is a menu over the page. */
+.fms-notify-scrim {
+  display: none;
 }
 
 .fms-notify-stays {
@@ -14127,9 +14141,13 @@ button.fms-point {
     /* Clear of the bottom bar and its raised Add button, which draw over the top bar's layer. */
     bottom: calc(72px + env(safe-area-inset-bottom, 0px));
     max-height: none;
-    box-shadow:
-      var(--shadow-overlay),
-      0 0 0 100vmax var(--scrim);
+  }
+  .fms-notify-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 44;
+    display: block;
+    background: var(--scrim);
   }
 }
 

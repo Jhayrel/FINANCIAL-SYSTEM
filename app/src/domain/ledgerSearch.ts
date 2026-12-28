@@ -8,7 +8,7 @@
  */
 import { formatMedium } from "./dates";
 import { entryLine, recordNumbersIn } from "./ledgerList";
-import { formatMoney, type Centavos } from "./money";
+import { formatMoney, parseAmount, type Centavos } from "./money";
 import { costOf, incomeOf } from "./totals";
 import type { IsoDate, Transaction } from "./types";
 
@@ -90,6 +90,26 @@ export function searchLedger(phrase: string, transactions: readonly Transaction[
    */
   let hits = find(words);
   let asked = phrase;
+  /*
+   * A figure is looked for in the amounts as well as the words: "find 723"
+   * found nothing while an entry of that amount was there (28 December 2026).
+   * Said without centavos it is any amount of that many pesos.
+   */
+  const figure = /^\s*(?:₱|php\s*)?(\d[\d,]*(?:\.\d{1,2})?)\s*(?:pesos)?\s*$/i.exec(phrase)?.[1];
+  const amount = figure ? parseAmount(figure) : null;
+  if (figure && amount !== null && amount > 0) {
+    const pesos = !figure.includes(".");
+    const same = (c: Centavos): boolean => (pesos ? c >= amount && c < amount + 100 : c === amount);
+    const paid = live.filter((t) => same(t.total) || same(t.amount));
+    if (paid.length > 0) {
+      hits = [...new Set([...paid, ...hits])];
+      const newest = [...hits].sort((a, b) => b.date.localeCompare(a.date) || b.recordNumber - a.recordNumber);
+      return [
+        `**${hits.length} ${hits.length === 1 ? "entry is" : "entries are"} for ${formatMoney(amount)}${pesos && hits.some((t) => !(t.total === amount || t.amount === amount)) ? ", or mention it" : ""}**${hits.length > 8 ? ", the newest 8 here" : ""}.`,
+        newest.slice(0, 8).map(entryLine).join("\n"),
+      ].join("\n\n");
+    }
+  }
   for (let keep = words.length - 1; hits.length === 0 && keep >= 1; keep -= 1) {
     const fewer = words.slice(0, keep);
     if (fewer.every((w) => w.length < 4)) break;

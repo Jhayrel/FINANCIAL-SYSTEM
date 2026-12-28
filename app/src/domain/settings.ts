@@ -199,6 +199,12 @@ export interface AppSettings {
    * few words about them (`domain/owner.ts`). Its own section, so it syncs.
    */
   readonly owner?: OwnerDetails;
+  /**
+   * Notifications cleared from the bell, and what each said then
+   * (`domain/bellTarget.ts`), so one cleared on the phone is cleared on the
+   * computer too.
+   */
+  readonly bell?: { readonly cleared: Readonly<Record<string, string>> };
   /** Bumped whenever the shape changes, so a stored blob can be upgraded. */
   readonly version: number;
 }
@@ -283,6 +289,10 @@ export function normaliseSettings(raw: unknown): AppSettings {
       typeof input.lowBalanceThreshold === "number" && Number.isInteger(input.lowBalanceThreshold)
         ? input.lowBalanceThreshold
         : base.lowBalanceThreshold,
+    // What was cleared from the bell; absent until something is, so a browser that cleared some before hands them over.
+    ...(input.bell && typeof input.bell === "object" && input.bell.cleared && typeof input.bell.cleared === "object"
+      ? { bell: { cleared: Object.fromEntries(Object.entries(input.bell.cleared).filter((e): e is [string, string] => typeof e[1] === "string").slice(0, 200)) } }
+      : {}),
     // An allocation missing what makes it one is left out rather than shown broken (A3).
     allocations: normaliseAllocations(input.allocations),
     // A plan missing what makes it one is left out rather than shown broken.

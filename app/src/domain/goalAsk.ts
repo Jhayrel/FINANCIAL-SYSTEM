@@ -60,7 +60,7 @@ export function readGoalAsk(text: string, asOf: IsoDate): GoalAsk | null {
    * 2026 replay of the owner's notes). Nor is a count a figure: 2 items.
    */
   if (/\b(?:cut|cutting|drop|dropping|stop|stopping|skip|skipping|reduce|remove|lessen|bawas)\b/i.test(t) && /\bhow\s+much\s+(?:would|will|could|can|do|does)\s+(?:i|it|that|we)\s+save\b/i.test(t)) return null;
-  const figure = /(?:₱|php\s*)?(\d[\d,]*(?:\.\d{1,2})?)\s*(k)?\b(?!\s*(?:days?|weeks?|months?|years?|%|items?|things?|kinds?|categor(?:y|ies)|times?|entries|entry|people|persons?|sessions?|pcs|pieces?|of\s+them))/i.exec(withoutYears(t));
+  const figure = /(?:₱|php\s*)?(\d[\d,]*(?:\.\d{1,2})?)\s*(k)?\b(?!\s*(?:days?|weeks?|months?|years?|%|items?|things?|kinds?|categor(?:y|ies)|times?|entries|entry|people|persons?|sessions?|pcs|pieces?|of\s+them|tips?|ways?|ideas?|steps?|reasons?|suggestions?|advice))/i.exec(withoutYears(t));
   if (!figure?.[1]) return null;
   const base = parseAmount(figure[1]);
   if (base === null || base <= 0) return null;

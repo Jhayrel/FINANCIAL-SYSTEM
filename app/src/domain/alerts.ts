@@ -79,6 +79,8 @@ export interface Alert {
   readonly detail: string;
   /** Sorted on this, highest first. */
   readonly weight: number;
+  /** How much money it is about, when more of it is worse: a cleared one comes back only once this has grown (`bellTarget.ts`). */
+  readonly size?: Centavos | undefined;
   /** Words to search the Database for, when the finding is about particular rows. */
   readonly query?: string | undefined;
   /**
@@ -285,6 +287,7 @@ export function financeAlerts(input: AlertInput): Alert[] {
         title: "Over budget this month",
         detail: `${money(assessment.combined.spent)} spent of ${money(assessment.combined.budget)}, over by ${money(over)}, with ${left} day${left === 1 ? "" : "s"} left.`,
         weight: 100 + fraction(over, assessment.combined.budget),
+        size: over,
       });
     } else {
       /*
@@ -310,6 +313,7 @@ export function financeAlerts(input: AlertInput): Alert[] {
           title: "Spending is over its budget",
           detail: `${money(assessment.spending.spent)} spent of the ${money(assessment.spending.budget)} spending budget, over by ${money(-remaining)}, with ${left} day${left === 1 ? "" : "s"} left. Bills and subscriptions still have room, which is why the whole budget is not over.`,
           weight: 90 + fraction(-remaining, assessment.spending.budget),
+          size: -remaining,
         });
       }
       const perDay = ownTrack ? (left > 0 ? Math.floor(Math.max(0, remaining) / left) : 0) : dailyAllowance(transactions, budgets, asOf);
@@ -374,6 +378,7 @@ export function financeAlerts(input: AlertInput): Alert[] {
         title: `${name}'s bills need ${money(short)} more than is left`,
         detail: `On 1 ${name} its bills, subscriptions${n.reservedDebt > 0 ? " and debt payments" : ""} come to ${money(due)}, and ${money(Math.max(0, n.carried))} is left for them if today's figure is kept to until then. Until money comes in, ${name} starts at ${money(0)} a day.`,
         weight: 50,
+        size: short,
       });
     }
   }
@@ -423,6 +428,7 @@ export function financeAlerts(input: AlertInput): Alert[] {
             title: `${kind} is past its limit`,
             detail: `${money(used)} of the ${money(limit)} limit for ${monthName(month)}: ${money(used - limit)} over${left > 0 ? `, with ${left} day${left === 1 ? "" : "s"} left` : ""}.`,
             weight: 68,
+            size: used - limit,
             query: `${kind} ${year}-${String(month).padStart(2, "0")}`,
           });
         } else if (used * 10 >= limit * 9 && left > 0) {
@@ -516,6 +522,7 @@ export function financeAlerts(input: AlertInput): Alert[] {
         title: `${money(wantTotal)} of borrowed money went to wants this month`,
         detail: `${list.join(", ")}, from ${lenderNames(lenders, debts)}: your own money in ${[...paidFrom].join(" and ") || "those accounts"} had run out.${needTotal > 0 ? ` ${money(needTotal)} more went to needs.` : ""}${b.inHand > 0 ? ` ${money(b.inHand)} borrowed is still in your accounts.` : ""}`,
         weight: 66,
+        size: wantTotal,
       });
     } else if (needTotal > 0) {
       out.push({
@@ -525,9 +532,11 @@ export function financeAlerts(input: AlertInput): Alert[] {
         title: `${money(needTotal)} of borrowed money paid for needs this month`,
         detail: `From ${lenderNames(lenders, debts)}, once your own money had run out.`,
         weight: 34,
+        size: needTotal,
       });
     }
-    if (b.inHand > 0) {
+    // Said in the finding above already when borrowed money went to wants: one finding about it, not two.
+    if (b.inHand > 0 && wantTotal === 0) {
       const whose = new Map([...b.byLender].filter(([id]) => debts.find((d) => d.id === id)?.form !== "pass-through"));
       out.push({
         id: "borrowed-in-hand",
@@ -536,6 +545,7 @@ export function financeAlerts(input: AlertInput): Alert[] {
         title: `${money(b.inHand)} of your money is borrowed`,
         detail: `From ${lenderNames(whose, debts)}, in ${[...b.byAccount].map(([a, v]) => `${a} ${money(v)}`).join(", ")}. Your own money is ${money(b.own)}; spending past it spends what you borrowed.`,
         weight: 32,
+        size: b.inHand,
       });
     }
     if (b.heldForOthers > 0) {
@@ -548,6 +558,7 @@ export function financeAlerts(input: AlertInput): Alert[] {
         title: `${money(b.heldForOthers)} in your accounts is held for ${[...new Set([...whose.keys()].map((id) => debts.find((d) => d.id === id)).map((d) => d?.counterparty.trim() || d?.name || "someone"))].join(" and ") || lenderNames(whose, debts)}`,
         detail: `It is not yours to spend. Your own money is ${money(b.own)}.`,
         weight: 33,
+        size: b.heldForOthers,
       });
     }
   }
@@ -1492,7 +1503,7 @@ export function planAlerts(plans: readonly Plan[], transactions: readonly Transa
   if (soon.length > MANY_PLANS) {
     const gap = gapOf(soon);
     out.push({
-      id: `plan-due-${soon.length}-${asOf}`,
+      id: `plan-due-many-${soon.map((v) => v.plan.id).sort().join("-").slice(0, 120)}`,
       level: gap > 0 ? "warn" : "info",
       area: "planner",
       title: `${soon.length} plans are due in the next 3 days, ${money(soon.reduce((s, v) => s + v.left, 0))}`,

@@ -91,6 +91,12 @@ import { dayWalkWords, nthDay, readDayWalk, usualIncomeOf, type WalkStep } from 
 import { goalUnderWords, readGoalUnder } from "../domain/goalUnder";
 import { rankedIn, readKindStep, whyMonthWords, withoutBiggestWords } from "../domain/kindTalk";
 import { readShortfall, shortfallAnswer } from "../domain/shortfallAsk";
+import { DUE_REACH, dueAnswer, missedAnswer, readDueAsk, type DueLine } from "../domain/dueAsk";
+import { debtNowAnswer, readDebtNow } from "../domain/debtNowAsk";
+import { moneyNowAnswer, readMoneyNow } from "../domain/moneyNowAsk";
+import { budgetSaysAnswer, readBudgetSays } from "../domain/budgetSays";
+import { meantAs } from "../domain/meantAs";
+import { regularPay } from "../domain/regularPay";
 import { readRecordLook, recordLookWords } from "../domain/recordLook";
 import { asksAttention, attentionCount, pressingNow, pressingWords } from "../domain/attention";
 import { databaseFor, periodOf as entryPeriodOf, plainEntryWords, readPlainEntryAsk, workPlainEntryAsk } from "../domain/plainEntryAsk";
@@ -199,7 +205,7 @@ import { allPaidScope, correctsWhatWasSaid, detectIntent, entriesInside, isAdvic
 import { isOpenBill, lastsWords, monthBrief, spendable } from "../domain/monthPlan";
 import { expectedSaid, expectedState } from "../domain/expected";
 import { savedAtMs } from "../domain/alerts";
-import { localDay, timeInWords } from "../domain/dates";
+import { localDay, timeInWords, daysBetween } from "../domain/dates";
 import { asksRecall, recallFrom, recallWords } from "../domain/chatRecall";
 import { asksWhyBelowZero, belowZero, belowZeroWords } from "../domain/belowZero";
 import { asksWhatCovers, billsOnlyAsked, coverWith, coverWords, dueThings } from "../domain/coverWith";
@@ -211,7 +217,7 @@ import { pendingWords, readPendingAsk } from "../domain/pendingAsk";
 import { pictureDay } from "../domain/pictureDay";
 import { asksToUseAi, quickAnswer, readQuickAsk } from "../domain/quickAsk";
 import { financeAlerts } from "../domain/alerts";
-import { billStatuses } from "../domain/bills";
+import { STOPPED_AFTER_DAYS, billStatuses } from "../domain/bills";
 import { spentFromLeft } from "../domain/leftOver";
 import { readSettleAsk, settleLine } from "../domain/settleLine";
 import { wholeRows } from "../domain/covers";
@@ -423,7 +429,7 @@ import { spreadCovered } from "../domain/covers";
 import { rowSavedFor } from "../domain/formSaved";
 import type { Draft } from "../domain/entry";
 import type { Proposal } from "../domain/proposal";
-import { choicesFor, effectsFor, feeWasOwed, interestOnTop, netWorth, outstandingOf, owedChange, asAmountAndFees, owedParts, parentOf, positionsOf, withFeeCounted, withFeesPaid, feeReadTwice, type Debt, type DebtEffect } from "../domain/debt";
+import { choicesFor, effectsFor, feeWasOwed, interestOnTop, netWorth, outstandingOf, owedChange, asAmountAndFees, owedParts, parentOf, positionsOf, withFeeCounted, withFeesPaid, feeReadTwice, type Debt, type DebtEffect, debtDue } from "../domain/debt";
 import { planDebtLines } from "../domain/planDebt";
 import { BEHALF_EFFECTS, BEHALF_SIDE_LABEL, ON_BEHALF, behalfAfter, behalfBrief, effectInline, effectLabel, lineLabel, type BehalfSide } from "../domain/debtWords";
 import { coveredBy, debtCardIntro, letOff, paidAndOwed } from "../domain/debtSentence";
@@ -7254,6 +7260,79 @@ export function AskPanel({
     return pressingNow({ found, safe, debts, transactions, asOf });
   };
 
+  /** What is due and when, a debt to pay, money in and money kept, a budget explained (`dueAsk.ts`, `debtNowAsk.ts`, `moneyNowAsk.ts`, `budgetSays.ts`). */
+  const askedNow = (note: string, kinds: readonly string[]): { words: string; go: GoPlace; where: AiWhere; rules: string } | null => {
+    const due = readDueAsk(note, asOf, [...reference.bills, ...reference.subscriptions, ...debts.map((d) => d.name)]);
+    const owing = due ? null : readDebtNow(note, debts);
+    const flow = due || owing ? null : readMoneyNow(note, asOf, { sources: reference.revenueCategories, kinds });
+    const budget = due || owing || flow ? null : readBudgetSays(note);
+    if (!due && !owing && !flow && !budget) return null;
+
+    const wallets = totalWalletBalance(transactions, reference.wallets);
+    const pay = regularPay(reportRows, asOf);
+    const plans = plansAsNow(settings.plans ?? [], transactions)
+      .map((p) => viewOf(p, { transactions, accounts: settings.accounts, asOf }))
+      .filter((v) => !["paid", "skipped", "removed"].includes(v.state) && v.left > 0);
+    const reach = addDays(asOf, DUE_REACH);
+    const bills = dueBetween({ transactions: reportRows, reference, debts, asOf }, reach);
+    // A plan that saves money or pays a debt is not a cost of its own, unless the plans themselves are asked about.
+    const planLines = (all: boolean): DueLine[] =>
+      plans.filter((v) => (all || (!v.plan.into && !v.plan.debtId)) && (v.plan.dueKind ?? "day") !== "none" && v.plan.dueKind !== "year").map((v) => ({ name: v.plan.title, amount: v.left, on: v.plan.due, kind: "plan" as const, ...(v.plan.dueKind === "month" ? { someDay: true } : {}) }));
+    const lines = (all = false): DueLine[] => [...bills.map((b): DueLine => ({ name: b.name, amount: b.amount, on: b.on, kind: b.kind })), ...planLines(all)].sort((a, b) => a.on.localeCompare(b.on));
+    const debtNames = new Set(debts.filter((d) => d.kind === "payable").map((d) => d.name));
+    const dueBefore = (day: IsoDate, withDebts: boolean) => lines().filter((l) => l.on <= day && (withDebts || !(l.kind === "debt" && debtNames.has(l.name)))).map((l) => ({ name: l.name, amount: l.amount, on: l.on < asOf ? asOf : l.on }));
+    const month = monthBrief({ transactions: reportRows, reference, budgets, debts, year: Number(asOf.slice(0, 4)), month: Number(asOf.slice(5, 7)), asOf });
+    const usualDay = month.safe ? setAsideFor({ transactions: reportRows, asOf, stopped: settings.stopped ?? [], debts, spendingTypes: reference.spendingTypes }, month.safe).usualDay : 0;
+    const dashboard: GoPlace = { screen: "dashboard", label: "the Dashboard" };
+
+    if (due?.kind === "missed") {
+      const here = monthBills(reportRows, reference, Number(asOf.slice(0, 4)), Number(asOf.slice(5, 7)), asOf);
+      const line = (b: (typeof here.bills)[number]): DueLine => ({ name: b.item, amount: b.amount, on: b.dueOn ?? asOf, kind: "bill" });
+      const words = missedAnswer({
+        asOf,
+        late: [...here.bills.filter((b) => b.state === "late").map(line), ...bills.filter((b) => b.debt && b.on < asOf).map((b): DueLine => ({ name: b.name, amount: b.amount, on: b.on, kind: "debt" }))],
+        paid: here.bills.filter((b) => b.state === "paid").map((b) => ({ name: b.item, amount: b.amount })),
+        toCome: here.bills.filter((b) => (b.state === "due" || b.state === "soon") && b.dueOn !== undefined).map(line),
+        lapsed: billStatuses(reportRows, reference, asOf)
+          .filter((b) => !b.stopped && b.lastPaid !== undefined && daysBetween(b.lastPaid, asOf) > STOPPED_AFTER_DAYS)
+          .map((b) => ({ name: b.item, last: b.lastPaid!, amount: b.lastAmount })),
+      });
+      return { words, go: dashboard, where: "dashboard", rules: "Say first whether any is past due. A bill no longer expected is not a missed one." };
+    }
+    if (due) {
+      const plansOnly = due.kind === "between" && due.only === "plans";
+      const debtsOnly = due.kind !== "first" && due.kind !== "biggest" && due.only === "debts";
+      const words = dueAnswer(due, { asOf, running: billStatuses(reportRows, reference, asOf).filter((b) => !b.stopped && b.lastPaid !== undefined && daysBetween(b.lastPaid, asOf) <= STOPPED_AFTER_DAYS).map((b) => ({ name: b.item, amount: b.lastAmount, subscription: b.category === "Subscriptions" })), lines: lines(plansOnly), undated: plans.filter((v) => v.plan.dueKind === "none" && (plansOnly || (!v.plan.into && !v.plan.debtId))).map((v) => ({ name: v.plan.title, amount: v.left })), wallets, pay });
+      return { words, go: plansOnly ? { screen: "planner", label: "the Planner" } : debtsOnly ? { screen: "debt", label: "Debt" } : dashboard, where: plansOnly ? "budget" : debtsOnly ? "debt" : "dashboard", rules: "Only what falls in the days they asked about is due. Anything with no date is not due then." };
+    }
+    if (owing) {
+      const since = addDays(asOf, -90);
+      const owed = positionsOf(debts.filter((d) => !d.archived && d.kind === "payable" && d.form !== "pass-through"), transactions, asOf).map((p) => {
+        const d = debtDue(p, transactions, asOf);
+        const rows = transactions.filter((t) => t.debtId === p.debt.id && t.date > since && t.date <= asOf);
+        const of = (...effects: string[]): number => rows.filter((t) => effects.includes(t.debtEffect ?? "")).reduce((s, t) => s + t.amount, 0);
+        return { name: p.debt.name, owed: p.outstanding, due: d.nextDue ?? null, amountDue: d.amountDue, charged90: of("charge"), borrowed90: of("draw"), paid90: of("repay", "writeoff"), lastPaid: d.lastPayment ? { date: d.lastPayment.date, amount: d.lastPayment.amount } : null };
+      });
+      const words = debtNowAnswer(owing, { asOf, lines: owed, wallets, othersBefore: (day) => dueBefore(day, false), usualDay, pay });
+      return { words, go: { screen: "debt", label: "Debt" }, where: "debt", rules: "Open with the verdict in bold. Pay still to come is never money held: say it as an if. Never state a rate or a smallest payment the lines below do not." };
+    }
+    if (flow) {
+      const held = monthAllocations(reference.allocations, reportRows, asOf.slice(0, 7), asOf).lines.reduce((s, l) => s + Math.max(0, l.held), 0);
+      const savings = reference.savings.length === 0 ? [] : [6, 5, 4, 3, 2, 1, 0].map((back) => {
+        const at = Number(asOf.slice(0, 4)) * 12 + Number(asOf.slice(5, 7)) - 1 - back;
+        const [y, m] = [Math.floor(at / 12), (at % 12) + 1];
+        const end = `${y}-${String(m).padStart(2, "0")}-${String(daysInMonth(y, m)).padStart(2, "0")}`;
+        return { name: back === 0 ? "today" : `${MONTH_NAMES[m - 1]!.slice(0, 3)} ${y}`, amount: totalSavingsBalance(transactions.filter((t) => t.date <= (back === 0 ? asOf : end)), reference.savings) };
+      });
+      const words = moneyNowAnswer(flow, { asOf, rows: reportRows, pay, wallets, held, dueBefore: (day) => dueBefore(day, true), usualDay, savings });
+      const go: GoPlace = flow.kind === "didPay" || flow.kind === "sincePaid" || flow.kind === "lastPaid" ? { screen: "database", label: "the Database" } : flow.kind === "perDay" ? dashboard : { screen: "insights", label: "Insights" };
+      return { words, go, where: flow.kind === "perDay" ? "dashboard" : "insights", rules: "Open with the answer in bold. Pay still to come is about when it usually comes, never a promise and never money held." };
+    }
+    if (!budget || !month.safe) return null;
+    const words = budgetSaysAnswer(budget, { asOf, budget: month.tracks.combined, safe: month.safe });
+    return { words, go: { screen: "budget", label: "Budget" }, where: "budget", rules: "Say what each figure is in plain words, with its own number." };
+  };
+
   const workedNow = (note: string, asTyped = note): (() => Promise<void>) | null => {
     if (!note || /^\s*\/\//.test(note)) return null;
     const kinds = [...reference.spendingTypes.map((k) => k.name), ...reference.bills, ...reference.subscriptions];
@@ -7302,6 +7381,17 @@ export function AskPanel({
     const few = attentionCount(note, listed !== undefined && asksAttention(listed));
     if (few !== null) return () => tell(pressingWords(pressing(), few), undefined, "insights", "Keep the numbered list as it is, each name in bold with its figures after it.");
 
+    // The same question in other words (`meantAs.ts`): asked in its plain form, under their own words.
+    const plainForm = pending === null ? meantAs(note, kinds, asOf) : null;
+    if (plainForm && plainForm !== note) {
+      readAs.current.set(asTyped, plainForm);
+      return workedNow(plainForm, asTyped) ?? (() => sendFollowUp(asTyped, { text: plainForm }));
+    }
+
+    // Due by a day, debts to pay, money in and money kept, the budget explained: each from its own figures.
+    const today = pending === null ? askedNow(note, kinds) : null;
+    if (today) return () => tell(today.words, today.go, today.where, today.rules);
+
     // "Did I buy gas this month", "the last 3 things I added", "what did I borrow": answered with the entries (`plainEntryAsk.ts`).
     // "Open the database for food this month": those entries here, and the screen opened on them.
     const opened = databaseFor(note);
@@ -7311,7 +7401,10 @@ export function AskPanel({
       return () => tell(listAnswer(wanted, transactions).words, { screen: "database", label: "the Database", ...(show ? { show } : {}) }, "database", "Keep every entry on a line of its own that opens with its number, all of them, in the order given.");
     }
     const plainAsk = readPlainEntryAsk(note, reference, asOf);
-    if (plainAsk) return () => tell(plainEntryWords(plainAsk, workPlainEntryAsk(plainAsk, transactions, reportRows)), { screen: "database", label: "the Database" }, "database", "Keep every entry on a line of its own that opens with its number, all of them, in the order given.");
+    // The button opens the Database on the entries asked about, never on all of them.
+    const plainSet = plainAsk && (plainAsk.kind === "bought" || plainAsk.kind === "why") ? readListAsk(`show ${plainAsk.what} entries ${/^(?:this|last|today|yesterday|the)\b/i.test(plainAsk.when) ? "" : "in "}${plainAsk.when}`, reference, asOf) : null;
+    const plainShow = plainSet ? setFilter(plainSet.set) : undefined;
+    if (plainAsk) return () => tell(plainEntryWords(plainAsk, workPlainEntryAsk(plainAsk, transactions, reportRows)), { screen: "database", label: "the Database", ...(plainShow ? { show: plainShow } : {}) }, "database", "Keep every entry on a line of its own that opens with its number, all of them, in the order given.");
 
     // "Show me some over spending entry in database": the ones past the budget, not one that happened to be in the month (`overEntries.ts`).
     // "How much is my short fall": the wallets against everything due (`shortfallAsk.ts`).
@@ -13238,10 +13331,10 @@ export function AskPanel({
         if (planAsk.kind === "none") {
           const openNow = plans.filter((p) => p.status === "open");
           // "Skip that plan" names none: which one is asked, with each to press.
-          if (/\b(?:that|this|the)\s+plan\b/i.test(note) && openNow.length > 0) {
+          if (/\b(?:that|this|the|my|a)\s+plan\b/i.test(note) && openNow.length > 0) {
             setDraft("");
             say({ kind: "you", text: note });
-            say({ kind: "assistant", text: "Which plan?", from: "this device", says: openNow.slice(0, 6).map((p) => ({ label: p.title, words: note.replace(/\b(?:that|this|the)\s+plan\b/i, `the ${p.title} plan`) })) });
+            say({ kind: "assistant", text: "Which plan?", from: "this device", says: openNow.slice(0, 6).map((p) => ({ label: p.title, words: note.replace(/\b(?:that|this|the|my|a)\s+plan\b/i, `the ${p.title} plan`) })) });
             return;
           }
           answer(`No plan by that name is on the Planner. ${plans.filter((p) => p.status === "open").length > 0 ? `Open ones: ${plans.filter((p) => p.status === "open").map((p) => p.title).join(", ")}.` : "Nothing is planned yet."}`, "budget", planner);

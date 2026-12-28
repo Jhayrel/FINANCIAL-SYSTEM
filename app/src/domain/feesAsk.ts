@@ -121,5 +121,11 @@ export function feesAnswer(ask: FeesAsk, lists: ChoiceLists): FeesAnswer {
   if (months.length > 2) lines.push(`The most was in ${months[0]![0]}, ${formatMoney(months[0]![1])}.`);
   const last = rows.reduce((a, b) => (b.t.date > a.t.date || (b.t.date === a.t.date && b.t.recordNumber > a.t.recordNumber) ? b : a));
   lines.push(`The last was ${formatMoney(last.value)} on ${formatMedium(last.t.date)} (#${String(last.t.recordNumber).padStart(4, "0")}).`);
+  // What the lender put on the balance is a cost of borrowing as well, kept apart: said, or the interest reads as all of it.
+  if (ask.pick.what.length === 1 && ask.pick.what[0] === "interest-out") {
+    const charges = lists.transactions.filter((t) => t.debtEffect === "charge" && t.date >= ask.from && t.date <= ask.to && (ask.pick.debts.length === 0 || ask.pick.debts.includes(t.debtId ?? "")));
+    const added = charges.reduce((v, t) => v + t.amount, 0);
+    if (added > 0) lines.push(`Apart from that, ${formatMoney(added)} of interest and charges was added to the balance by the lender, over ${many(charges.length, "entry", "entries")}. With it, borrowing has cost ${formatMoney(total + added)}.`);
+  }
   return { words: lines.join("\n\n"), total, count: rows.length };
 }

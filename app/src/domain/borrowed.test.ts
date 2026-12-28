@@ -140,7 +140,9 @@ describe("what the alerts say", () => {
     const wants = alerts.find((a) => a.id === "borrowed-wants-2026-10");
     expect(wants?.title).toBe("₱700.00 of borrowed money went to wants this month");
     expect(wants?.detail).toContain("Treat ₱700.00, from Maya Credit");
-    expect(alerts.find((a) => a.id === "borrowed-in-hand")?.title).toBe("₱4,300.00 of your money is borrowed");
+    // Said once, in the finding about the wants, not as a second one about the same money (28 December 2026).
+    expect(alerts.find((a) => a.id.startsWith("borrowed-wants-"))?.detail).toContain("₱4,300.00 borrowed is still in your accounts.");
+    expect(alerts.some((a) => a.id === "borrowed-in-hand")).toBe(false);
   });
 
   it("says a kind is past its limit, outside the Budget screen too", async () => {

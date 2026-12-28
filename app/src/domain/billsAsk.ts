@@ -8,9 +8,9 @@
  * instead. The bills of a month are `monthBills` (what the Budget screen and
  * safe to spend set aside), and a bill's last payment is `billStatuses`.
  */
-import { billStatuses } from "./bills";
+import { STOPPED_AFTER_DAYS, billStatuses } from "./bills";
 import { monthBills } from "./budgetView";
-import { addDays, dayInWords } from "./dates";
+import { addDays, dayInWords, daysBetween, formatMedium } from "./dates";
 import type { Centavos } from "./money";
 import type { IsoDate, ReferenceLists, Transaction } from "./types";
 
@@ -124,6 +124,16 @@ export function billsAnswer(
         .at(-1);
       if (ask.when) return `**About ${when(status.nextDue)}**: ${ask.name} is already paid this month, ${money(status.paidThisMonthAmount)}${paidOn ? ` on ${when(paidOn)}` : ""}, and the next one is expected a month after.`;
       return `Yes: ${ask.name} is paid this month, ${money(status.paidThisMonthAmount)}${paidOn ? ` on ${when(paidOn)}` : ""}.`;
+    }
+    /*
+     * Stopped, or not paid for over three months: it has no next date, and
+     * "is my electric bill paid" said "the next one is due about ." with the
+     * day blank and the year of the last one unsaid (28 December 2026).
+     */
+    const away = status.lastPaid ? daysBetween(status.lastPaid, asOf) : 0;
+    if (status.stopped || !status.nextDue || away > STOPPED_AFTER_DAYS) {
+      const months = Math.floor(away / 30.4);
+      return `**${ask.name} is not paid this month, and none is expected.** ${status.stopped ? `You stopped it on ${formatMedium(status.stopped)}.` : `Nothing has gone to it for ${months} ${months === 1 ? "month" : "months"}.`}${status.lastPaid ? ` It was last paid ${formatMedium(status.lastPaid)}, ${money(status.lastAmount)}.` : ""} If it is running again, say "paid ${ask.name.toLowerCase()} ${typed(status.lastAmount)}" and it is followed from that day.`;
     }
     const late = status.daysToDue !== undefined && status.daysToDue < 0;
     if (ask.when)

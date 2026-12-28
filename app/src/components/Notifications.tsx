@@ -10,9 +10,10 @@
  * bill going late is seen from the Budget screen too.
  *
  * The count is of findings not yet looked at, so it goes quiet once the list
- * has been opened and speaks again when something new turns up. Which ones
- * were seen is kept in this browser only: it is a convenience, not a record.
- * The list itself always shows every finding, seen or not.
+ * has been opened and speaks again when something is news: new, or worse than
+ * when it was looked at (domain/bellTarget.ts). Which ones were seen is kept
+ * in this browser only. Which ones were cleared is kept with the settings, so
+ * one cleared on the phone is cleared on the computer too.
  */
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -20,29 +21,37 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon, type IconName } from "./Icon";
 import { useBackToClose } from "../data/backButton";
 import { worstLevel, type Alert as Finding, type AlertArea, type AlertLevel } from "../domain/alerts";
-import { mustStay, newFirst, prunedHidden, sayingOf, splitHidden, type Hidden } from "../domain/bellTarget";
+import { gistOf, isNews, mustStay, newFirst, noteOf, pruned, splitHidden, type Hidden } from "../domain/bellTarget";
 import type { SyncNotice } from "../domain/syncState";
+import type { IsoDate } from "../domain/types";
 
 const SEEN_KEY = "fms.notify.seen";
 const HIDDEN_KEY = "fms.notify.hidden";
 
-function readHidden(): Hidden {
+function readNotes(key: string): Hidden {
   try {
-    const parsed: unknown = JSON.parse(window.localStorage.getItem(HIDDEN_KEY) ?? "{}");
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(key) ?? "{}");
+    // Kept as a list of ids before 28 December 2026: seen, whatever they said.
+    if (Array.isArray(parsed)) return Object.fromEntries(parsed.filter((x): x is string => typeof x === "string").map((id) => [id, ""]));
+    if (!parsed || typeof parsed !== "object") return {};
     return Object.fromEntries(Object.entries(parsed as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === "string"));
   } catch {
     return {};
   }
 }
 
-function writeHidden(hidden: Hidden): void {
+function writeNotes(key: string, notes: Hidden): void {
   try {
-    window.localStorage.setItem(HIDDEN_KEY, JSON.stringify(hidden));
+    window.localStorage.setItem(key, JSON.stringify(notes));
   } catch {
-    // A private window: nothing is hidden next time.
+    // A private window: the count simply comes back next time.
   }
 }
+
+const same = (a: Hidden, b: Hidden): boolean => {
+  const [x, y] = [Object.entries(a), Object.entries(b)];
+  return x.length === y.length && x.every(([k, v]) => b[k] === v);
+};
 
 const GLYPH: Record<AlertLevel, IconName> = { over: "statusOver", warn: "statusWarn", info: "statusInfo" };
 
@@ -59,33 +68,19 @@ const GO: Record<AlertArea, string> = {
   planner: "Open the Planner",
 };
 
-function readSeen(): ReadonlySet<string> {
-  try {
-    const raw = window.localStorage.getItem(SEEN_KEY);
-    const parsed: unknown = raw ? JSON.parse(raw) : [];
-    return new Set(Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : []);
-  } catch {
-    return new Set();
-  }
-}
-
-function writeSeen(ids: readonly string[]): void {
-  try {
-    window.localStorage.setItem(SEEN_KEY, JSON.stringify(ids));
-  } catch {
-    // A private window: the count simply comes back next time.
-  }
-}
-
 export function Notifications({
   alerts,
+  asOf,
   onOpen,
   footer,
   status = null,
   onOpenChange,
   settled = true,
+  cleared,
+  onCleared,
 }: {
   alerts: readonly Finding[];
+  asOf: IsoDate;
   /** Go where the finding can be dealt with. */
   onOpen: (finding: Finding) => void;
   /** Under the list, such as the assistant's summary of it. */
@@ -106,6 +101,9 @@ export function Notifications({
    * opening it must not record "nothing seen" over what was seen before.
    */
   settled?: boolean;
+  /** What was cleared, as the settings keep it; none yet on settings saved before it was. */
+  cleared?: Hidden | undefined;
+  onCleared: (next: Hidden) => void;
 }) {
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -113,28 +111,49 @@ export function Notifications({
   }, [open, onOpenChange]);
   // Back closes the list rather than leaving the app.
   useBackToClose(open, () => setOpen(false));
-  const [seen, setSeen] = useState<ReadonlySet<string>>(readSeen);
+  const [seen, setSeen] = useState<Hidden>(() => readNotes(SEEN_KEY));
   const box = useRef<HTMLDivElement>(null);
   /*
    * Findings put away (owner, 14 November 2026: "it just show the same thing
-   * everytime"). One hidden stays out of the list and the count until what
-   * it says changes; "Show hidden" lists them, each with Show again. Kept in
-   * this browser, as which were seen is.
+   * everytime"). One cleared stays out of the list and the count until it is
+   * news; "2 cleared" lists them, each with Bring back. What this browser
+   * alone had cleared is where the settings begin.
    */
-  const [hidden, setHidden] = useState<Hidden>(readHidden);
+  const [before] = useState<Hidden>(() => readNotes(HIDDEN_KEY));
+  const hidden = cleared ?? before;
   const [showAway, setShowAway] = useState(false);
-  const every = alerts;
-  const { shown, away } = splitHidden(every, hidden);
-  const hide = (a: Finding): void => {
-    const next = { ...prunedHidden(every, hidden), [a.id]: sayingOf(a) };
-    setHidden(next);
-    writeHidden(next);
+  const { shown, away } = splitHidden(alerts, hidden, asOf);
+  const keep = (next: Hidden): void => {
+    if (!same(next, hidden)) onCleared(next);
   };
-  const unhide = (a: Finding): void => {
-    const next = Object.fromEntries(Object.entries(hidden).filter(([id]) => id !== a.id));
-    setHidden(next);
-    writeHidden(next);
+  const keepSeen = (next: Hidden): void => {
+    if (same(next, seen)) return;
+    setSeen(next);
+    writeNotes(SEEN_KEY, next);
   };
+
+  /*
+   * A finding no longer there is forgotten, seen or cleared, as soon as it
+   * goes: the same thing happening again is news. It was forgotten only when
+   * the list was next opened, so a wallet that ran low, was filled and ran
+   * low again said nothing.
+   */
+  useEffect(() => {
+    if (!settled) return;
+    keepSeen(pruned(alerts, seen, asOf));
+    keep(pruned(alerts, hidden, asOf));
+    // When what is found changes, never when a note does.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [alerts, settled, asOf]);
+
+  // "Clear" and "Clear all", undone with one tap: what was cleared before, and what to say.
+  const [undo, setUndo] = useState<{ readonly was: Hidden; readonly words: string } | null>(null);
+  const clear = (list: readonly Finding[], words: string): void => {
+    if (list.length === 0) return;
+    setUndo({ was: hidden, words });
+    keep({ ...hidden, ...Object.fromEntries(list.map((a) => [a.id, noteOf(a, asOf)])) });
+  };
+  const unhide = (a: Finding): void => keep(Object.fromEntries(Object.entries(hidden).filter(([id]) => id !== a.id)));
 
   /*
    * The count is what the list holds and has not been looked at. A saving
@@ -144,50 +163,30 @@ export function Notifications({
    * I click it nothing"). Waiting and slow saves stay in the corner notice.
    */
   const failed = status && status.level === "over" ? status : null;
-  const unseen = shown.filter((a) => !seen.has(a.id));
+  const unseen = shown.filter((a) => isNews(a, seen[a.id], asOf));
   const worst = worstLevel(failed ? [...unseen, { level: failed.level }] : unseen);
   const count = unseen.length + (failed ? 1 : 0);
-  const ordered = newFirst(shown, seen);
   const clearable = shown.filter((a) => !mustStay(a));
-  // "Clear all", undone with one tap: what was cleared and when.
-  const [undo, setUndo] = useState<Hidden | null>(null);
-  const clearAll = (): void => {
-    if (clearable.length === 0) return;
-    setUndo(hidden);
-    const next = { ...prunedHidden(every, hidden), ...Object.fromEntries(clearable.map((a) => [a.id, sayingOf(a)])) };
-    setHidden(next);
-    writeHidden(next);
-  };
-  const undoClear = (): void => {
-    if (!undo) return;
-    setHidden(undo);
-    writeHidden(undo);
-    setUndo(null);
-  };
 
-  // Opening the list is looking at it. Only the findings there now are kept.
-  // Read from the list as it opened, so the new ones stay marked while it is open.
-  const [openedSeen, setOpenedSeen] = useState<ReadonlySet<string>>(seen);
+  // Opening the list is looking at it. Read from the list as it opened, so the new ones stay marked while it is open.
+  const [openedSeen, setOpenedSeen] = useState<Hidden>(seen);
+  /** The findings whose every sentence is shown. */
+  const [told, setTold] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => {
     if (!open || !settled) return;
     setOpenedSeen(seen);
-    const ids = alerts.map((a) => a.id);
-    setSeen(new Set(ids));
-    writeSeen(ids);
-    // What is hidden and gone, or changed, is forgotten here too.
-    setHidden((h) => {
-      const kept = prunedHidden(alerts, h);
-      if (Object.keys(kept).length !== Object.keys(h).length) writeHidden(kept);
-      return Object.keys(kept).length === Object.keys(h).length ? h : kept;
-    });
+    keepSeen(Object.fromEntries(alerts.map((a) => [a.id, noteOf(a, asOf)])));
     // Once for each opening: what was seen before it is what marks the new ones.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, settled]);
   useEffect(() => {
-    if (!open) setUndo(null);
+    if (open) return;
+    setUndo(null);
+    setTold(new Set());
+    setShowAway(false);
   }, [open]);
-  const listed = open ? newFirst(shown, openedSeen) : ordered;
-  const isNew = (a: Finding): boolean => !(open ? openedSeen : seen).has(a.id);
+  const isNew = (a: Finding): boolean => isNews(a, (open ? openedSeen : seen)[a.id], asOf);
+  const listed = newFirst(shown, isNew);
   const newCount = listed.filter(isNew).length;
 
   useEffect(() => {
@@ -225,6 +224,55 @@ export function Notifications({
                 ? "Open the entries"
                 : GO[a.area];
 
+  const row = (a: Finding): ReactNode => {
+    const { first, rest } = gistOf(a.detail);
+    const whole = told.has(a.id);
+    const go = (): void => {
+      setOpen(false);
+      onOpen(a);
+    };
+    return (
+      <li key={a.id} className="fms-notify-row">
+        <button type="button" className="fms-notify-item" onClick={go}>
+          <span aria-hidden className="fms-notify-glyph" style={{ color: `var(--${a.level})` }}>
+            <Icon name={GLYPH[a.level]} size={18} />
+          </span>
+          <span className="fms-notify-text">
+            <span className="t-body-strong">{a.title}</span>
+            <span className="t-caption fms-notify-detail">{whole && rest ? `${first} ${rest}` : first}</span>
+          </span>
+        </button>
+        <div className="fms-notify-acts">
+          <button type="button" className="t-caption fms-notify-go" onClick={go}>
+            {goWords(a)}
+          </button>
+          <span className="fms-notify-acts-end">
+            {rest && (
+              <button
+                type="button"
+                className="t-caption fms-notify-hide"
+                aria-expanded={whole}
+                aria-label={`${whole ? "Less" : "More"} about "${a.title}"`}
+                onClick={() => setTold((was) => new Set(whole ? [...was].filter((id) => id !== a.id) : [...was, a.id]))}
+              >
+                {whole ? "Less" : "More"}
+              </button>
+            )}
+            {mustStay(a) ? (
+              <span className="t-micro fms-notify-stays">Stays until dealt with</span>
+            ) : (
+              <button type="button" className="t-caption fms-notify-hide" onClick={() => clear([a], `Cleared: ${a.title}.`)} aria-label={`Clear "${a.title}"`}>
+                Clear
+              </button>
+            )}
+          </span>
+        </div>
+      </li>
+    );
+  };
+  // New and Earlier, as a phone lists them, only when there are both.
+  const parts = newCount > 0 && newCount < listed.length ? [{ name: "New", list: listed.slice(0, newCount) }, { name: "Earlier", list: listed.slice(newCount) }] : [{ name: "", list: listed }];
+
   return (
     <div className="fms-notify" ref={box}>
       <button
@@ -244,18 +292,18 @@ export function Notifications({
         )}
       </button>
 
+      {/* A phone: a press beside the list closes it and goes no further, so nothing under it is pressed by accident. */}
+      {open && <div aria-hidden className="fms-notify-scrim" onClick={() => setOpen(false)} />}
       {open && (
         <div className="fms-notify-panel" role="dialog" aria-label="Notifications">
           <div className="fms-notify-head">
             <span className="fms-notify-headtext">
               <span className="t-body-strong">Notifications</span>
-              {newCount > 0 && (
-                <span className="t-micro fms-notify-newcount">{newCount} new</span>
-              )}
+              {newCount > 0 && <span className="t-micro fms-notify-newcount">{newCount} new</span>}
             </span>
             <span className="fms-notify-headacts">
-              {clearable.length > 0 && (
-                <button type="button" className="t-caption fms-notify-close" onClick={clearAll}>
+              {clearable.length > 1 && (
+                <button type="button" className="t-caption fms-notify-close" onClick={() => clear(clearable, `Cleared ${clearable.length}.`)}>
                   Clear all
                 </button>
               )}
@@ -267,8 +315,15 @@ export function Notifications({
 
           {undo && (
             <div className="fms-notify-undo t-caption" role="status">
-              <span>Cleared. They come back if their figures change.</span>
-              <button type="button" className="t-caption fms-notify-close" onClick={undoClear}>
+              <span>{undo.words} Back only if it gets worse.</span>
+              <button
+                type="button"
+                className="t-caption fms-notify-close"
+                onClick={() => {
+                  keep(undo.was);
+                  setUndo(null);
+                }}
+              >
                 Undo
               </button>
             </div>
@@ -286,67 +341,25 @@ export function Notifications({
             </div>
           )}
 
-          {listed.length === 0 ? (
+          {!settled ? (
+            <p className="t-caption fms-notify-empty">Your entries are still loading. What needs attention shows here once they are in.</p>
+          ) : listed.length === 0 ? (
             <p className="t-caption fms-notify-empty">
-              {away.length > 0 ? "All clear. Cleared items come back here if their figures change." : "All clear. Bills, budgets, balances and debts are checked each time the ledger changes."}
+              {away.length > 0 ? "All clear. What you cleared comes back only if it gets worse." : "All clear. Bills, budgets, balances and debts are checked each time the ledger changes."}
             </p>
           ) : (
-            <ul className="fms-notify-list">
-              {/*
-                Short and alike: the title, two lines of the detail, then Open
-                and Clear. Long paragraphs per item made the list a page to
-                read (owner, 17 November 2026: "its ugly make it cleaner ui").
-                One that must stay says so where Clear would be.
-              */}
-              {listed.map((a) => (
-                <li key={a.id} className={isNew(a) ? "fms-notify-row fms-notify-row--new" : "fms-notify-row"}>
-                  <button
-                    type="button"
-                    className="fms-notify-item"
-                    onClick={() => {
-                      setOpen(false);
-                      onOpen(a);
-                    }}
-                  >
-                    <span aria-hidden className="fms-notify-glyph" style={{ color: `var(--${a.level})` }}>
-                      <Icon name={GLYPH[a.level]} size={18} />
-                    </span>
-                    <span className="fms-notify-text">
-                      <span className="t-body-strong">
-                        {a.title}
-                        {isNew(a) && <span className="fms-notify-dot" aria-label="new" />}
-                      </span>
-                      <span className="t-caption fms-notify-detail">{a.detail}</span>
-                    </span>
-                  </button>
-                  <div className="fms-notify-acts">
-                    <button
-                      type="button"
-                      className="t-caption fms-notify-go"
-                      onClick={() => {
-                        setOpen(false);
-                        onOpen(a);
-                      }}
-                    >
-                      {goWords(a)}
-                    </button>
-                    {mustStay(a) ? (
-                      <span className="t-micro fms-notify-stays">Stays until dealt with</span>
-                    ) : (
-                      <button type="button" className="t-caption fms-notify-hide" onClick={() => hide(a)} aria-label={`Clear "${a.title}"`}>
-                        Clear
-                      </button>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ul>
+            parts.map((p) => (
+              <section key={p.name || "all"} aria-label={p.name || "Notifications"}>
+                {p.name && <p className="t-micro fms-notify-part">{p.name}</p>}
+                <ul className="fms-notify-list">{p.list.map(row)}</ul>
+              </section>
+            ))
           )}
 
           {away.length > 0 && (
             <div className="fms-notify-away">
               <button type="button" className="t-caption fms-notify-awaytoggle" aria-expanded={showAway} onClick={() => setShowAway((v) => !v)}>
-                {showAway ? "Hide cleared" : `${away.length} cleared`}
+                {showAway ? "Hide cleared" : `Show ${away.length} cleared`}
               </button>
               {showAway && (
                 <ul className="fms-notify-list">
@@ -355,7 +368,7 @@ export function Notifications({
                       <span className="fms-notify-item fms-notify-item--away">
                         <span className="fms-notify-text">
                           <span className="t-body-strong">{a.title}</span>
-                          <span className="t-caption fms-notify-detail">{a.detail}</span>
+                          <span className="t-caption fms-notify-detail">{gistOf(a.detail).first}</span>
                         </span>
                       </span>
                       <div className="fms-notify-acts">
@@ -371,7 +384,7 @@ export function Notifications({
             </div>
           )}
 
-          {footer}
+          {listed.length > 0 && footer}
         </div>
       )}
     </div>
