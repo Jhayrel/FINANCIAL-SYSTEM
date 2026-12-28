@@ -357,6 +357,8 @@ export function meantInstead(text: string): string | null {
   // "I am referring to maya bank not maya": what was meant, without what was not.
   const meant = m?.[1]?.replace(/[\s,]+(?:not|hindi)\s+(?:the\s+|my\s+)?.+$/i, "").trim();
   if (!meant || meant.split(/\s+/).length > 4) return null;
+  // "The other one" points at a row and names nothing: said into the last message it became a card for a bill with "other" in its name (28 December 2026).
+  if (/^(?:(?:that|this|the|very)\s+)?(?:other|another|next|previous|first|second|third|fourth|fifth|last|one|it|that|this|them|those|these)(?:\s+(?:one|ones|entry|row|thing))?$/i.test(meant)) return null;
   return meant;
 }
 

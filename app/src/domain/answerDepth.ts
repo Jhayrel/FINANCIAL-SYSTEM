@@ -27,6 +27,8 @@
  * small model is the thing being complained about.
  */
 
+import { leansOn, putsRight } from "./topic";
+
 export type AnswerDepth = "full" | "normal" | "short";
 
 const ANALYSIS =
@@ -37,6 +39,30 @@ const MORE =
 
 const ONE_FIGURE =
   /^\s*(?:how\s+much|what(?:'s|\s+is)\s+(?:my|the)|magkano|balance|safe\s+to\s+spend)\b[^?.!]{0,48}[?.!]?\s*$/i;
+
+/*
+ * A question that turns on something: a condition, a choice, a cause, or a
+ * time to come. It is worked through before it is answered, whatever length
+ * the answer is.
+ */
+const TURNS_ON =
+  /\b(?:afford|worth\s+it|enough|should\s+i|can\s+i|could\s+i|will\s+i|am\s+i|would\s+(?:i|it|that|this)|why|how\s+come|instead|without|unless|except|even\s+if|either|which\s+(?:is|one|should|would)|better|best|happens?|save\s+(?:up|for|more)|pay\s+off|catch\s+up|run\s+out|run\s+short|last\s+(?:me|until|till)|survive|budget\s+(?:my|for|the)|divide|split|allocate|set\s+aside|cut|reduce|risk|kaya\s+ko|kasya|bakit|dapat)\b|\bif\b/i;
+/** A condition set on one figure: "how much can I spend without touching my savings" is not one figure asked plainly. */
+const CONDITION = /\b(?:if|without|unless|except|even\s+if|instead|save|afford|by\s+(?:the\s+end|next|january|february|march|april|may|june|july|august|september|october|november|december))\b/i;
+
+/**
+ * Whether the question has to be worked through before it is answered. The
+ * server gives such a question a model that thinks longer and more time for
+ * the stronger one (`functions/api/ai.ts`, `think`); how much is written
+ * stays `answerDepth`'s to say.
+ */
+export function needsThought(question: string, before: readonly string[] = []): boolean {
+  const q = question.trim();
+  if (q === "") return false;
+  if (answerDepth(q, before) === "full" || TURNS_ON.test(q)) return true;
+  // "Think again", "that makes no sense", "you forgot my bills": the question before, and harder this time.
+  return before.length > 0 && (leansOn(q) !== null || putsRight(q));
+}
 
 /** The number of separate questions or asks in one message. */
 export function asksIn(text: string): number {
@@ -64,6 +90,7 @@ export function answerDepth(question: string, before: readonly string[] = []): A
   if (q.length < 80 && /^(?:how\s+about|what\s+about|and\b|then\b|also\b|ok(?:ay)?\s+(?:and|but|now)|but\b|same\b)/i.test(q) && last && answerDepth(last) === "full") {
     return "full";
   }
-  if (ONE_FIGURE.test(q) && q.length < 60) return "short";
+  if (before.length > 0 && leansOn(q) === "simple") return "short";
+  if (ONE_FIGURE.test(q) && q.length < 60 && !CONDITION.test(q)) return "short";
   return "normal";
 }

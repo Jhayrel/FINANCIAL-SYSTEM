@@ -220,7 +220,7 @@ import { habitFactWords, habitQuestion, readHabitFact } from "../domain/habitFac
 import { inListWords } from "../domain/nameSaid";
 import { amountsWritten } from "../domain/shorthand";
 import { budgetRecord, budgetRecordWords, noRecordWords, readBudgetRecord, recordFollow } from "../domain/budgetRecord";
-import { asksAgain, asksPeriodSpent, historyWithoutDropped, asksToWorkItOut, leansOn, onTheTable, readDropped, topicNote, withoutDropped } from "../domain/topic";
+import { amends, asksAgain, asksOfTheSize, asksPeriodSpent, historyWithoutDropped, asksToWorkItOut, inShort, leansOn, onTheTable, readDropped, topicNote, withoutDropped } from "../domain/topic";
 import { eatOutAnswer, mealPrice, readEatOutAsk } from "../domain/eatOutAsk";
 import { billsAnswer, readBillsAsk } from "../domain/billsAsk";
 import { accountsIn } from "../domain/betweenAccounts";
@@ -358,7 +358,7 @@ import { applyCreditConfirms, creditConfirmsIn } from "../domain/creditConfirm";
 import { pairCreditPurchases } from "../domain/creditPurchase";
 import { cashedOut, joinedCard } from "../domain/payback";
 import { paymentTitle, readInstalments } from "../domain/instalmentAsk";
-import { ABOUT_LISTED, listedChart, readFollowUp, type FollowUp, type JustShown } from "../domain/followUps";
+import { pointsAgain, ABOUT_LISTED, listedChart, readFollowUp, type FollowUp, type JustShown } from "../domain/followUps";
 import { claimNote } from "../domain/claimCheck";
 import type { BarNames } from "../domain/answerPicture";
 import { asksAboutThat, entryFacts, readAboutEntry } from "../domain/entryAbout";
@@ -376,7 +376,7 @@ import { comparedWords } from "../domain/entryStory";
 import { asksSetAside, imaginedWords, setAsideFor, setAsideWords } from "../domain/setAside";
 import { isWhatIf } from "../domain/chatMeant";
 import { plainReason } from "../domain/aiReason";
-import { answerDepth } from "../domain/answerDepth";
+import { answerDepth, needsThought } from "../domain/answerDepth";
 import { feeForTransferSaid, feeHome, feeHomeWords, noFeeHomeWords } from "../domain/feeFor";
 import { moneyImagined, readScenario, scenarioWords } from "../domain/scenarioCost";
 import { onScreenTimeout } from "../data/onScreen";
@@ -956,6 +956,9 @@ interface Offered {
 }
 
 type Turn = Said | Offered | Found | Drawn | DebtChoice | Changing | Budgeting | Exporting | Settling;
+
+/** Asked back when "the other one" could be any row of the list above. */
+const WHICH_ROW = 'Which one do you mean? Say its place in the list, such as "the third one", or press it there.';
 
 /** How an answer that never came starts, so a reload can find it and give it back its Try again. */
 const NOT_ANSWERED = "That one was not answered:";
@@ -6464,6 +6467,8 @@ export function AskPanel({
           ...(asksInvented(question) ? { madeUp: true } : {}),
           // How much room this answer deserves, read from the shape of the ask (`domain/answerDepth.ts`).
           depth: answerDepth(question, ownBefore),
+          // Whether it has to be worked through first: a decision, a what-if, a why, a pushback.
+          ...(needsThought(lean ?? question, ownBefore) || needsThought(question, ownBefore) ? { think: true } : {}),
           // A what-if, or a follow-up inside one, is not held to today's real figures (`useAi.ts`).
           ...(scenarioOn ? { whatIf: true } : {}),
           // The check on a line of its own under the answer, not a paragraph in it.
@@ -6520,9 +6525,13 @@ export function AskPanel({
      * under it says why the model is not the one answering.
      */
     // Dates the model is given to be exact ("2026-08-01 to 2026-08-29") are not for reading.
-    const plain = (worked?.fallback ?? (picked ? pickAnswer(picked) : confirmsProposal(question) || goesAhead(question) ? NOTHING_WAITS : undefined))?.replace(/ \((20\d{2}-\d{2}-\d{2}) to (20\d{2}-\d{2}-\d{2})\)/g, "");
+    const saidLast = [...turns].reverse().find((t): t is Said => isSaid(t) && t.kind === "assistant" && !t.ephemeral && !t.retry && t.text !== MODEL_DOWN && !t.text.startsWith(NOT_ANSWERED))?.text ?? "";
+    // "Too long", "in simple words", with no model to say it again: the lead of what was said.
+    const shorter = !worked && saidLast && leansOn(question) === "simple" ? inShort(saidLast) : "";
+    const plain = (worked?.fallback ?? (shorter || undefined) ?? (picked ? pickAnswer(picked) : confirmsProposal(question) || goesAhead(question) ? NOTHING_WAITS : undefined))?.replace(/ \((20\d{2}-\d{2}-\d{2}) to (20\d{2}-\d{2}-\d{2})\)/g, "");
     // Doubted ("are you sure", "its not 0"): worked out again, and said so, rather than the same words a second time.
-    const fallback = plain && lean && leansOn(lean) === "check" ? `Worked out again from your entries:\n\n${plain}` : plain;
+    // "So what?" is after what it comes to, never the same answer a second time.
+    const fallback = plain && lean && leansOn(lean) === "opinion" && plain.trim() === saidLast.trim() && inShort(plain) ? inShort(plain) : plain && lean && leansOn(lean) === "check" ? `Worked out again from your entries:\n\n${plain}` : plain;
     if (answer.source !== "model" && fallback) {
       ownSaid.current = fallback;
       say({ kind: "assistant", text: fallback, from: `this device, because ${why.replace(/\.$/, "").replace(/^([A-Z])(?![A-Z])/, (c) => c.toLowerCase())}`, ...opens, ...(failed ? { retry: question } : {}) });
@@ -7089,7 +7098,10 @@ export function AskPanel({
      * as its chart, "what is in it" after a usual month as that month laid
      * out (`oldNames.ts`, `haveAsk.ts`, `usualMonth.ts`).
      */
-    const asNow = files.length === 0 && !as && free ? (laidOut ? USUAL_LAID_OUT : plainAsk(withNewNames(placesAsNames(typed ?? draft, lastAnswerWords(), [...reference.wallets, ...reference.savings]), oldNames))) : (typed ?? draft);
+    // "No, I mean the third one": that row of the list; "the other one" names none, so it is asked which (`followUps.ts`).
+    const pointsNow = files.length === 0 && !as && pending === null && !onCard && justShown().rows.length > 0 ? pointsAgain(typed ?? draft) : null;
+    const placeSaid = pointsNow !== null && pointsNow !== "which" ? pointsNow : null;
+    const asNow = files.length === 0 && !as && free ? (laidOut ? USUAL_LAID_OUT : plainAsk(withNewNames(placesAsNames(placeSaid ? placeSaid.place : (typed ?? draft), lastAnswerWords(), [...reference.wallets, ...reference.savings]), oldNames))) : (typed ?? draft);
     /*
      * "Whats your say about this?" after "break down my food": the breakdown,
      * never the one entry it named in passing (23 December 2026). It is that
@@ -7106,11 +7118,13 @@ export function AskPanel({
     const picturesAgain = again && lastWasPicture.current && asksToReadAgain(asNow);
     // "Is it a trend??" asks what was said to be one: a question for the model, never a picture of the words before it.
     const isItOne = asksIfOne(asNow);
-    const lean = !isItOne && !payTalk && !ahead && files.length === 0 && !as && pending === null && free && !onCard && !parts && !about && !trail && !cardOfIt && !picturesAgain ? leansOn(asNow) : null;
-    const next = lean ? (budgetsAsked ?? leanedOn(asNow, saidSoFar)) : null;
-    const leansFirst = next !== null && (lean === "missed" || next !== onTheTable(saidSoFar));
+    const lean = !isItOne && !payTalk && !ahead && files.length === 0 && !as && pending === null && free && !onCard && !parts && !about && !trail && !cardOfIt && !picturesAgain ? (leansOn(asNow) ?? (amends(asNow) ? "check" : asksOfTheSize(asNow) ? "why" : null)) : null;
+    // As each was read: "this month maybe" stands for the question it was about, so "I repeat" asks that.
+    const stood = saidSoFar.map((t) => readAs.current.get(t) ?? t);
+    const next = lean ? (budgetsAsked ?? leanedOn(asNow, stood)) : null;
+    const leansFirst = next !== null && (lean === "missed" || next !== onTheTable(stood));
     const talks = !isItOne && !leansFirst && !payTalk && !ahead && files.length === 0 && !as && free && !onCard && !parts && !about && !trail;
-    const asked = onTheTable(saidSoFar);
+    const asked = onTheTable(stood);
     // "I want the entries", after what a kind came to: its entries, over the same days.
     const itsEntries = files.length === 0 && !as && pending === null && free && asked !== null && !(justShown().fresh && justShown().rows.length > 0) && WANTS_ENTRIES.test(asNow) ? entriesAskedOf(asked) : null;
     const charted = talks && !itsEntries ? chartSaid : null;
@@ -7152,6 +7166,7 @@ export function AskPanel({
       else if (pressed) await sendFollowUp(pressed.label, pressed.words ? { text: pressed.words } : { say: "Left as it is. Nothing was changed." });
       else if (wanted && kindNamed) await sendFollowUp((typed ?? draft).trim(), { text: `${wanted.then} to a new category called ${kindNamed}` });
       else if (onCard) await onCard();
+      else if (pointsNow === "which") await sendFollowUp((typed ?? draft).trim(), { say: WHICH_ROW });
       else if (ofRecord) await sendFollowUp((typed ?? draft).trim(), { text: ofRecord });
       else if (about?.kind === "rewrite") await sendFollowUp((typed ?? draft).trim(), { text: about.text });
       else if (about) await sendAbout((typed ?? draft).trim(), about.rows, about.question, about.missing);
@@ -7408,9 +7423,19 @@ export function AskPanel({
     let passing = false;
     /** The entry a word about a list opened ("the biggest one"): it is still "it", while the list is looked for behind it. */
     let opened: Transaction | undefined;
+    let aside = false;
     for (let i = turns.length - 1; i >= 0 && back < (opened ? 6 : 3); i -= 1) {
       const t = turns[i];
       if (!t) continue;
+      // "Which one do you mean?" and what it answered are not in the way of the list they are about.
+      if (isSaid(t) && t.kind === "assistant" && t.text === WHICH_ROW) {
+        aside = true;
+        continue;
+      }
+      if (aside && t.kind === "you") {
+        aside = false;
+        continue;
+      }
       if (t.kind === "you") {
         // "Why is #0045 so high?", answered without repeating its number: that entry is still the one spoken of.
         if (back === 0 && rows.length === 0 && !subject && isSaid(t)) {
@@ -7616,14 +7641,31 @@ export function AskPanel({
   /** Every entry an answer listed some of, by the answer's own words. */
   const wholeOf = useRef(new Map<string, readonly string[]>());
 
+  /** "Why so high", "is that a lot", after what a kind or a month came to: the cause of that figure, or a view of it. Null when it was not one month. */
+  const sizeAsk = (table: string, size: { readonly kind: "why" | "judge"; readonly low: boolean }): string | null => {
+    const w = windowOf(table, asOf);
+    if (!w || w.from.slice(0, 7) !== w.to.slice(0, 7)) return null;
+    const month = `${MONTH_NAMES[Number(w.from.slice(5, 7)) - 1]} ${w.from.slice(0, 4)}`;
+    const item = itemNamed(table, [...new Set(reportRows.filter((t) => t.type === "Spending" && t.category === "Spending" && t.item.trim()).map((t) => t.item.trim()))]);
+    if (size.kind === "judge") return item ? `what do you think of my ${item} in ${month}?` : `review my spending habits in ${month}`;
+    return `why was my ${item ?? "spending"} ${size.low ? "so low" : "high"} in ${month}?`;
+  };
+
   /**
    * The question before, for a message that only leans on it. Null for a
    * decision being weighed, which answers its own (`decision.ts`), after a
    * chart, which "this" then means, and after anything that is not a question.
    */
   const leanedOn = (text: string, said: readonly string[]): string | null => {
-    const how = leansOn(text);
-    if (how === null || how === "why") return null;
+    // "You forgot my bills": the same question, worked out again with that in it.
+    const size = asksOfTheSize(text);
+    if (size) {
+      const table = onTheTable(said);
+      const ofIt = table && asksPeriodSpent(table) ? sizeAsk(table, size) : null;
+      if (ofIt) return ofIt;
+    }
+    const how = leansOn(text) ?? (amends(text) ? "check" : null);
+    if (how === null || how === "why" || how === "simple") return null;
     if (weighsFirst(said, text) && decisionFor(text)) return null;
     // A chart on its own is what "this" means; one drawn with an answer belongs to the answer.
     const reply = turns.slice(turns.reduce((at, t, i) => (t.kind === "you" ? i : at), -1) + 1).filter((t) => !(isSaid(t) && t.ephemeral));

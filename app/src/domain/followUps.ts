@@ -67,6 +67,19 @@ const LEAD = String.raw`(?:(?:ok(?:ay)?|so|and|now|then|please|pls|can\s+you|cou
 const BIN = "delete|remove|bin|trash|erase";
 const VERB = String.raw`(?:${BIN}|edit|change|make|move|switch|set|rename|update|fix|show(?:\s+me)?|open|view|see|duplicate|copy|repeat|restore|bring\s+back|put|mark|same\s+as|what\s+(?:is|was)|what'?s|why\s+(?:is|was))`;
 const ONE = String.raw`(?:\s+(?:one|entry|row|record|transaction)\b)?(?:\s+(?:on|in|of|from)\s+(?:the\s+|that\s+)?(?:list|them|those|these|that))?`;
+const PLACES = "first|second|third|fourth|fifth|last|1st|2nd|3rd|4th|5th";
+/**
+ * "No, I mean the third one": the place in the list just shown, said again
+ * after the wrong one. "The other one" names no place, so it is asked which
+ * (28 December 2026: it was read as an entry for a bill called "Other ...").
+ */
+export function pointsAgain(text: string): { readonly place: string } | "which" | null {
+  const m = new RegExp(String.raw`^\s*(?:(?:no+|nope|not\s+that(?:\s+one)?|wait|sorry|oops|but|actually)[\s,.!]+)*(?:(?:i\s+meant?|it'?s)\s+)?(?:the\s+)?(${PLACES}|other|another|next|previous)\s+(?:one|entry|row)\s*[.!?]*$`, "i").exec(text);
+  if (!m) return null;
+  if (/^(?:other|another)$/i.test(m[1]!)) return "which";
+  return /^\s*(?:the\s+)?\S+\s+\S+\s*[.!?]*$/i.test(text) || /^(?:next|previous)$/i.test(m[1]!) ? null : { place: `the ${m[1]!.toLowerCase()} one` };
+}
+
 const ORDINALS: readonly (readonly [string, (r: readonly Transaction[]) => readonly Transaction[]])[] = [
   ["first|1st|top(?:most)?", (r) => r.slice(0, 1)],
   ["second|2nd", (r) => r.slice(1, 2)],

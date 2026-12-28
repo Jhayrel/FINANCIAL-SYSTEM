@@ -148,6 +148,12 @@ interface AskBody {
    */
   readonly depth?: unknown;
   /**
+   * True when the question has to be worked through: a decision, a what-if,
+   * a why, a budget, or a pushback (`needsThought`, `src/domain/answerDepth.ts`).
+   * It says how hard to think, and `depth` says how much to write.
+   */
+  readonly think?: unknown;
+  /**
    * The model picked in Settings, as `provider` and `model`.
    *
    * It used to be saved and never sent, so choosing a model in Settings
@@ -416,6 +422,14 @@ const TIMEOUT_MS = 20_000;
  */
 const CHAT_TIMEOUT_MS = 10_000;
 const CHAT_DEADLINE_MS = 18_000;
+/*
+ * A question that has to be worked through gets longer (28 December 2026,
+ * the owner: "fix reasoning"): in their own log the small quick model had
+ * answered most of the decisions and what-ifs, because the strong one was
+ * cut off at ten seconds. Still answered well inside the app's twenty five.
+ */
+const THINK_TIMEOUT_MS = 15_000;
+const THINK_DEADLINE_MS = 21_000;
 /*
  * Twenty, not forty, since pictures go out three at a time (`bestInOrder`
  * in `onRequestPost`): two rounds fit inside the browser's forty five
@@ -1520,6 +1534,30 @@ const DEPTH_LINES: Record<string, string> = {
   short: "How much to write: this asks for one figure, so give it in the first sentence with what produced it, in one to three sentences.",
 };
 
+/**
+ * The chat's reply, with its working written first.
+ *
+ * Every other job here has a `reasoning` field ahead of its answer, because
+ * a model writes left to right and a field after a line of reasoning is
+ * decided after it. The conversation, which gets the hardest questions, had
+ * none: it went straight to the answer, so a condition in the message (a
+ * date, "without touching my savings") was left out, and "that's a question,
+ * read it" was answered "Sure, I've read it" (26 December 2026). The working
+ * is dropped by `narrative` and never reaches the app.
+ */
+const CHAT_REASONED =
+  '{"reasoning": "at most 70 words, never shown to them: what they are asking, with every condition they set; which figures in the data answer it, and for which days; what those lead to; what is missing, if anything", "summary": "your answer as plain sentences, saying what the reasoning found"}';
+const REASONED_LINE = [
+  "Work it out in reasoning before you write the answer, and let the answer follow from it.",
+  "Every condition in the message must show in the answer: a date, an account, money that may come late, something not to touch, not to count or not to change. When a worked figure in the data does not cover one of them, say which one it leaves out.",
+  "When their message only pushes back (read it again, that is a question, that makes no sense, think again, so what), the question is the one before it: answer that one, better than last time. Never reply that you have read, understood or noted something.",
+].join(" ");
+
+/** The JSON a job is asked for. A chat question for one figure needs no working out. */
+export function shapeFor(task: string, shape: string, depth: unknown): string {
+  return task === "chat" && depth !== "short" ? CHAT_REASONED : shape;
+}
+
 /** The depth line for a chat request; nothing for other jobs. */
 export function depthFor(task: string, depth: unknown): string {
   if (task !== "chat") return "";
@@ -1531,7 +1569,7 @@ export function depthFor(task: string, depth: unknown): string {
  * models answer first and are the ones writing a paragraph where an analysis
  * was asked for; the deadline (`CHAT_DEADLINE_MS`) still bounds the wait.
  */
-const DEPTH_HOLD_MS = 11_000;
+const DEPTH_HOLD_MS = 13_000;
 
 /**
  * The tone line a task's prompt gets, which is how the Settings choice
@@ -1897,7 +1935,7 @@ export const onRequestPost = async (ctx: {
   const task = typeof body.task === "string" ? body.task : "summary";
   const tone = typeof body.tone === "string" ? body.tone : "brief";
   const depthLine = depthFor(typeof body.task === "string" ? body.task : "summary", body.depth);
-  const deep = depthLine !== "" && body.depth === "full";
+  const deep = depthLine !== "" && (body.depth === "full" || body.think === true);
   const context = typeof body.context === "string" ? body.context : "";
   // Bounded: it goes in every prompt, including the smallest retry.
   const question = typeof body.question === "string" ? body.question.slice(0, 2_000) : "";
@@ -1958,11 +1996,13 @@ export const onRequestPost = async (ctx: {
     );
   }
 
+  const shape = shapeFor(task, spec.shape, body.depth);
   const prompt = [
     spec.instruction,
     toneFor(task, tone),
     depthLine,
-    `Reply with only this JSON and nothing else: ${spec.shape}`,
+    shape === spec.shape ? "" : REASONED_LINE,
+    `Reply with only this JSON and nothing else: ${shape}`,
     question ? `The question to answer, which is the whole job: ${question}` : "",
     "---",
     context,
@@ -1993,7 +2033,8 @@ export const onRequestPost = async (ctx: {
     spec.instruction,
     toneFor(task, tone),
     depthLine,
-    `Reply with only this JSON and nothing else: ${spec.shape}`,
+    shape === spec.shape ? "" : REASONED_LINE,
+    `Reply with only this JSON and nothing else: ${shape}`,
     question ? `The question to answer, which is the whole job: ${question}` : "",
     "---",
     compactContext(context, chars),
@@ -2018,7 +2059,7 @@ export const onRequestPost = async (ctx: {
     const label = `${candidate.provider}:${candidate.model}`;
 
     try {
-      const raw = await callProvider(candidate, env, prompt, maxTokens, images, task, outer);
+      const raw = await callProvider(candidate, env, prompt, maxTokens, images, task, outer, deep);
       if (!raw) {
         attempts.push({ model: candidate.model, reason: "empty response" });
         return null;
@@ -2062,7 +2103,7 @@ export const onRequestPost = async (ctx: {
         candidate,
         env,
         [
-          `That reply could not be read. Return only this JSON: ${spec.shape}`,
+          `That reply could not be read. Return only this JSON: ${shape}`,
           "Your reply was:",
           raw.slice(0, 600),
         ].join("\n\n"),
@@ -2073,6 +2114,7 @@ export const onRequestPost = async (ctx: {
         // like the formatting switching itself off at random.
         task,
         outer,
+        deep,
       );
 
       const second = repaired ? readAnswer(repaired, spec) : null;
@@ -2088,7 +2130,7 @@ export const onRequestPost = async (ctx: {
           const shorter = sized(chars);
           if (shorter.length >= prompt.length) return null;
           try {
-            const raw = await callProvider(candidate, env, shorter, maxTokens, [], task, outer);
+            const raw = await callProvider(candidate, env, shorter, maxTokens, [], task, outer, deep);
             const answer = raw ? readAnswer(raw, spec) : null;
             if (answer) return json({ ...answer, model: label, attempts, trimmed: true });
             unreadable = true;
@@ -2151,7 +2193,7 @@ export const onRequestPost = async (ctx: {
     attempt,
     started + (deep ? DEPTH_HOLD_MS : (HOLD_MS[task] ?? DEFAULT_HOLD_MS)),
     oneProvider ? 6_000 : 0,
-    task === "chat" ? started + CHAT_DEADLINE_MS : 0,
+    task === "chat" ? started + (deep ? THINK_DEADLINE_MS : CHAT_DEADLINE_MS) : 0,
   );
   if (winner) return winner;
   if (nothingFound) return nothingFound;
@@ -2228,7 +2270,9 @@ function readAnswer(raw: string, spec: TaskSpec): Answer | null {
    * so long as it is prose and not a fragment of a broken object.
    */
   if (spec.proseIsFine) {
-    const text = raw.trim();
+    // Written as plain lines, "Reasoning: ... Summary: ...": the working is dropped and the answer kept.
+    const labelled = /^[\s*#_"]*reasoning\b[\s\S]*?\n[\s*#_"]*(?:summary|answer)[\s*_"]*:[\s*_]*([\s\S]+)$/i.exec(raw);
+    const text = (labelled?.[1] ?? raw).trim();
     if (text.length > 20 && !text.startsWith("{") && !text.startsWith("[")) {
       return saidToThem({ text }) ? { text } : null;
     }
@@ -2268,8 +2312,8 @@ export function withoutThinking(content: string): string {
  * asking"). A reply that opens that way is not shown to anyone.
  */
 export function thinksAloud(text: string): boolean {
-  const head = text.trim().slice(0, 300).toLowerCase();
-  if (/^(?:we need to|we must|we should|we have to|we are asked|we're asked|i need to (?:answer|figure|respond|work out)|analysis\s*:|thinking\s*:|reasoning\s*:)/.test(head)) return true;
+  const head = text.trim().replace(/^[\s*#_>"'-]+/, "").slice(0, 300).toLowerCase();
+  if (/^(?:we need to|we must|we should|we have to|we are asked|we're asked|i need to (?:answer|figure|respond|work out)|(?:analysis|thinking|reasoning)[\s*_"]*:)/.test(head)) return true;
   if (/^(?:okay|ok|alright|so|hmm|well)[,.!]?\s+(?:so\s+|let\s|let's\s|the user|we\s|i\s)/.test(head) && /\b(?:the user|the question|they ask|they want)\b/.test(head)) return true;
   return /\b(?:the user(?:'s)?|the system prompt|the instructions? (?:say|says|tell)|we are told)\b/.test(head.slice(0, 200));
 }
@@ -2325,15 +2369,16 @@ async function callProvider(
   task = "",
   /** Cancels the request when a stronger model has answered, or the answer has been taken. */
   outer?: AbortSignal,
+  deep = false,
 ): Promise<string> {
   try {
-    return await send(c, env, prompt, maxTokens, true, images, task, outer);
+    return await send(c, env, prompt, maxTokens, true, images, task, outer, deep);
   } catch (e) {
     const status = e instanceof Error ? e.message : "";
     // Only a rejected request is worth reinterpreting. A rate limit or an
     // outage means the same thing with or without the field.
     if (status !== "400" && status !== "422") throw e;
-    return send(c, env, prompt, maxTokens, false, images, task, outer);
+    return send(c, env, prompt, maxTokens, false, images, task, outer, deep);
   }
 }
 
@@ -2353,8 +2398,9 @@ async function send(
    */
   task = "",
   outer?: AbortSignal,
+  deep = false,
 ): Promise<string> {
-  if (c.provider === "workers") return sendWorkers(c, env, prompt, maxTokens, task, outer);
+  if (c.provider === "workers") return sendWorkers(c, env, prompt, maxTokens, task, outer, deep);
 
   const isGroq = c.provider === "groq";
   const isGemini = c.provider === "gemini";
@@ -2370,8 +2416,7 @@ async function send(
   const controller = new AbortController();
   const timer = setTimeout(
     () => controller.abort(),
-    // The chat gets fifteen: three asked at once, a second round still fits in the browser's twenty five.
-    images.length > 0 ? VISION_TIMEOUT_MS : task === "chat" ? CHAT_TIMEOUT_MS : TIMEOUT_MS,
+    images.length > 0 ? VISION_TIMEOUT_MS : task === "chat" ? (deep ? THINK_TIMEOUT_MS : CHAT_TIMEOUT_MS) : TIMEOUT_MS,
   );
   if (outer?.aborted) controller.abort();
   outer?.addEventListener("abort", () => controller.abort(), { once: true });
@@ -2424,9 +2469,10 @@ async function send(
          * Gemini thinks for as long as it likes unless told, and every call
          * here has twenty seconds: Pro thinking past them is an answer lost.
          * The figures are worked out on the device before the model sees
-         * them, so a little thinking is enough, in the chat too.
+         * them, so a little thinking is enough, except for a chat question
+         * that has to be worked through (`think`), which gets more of both.
          */
-        ...(askForJson && isGemini ? { reasoning_effort: "low" } : {}),
+        ...(askForJson && isGemini ? { reasoning_effort: task === "chat" && deep ? "medium" : "low" } : {}),
         /*
          * GPT-OSS thinks before it answers, at medium effort unless told,
          * and the thinking counts against max_tokens: a six-row statement
@@ -2476,13 +2522,14 @@ async function sendWorkers(
   maxTokens: number,
   task: string,
   outer?: AbortSignal,
+  deep = false,
 ): Promise<string> {
   const ai = env.AI;
   if (!ai) throw new Error("no key");
   if (outer?.aborted) throw new Error("aborted");
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error("aborted")), task === "chat" ? CHAT_TIMEOUT_MS : TIMEOUT_MS);
+    timer = setTimeout(() => reject(new Error("aborted")), task === "chat" ? (deep ? THINK_TIMEOUT_MS : CHAT_TIMEOUT_MS) : TIMEOUT_MS);
     outer?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
   });
   try {

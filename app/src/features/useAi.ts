@@ -15,7 +15,7 @@
  *     walks 441 rows.
  */
 
-import { echoes, headingsApart, withoutTags } from "../domain/answerSense";
+import { echoes, headingsApart, onlyListened, thinner, withoutTags } from "../domain/answerSense";
 import { sumNote } from "../domain/sumCheck";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -117,6 +117,8 @@ export interface UseAi {
       checkApart?: boolean;
       /** How much room the answer deserves (`domain/answerDepth.ts`). */
       depth?: AnswerDepth;
+      /** The question has to be worked through (`needsThought`). */
+      think?: boolean;
       /** A what-if (`domain/chatMeant.ts`): not held to today's real figures. */
       whatIf?: boolean;
       /** What the answer says of an entry or a kind that the ledger does not, in words, or "" (`domain/claimCheck.ts`). */
@@ -272,6 +274,8 @@ export function useAi({
         checkApart?: boolean;
         /** How much room the answer deserves (`domain/answerDepth.ts`). */
         depth?: AnswerDepth;
+        /** The question has to be worked through (`needsThought`). */
+        think?: boolean;
         /** A what-if (`domain/chatMeant.ts`): not held to today's real figures. */
         whatIf?: boolean;
         claims?: ((text: string) => string) | undefined;
@@ -342,6 +346,7 @@ export function useAi({
         ...(options.signal ? { signal: options.signal } : {}),
         ...(options.pinned ? { pinned: options.pinned } : {}),
         ...(options.depth ? { depth: options.depth } : {}),
+        ...(options.think ? { think: true } : {}),
       });
 
       /**
@@ -376,22 +381,23 @@ export function useAi({
        * left empty when it comes back again, so the app's own working is said
        * in its place (`answerSense.ts`, 23 December 2026).
        */
-      if (task === "chat" && options.question && echoes(options.question, answered.text)) {
+      if (task === "chat" && options.question && (echoes(options.question, answered.text) || onlyListened(answered.text))) {
         const again = await askAi({
           context,
           task,
           tone: ai.tone,
           provider: ai.provider,
           model: ai.model,
-          contextText: `## Read this first\nYour last reply only said their message back to them. Answer it: what they want is in the message, the conversation and the figures below.\n\n${withWorked ?? contextToText(context)}`,
+          contextText: `## Read this first\nYour last reply only said their message back to them, or that you had read it. Answer it, or the question before it when it only pushes back: what they want is in the message, the conversation and the figures below.\n\n${withWorked ?? contextToText(context)}`,
           question: options.question,
           ...(options.history ? { history: options.history } : {}),
           ...(options.signal ? { signal: options.signal } : {}),
           ...(options.pinned ? { pinned: options.pinned } : {}),
           ...(options.depth ? { depth: options.depth } : {}),
+          ...(options.think ? { think: true } : {}),
         });
         const better = again.source === "model" ? (options.tidy ? options.tidy(again.text) : again.text) : "";
-        answered = better && !echoes(options.question, better) ? { ...again, text: better } : { ...answered, text: "" };
+        answered = better && !echoes(options.question, better) && !onlyListened(better) ? { ...again, text: better } : { ...answered, text: "" };
         if (!answered.text) return answered;
       }
       if (task === "chat") answered = { ...answered, text: withoutTags(headingsApart(answered.text)) };
@@ -486,6 +492,7 @@ export function useAi({
               ...(options.signal ? { signal: options.signal } : {}),
               ...(options.pinned ? { pinned: options.pinned } : {}),
               ...(options.depth ? { depth: options.depth } : {}),
+              ...(options.think ? { think: true } : {}),
             });
             if (again.source !== "model" || options.signal?.aborted) return onRevised(null);
             const second = settle(options.tidy ? options.tidy(again.text) : again.text);
@@ -493,6 +500,8 @@ export function useAi({
             const fixedSum = wrongSum !== "" && sumNote(second.text) === "";
             const fixedClaim = wrongClaim !== "" && (options.claims?.(second.text) ?? "") === "";
             const better = second.loose.length < first || fixedSum || fixedClaim;
+            // "Sure, I've read it" holds no figure to doubt, and took a full answer's place for it (26 December 2026).
+            if (thinner(settled.text, second.text)) return onRevised(null);
             if (!second.text.trim() || second.loose.length > first || !better || (wrongSum !== "" && !fixedSum) || (wrongClaim !== "" && !fixedClaim && second.loose.length === first)) return onRevised(null);
             if (options.checkApart) return onRevised({ ...again, text: second.text, checked: { figures: statedFigures(second.text), loose: second.loose, slip: daySlip(second.text) } });
             const left = untracedNote(second.text, given, formatMoney, second.worked);

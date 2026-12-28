@@ -6468,6 +6468,24 @@ All of them go through `workedNow` in `AskPanel.tsx`, which is asked before a me
 - **Tables in the chat stack when they do not fit.** Measured in the box they are in, not by the window, because the floating chat on a PC is as narrow as a phone. Chart rows follow the chat's own width for the same reason. Checked from 320 to 2560 wide.
 - The real model, real photos and the live site cannot be tried from the build machine. The questions were replayed on the owner's backup with the model off, and the list of seven with a stand-in.
 
+## 2026-12-28: the chat reasons before it answers
+
+"Try to fix reasoning." What the owner's own record of the chat showed, and what was done:
+
+| Fault | Now |
+|---|---|
+| Every other AI job wrote a line of `reasoning` before its answer; the chat, with the hardest questions, went straight to the answer. | The chat's reply is `{"reasoning", "summary"}` (`shapeFor`, `functions/api/ai.ts`). The working names what is asked, every condition set, and which figures settle it. It is dropped on the server and never reaches the app. A question for one figure skips it. |
+| Gemini was always told to think at `low`, and the strong model was cut off at ten seconds, so the small one answered most decisions. | `needsThought` (`domain/answerDepth.ts`) marks a decision, a what-if, a why, a budget or a pushback, sent as `think`. Those get `medium`, 15 seconds a model, 13 seconds of waiting for the stronger one, and 21 in all, inside the app's 25. |
+| A second look replaced a full answer with "Sure, I've read it": it held no figure, so it held fewer untraced ones. | `thinner` and `onlyListened` (`domain/answerSense.ts`): a second look that lost the figures or most of the words is not used, and a first answer that only listened is asked again, then the app's own working is said. |
+| "That's a question, help me", "I repeat", "think again", "so what?" went to the model bare. | `aboutTheTalk` (`domain/topic.ts`): a message is about the conversation only when **every** word of it is, so one kind, account, person or figure makes it a message of its own. The question before is worked out again for it. |
+| "You forgot my bills" lost the question it was about. | `putsRight` and `amends`: the question before stands, with that in it. |
+| "Why is it so high" and "is that a lot" after a month's food explained the one largest entry. | `asksOfTheSize`: about the month's figure, its cause or a view of it. |
+| "What do you think of my spending in" a past month was answered with a forecast for a year later. | It is their view of a month, never what one will take (`asksWhatAMonthTakes`). |
+| "No, I mean the other one" after a list drafted a spending card for a bill with "other" in its name. | `pointsAgain` (`domain/followUps.ts`): a place in the list opens that row, and "the other one" is asked which. |
+| "Too long", "in simple words" with no model said the model was not working. | `inShort`: the lead of the last answer. |
+
+`functions/api/reasoning.test.ts` runs the whole request with only the sign-in check and the provider stood in for. The real model was not reachable from where this was written.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

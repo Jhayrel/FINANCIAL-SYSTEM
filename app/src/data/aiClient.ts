@@ -126,6 +126,8 @@ export interface AskOptions {
   readonly pinned?: string;
   /** How much room the answer deserves (`domain/answerDepth.ts`). Chat only. */
   readonly depth?: AnswerDepth;
+  /** The question has to be worked through (`needsThought`): a model that thinks longer, and more time for it. Chat only. */
+  readonly think?: boolean;
   /**
    * A context built somewhere other than `contextToText`.
    *
@@ -301,6 +303,7 @@ export async function askAi(options: AskOptions): Promise<AiAnswer> {
           task,
           tone,
           ...(options.depth ? { depth: options.depth } : {}),
+          ...(options.think ? { think: true } : {}),
           ...(options.provider && options.model ? { provider: options.provider, model: options.model } : {}),
         }),
       });

@@ -315,6 +315,8 @@ export function basisWords(o: Ahead, rows: readonly Transaction[]): string {
 /** "How much will I spend in January?", "what will next month cost me?". */
 export const asksWhatAMonthTakes = (said: string): boolean =>
   said.length < 120 &&
+  // "What do you think of my spending in November" is their view of a month, never what one will take.
+  !/\bthink\s+(?:of|about)\b/i.test(said) &&
   !/\n|\d/.test(said.replace(/\b20\d{2}\b/g, "")) &&
   /^\s*(?:(?:so|and|ok(?:ay)?|then)[\s,]+)*(?:about\s+)?(?:how\s+much|what|magkano)\b[^.]{0,20}?\b(?:(?:will|would|am|might|do\s+you\s+think)\b[^.]{0,24}\b(?:spend|spending|cost)\b|magagastos)/i.test(said) &&
   !/\b(?:if|on|for\s+(?:my|the)|allocat\w*|limit|left|can\s+i|should)\b/i.test(said.replace(/\bon\s+(?:average|the\s+whole)\b/gi, ""));

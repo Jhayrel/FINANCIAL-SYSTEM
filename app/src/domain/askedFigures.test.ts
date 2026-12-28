@@ -114,7 +114,7 @@ it("shows the months an estimate stands on", () => {
 
 it("knows a month asked ahead and an estimate questioned", () => {
   for (const said of ["how much will I spend in January?", "how much will next month cost me", "how much do you think I will spend in December"]) expect(asksWhatAMonthTakes(said), said).toBe(true);
-  for (const said of ["how much will I spend on food", "how much can I spend this month", "how much will I spend if I buy a phone", "I will spend 500 in January"]) expect(asksWhatAMonthTakes(said), said).toBe(false);
+  for (const said of ["how much will I spend on food", "how much can I spend this month", "how much will I spend if I buy a phone", "what do you think of my spending in November 2026?", "I will spend 500 in January"]) expect(asksWhatAMonthTakes(said), said).toBe(false);
   for (const said of ["why that number? show me the months you based it on", "which months did you use?", "how did you get that number"]) expect(asksTheBasis(said), said).toBe(true);
   for (const said of ["how much did I spend in may", "show me my budget"]) expect(asksTheBasis(said), said).toBe(false);
 });

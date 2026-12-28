@@ -23,6 +23,28 @@ export function echoes(question: string, answer: string): boolean {
   return a.length >= 4 && a.length <= q.length + 4 && own.length <= 1 && a.length >= q.length * 0.7;
 }
 
+/**
+ * An answer that only says it listened: "Sure, I've read it", "I have read
+ * the scenario and understand the details" (24 and 26 December 2026). Both
+ * were a second look, and both took the place of an answer with figures.
+ */
+export function onlyListened(answer: string): boolean {
+  const t = answer.replace(/\*\*/g, "").replace(/[\u2018\u2019]/g, "'").trim();
+  if (!t || /\d/.test(t) || t.split(/\s+/).length > 40) return false;
+  return /\bi(?:'ve|\s+have|\s+did|\s+do|\s+will|'ll)?\s+(?:now\s+|already\s+|carefully\s+)*(?:read|re-?read|understand|understood|noted?|reviewed|see\s+(?:it|that|your)|got\s+it|keep\s+(?:that|this|it)\s+in\s+mind|recorded)\b|^\W*(?:sure|understood|noted|got\s+it|okay|ok|thank\s+you\s+for)\b[^.?!]*[.!]?\s*$|\b(?:feedback|message|question|scenario)\s+(?:is|has\s+been|was)\s+(?:noted|recorded|received|understood)\b/i.test(t);
+}
+
+/** A second look that lost what the first one said: its figures, or most of its words. */
+export function thinner(first: string, second: string): boolean {
+  if (onlyListened(second)) return true;
+  const figures = (t: string): number => (t.match(/(?:PHP\s*|\u20b1\s*)\d[\d,]*(?:\.\d+)?/gi) ?? []).length;
+  const words = (t: string): number => t.split(/\s+/).filter(Boolean).length;
+  const had = figures(first);
+  if (had >= 2 && figures(second) === 0) return true;
+  if (had >= 6 && figures(second) * 3 < had) return true;
+  return words(first) >= 40 && words(second) * 3 < words(first);
+}
+
 const YES = /^\W*(?:my\s+(?:view|verdict|call)\s*:?\s*)?(?:(?:the\s+)?(?:verdict|answer|call)\s*:?\s*)?(?:yes|yep|sure|go\s+ahead|definitely|absolutely)\b/i;
 const NO = /^\W*(?:my\s+(?:view|verdict|call)\s*:?\s*)?(?:(?:the\s+)?(?:verdict|answer|call)\s*:?\s*)?(?:no|not|nope|don'?t|do\s+not)\b/i;
 
