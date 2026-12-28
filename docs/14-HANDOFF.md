@@ -6448,7 +6448,7 @@ Not possible here, and said so to the owner: the real AI model, real photos and 
 
 ### 2026-12-28: ten hard questions, answered whole on the device
 
-The owner put ten hard questions to the live chat and sent back what came. Seven were wrong. In each the model was handed nothing worked out, or the wrong thing, and wrote around it.
+The owner put ten hard questions to the live chat and sent back what came. Eight were wrong. In each the model was handed nothing worked out, or the wrong thing, and wrote around it.
 
 | Asked | What was wrong | Now | Where |
 |---|---|---|---|
