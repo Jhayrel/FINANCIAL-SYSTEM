@@ -38,6 +38,7 @@
  * not overrule you.
  */
 
+import { forgotWhere } from "./forgotWhere";
 import { waterToDrink } from "./filipino";
 import { itemsFor } from "./entry";
 import type { Draft, Flow } from "./entry";
@@ -527,7 +528,7 @@ export function inferFromHistory(
    * that names few entries, all or nearly all paid from one account, is
    * the shop's habit, and it is the better guess.
    */
-  if (flow !== "Revenue" && !next.fromWallet) {
+  if (flow !== "Revenue" && !next.fromWallet && !forgotWhere(hint)) {
     const shop = shopWallet(`${hint} ${next.description}`, transactions.filter((t) => t.type === flow), accounts, item);
     if (shop) {
       next = { ...next, fromWallet: shop.wallet };
@@ -535,7 +536,7 @@ export function inferFromHistory(
       because.push(`Paid from ${shop.wallet}, which is where your ${shop.count} entries mentioning "${shop.word}" came from.`);
     }
   }
-  if (flow !== "Revenue" && !next.fromWallet) {
+  if (flow !== "Revenue" && !next.fromWallet && !forgotWhere(hint)) {
     const { value, count } = commonest(past, (t) => t.fromWallet);
     if (value && accounts.includes(value)) {
       next = { ...next, fromWallet: value };

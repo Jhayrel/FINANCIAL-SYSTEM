@@ -531,6 +531,14 @@
   white-space: nowrap;
 }
 
+/* Five names on the narrowest phones: "Dashboard" is as wide as its fifth of the bar. */
+@media (max-width: 359px) {
+  .fms-bnlabel {
+    font-size: 11px;
+    letter-spacing: -0.01em;
+  }
+}
+
 .fms-bnadd {
   display: grid;
   place-items: center;
@@ -2298,6 +2306,11 @@
 
 @media (pointer: coarse), (max-width: 639px) {
   .fms-tab { min-height: 44px; }
+}
+
+/* The narrowest phones: every tab on the strip, with a little less room beside its words. */
+@media (max-width: 359px) {
+  .fms-tab { padding: 0 var(--space-2); }
 }
 
 .fms-tab-short {
@@ -4211,8 +4224,9 @@
   bottom: calc(var(--fab-foot) + var(--fab) + var(--space-3));
   z-index: 40;
   display: flex;
-  width: min(420px, calc(100vw - var(--space-12)));
-  height: min(640px, calc(100dvh - 120px));
+  /* A larger screen gets a larger chat: at one size for all, a table read on a wide monitor had a phone's room. */
+  width: min(clamp(420px, 26vw, 560px), calc(100vw - var(--space-12)));
+  height: min(clamp(640px, 76dvh, 960px), calc(100dvh - 120px));
 }
 
 /* A class that sets display beats the browser's own [hidden] rule, so say it. */
@@ -6351,6 +6365,15 @@ button.fms-recent-row:disabled {
   cursor: pointer;
 }
 
+/* The same for a finger on a tablet: a thumb's height to hit, none of it in the layout. */
+@media (pointer: coarse) {
+  button.fms-linkish {
+    padding-block: 15px;
+    margin-block: -15px;
+    min-width: 44px;
+  }
+}
+
 .fms-linkish:hover {
   text-decoration: underline;
 }
@@ -7604,10 +7627,32 @@ button.fms-recent-row:disabled {
   overflow-wrap: anywhere;
 }
 
-/* A table the model wrote. Wider than the bubble, it scrolls in its own box and the page never does. */
+/* A table in an answer. Wider than its own box, it is stacked (`Rich.tsx`); the page never scrolls sideways for it. */
 .fms-richtable {
   max-width: 100%;
   overflow-x: auto;
+}
+
+.fms-richtable--stacked thead {
+  display: none;
+}
+
+.fms-richtable--stacked :is(table, tbody, tr) {
+  display: block;
+}
+
+.fms-richtable--stacked tr {
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.fms-richtable--stacked tr:first-child {
+  padding-top: 0;
+}
+
+.fms-richtable--stacked tr:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
 }
 
 .fms-richtable table {
@@ -7652,6 +7697,36 @@ button.fms-recent-row:disabled {
 
 .fms-richtable .fms-richtable-figure {
   text-align: right;
+}
+
+/* Stacked: the name on its own line, then a column's name at the left and what it holds at the right. */
+.fms-richtable.fms-richtable--stacked td {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 2px 0;
+  border-bottom: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.fms-richtable.fms-richtable--stacked td:first-child {
+  display: block;
+  font-weight: 600;
+  text-align: left;
+}
+
+.fms-richtable.fms-richtable--stacked td:not(:first-child):empty {
+  display: none;
+}
+
+.fms-richtable.fms-richtable--stacked td[data-label]::before {
+  content: attr(data-label);
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--ink-3);
+  text-align: left;
 }
 
 /* A chart inside an answer: a rule above and below, no frame in a frame. */
@@ -8045,6 +8120,19 @@ button.fms-recent-row:disabled {
   cursor: pointer;
 }
 
+/* Under a finger each row is 44px to hit, the space between two rows included. */
+@media (pointer: coarse), (max-width: 639px) {
+  .fms-chartrow {
+    position: relative;
+    min-height: 36px;
+  }
+  .fms-chartrow::after {
+    content: "";
+    position: absolute;
+    inset: calc(var(--space-2) / -2) 0;
+  }
+}
+
 /* The bar's colour is its money's; pointing at it only brings it to full strength. */
 .fms-chartrow:hover .fms-chartbar,
 .fms-chartrow:focus-visible .fms-chartbar,
@@ -8129,10 +8217,8 @@ button.fms-recent-row:disabled {
 
 .fms-chartlabel {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   color: var(--ink-2);
+  overflow-wrap: anywhere;
 }
 
 /*
@@ -8163,15 +8249,25 @@ button.fms-recent-row:disabled {
 .fms-chartvalue {
   white-space: nowrap;
   color: var(--ink);
+  text-align: right;
 }
 
-/* Stacked, the label goes above so the bar keeps its width. */
-@media (max-width: 1023px) {
+/*
+ * In a narrow chat the name and its figure share a line and the bar goes
+ * under them, as the bars inside an answer are drawn. The chat's own width
+ * decides, never the window's: the floating chat on a wide monitor is as
+ * narrow as a phone, and "Maya Bank (Personal savings)" was cut there.
+ */
+@container ask (max-width: 640px) {
   .fms-chartrows {
     grid-template-columns: minmax(0, 1fr) auto;
   }
-  .fms-chartlabel {
+  .fms-chartrow:not(.fms-chartrow--compare) {
+    row-gap: 2px;
+  }
+  .fms-chartrow:not(.fms-chartrow--compare) .fms-charttrack {
     grid-column: 1 / -1;
+    grid-row: 2;
   }
 }
 
@@ -8223,7 +8319,7 @@ button.fms-recent-row:disabled {
   font-weight: 400;
 }
 
-@media (max-width: 1023px) {
+@container ask (max-width: 640px) {
   .fms-chartrow--compare {
     grid-template-rows: auto auto auto;
   }
@@ -8614,12 +8710,14 @@ button.fms-recent-row:disabled {
 }
 
 /* An allocation card's Now and After: one a row, the label as wide as its word. */
-.fms-pdetails--rows {
-  grid-template-columns: minmax(0, 1fr);
+.fms-pdetails.fms-pdetails--rows {
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: var(--space-3);
   margin: 0;
 }
 .fms-pdetails--rows > .fms-pdetail {
-  grid-template-columns: 6ch minmax(0, 1fr);
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   padding: var(--space-1) 0;
 }
 .fms-pdetails--rows > .fms-pdetail:first-child {

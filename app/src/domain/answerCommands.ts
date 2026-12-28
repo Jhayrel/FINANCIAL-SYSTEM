@@ -14,7 +14,8 @@
 
 /** A command the chat carries out as a card: a verb that changes something, and the thing it changes. */
 const VERB = /^(?:allocate|change|make|set|limit|cap|plan|move|skip|remove|extend|stop|copy|put back|lower|raise|increase|decrease|mark)\b/i;
-const THING = /\b(?:allocation|budget|plan|limit)\b|^allocate\b/i;
+// "set January spending to 6000 and bills to 1500" is the budget, without the word (28 December 2026).
+const THING = /\b(?:allocation|budget|plan|limit)\b|^allocate\b|^set\s+(?:my\s+)?[a-z]+\s+(?:20\d{2}\s+)?(?:spending|bills)\s+to\s+\d/i;
 
 function command(raw: string): string | null {
   const c = raw.replace(/[*_`"“”]/g, "").replace(/\s+/g, " ").trim().replace(/[.,;:!]+$/, "");
@@ -24,6 +25,22 @@ function command(raw: string): string | null {
   // A sentence about the command, not the command: "change it when you are ready".
   if (/\b(?:you|your|i|we|will|would|can|could|should|when|if|this|it)\b/i.test(c.replace(/^\w+\s+(?:it|this)\b/i, ""))) return null;
   return c.charAt(0).toLowerCase() + c.slice(1);
+}
+
+/**
+ * The answer without the lines written for the app: "Entry: Spending ₱795.00
+ * ...", "Plan: ...", "Budget: ...". Each is read into a card or a button, and
+ * the line itself stood in the answer beside it (owner's screenshot, 28
+ * December 2026). An answer that is nothing else is left as it is.
+ */
+export function withoutOrderLines(answer: string): string {
+  const left = answer
+    .split("\n")
+    .filter((line) => !/^\s*(?:[-*]\s*)?\**(?:entry|plan|budget)\**\s*:\**\s*(?=.*\d)(?:spending|revenue|transfer|debt|on\s+behalf|[^|]{2,60},)/i.test(line))
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  return left || answer;
 }
 
 /** The commands an answer suggests, in order, without repeats; at most two. */

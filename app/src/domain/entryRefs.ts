@@ -19,6 +19,17 @@ export type RefPart = { readonly text: string } | { readonly text: string; reado
 const REF = /#(\d{3,6})(?![\d,]*\d|\.\d)|\b((?:entry|record)\s+(?:no\.?\s*|number\s+)?#?)(\d{1,6})\b(?![,.]\d|\s*(?:pesos?|entries|records|days?|times|months?)\b)/gi;
 
 /** The words, cut where an entry is named. One part and no record when none is. */
+/**
+ * Two rows under one number, as a purchase on credit and the fee on it are:
+ * the purchase. Null when they are two different entries, so a number never
+ * opens the wrong one. "#0064" in an answer could not be pressed at all
+ * (owner's screenshot, 28 December 2026).
+ */
+export function mainOfPair(a: Transaction, b: Transaction): Transaction | null {
+  const one = a.date === b.date && a.type === b.type && (a.debtId ? a.debtId === b.debtId : a.item === b.item);
+  return one ? (b.total > a.total ? b : a) : null;
+}
+
 export function refParts(text: string): RefPart[] {
   const out: RefPart[] = [];
   let at = 0;

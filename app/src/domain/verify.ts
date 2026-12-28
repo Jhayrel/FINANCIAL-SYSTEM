@@ -454,3 +454,20 @@ export function followNamedKind(
   const next = { ...draft, item: named };
   return { draft: next, named, checked: verifyReading(next, instead ? instead.text : clause, reference, asOf, was) };
 }
+
+/**
+ * One card's own words out of a message that made several.
+ *
+ * A model hands back a card and the words it came from, not always as what
+ * was said. Everything after it (the owner's lessons, whose money it is, the
+ * ledger) then read the whole message: a lesson about one line was put on
+ * all seven, and money of the owner's mom went under the name on the last
+ * line (owner's screenshot, 28 December 2026).
+ */
+export function ownWordsOf(note: string, card: { readonly sourceRef: string; readonly amount: number | null }, reference?: ReferenceLists): string {
+  const flat = (t: string): string => t.toLowerCase().replace(/\s+/g, " ").trim();
+  const from = card.sourceRef.trim();
+  if (/\d/.test(from) && from.length < note.trim().length && flat(note).includes(flat(from))) return from;
+  const clause = clauseFor(note, card.amount, reference);
+  return flat(clause) === flat(note) ? "" : clause;
+}

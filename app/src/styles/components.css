@@ -807,6 +807,12 @@
   }
 }
 
+@media (max-width: 359px) {
+  .fms-linetabs {
+    gap: 0 var(--space-2);
+  }
+}
+
 .fms-linetab {
   display: inline-flex;
   flex: 0 0 auto;

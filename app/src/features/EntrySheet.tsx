@@ -36,6 +36,7 @@ import { checkIntegrity } from "../domain/integrity";
 import { formatMoney } from "../domain/money";
 import type { Plan } from "../domain/planner";
 import { explainFlag, type FlagExplained } from "../domain/reviewExplain";
+import { mainOfPair } from "../domain/entryRefs";
 import type { DeletedTransaction, ReferenceLists, Transaction, TransactionType } from "../domain/types";
 import { BinSheet, type BinPlace } from "./BinParts";
 import { useMediaQuery } from "./useMediaQuery";
@@ -337,7 +338,12 @@ export function EntryPeekProvider({
   ledger.current = { transactions, deleted };
   const byNumber = useMemo(() => {
     const map = new Map<number, FoundEntry | null>();
-    for (const row of transactions) map.set(row.recordNumber, map.has(row.recordNumber) ? null : { row, binned: false });
+    // A payment on credit and its fee share a number: the number opens the payment. Two entries that are not one open nothing.
+    for (const row of transactions) {
+      const was = map.get(row.recordNumber);
+      const main = was === undefined ? row : was === null ? null : mainOfPair(was.row, row);
+      map.set(row.recordNumber, main ? { row: main, binned: false } : null);
+    }
     const binnedHere = new Map<number, FoundEntry | null>();
     for (const row of deleted) if (!map.has(row.recordNumber)) binnedHere.set(row.recordNumber, binnedHere.has(row.recordNumber) ? null : { row, binned: true });
     for (const [n, f] of binnedHere) map.set(n, f);

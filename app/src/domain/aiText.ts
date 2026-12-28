@@ -136,7 +136,7 @@ export const PLAIN_TEXT_RULES = [
 export function withoutFalseDenial(text: string): string {
   const cleaned = text
     .replace(
-      /(^|(?<=[.!?]\s)|(?<=\n))[^.!?\n]*\bI\s+(?:cannot|can't|can not|am unable to|am not able to|don't have the ability to)\s+(?:directly\s+)?(?:add|save|record|log|enter|create|make|change|edit|update|delete|remove|transfer|move|send|pay|process|execute|perform|carry out|do (?:that|this|it|the transfer|transfers))\b[^.!?\n]*[.!?]?[ \t]*/gi,
+      /(^|(?<=[.!?]\s)|(?<=\n))(?:[^.!?\n]|[.](?=\d))*\bI\s+(?:cannot|can't|can not|am unable to|am not able to|don't have the ability to)\s+(?:directly\s+)?(?:add|save|record|log|enter|create|make|change|edit|update|delete|remove|transfer|move|send|pay|process|execute|perform|carry out|do (?:that|this|it|the transfer|transfers))\b(?:[^.!?\n]|[.](?=\d))*[.!?]?[ \t]*/gi,
       "$1",
     )
     .replace(/\n{3,}/g, "\n\n")

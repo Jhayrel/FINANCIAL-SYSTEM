@@ -84,7 +84,9 @@ export function personIn(text: string, accounts: readonly string[]): string | nu
   if (byCalled) return byCalled;
 
   const willPay = /^\s*([A-Z][a-z]+)(?:['\u2019]?s|['\u2019]ll|\s+(?:is|will))?\s+(?:gonna\s+|going\s+to\s+)?pay\b/.exec(text);
-  const byWillPay = fits(willPay?.[1]);
+  // "I paid 500 for dinner, Ben will pay me back": who it was for, said after the comma.
+  const payBack = /(?:[,;]\s*|\b(?:and|but)\s+)([A-Z][a-z]+)\s+(?:will|is\s+going\s+to|promised\s+to)\s+(?:pay|give|return)\b[^.?!]{0,12}\bback\b/.exec(text);
+  const byWillPay = fits(willPay?.[1] ?? payBack?.[1]);
   if (byWillPay) return byWillPay;
 
   const subject = /^\s*([a-z][a-z'-]*)\s+(?:has\s+|already\s+|just\s+)?(?:paid|gave|returned|sent|owes|borrowed|lent|nagbayad|ibinalik)\b/i.exec(text);

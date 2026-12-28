@@ -16,6 +16,7 @@
  * their own) stay whole.
  */
 
+import { readKindStep } from "./kindTalk";
 import { lineKind } from "./messageParts";
 
 const MOST = 25;
@@ -65,7 +66,8 @@ export function lineAsks(said: string, accounts: readonly string[] = []): string
     .filter(Boolean);
   if (lines.length < 2) return sentenceAsks(text, accounts);
   if (lines.length > MOST) return null;
-  const read = lines.map((l) => readLine(l, accounts));
+  // "The second one, show it by month" stands on the line before it, so only after the first.
+  const read = lines.map((l, i) => readLine(l, accounts) ?? (i > 0 && readKindStep(l, 0) !== null ? "question" : null));
   const loose = read.filter((r) => r === null).length;
   if (loose > 0) return null;
   const asks = read.filter((r) => r === "question" || r === "order").length;

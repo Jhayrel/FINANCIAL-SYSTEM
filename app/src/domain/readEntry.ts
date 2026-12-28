@@ -42,6 +42,7 @@ import { emptyDraft, itemsFor, withDebtEffect, type Draft, type Flow } from "./e
 import { WAIVE, actsAsDebt, payBackClauseAt, readBehalf, readDebtSentence, readPassThrough } from "./debtSentence";
 import type { Blank } from "./capture";
 import { behalfFor } from "./behalfFor";
+import { forgotWhere } from "./forgotWhere";
 import { brokenDown, withoutForeign, workedEntry } from "./entrySums";
 import { makeDebtId } from "./debt";
 import { inferFromHistory, itemFromHistory } from "./infer";
@@ -2134,6 +2135,8 @@ function splitWorked(text: string, named?: (words: string) => string): string[] 
     if (/^(?:i|we|ako|kami|tayo)\b/i.test(part)) return part;
     // "nag jeep 15", "nag-lunch 95": the Filipino verb is made from the thing, so there is nothing to borrow.
     if (/^nag(?:pa)?[- ]?[a-z]{3,}/i.test(part)) return part;
+    // "mom gave me 1,000", then "load 99" and "coffee 115" on lines of their own: bought, never given or sent.
+    if (/\b(?:gave|give|sent|send|received|recieved|got|withdr[ae]w|withdrawn|transfer(?:red)?|borrowed|lent|returned)\b/i.test(nearest) && itemHintIn(part) !== "") return part;
     return nearest ? `${nearest} ${part}` : part;
   });
 
@@ -2206,7 +2209,7 @@ function splitWorked(text: string, named?: (words: string) => string): string[] 
    * was paid says nothing of where other money came in.
    */
   const hasAccount = (part: string): boolean => named !== undefined && named(part.replace(/\b(?:to|into)\s.*$/i, " ")) !== "";
-  const lends = (part: string): boolean => cameInFrom(part) === cameInFrom(last) && !hasAccount(part);
+  const lends = (part: string): boolean => cameInFrom(part) === cameInFrom(last) && !hasAccount(part) && !forgotWhere(part);
 
   return withVerb.map((part, i) =>
     i < withVerb.length - 1 && !FROM_WORD.test(part) && lends(part) ? `${part} ${source}` : part,
@@ -2242,7 +2245,7 @@ function followed(reads: ReadEntry[], lines: readonly string[], accounts: readon
       continue;
     }
     if (r.draft.flow !== "Spending" && r.draft.flow !== "Transfer") continue;
-    if (r.draft.fromWallet.trim() !== "") continue;
+    if (r.draft.fromWallet.trim() !== "" || forgotWhere(line)) continue;
     for (let at = i - 1; at >= 0; at -= 1) {
       const d = reads[at]!.draft;
       const held = d.flow === "Revenue" || (d.flow === "Transfer" && d.toWallet.trim() !== "") ? d.toWallet : d.flow === "Spending" || d.flow === "Transfer" ? d.fromWallet : "";

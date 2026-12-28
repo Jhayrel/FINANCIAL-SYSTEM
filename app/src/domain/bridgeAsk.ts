@@ -95,17 +95,19 @@ export interface BridgeInput {
   readonly allocations?: readonly { readonly name: string; readonly kind: string; readonly held: Centavos }[];
 }
 
-export function bridgeAnswer(ask: BridgeAsk, input: BridgeInput): string {
-  const { transactions, reference, debts, asOf } = input;
-  const money = (c: Centavos): string => formatMoney(c).replace(/^([−-]?)₱/, "$1PHP ");
-  const lastDay = addDays(ask.arrives, -1);
-  const days = daysBetween(asOf, ask.arrives);
-  if (days <= 0) return `The ${ask.what} is due today or already here, so there is nothing to bridge.`;
-  const wallets = totalWalletBalance(transactions, reference.wallets);
+export interface DueThen {
+  readonly name: string;
+  readonly amount: Centavos;
+  readonly on: IsoDate;
+  readonly kind: "bill" | "subscription" | "debt";
+  readonly debt: boolean;
+}
 
+/** Every bill, subscription and debt payment due from today to a day, on its own day. */
+export function dueBetween(input: Pick<BridgeInput, "transactions" | "reference" | "debts" | "asOf">, lastDay: IsoDate): DueThen[] {
+  const { transactions, reference, debts, asOf } = input;
   // Bills and subscriptions due before the money arrives, this month's still open and the next ones'.
-  const due: { name: string; amount: Centavos; on: IsoDate }[] = [];
-  const sameDay: { name: string; amount: Centavos }[] = [];
+  const due: DueThen[] = [];
   const seen = new Set<string>();
   for (let k = 0; k < 3; k += 1) {
     const at = new Date(`${asOf.slice(0, 7)}-01T00:00:00Z`);
@@ -126,16 +128,28 @@ export function bridgeAnswer(ask: BridgeAsk, input: BridgeInput): string {
       if (seen.has(`${b.item}|${dueOn}`)) continue;
       seen.add(`${b.item}|${dueOn}`);
       const on = dueOn < asOf ? asOf : dueOn;
-      if (on <= lastDay) due.push({ name: b.item, amount: b.amount, on: dueOn });
-      else if (on === ask.arrives) sameDay.push({ name: b.item, amount: b.amount });
+      if (on <= lastDay) due.push({ name: b.item, amount: b.amount, on: dueOn, kind: reference.subscriptions.includes(b.item) ? "subscription" : "bill", debt: false });
     }
   }
   // Debt payments due before it.
   for (const p of positionsOf(debts.filter((d) => !d.archived && d.form !== "pass-through" && d.kind === "payable"), transactions, asOf)) {
     const d = debtDue(p, transactions, asOf);
-    if (d.nextDue && d.nextDue <= lastDay && d.amountDue > 0) due.push({ name: p.debt.name, amount: d.amountDue, on: d.nextDue });
+    if (d.nextDue && d.nextDue <= lastDay && d.amountDue > 0) due.push({ name: p.debt.name, amount: d.amountDue, on: d.nextDue, kind: "debt", debt: true });
   }
-  due.sort((a, b) => a.on.localeCompare(b.on));
+  return due.sort((a, b) => a.on.localeCompare(b.on));
+}
+
+export function bridgeAnswer(ask: BridgeAsk, input: BridgeInput): string {
+  const { transactions, reference, debts, asOf } = input;
+  const money = (c: Centavos): string => formatMoney(c).replace(/^([−-]?)₱/, "$1PHP ");
+  const lastDay = addDays(ask.arrives, -1);
+  const days = daysBetween(asOf, ask.arrives);
+  if (days <= 0) return `The ${ask.what} is due today or already here, so there is nothing to bridge.`;
+  const wallets = totalWalletBalance(transactions, reference.wallets);
+
+  const listed = dueBetween(input, lastDay);
+  const due = listed.filter((d) => d.on <= lastDay);
+  const sameDay = dueBetween(input, ask.arrives).filter((d) => d.on === ask.arrives && !d.debt);
   const dueTotal = due.reduce((s, d) => s + d.amount, 0);
   // What this month's allocations still hold is set aside already, as safe to spend counts it.
   const held = (input.allocations ?? []).filter((a) => a.held > 0);

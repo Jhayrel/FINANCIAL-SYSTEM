@@ -64,7 +64,27 @@ const PLUS_PERCENT = /[\s,]*(?:plus|\+|with|and)\s+(?:an?\s+)?(\d{1,2})\s*%\s*(t
 /** "the bill was 950 but I paid 1000": what was paid is the entry. */
 const BUT_PAID = new RegExp(String.raw`\bbut\s+(?:i|we)\s+(?:only\s+|actually\s+|just\s+)?(?:paid|gave)\s+${FIG}`, "i");
 
-export function workedEntry(message: string): SaidSum {
+/** "coffee 150 wait no 115", "gas 200, sorry I mean 220": the figure they changed their mind to. */
+const CHANGED_TO = new RegExp(
+  String.raw`(?<![\d.,/#])${FIG}[\s,.]*\b(?:wait|no(?!\.\s*\d)|nope|oops|sorry|mali|ay|scratch\s+that|i\s+mean|i\s+meant|actually|rather)\b(?:[\s,.]+(?:wait|no|not|sorry|pala|that'?s|its|it'?s|it\s+was|i\s+mean|i\s+meant|actually|make\s+(?:it|that)|only))*[\s,.]+${FIG}`,
+  "i",
+);
+
+/** The message with a figure taken back in the same breath left out, and the figure that stands. */
+export function withFinalFigure(message: string): SaidSum {
+  const m = CHANGED_TO.exec(message);
+  const said = m?.[2];
+  if (!m || !said) return { text: message, notes: [] };
+  return { text: `${message.slice(0, m.index)}${said}${message.slice(m.index + m[0].length)}`, notes: [`Read as ${formatMoney(c(said))}, the amount you changed it to.`] };
+}
+
+export function workedEntry(asSaid: string): SaidSum {
+  const final = withFinalFigure(asSaid);
+  if (final.notes.length > 0) {
+    const rest = workedEntry(final.text);
+    return { text: rest.text, notes: [...final.notes, ...rest.notes] };
+  }
+  const message = asSaid;
   const typed = message.match(LETTER_O);
   if (!typed) return sumIn(message);
   const fixed = message.replace(LETTER_O, (w) => w.replace(/[oO]/g, "0"));
@@ -335,6 +355,42 @@ export function partComesBack(text: string): { readonly mine: string; readonly t
   if (back <= 0 || back >= whole.value) return null;
   const withFigure = (v: number): string => `${head.slice(0, whole.at)}${written(v)}${head.slice(whole.at + whole.len)}`;
   return { mine: withFigure(whole.value - back), theirs: `${withFigure(back)}, ${m[1]} will pay me back`, back, kept: whole.value - back };
+}
+
+export interface SharedPayment {
+  readonly mine: string;
+  readonly theirs: string;
+  readonly back: number;
+  readonly kept: number;
+  readonly who: string;
+  /** How the owner's own part is made, when a fee was paid beside it. */
+  readonly fee: number;
+}
+
+/**
+ * "I paid 1,250 for dinner with Gcash plus a 45 delivery fee, but 500 of it
+ * was for Ben who will pay me back on Friday": their own part and the fee is
+ * spending, and Ben's part is money paid for them, out of the same account.
+ * It was one spending card and a plan on the Planner for the 500, so the
+ * account would have read 500 too much (the owner's test, 28 December 2026).
+ */
+export function readSharedPayment(text: string): SharedPayment | null {
+  const part = new RegExp(String.raw`[\s,;.]*\b(?:but|and|though|although)\s+(?:(half)|${FIG})\s+(?:of\s+(?:it|that|which|this)\s+)?(?:was|were|is|are)\s+(?:for|(?:for\s+)?my)\s+((?:my\s+)?[A-Za-z][A-Za-z'-]*)(?:'s)?\b[^.?!]*`, "i").exec(text);
+  if (!part) return null;
+  const head = text.slice(0, part.index);
+  if (!SPENT.test(head) || !/\b(?:pay|paying|paid|give|gives|return|returns|owes?)\b[^.?!]{0,20}\b(?:me|back)\b|\bbabayaran\b/i.test(part[0])) return null;
+  const extra = new RegExp(String.raw`[\s,]*\b(?:plus|and|\+|with)\s+(?:an?\s+|the\s+)?${FIG}\s+(?:[a-z]+\s+){0,2}?(?:fee|charge|tip|delivery|shipping|service)\b(?:\s+(?:fee|charge))?`, "i").exec(head);
+  const paid = extra ? `${head.slice(0, extra.index)}${head.slice(extra.index + extra[0].length)}` : head;
+  const found = figures(paid);
+  const whole = found[0];
+  if (found.length !== 1 || !whole) return null;
+  const fee = extra ? c(extra[1]) : 0;
+  const back = part[1] ? (whole.value % 2 === 0 ? whole.value / 2 : 0) : c(part[2]);
+  if (back <= 0 || back >= whole.value) return null;
+  const kept = whole.value - back + fee;
+  const withFigure = (v: number): string => `${paid.slice(0, whole.at)}${written(v)}${paid.slice(whole.at + whole.len)}`.trim();
+  const who = part[3]!;
+  return { mine: withFigure(kept), theirs: `${withFigure(back)}, ${who} will pay me back`, back, kept, who, fee };
 }
 
 /** Said not to have happened: "I did not buy food 100", "I almost bought a bag for 800". Forgetting to write it down is not this. */

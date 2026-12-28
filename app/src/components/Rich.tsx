@@ -17,7 +17,7 @@
  * returns data and this turns it into React elements.
  */
 
-import { Fragment, useContext, type ReactNode } from "react";
+import { Fragment, useContext, useLayoutEffect, useRef, type ReactNode } from "react";
 
 import { barsOf, figureCell, figureColumn, placeCharts, shownByChart, tableItems, underTop, type AnswerBars, type BarNames } from "../domain/answerPicture";
 import type { Chart } from "../domain/charts";
@@ -180,11 +180,53 @@ function CellWords({ spans }: { spans: readonly Segment[] }) {
   return spans.some((s) => s.bold) ? <strong>{money}</strong> : money;
 }
 
-/** A small table the model wrote: names on the left, figures on the right, scrolled inside its own box when it is wider than the screen. */
+/** The words of one cell, for the label it carries once its table is stacked. */
+const plain = (spans: readonly Segment[]): string => spans.map((s) => s.text).join("").trim();
+
+/**
+ * A table that does not fit its own box becomes one block a row: the row's
+ * name, then each column's name with its figure.
+ *
+ * Its own box, not the screen: the floating chat on a wide monitor is as
+ * narrow as a phone. It used to scroll sideways, which cut a figure in half
+ * at the edge with nothing to say there was more ("adaptable to any screen
+ * like the results etc tables", owner, 28 December 2026). Measured rather
+ * than guessed from a number of columns, because three long ones need more
+ * room than five short ones.
+ */
+function useStackedWhenTight() {
+  const box = useRef<HTMLDivElement>(null);
+  const fit = (): void => {
+    const el = box.current;
+    if (!el || el.clientWidth === 0) return;
+    el.classList.remove("fms-richtable--stacked");
+    // Fitting by breaking a few words over four lines in a sliver of a column is not fitting.
+    const thin = [...el.querySelectorAll("td")].some((c) => c.clientWidth < 80 && c.clientHeight > 72);
+    if (thin || el.scrollWidth > el.clientWidth + 1) el.classList.add("fms-richtable--stacked");
+  };
+  // After every render: the words of an answer still being written change what fits.
+  useLayoutEffect(fit);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let width = el.clientWidth;
+    const watch = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      fit();
+    });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+  return box;
+}
+
+/** A small table the model wrote: names on the left, figures on the right, one block a row where that does not fit. */
 function RichTable({ head, rows, size }: { head: readonly (readonly Segment[])[]; rows: readonly (readonly (readonly Segment[])[])[]; size: string }) {
   const figures = head.map((_, k) => (k === 0 ? rows.every((r) => (r[k] ?? []).length === 0 || figureCell(r[k] ?? [])) : figureColumn(rows.map((r) => r[k] ?? []))));
+  const box = useStackedWhenTight();
   return (
-    <div className={`fms-richtable${head.length > 3 ? " fms-richtable--many" : ""}`} role="region" aria-label="Table" tabIndex={0}>
+    <div ref={box} className={`fms-richtable${head.length > 3 ? " fms-richtable--many" : ""}`} role="region" aria-label="Table">
       <table className={size}>
         <thead>
           <tr>
@@ -199,7 +241,7 @@ function RichTable({ head, rows, size }: { head: readonly (readonly Segment[])[]
           {rows.map((r, i) => (
             <tr key={i}>
               {r.map((c, k) => (
-                <td key={k} className={figures[k] ? `fms-richtable-figure${figureCell(c) ? " fms-proposalmoney" : ""}` : undefined}>
+                <td key={k} data-label={k === 0 ? undefined : plain(head[k] ?? [])} className={figures[k] ? `fms-richtable-figure${figureCell(c) ? " fms-proposalmoney" : ""}` : undefined}>
                   <CellWords spans={c} />
                 </td>
               ))}

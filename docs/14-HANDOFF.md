@@ -6446,6 +6446,28 @@ order, on the ledger of their own day. What still failed is fixed here.
 
 Not possible here, and said so to the owner: the real AI model, real photos and the live site.
 
+### 2026-12-28: ten hard questions, answered whole on the device
+
+The owner put ten hard questions to the live chat and sent back what came. Seven were wrong. In each the model was handed nothing worked out, or the wrong thing, and wrote around it.
+
+| Asked | What was wrong | Now | Where |
+|---|---|---|---|
+| A month in date order, the first day short | A day beside figures that said another | Walked by the device: money in, bills, debts, plans, what is left after each, the one thing to move, what it rests on | `dayWalk.ts` |
+| A payment partly for someone who will pay it back | Their part became a plan, so the wallet would read too much | Two cards, one spending and one On behalf, from the same wallet | `entrySums.ts` `readSharedPayment` |
+| "Don't delete it, just imagine it" | A cut sentence, how to delete, next year's month | The month with and without the kind | `withoutKind.ts` |
+| Does this budget add up, fix it | Two different budgets in the words and the card | One worked budget, the card made from it | `budgetFits.ts` |
+| Seven messy lines | Lessons about one line put on all, a wallet guessed that was "forgot from where" | Each card reads its own words, a forgotten wallet is asked for, "150 wait no 115" is 115 | `verify.ts` `ownWordsOf`, `forgotWhere.ts` |
+| Five follow-ups in one paste | Answered as one | Each sent in turn, with the kind and the year kept in mind | `kindTalk.ts`, `lineAsks.ts` |
+| Doubles, odd dates, fees with no transfer | Two amounts called a double, numbers that did not open | Found by rule, listed by number, nothing changed | `recordLook.ts` |
+| A goal with conditions | The account they said not to touch was counted | Kept out, judged on what the last six months really left | `goalUnder.ts` |
+
+All of them go through `workedNow` in `AskPanel.tsx`, which is asked before a message is cut into parts or read as an entry. To add one: a pure reader and a pure answer in `domain/`, a line in `workedNow`, and a test in `workedAsks.test.ts`.
+
+- **Two rows under one number** (a purchase on credit and its fee) opened nothing when pressed. The number opens the purchase now (`entryRefs.ts` `mainOfPair`).
+- **An answer never shows "Entry:" or "Plan:" lines**: they are for the app, and are read into a card or a button (`answerCommands.ts` `withoutOrderLines`).
+- **Tables in the chat stack when they do not fit.** Measured in the box they are in, not by the window, because the floating chat on a PC is as narrow as a phone. Chart rows follow the chat's own width for the same reason. Checked from 320 to 2560 wide.
+- The real model, real photos and the live site cannot be tried from the build machine. The questions were replayed on the owner's backup with the model off, and the list of seven with a stand-in.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner
