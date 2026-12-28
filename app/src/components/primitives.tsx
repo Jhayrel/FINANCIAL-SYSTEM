@@ -17,6 +17,7 @@
 import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
 
 import { formatAmount, type Centavos } from "../domain/money";
+import type { LandPart } from "../domain/landing";
 import { Icon, type IconName } from "./Icon";
 
 /** U+2212 MINUS SIGN, never a hyphen: style guide §2.2. */
@@ -284,6 +285,7 @@ export function Card({
   padded = true,
   page = false,
   style,
+  land,
 }: {
   title?: ReactNode;
   subtitle?: ReactNode;
@@ -300,9 +302,11 @@ export function Card({
    */
   page?: boolean;
   style?: CSSProperties;
+  /** The part of its screen this is, for a press elsewhere that opens the screen on it (`domain/landing.ts`). */
+  land?: LandPart | undefined;
 }) {
   return (
-    <section className={page ? "fms-section fms-section--page" : "fms-section"} style={style}>
+    <section className={page ? "fms-section fms-section--page" : "fms-section"} style={style} data-land={land}>
       {(title || action) && (
         <header className="fms-section-head">
           <div className="fms-section-titles">

@@ -351,7 +351,7 @@ export function Planner(props: PlannerProps) {
   return (
     <div className="fms-plans">
       {/* One primary per region: with nothing planned, the empty state carries the button. */}
-      <Card page title="Plans" subtitle="Payments you plan to make. No money moves until you pay." action={anything ? addButton : undefined}>
+      <Card page land="plans" title="Plans" subtitle="Payments you plan to make. No money moves until you pay." action={anything ? addButton : undefined}>
         {anything && openCount > 0 && !wide && <OutlookHead o={outlook} asOf={asOf} />}
         {/* A phone has no card heading, so the button sits under the figures, above the list. */}
         {phone && anything && <div className="fms-plans-add">{addButton}</div>}

@@ -29,7 +29,8 @@ function placeOf(name: string, debts: readonly string[]): GoPlace | null {
   if (/\b(?:plans?|planned|planner|upcoming)\b/i.test(name)) return { screen: "planner", label: "the Planner" };
   if (/\bborrow\w*\b/i.test(name)) return { screen: "debt", label: "Debt" };
   if (/\b(?:running\s+low|(?:reached|below|at)\s+zero|minimum|is\s+due|overdue)\b/i.test(name)) return { screen: "dashboard", label: "the Dashboard" };
-  if (/\b(?:need\w*\s+(?:a\s+)?(?:look|review|check\w*)|duplicates?|twice)\b/i.test(name)) return { screen: "database", label: "the Database" };
+  if (/\bneed\w*\s+(?:a\s+)?(?:look|review|check\w*)\b/i.test(name)) return { screen: "database", label: "Needs review", review: true };
+  if (/\b(?:duplicates?|twice)\b/i.test(name)) return { screen: "database", label: "the Database" };
   if (/\b(?:budgets?|spending|overspen\w*|allocations?|bills?|subscriptions?)\b/i.test(name)) return { screen: "budget", label: "Budget" };
   return null;
 }

@@ -660,8 +660,9 @@ export function Budget({
       */}
       <div className="fms-budgetmain" data-column={sideBySide ? "" : undefined}>
         {/* ── The month ────────────────────────────────────────────────────── */}
-        <div className="fms-budgettop" data-bell="month">
+        <div className="fms-budgettop">
           <Card
+            land="month"
             title={`${name} ${year}`}
             subtitle={
               view.phase === "current"
@@ -810,7 +811,7 @@ export function Budget({
           </Card>
         {/* Safe to spend, in short: the Dashboard's figures, said in full, in the month's own cell. */}
         {safeView && (
-          <Card title="Safe to spend, in short" subtitle="What the wallets allow, after everything due, and what you can save without going under a usual day.">
+          <Card land="safe" title="Safe to spend, in short" subtitle="What the wallets allow, after everything due, and what you can save without going under a usual day.">
             <SafeSummaryView summary={safeView.summary} />
             {safeView.safe.budgetLeft !== null && (
               <p className="t-caption" style={{ color: safeView.safe.limitedBy === "budget" || (safeView.safe.budgetPerDay ?? 0) === 0 ? "var(--ink)" : "var(--ink-3)", margin: 0 }}>
@@ -843,6 +844,7 @@ export function Budget({
         )}
         <div className="fms-budgetcell fms-budgetcell--bills">
           <Card
+            land="bills"
             title="Bills and subscriptions"
             subtitle={
               a.billsSubs.budget > 0
@@ -936,6 +938,7 @@ export function Budget({
         }
         <div className="fms-budgetcell fms-budgetcell--cats">
           <Card
+            land="where"
             title="Where it went"
             subtitle={
               spentByKind > 0
@@ -2329,7 +2332,7 @@ function IncomeSplitCard({
   // Each part only as far as the wallets cover it, so the column adds up with nothing made up to balance it (`mostParts`).
   const parts = mostParts(view);
   return (
-    <section className="fms-section" aria-label="Budget and your money" data-bell="money">
+    <section className="fms-section" aria-label="Budget and your money" data-land="room">
       {dialog}
       <header className="fms-section-head">
         <div className="fms-section-titles">

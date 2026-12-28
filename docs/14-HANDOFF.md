@@ -6576,6 +6576,33 @@ its name, and pressed to open its screen (`domain/answerPoints.ts`). A figure
 that is half of a comparison is not shown alone. A date written as 2027-01-06
 is shown as January 6, 2027.
 
+## 2026-12-28: a press lands on what it is about
+
+The owner pressed "December spending" in an answer: "I clicked this and
+redirected and then nothing. Like i dont know what to look at". The press
+opened Budget at its top and said no more.
+
+- `domain/landing.ts` works out where a press lands, most exact first: the row
+  that carries the name, then its part of the screen, then the part the screen
+  is mostly about, which is always there. Parts are marked `data-land` (`land`
+  on `Card`). `features/landingTarget.ts` finds the element; `App.tsx` scrolls
+  to it and outlines it for six seconds (`.fms-landed`).
+- One path for all: points in an answer, "Open Budget" under one, "open the
+  budget" typed, and the bell, whose own search it replaces. A place that opens
+  one thing of its own (a plan, a statement, a list of rows) keeps doing that.
+- Debt opens the debt that was named. A point that names a month opens Budget
+  on that month. "Needs review" opens that list. A person under On behalf is on
+  the Dashboard.
+- A screen opened from the chat says what it is showing in the top bar, and has
+  "Chat" at its left, which goes back to the same place in the conversation.
+  On a phone it is the step Back takes. Going elsewhere ends both.
+- "How much is my short fall?" (`domain/shortfallAsk.ts`) is answered from the
+  wallets against everything due. The budget being past is said last, apart,
+  and the two are never added.
+
+A new card worth landing on gets a `land` name in `LandPart`, and a line in
+`PARTS` for the words that mean it.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

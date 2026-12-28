@@ -29,7 +29,7 @@
 import { RefText } from "../components/EntryRefs";
 import { Icon } from "../components/Icon";
 import { isClearing, type Settlement } from "../domain/settleLine";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { Alert, Button, Card, EmptyState, Money, ProgressBar, StatusPill, type Status } from "../components/primitives";
 import { AmountInput, Select } from "../components/forms";
@@ -119,10 +119,13 @@ export function DebtScreen({
   onShowRows,
   settlementFor,
   onSettle,
+  openAt,
 }: {
   transactions: readonly Transaction[];
   debts: readonly Debt[];
   asOf: string;
+  /** A debt pressed elsewhere, opened here (`domain/landing.ts`). */
+  openAt?: { readonly id: string; readonly at: number } | null | undefined;
   /** The Add form with this movement filled in, amount included when known. */
   onRecord: (debt: Debt, effect: DebtEffect, amount: Centavos | null) => void;
   /** A saved row back into the Add form, to correct it. */
@@ -151,7 +154,13 @@ export function DebtScreen({
   );
   const misfiled = useMemo(() => paymentsFiledAsSpending(live, transactions), [live, transactions]);
 
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(openAt?.id ?? null);
+  const openedAt = openAt?.at;
+  useEffect(() => {
+    if (openAt) setOpenId(openAt.id);
+    // Once for each press, so the next debt picked here stays picked.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openedAt]);
   const [editId, setEditId] = useState<string | null>(null);
 
   const year = getYear(asOf);
@@ -466,7 +475,7 @@ function DebtRows({
   onOpen: (id: string) => void;
 }) {
   return (
-    <Card title="Your debts" subtitle="Select one to see its details and history" action={<span className="t-caption">{dues.length}</span>}>
+    <Card land="debts" title="Your debts" subtitle="Select one to see its details and history" action={<span className="t-caption">{dues.length}</span>}>
       <div className="fms-debtrows">
         <div className="fms-debtrows-head t-label" aria-hidden="true">
           <span>Debt</span>
@@ -687,6 +696,7 @@ function DebtCard({
 
   return (
     <Card
+      land="debt"
       title={debt.name}
       subtitle={`${DEBT_FORM_LABEL[form]} · ${through ? (owed ? "you hold it for them" : "they pay you back") : owed ? "you owe" : "owed to you"}`}
       action={

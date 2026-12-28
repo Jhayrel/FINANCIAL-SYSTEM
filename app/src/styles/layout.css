@@ -395,6 +395,63 @@
   }
 }
 
+/* What was pressed in the chat, while the screen it opened is on show. */
+.fms-topbar-fact--shown {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The name of it comes before "Showing" and "Saved", which its dot says too. */
+@media (max-width: 639px) {
+  .fms-topbar-showing {
+    display: none;
+  }
+
+  .fms-topbar-fact--shown + .fms-topbar-sync[data-level="ok"] {
+    flex-shrink: 99;
+    min-width: 8px;
+  }
+}
+
+.fms-topbar-fact--shown > strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* Back to the chat a press came from, where a phone's screens keep their way back. */
+.fms-backtochat {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+  min-height: 44px;
+  margin-inline: -8px 0;
+  padding: 0 var(--space-3) 0 4px;
+  border: 0;
+  border-right: 1px solid var(--hairline);
+  background: transparent;
+  color: var(--brand-700);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.fms-backtochat + .fms-topbar-titles {
+  flex: 1 1 0;
+}
+
+.fms-backtochat:hover {
+  background: var(--surface-hover);
+}
+
+.fms-backtochat:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
 .fms-topbar-slot {
   display: flex;
 }
@@ -9756,14 +9813,20 @@ button.fms-point {
 }
 
 /*
- * The part of a screen a finding from the bell is about: outlined for a few
- * seconds after the tap, then left as it was. No movement, only the outline.
+ * The part of a screen a press elsewhere meant, from the bell or the chat:
+ * outlined after the tap, then left as it was. No movement, only the outline.
  */
-.fms-from-bell {
+.fms-landed {
   outline: 2px solid var(--brand-600);
   outline-offset: 3px;
   border-radius: var(--radius-sm);
-  scroll-margin: 96px;
+  scroll-margin: 16px;
+}
+
+.fms-landed > .fms-section:only-child,
+.fms-section.fms-landed {
+  outline-offset: 0;
+  border-radius: var(--radius-lg);
 }
 
 .fms-notify-item:hover {

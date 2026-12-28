@@ -224,6 +224,7 @@ export function AllocationsCard({
 
   return (
     <Card
+      land="limits"
       title="Allocations"
       subtitle={subtitle}
       action={

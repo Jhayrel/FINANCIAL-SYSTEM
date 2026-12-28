@@ -808,6 +808,14 @@ same on a phone, a tablet and a computer.
   it back, the first button is the no. A button that opens, shows or saves a
   file does not ask. The Add form's Save does not ask.
 
+### 3.14g Opening a screen from somewhere else
+
+- A press that opens a screen lands on what was pressed: scrolled to, and
+  outlined in `--brand-600` for six seconds. Never a note over the screen.
+- From the chat, the top bar has "‹ Chat" at its left (44px) and says
+  "Showing" with the name of what was pressed, in place of net worth. A phone
+  shows the name alone.
+
 ### 3.15 A printed statement
 
 The PDF a statement exports (`pdf/statementPdf.ts`). From the owner's Excel

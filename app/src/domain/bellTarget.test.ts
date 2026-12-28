@@ -4,17 +4,10 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { bellNeedles, prunedHidden, sayingOf, splitHidden } from "./bellTarget";
+import { prunedHidden, sayingOf, splitHidden } from "./bellTarget";
 
 const low = { id: "wallet-low-b", title: "Wallet B is running low", detail: "₱120.00 left, below your ₱500.00 minimum." };
 const pace = { id: "budget-pace", title: "Spending faster than the budget allows", detail: "₱400.00 a day so far." };
-
-describe("where a finding is on its screen", () => {
-  it("looks for its own heading, then the names it mentions, longest first", () => {
-    expect(bellNeedles(low, ["Cash", "Wallet B", "Wallet"])).toEqual(["Wallet B is running low", "Wallet B", "Wallet"]);
-    expect(bellNeedles(pace, ["Cash", "Wallet B"])).toEqual(["Spending faster than the budget allows"]);
-  });
-});
 
 describe("a finding put away", () => {
   it("stays away while it says the same, and comes back when it changes", () => {

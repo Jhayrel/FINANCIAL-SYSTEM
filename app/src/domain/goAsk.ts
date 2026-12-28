@@ -47,6 +47,8 @@ export interface GoPlace {
   readonly statement?: StatementPlace;
   /** Settings only: the name to open there, with its Rename box open or its Remove dialog up. Nothing changes until it is confirmed there. */
   readonly edit?: SettingsEdit;
+  /** What was pressed or asked to get there, so the screen opens on that part of it (`domain/landing.ts`). */
+  readonly about?: { readonly title: string; readonly detail: string };
   /** What it is called, for "Opened Budget." and "Open Budget". */
   readonly label: string;
 }

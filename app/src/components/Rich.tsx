@@ -202,7 +202,7 @@ function PointList({ points, start, go }: { points: readonly AnswerPoint[]; /** 
         return (
           <li key={i}>
             {place && go ? (
-              <button type="button" className="fms-point" title={`Open ${place.label}`} onClick={() => go(place)}>
+              <button type="button" className="fms-point" title={`Open ${place.label}`} onClick={() => go({ ...place, about: { title: p.name, detail: p.words } })}>
                 {inside}
                 <Icon name="chevronRight" size={16} />
               </button>

@@ -90,6 +90,7 @@ import { budgetFitWords, readBudgetFits, workBudgetFit } from "../domain/budgetF
 import { dayWalkWords, nthDay, readDayWalk, usualIncomeOf, type WalkStep } from "../domain/dayWalk";
 import { goalUnderWords, readGoalUnder } from "../domain/goalUnder";
 import { rankedIn, readKindStep, whyMonthWords, withoutBiggestWords } from "../domain/kindTalk";
+import { readShortfall, shortfallAnswer } from "../domain/shortfallAsk";
 import { readRecordLook, recordLookWords } from "../domain/recordLook";
 import { asksAttention, attentionCount, pressingNow, pressingWords } from "../domain/attention";
 import { databaseFor, periodOf as entryPeriodOf, plainEntryWords, readPlainEntryAsk, workPlainEntryAsk } from "../domain/plainEntryAsk";
@@ -7313,6 +7314,14 @@ export function AskPanel({
     if (plainAsk) return () => tell(plainEntryWords(plainAsk, workPlainEntryAsk(plainAsk, transactions, reportRows)), { screen: "database", label: "the Database" }, "database", "Keep every entry on a line of its own that opens with its number, all of them, in the order given.");
 
     // "Show me some over spending entry in database": the ones past the budget, not one that happened to be in the month (`overEntries.ts`).
+    // "How much is my short fall": the wallets against everything due (`shortfallAsk.ts`).
+    const short = readShortfall(note);
+    if (short) {
+      const brief = monthBrief({ transactions: reportRows, reference, budgets, debts, year: Number(asOf.slice(0, 4)), month: Number(asOf.slice(5, 7)), asOf });
+      const safe = brief.safe;
+      if (safe) return () => tell(shortfallAnswer(short, { safe, budget: brief.tracks.combined, asOf }), { screen: "dashboard", label: "the Dashboard" }, "dashboard", "Open with the shortfall in bold, the wallets against what is due. The budget being past is a different thing: say it last, and never add the two together.");
+    }
+
     const past = readOverEntries(note, asOf, kinds);
     if (past) return () => tell(overEntriesWords(past, workOverEntries(past, reportRows, budgets, transactions)), { screen: "budget", label: "Budget" }, "budget", "Keep every entry on a line of its own that opens with its number, all of them, in the order given.");
 
@@ -12943,7 +12952,7 @@ export function AskPanel({
         say({ kind: "you", text: note });
         say({ kind: "assistant", text: `Opened ${place.label}.`, from: "this device", go: place });
         log(aiEvent("answered", "dashboard", { text: `Opened ${place.label}.`, model: "this device" }));
-        sink.go(place);
+        sink.go({ ...place, about: { title: note, detail: "" } });
         return;
       }
 
@@ -19478,6 +19487,14 @@ export function AskPanel({
     say({ kind: "assistant", text: [done, ...(rest.length > 0 ? [`Left on screen for their own buttons. ${rest.join(" ")}`] : [])].join(" "), from: "this device" });
   };
 
+  /** The question an answer is to. */
+  const askedBefore = (i: number): string => {
+    for (let k = i; k >= 0; k -= 1) {
+      const t = turns[k];
+      if (t?.kind === "you") return t.text;
+    }
+    return "";
+  };
   /** Whether a card stands in the same exchange as this answer: what it names is on the card already. */
   const cardBeside = (i: number): boolean => {
     const plain = (t: Turn): boolean => t.kind === "assistant" || t.kind === "you";
@@ -20257,7 +20274,7 @@ export function AskPanel({
                   {!turn.held && (turn.checked || turn.working) && <FigureCheck checked={turn.checked} working={turn.working} from={turn.from ? answeredBy(turn.from) : ""} />}
                   {turn.go && sink.go && (
                     <div className="fms-proposalactions">
-                      <Button size="sm" onClick={() => turn.go && sink.go?.(turn.go)}>
+                      <Button size="sm" onClick={() => turn.go && sink.go?.({ ...turn.go, about: { title: askedBefore(i), detail: turn.text.slice(0, 400) } })}>
                         {turn.go.edit && turn.go.edit.act !== "show" && turn.go.edit.to ? turn.go.label : turn.go.edit?.act === "remove" ? turn.go.label : `Open ${turn.go.label}`}
                       </Button>
                     </div>

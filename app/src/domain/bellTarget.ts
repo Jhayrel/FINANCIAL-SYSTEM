@@ -1,6 +1,6 @@
 /**
- * Where on a screen a finding from the bell is about, and which findings
- * the owner has put away.
+ * Which findings from the bell the owner has put away. Where a finding is on
+ * the screen it opens is `landing.ts`.
  *
  * ── Why ────────────────────────────────────────────────────────────────────
  *
@@ -10,20 +10,9 @@
  * left the owner to find the part it meant, and the same list came back
  * every time with nothing to do about it.
  *
- * So the finding travels with the tap: the screen it opens says which
- * finding brought it there, and the part of the screen that names the same
- * thing is outlined. A finding can be hidden; it comes back only when what
+ * So a finding can be hidden; it comes back only when what
  * it says has changed, since a changed figure is news.
  */
-
-/** The words to look for on the screen a finding opens, most telling first. */
-export function bellNeedles(finding: { readonly title: string; readonly detail: string }, names: readonly string[]): string[] {
-  const text = ` ${finding.title} ${finding.detail} `.toLowerCase();
-  const said = [...new Set(names.map((n) => n.trim()).filter((n) => n.length >= 3))]
-    .filter((n) => new RegExp(`(?<![a-z0-9])${n.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9])`).test(text))
-    .sort((a, b) => b.length - a.length);
-  return [finding.title, ...said].filter(Boolean);
-}
 
 export interface Hidden {
   /** The finding's id, and what it said when it was hidden. */

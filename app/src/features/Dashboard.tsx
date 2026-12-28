@@ -508,7 +508,7 @@ export function Dashboard({
   );
   const safeCard = (
     <div className="fms-home-month">
-      <Card title="Safe to spend" subtitle={`${name} ${year}, ${brief.daysLeft} ${brief.daysLeft === 1 ? "day" : "days"} left`}>
+      <Card land="safe" title="Safe to spend" subtitle={`${name} ${year}, ${brief.daysLeft} ${brief.daysLeft === 1 ? "day" : "days"} left`}>
         {split ? (
           <div className="fms-safeside">
             {answer}
@@ -529,6 +529,7 @@ export function Dashboard({
   const spentCard = (
     <div className="fms-home-spent">
       <Card
+        land="spent"
         title={`Spending in ${name}`}
         subtitle={noBudget ? "No budget set yet" : `${formatMoney(t.combined.budget)} budgeted`}
         action={
@@ -560,6 +561,7 @@ export function Dashboard({
   const dueCard = (
     <div className="fms-home-due">
       <Card
+        land="bills"
         title="Still to pay this month"
         subtitle={
           brief.bills.bills.length > 0
@@ -666,7 +668,7 @@ export function Dashboard({
   // Net worth, its parts, and each account holding something.
   const moneyCard = (
     <div className="fms-home-money">
-      <Card title="Your money" subtitle="Net worth and where your money is">
+      <Card land="accounts" title="Your money" subtitle="Net worth and where your money is">
         <Money value={v.worth.total} size="xl" />
         <div className="fms-month-lines" data-air>
           {/*
@@ -707,7 +709,7 @@ export function Dashboard({
             .map((d) => ({ d, owed: outstandingOf(transactions, d.id) }))
             .filter((x) => x.owed !== 0);
           return open.length === 0 ? null : (
-            <div className="fms-behalfhome">
+            <div className="fms-behalfhome" data-land="behalf">
               <div className="t-label" style={{ color: "var(--ink-2)" }}>
                 {ON_BEHALF}
               </div>
@@ -783,6 +785,7 @@ export function Dashboard({
   const attnCard = (
     <div className="fms-home-attn">
       <Card
+        land="attention"
         title="Needs attention"
         subtitle={
           alerts.length === 0
@@ -827,6 +830,7 @@ export function Dashboard({
   const whereCard = (
     <div className="fms-home-where">
       <Card
+        land="where"
         title="Where it went"
         subtitle={`${name}'s spending by kind, against ${previous}`}
         action={

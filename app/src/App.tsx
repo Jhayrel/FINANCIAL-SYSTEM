@@ -31,7 +31,7 @@ import { Database, type LedgerView } from "./features/Database";
 import type { LedgerFilter } from "./domain/ledgerFilter";
 import { DebtScreen } from "./features/DebtScreen";
 import { Insights, type InsightsAt } from "./features/Insights";
-import type { GoPlace, SettingsEdit } from "./domain/goAsk";
+import type { GoPlace, GoScreen, SettingsEdit } from "./domain/goAsk";
 import { Settings } from "./features/Settings";
 import { readIssued, Statements } from "./features/Statements";
 import { Button, Card, EmptyState, Money, Notice } from "./components/primitives";
@@ -64,7 +64,8 @@ import { misdatedOpenings, OBSOLETE_REVENUE_CATEGORY } from "./domain/opening";
 import { cleanedSettings } from "./domain/settingsCleanup";
 import { asAmountAndFees, netWorth, owedChange, parentOf, partOf, positionsOf, renameDebtAccount, withDebt, withFeesPaid, type Debt, type DebtEffect } from "./domain/debt";
 import { financeAlerts, type Alert as Finding } from "./domain/alerts";
-import { bellNeedles } from "./domain/bellTarget";
+import { isBehalf, landingMonth, landingOf, type Landing } from "./domain/landing";
+import { LANDED_MS, landingTarget } from "./features/landingTarget";
 import { billStatuses } from "./domain/bills";
 import { dropLimitKind, renameLimitKind, type MonthBill } from "./domain/budgetView";
 import { checkAdd, checkRename, entriesCategory, limitsAfterEntries, moveEntriesRows, moveRowsBetween, namesOn, renameInLists, type EntriesMove, type MoveCategory } from "./domain/kindRename";
@@ -917,7 +918,9 @@ export default function App() {
   /** The bell's list is open: the corner stays clear so the two never overlap. */
   const [bellOpen, setBellOpen] = useState(false);
   /** The finding a tap on the bell brought to this screen, and whether its part of the screen was found (`bellTarget.ts`). */
-  const [bellNote, setBellNote] = useState<{ readonly id: string; readonly title: string; readonly detail: string; readonly at: number; readonly rows?: boolean } | null>(null);
+  const [landOn, setLandOn] = useState<{ readonly id?: string; readonly title: string; readonly detail: string; readonly at: number; readonly rows?: boolean } | null>(null);
+  /** The screen was opened by a press in the chat: what was pressed, and where the chat was. Until they go elsewhere. */
+  const [fromChat, setFromChat] = useState<{ readonly said: string; readonly screen: Screen } | null>(null);
 
   /**
    * Write the audit event beside the data write.
@@ -2471,72 +2474,58 @@ export default function App() {
    * stood over the screen it had opened and covered what it pointed at
    * (owner, 17 November 2026: "it shows the notification as distraction").
    */
+  const landsOn = useMemo<Landing | null>(
+    () =>
+      landOn && !landOn.rows
+        ? landingOf(screen as GoScreen, landOn, {
+            accounts: settings.accounts.map((a) => a.name),
+            debts: settings.credits.filter((d) => !d.archived && d.form !== "pass-through").map((d) => ({ id: d.id, name: d.name })),
+            behalf: settings.credits.filter((d) => !d.archived && d.form === "pass-through").map((d) => d.name),
+            kinds: settings.spendingTypes.map((t) => t.name),
+            bills: [...settings.bills, ...settings.subscriptions],
+            allocations: (settings.allocations ?? []).map((l) => l.name || l.kind),
+            plans: (settings.plans ?? []).map((p) => p.title),
+          })
+        : null,
+    // Worked out once for each press: the lists it reads names from do not start it again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [landOn],
+  );
   useEffect(() => {
-    if (!bellNote || bellNote.rows) return;
-    const needles = bellNeedles(bellNote, [
-      ...settings.accounts.map((a) => a.name),
-      ...settings.credits.map((c) => c.name),
-      ...settings.spendingTypes.map((t) => t.name),
-      ...settings.bills,
-      ...settings.subscriptions,
-      ...(settings.plans ?? []).map((p) => p.title),
-      ...(settings.allocations ?? []).map((l) => l.name || l.kind),
-    ]).map((n) => n.toLowerCase());
-    let marked: Element | null = null;
+    if (!landsOn) return;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let marked: HTMLElement | null = null;
+    let timer = 0;
     let tries = 0;
-    // The month's own figures, for a finding about the month as a whole: its words name nothing on the screen.
-    const direct = /^(?:spending-over|budget-over|budget-pace|bills-over)/.test(bellNote.id)
-      ? '[data-bell="month"]'
-      : /^(?:budget-beyond-money|income-since-budget)/.test(bellNote.id)
-        ? '[data-bell="money"]'
-        : null;
+    const end = (): void => {
+      marked?.classList.remove("fms-landed");
+      setLandOn(null);
+    };
     const look = (): void => {
       const main = mainRef.current;
-      if (!main) return;
-      const fixed = direct ? main.querySelector<HTMLElement>(direct) : null;
-      if (fixed) {
-        fixed.classList.add("fms-from-bell");
-        fixed.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-        marked = fixed;
-        clearTimer = window.setTimeout(() => {
-          fixed.classList.remove("fms-from-bell");
-          setBellNote(null);
-        }, 4000);
+      // The screen may still be arriving, and its rows after it: the exact row is waited for before the part it is in.
+      const target = main ? landingTarget(main, landsOn.spots, tries >= 4) : null;
+      if (!main || !target) {
+        tries += 1;
+        if (tries < 9) timer = window.setTimeout(look, tries < 3 ? 80 : 250);
+        else setLandOn(null);
         return;
       }
-      for (const needle of needles) {
-        let best: HTMLElement | null = null;
-        for (const el of main.querySelectorAll<HTMLElement>("h1, h2, h3, h4, li, tr, dt, summary, button, p, span, div")) {
-          const text = (el.textContent ?? "").toLowerCase();
-          if (!text.includes(needle) || text.length > 700 || el.offsetParent === null) continue;
-          if (!best || text.length < (best.textContent ?? "").length) best = el;
-        }
-        if (best) {
-          const part = best.closest<HTMLElement>("li, tr, section, article, details, [class*='card'], [class*='row'], [class*='item']") ?? best;
-          const target = main.contains(part) && part !== main ? part : best;
-          target.classList.add("fms-from-bell");
-          target.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-          marked = target;
-          clearTimer = window.setTimeout(() => {
-            target.classList.remove("fms-from-bell");
-            setBellNote(null);
-          }, 4000);
-          return;
-        }
+      marked = target;
+      target.classList.add("fms-landed");
+      const box = target.getBoundingClientRect();
+      const view = main.getBoundingClientRect();
+      if (box.top < view.top + 8 || box.bottom > view.bottom - 8) {
+        target.scrollIntoView({ block: box.height > view.height * 0.7 ? "start" : "center", behavior: still ? "auto" : "smooth" });
       }
-      tries += 1;
-      if (tries < 6) timer = window.setTimeout(look, 400);
+      timer = window.setTimeout(end, LANDED_MS);
     };
-    let clearTimer = 0;
-    let timer = window.setTimeout(look, 350);
+    timer = window.setTimeout(look, 60);
     return () => {
       window.clearTimeout(timer);
-      window.clearTimeout(clearTimer);
-      marked?.classList.remove("fms-from-bell");
+      marked?.classList.remove("fms-landed");
     };
-    // Looked for once for each tap on the bell: the lists it reads names from do not start it again.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bellNote]);
+  }, [landsOn]);
 
   useEffect(() => {
     mainRef.current?.scrollTo({ top: 0 });
@@ -2857,7 +2846,11 @@ export default function App() {
       if (debt) settleDebt(debt, { actor: "ai", via: "ai_chat" });
     },
     onUpdateDebt: (next) => changeSettingsFrom("from the chat", (s) => ({ ...s, credits: s.credits.map((c) => (c.id === next.id ? next : c)) }), { actor: "ai", via: "ai_chat" }),
-    onGo: (place) => goRef.current(place.screen as Screen, place),
+    onGo: (place) => {
+      const at = screen;
+      goRef.current(place.screen as Screen, place);
+      setFromChat({ said: place.about && !/\?$/.test(place.about.title.trim()) && place.about.title.length <= 60 ? place.about.title.trim() : "", screen: at });
+    },
     onTell: flash,
     // The Planner from the chat: recorded as the assistant's, which it was (docs/16-PLANNER.md, P4.23).
     onSavePlan: (plan, action, summary) => changePlan(plan, action, summary, { actor: "ai", via: "ai_chat" }),
@@ -3080,7 +3073,8 @@ export default function App() {
     setScreen(id);
     setChatOpen(false);
     // The bell's note is about the screen it opened: it ends when you go elsewhere (`openAlert` sets it again after this).
-    setBellNote(null);
+    setLandOn(null);
+    setFromChat(null);
     // A search a link opened the Database with ends when you go elsewhere,
     // and so does a pending return to the screen that sent you to Add.
     setDbQuery(null);
@@ -3124,9 +3118,17 @@ export default function App() {
    * A screen opened from the chat ("open the budget", "go to needs review"):
    * the same move as a tap, then the tab, the list or the month it named.
    */
-  goRef.current = (id, place) => {
+  goRef.current = (asked, place) => {
+    const behalf = settings.credits.filter((d) => !d.archived && d.form === "pass-through").map((d) => d.name);
+    const id = asked === "debt" && place?.about && isBehalf(place.about.title, behalf) ? "dashboard" : asked;
     go(id);
     if (!place) return;
+    // On the part that was pressed, unless the place opens one thing of its own.
+    if (place.about && !place.plan && !place.statement && !place.edit && !place.show && !place.review && !place.bin) {
+      setLandOn({ ...place.about, at: Date.now() });
+      const month = id === "budget" ? landingMonth(place.about.title, asOf) : null;
+      if (month) setBudgetAt({ month, at: Date.now() });
+    }
     if (place.bin) setBinFocus({ section: place.bin, at: Date.now() });
     if (place.plan) openPlan(place.plan, false);
     if (place.statement) {
@@ -3137,6 +3139,24 @@ export default function App() {
     if (place.screen === "database") setDbFilter(place.review ? "flagged" : "all");
     if (place.show) setDbQuery({ query: place.show.query, filter: place.show.filter, at: Date.now() });
     if (place.month) setInsightsAt({ to: { period: { kind: "month", year: Number(place.month.slice(0, 4)), month: Number(place.month.slice(5, 7)) } }, at: Date.now() });
+  };
+
+  /** From a screen a press in the chat opened, back to the chat where it was left. */
+  const backToChat = (): void => {
+    if (compact) {
+      // The step Back itself would take, so the phone's own Back does not lead here again.
+      if (fromChat?.screen === "ai") window.history.back();
+      else go("ai");
+      return;
+    }
+    if (fromChat?.screen === "add") {
+      go("add");
+      return;
+    }
+    setFromChat(null);
+    setLandOn(null);
+    setChatMounted(true);
+    setChatOpen(true);
   };
 
   /** Where a finding is dealt with: its rows when it names some, otherwise its screen. */
@@ -3151,7 +3171,7 @@ export default function App() {
     // Done where it was pressed, with its own message: no screen opened, so no note to carry.
     if (finding.finishRename) return;
     // Opened as a search of the Database: the rows shown are what it is about, so none is singled out.
-    setBellNote({ id: finding.id, title: finding.title, detail: finding.detail, at: Date.now(), rows: (Boolean(finding.query) || Boolean(finding.topUp)) && !finding.id.startsWith("bills-") && !finding.id.startsWith("debt-below-zero") && !finding.id.startsWith("firestore-usage") });
+    setLandOn({ id: finding.id, title: finding.title, detail: finding.detail, at: Date.now(), rows: (Boolean(finding.query) || Boolean(finding.topUp)) && !finding.id.startsWith("bills-") && !finding.id.startsWith("debt-below-zero") && !finding.id.startsWith("firestore-usage") });
   };
   const openAlertScreen = (finding: Finding): void => {
     const feeRow = finding.feeFixId ? transactions.find((t) => t.id === finding.feeFixId) : undefined;
@@ -3399,6 +3419,12 @@ export default function App() {
       {/* Scrolling content column */}
       <div className="fms-content">
         <header className="fms-topbar safe-t" ref={topbarRef}>
+          {fromChat && chatOn && screen !== "ai" && (
+            <button type="button" className="fms-backtochat" onClick={backToChat} title="Back to the chat">
+              <Icon name="chevronLeft" size={20} />
+              <span>Chat</span>
+            </button>
+          )}
           <div className="fms-topbar-titles">
             <h1 className="t-display-m" style={{ margin: 0 }}>{title}</h1>
             {/*
@@ -3410,12 +3436,21 @@ export default function App() {
             <p className="t-caption fms-topbar-line">
               {ready ? (
                 <>
-                  <span className="fms-topbar-fact fms-topbar-fact--worth">
-                    Net worth <Money value={view.worth.total} size="s" />
-                  </span>
-                  <span className="fms-topbar-fact fms-topbar-fact--count">
-                    {transactions.length.toLocaleString()} {transactions.length === 1 ? "entry" : "entries"}
-                  </span>
+                  {fromChat?.said && chatOn && screen !== "ai" ? (
+                    <span className="fms-topbar-fact fms-topbar-fact--shown" role="status">
+                      <span className="fms-topbar-showing">Showing </span>
+                      <strong>{fromChat.said}</strong>
+                    </span>
+                  ) : (
+                    <>
+                      <span className="fms-topbar-fact fms-topbar-fact--worth">
+                        Net worth <Money value={view.worth.total} size="s" />
+                      </span>
+                      <span className="fms-topbar-fact fms-topbar-fact--count">
+                        {transactions.length.toLocaleString()} {transactions.length === 1 ? "entry" : "entries"}
+                      </span>
+                    </>
+                  )}
                   <span className="fms-topbar-fact fms-topbar-sync" data-level={sync?.level ?? "ok"} title={sync?.detail}>
                     <span className="fms-topbar-dot" aria-hidden />
                     <span className="fms-topbar-synctext">{sync ? sync.title : cloud.uid ? "Saved" : "On this device"}</span>
@@ -3631,6 +3666,7 @@ export default function App() {
             <DebtScreen
               transactions={transactions}
               debts={settings.credits}
+              openAt={landsOn?.debt && landOn ? { id: landsOn.debt, at: landOn.at } : null}
               asOf={asOf}
               onRecord={(debt, effect, amount) => recordDebt(debt, effect, amount, "debt")}
               onEditRow={startEditing}
