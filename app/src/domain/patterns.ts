@@ -44,7 +44,7 @@
  *   4. Report, never correct. Same rule as the integrity checks.
  */
 
-import { formatMedium, getMonth, getYear } from "./dates";
+import { addDays, formatMedium, getMonth, getYear } from "./dates";
 import { formatMoney, type Centavos } from "./money";
 import { costOf } from "./totals";
 import type { IsoDate, Transaction } from "./types";
@@ -170,8 +170,12 @@ export function incomeVelocity(
   );
 
   const out: IncomeEvent[] = [];
+  // Only the days a window can reach: every deposit read the whole ledger twice.
+  const first = addDays(asOf, -(lookback + windowDays));
+  const recent = transactions.filter((t) => t.date >= first);
 
   for (const deposit of deposits) {
+    if (deposit.date < first) continue;
     const age = daysBetween(deposit.date, asOf);
     if (age < 0 || age > lookback) continue;
 
@@ -180,7 +184,7 @@ export function incomeVelocity(
       return gap >= 0 && gap <= windowDays;
     };
 
-    const spentWithin = transactions.filter(inWindow).reduce((sum, t) => sum + outflow(t), 0);
+    const spentWithin = recent.filter(inWindow).reduce((sum, t) => sum + outflow(t), 0);
     if (spentWithin === 0) continue;
 
     /**
@@ -200,7 +204,7 @@ export function incomeVelocity(
      * money already held. `patternFindings` words that case separately
      * rather than printing a percentage above a hundred.
      */
-    const arrived = transactions
+    const arrived = recent
       .filter((t) => {
         if (t.type !== "Revenue" || t.category === "Opening") return false;
         /**

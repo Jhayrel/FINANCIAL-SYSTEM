@@ -54,6 +54,11 @@ describe("the verdict", () => {
     expect(words).toContain("A usual month still brings about ₱5,000.00 after what has come in. It is not counted here.");
   });
 
+  it("is never raised to what is already spent with nothing free", () => {
+    expect(at(400_000, 0).verdict).not.toBe("raise");
+    expect(at(400_000, 4_000).verdict).not.toBe("raise");
+  });
+
   it("raises only as far as the days left need and the money goes", () => {
     expect(at(520_000, 900_000)).toMatchObject({ verdict: "raise", spending: 800_000 });
     const tight = at(520_000, 200_000);

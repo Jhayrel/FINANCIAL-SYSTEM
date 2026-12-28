@@ -72,7 +72,7 @@ import { createPortal } from "react-dom";
 import { Button, Money } from "../components/primitives";
 import { PlainBox } from "../components/PlainBox";
 import { useAskFirst, useConfirm } from "../components/Confirm";
-import { addQuestion, binQuestion, discardQuestion } from "../domain/pressQuestions";
+import { addQuestion, binQuestion, discardQuestion, skipQuestion } from "../domain/pressQuestions";
 import { keepDraft, keptDraft } from "../data/askDraft";
 import {
   amend,
@@ -104,6 +104,8 @@ import { overEntriesWords, readOverEntries, workOverEntries } from "../domain/ov
 import { kindPathWords, readKindPath, workKindPath } from "../domain/kindPath";
 import { readWithoutKind, withoutKindWords } from "../domain/withoutKind";
 import { dateSaid, daysIn, pricedFromWallet, readEntry, readParts, splitEntries } from "../domain/readEntry";
+import { accountAnswered, liftTold, namesOwn, reasonsAsTold, saidOfEach, saysPaidFrom, tellDraft, tellsCards, toldOfOne, whatWords, type TellContext, type Told, type What } from "../domain/aboutCards";
+import { whichPaid, whichPaidQuestion, type WhichPaid } from "../domain/whichPaid";
 import { sameAsBefore, withoutAside, type RecentEntry } from "../domain/entryAside";
 import { aboutLast, correctsSaved, discardedNamed, disputedFigure, pastedDiscarded, retriesLast } from "../domain/cardAgain";
 import { namedIn, partsTheModelMissed, readTotals, totalWords, withSaidItem, withoutTheTotal, withoutTheWhole } from "../domain/entryTotals";
@@ -377,7 +379,7 @@ import { asksAboutThat, entryFacts, readAboutEntry } from "../domain/entryAbout"
 import { entriesTold, entryOnLine, openingOf } from "../domain/entryRefs";
 import { entryNumber } from "../domain/entryWords";
 import { readSettingsAsk, readSettingsReply, type SettingsAsk } from "../domain/settingsAsk";
-import { KIND_LIST_WORD, checkRename, kindImpact } from "../domain/kindRename";
+import { KIND_LIST_WORD, checkRename, kindImpact, listWords } from "../domain/kindRename";
 import { renamedNames, withNewNames } from "../domain/oldNames";
 import { amendRename, asksAnotherList, kindRenamedWords, listHolding, renameKindCard, renameOf, saysTheName, wantsOldName, type RenameKind, type RenameKindCard } from "../domain/kindRenameCard";
 import { readRowFix } from "../domain/rowFix";
@@ -498,6 +500,7 @@ import { asksAboutSignIn, asksSettingsChange, howItWorksAnswer, asksWhatChartsEx
 import { assessMonthFor, budgetForMonth, budgetForYear } from "../domain/budget";
 import { addDays, dayInWords, daysInMonth, daysLeftInMonth, firstOfMonth, formatMedium, lastOfMonth, MONTH_NAMES } from "../domain/dates";
 import { chatHistory, earlierSessions, keepInMind } from "../domain/memory";
+import { fromIncomeWords, nothingToPlanWith } from "../domain/budgetRedo";
 import { readRunningBudget, runningBudget, runningBudgetWorked, runningBudgetWords, budgetWhyWords, runningSplitWords, type RunningBudget } from "../domain/runningBudget";
 import { readVisualReview, visualReview, visualReviewWorked, type ReviewExtra, type VisualReview } from "../domain/visualReview";
 import { howManyCuts, budgetLine, cutChart, kindChart, cutOneWords, kindInFull, kindWords, cutWords, habitsWorked, readHabitsAsk, trendOneWords, trendWords, worryLead } from "../domain/habitsAsk";
@@ -2586,8 +2589,22 @@ export function AskPanel({
 
   /** While the parts of one message are answered: what they said is on screen once, whole. */
   const quietYou = useRef(false);
-  const say = (given: Turn): void => {
-    if (given.kind === "you" && quietYou.current) return;
+  /** What the message being read says about its own entries ("this is all yesterday", "this is Pets, not gas"), put on each card as it is made (`aboutCards.ts`). */
+  const toldNow = useRef<{ readonly told: readonly Told[]; readonly lines: readonly string[]; readonly context: TellContext; made: number } | null>(null);
+  const asTold = (turn: Turn): Turn => {
+    const now = toldNow.current;
+    if (!now || !(isOffer(turn) || isDebt(turn)) || turn.state !== "open") return turn;
+    const draft = isOffer(turn) ? turn.proposal.draft : turn.draft;
+    const own = now.lines.find((l) => figuresIn(l).includes(draft.amount ?? -1));
+    const what = toldOfOne(now.told, { amount: draft.amount, words: `${draft.item} ${draft.description} ${own ?? ""}`, added: false }, now.made, now.lines.length, own ? namesOwn(own, now.context) : undefined);
+    now.made += 1;
+    const { draft: next, said } = tellDraft(draft, what, reference, asOf);
+    if (said.length === 0) return turn;
+    return isOffer(turn) ? { ...turn, proposal: { ...turn.proposal, draft: next, adjustments: reasonsAsTold(turn.proposal.adjustments, said) } } : { ...turn, draft: next };
+  };
+  const say = (asGiven: Turn): void => {
+    if (asGiven.kind === "you" && quietYou.current) return;
+    const given = asTold(asGiven);
     /*
      * The same edit asked for again while its card is still open ("yes change
      * it to 247", under a finding that offered exactly that): the one card,
@@ -2606,7 +2623,24 @@ export function AskPanel({
         ? { ...given, cardId: newCardId() }
         : given;
     if (isOffer(turn) && !firstRead.current.has(turn.cardId)) firstRead.current.set(turn.cardId, turn.proposal.draft);
-    setTurns((prev) => [...prev, turn]);
+    setTurns((prev) => {
+      /*
+       * One card for one month's budget in an answer. The model's own line
+       * made one and the app's figures made another, the same change twice
+       * (29 December 2026). The app's, which comes last, takes its place.
+       */
+      if (isBudgeting(turn) && turn.state === "open") {
+        const asked = turn.ask;
+        const from = prev.map((t) => t.kind).lastIndexOf("you");
+        const twin = prev.findIndex(
+          (t, i) => i > from && isBudgeting(t) && t.state === "open" && (t.plan.words === turn.plan.words || (asked?.kind === "tracks" && t.ask?.kind === "tracks" && t.ask.year === asked.year && t.ask.month === asked.month)),
+        );
+        const had = prev[twin];
+        const kept = had && isBudgeting(had) ? (had.cardId ?? turn.cardId) : undefined;
+        if (had) return prev.map((t, i): Turn => (i === twin ? { ...turn, ...(kept ? { cardId: kept } : {}) } : t));
+      }
+      return [...prev, turn];
+    });
     if (turn.kind === "you") {
       view.sent();
       askedThisLoad.add(turn.text);
@@ -7032,6 +7066,151 @@ export function AskPanel({
    * A fault now says so, in the conversation and in the record, where the
    * Coder view can find it.
    */
+  const tellContext = (): TellContext => ({
+    accounts: [...reference.wallets, ...reference.savings],
+    kinds: [...reference.spendingTypes.map((t) => t.name), ...reference.bills, ...reference.subscriptions, ...reference.revenueCategories],
+    asOf,
+  });
+
+  /** Cards whose guessed account cannot hold them, being asked about (`whichPaid.ts`); worked out from the open cards on every draw, never stored. */
+  const paidDoubt = useRef<WhichPaid | null>(null);
+  /** Cards left with their guess: asked once, not again. */
+  const [paidAsIs, setPaidAsIs] = useState<ReadonlySet<string>>(new Set());
+  /** The account that paid for the cards asked about, put on each of them where it is. */
+  const payWith = (name: string): void => {
+    const doubt = paidDoubt.current;
+    if (!doubt) return;
+    const ids = new Set(doubt.cardIds);
+    if (name === doubt.wallet) {
+      setPaidAsIs((was) => new Set([...was, ...ids]));
+      return;
+    }
+    const next = new Map<string, Offered>();
+    for (const t of turns) {
+      if (!isOffer(t) || t.state !== "open" || !ids.has(t.cardId)) continue;
+      const { draft: paid, said } = tellDraft(t.proposal.draft, [{ is: "wallet", name }], reference, asOf);
+      if (said.length === 0) continue;
+      const turn: Offered = { ...t, proposal: { ...t.proposal, draft: paid, adjustments: reasonsAsTold(t.proposal.adjustments, said) } };
+      next.set(t.cardId, turn);
+      recordCard(turn);
+    }
+    setTurns((prev) => prev.map((t) => (isOffer(t) && t.state === "open" ? (next.get(t.cardId) ?? t) : t)));
+  };
+
+  /** A reply about the cards on screen: which wallet, day or kind each one is. False when it is not one, and nothing was done. */
+  const tellOpenCards = async (note: string): Promise<boolean> => {
+    const firstOpen = turns.findIndex((t) => (isOffer(t) || isDebt(t)) && t.state === "open");
+    if (firstOpen < 0) return false;
+    // "Wallet B", to the question which account paid for them.
+    const paid = paidDoubt.current ? accountAnswered(note, tellContext()) : null;
+    const paidFor = new Set(paid ? (paidDoubt.current?.cardIds ?? []) : []);
+    if (paid) setPaidAsIs((was) => new Set([...was, ...paidFor]));
+    const told = paid ? null : tellsCards(note, tellContext());
+    if (!told && !paid) return false;
+    // The cards of the message the first open one came from, and every one after it.
+    const from = turns.slice(0, firstOpen).map((t) => t.kind).lastIndexOf("you");
+    const seen = turns.flatMap((turn, index) => {
+      if (index < from || !(isOffer(turn) || isDebt(turn))) return [];
+      if (turn.state !== "open" && !(isOffer(turn) && turn.state === "added")) return [];
+      const draft = isOffer(turn) ? (turn.live ?? turn.proposal.draft) : turn.draft;
+      return [{ index, turn, draft, card: { amount: draft.amount, words: `${draft.item} ${draft.description} ${isOffer(turn) ? (turn.proposal.said ?? "").slice(0, 120) : ""}`, added: turn.state !== "open" } }];
+    });
+    // The words of a whole message say nothing of one card in it.
+    const alone = seen.map((s) => ({ ...s.card, words: isOffer(s.turn) && seen.filter((o) => isOffer(o.turn) && o.turn.proposal.said === (s.turn as Offered).proposal.said).length > 1 ? `${s.draft.item} ${s.draft.description}` : s.card.words }));
+    const each = told ? saidOfEach(told, alone) : seen.map((s): readonly What[] => (paid && isOffer(s.turn) && paidFor.has(s.turn.cardId) ? [{ is: "wallet", name: paid }] : []));
+    if (!each) return false;
+    const name = (d: Draft): string => `${d.item || d.description || d.flow} ${formatMoney(d.amount ?? 0)}`;
+    const now = seen.map((s, i) => ({ ...s, ...tellDraft(s.draft, each[i] ?? [], reference, asOf) }));
+    const open = now.filter((s) => s.turn.state === "open" && s.said.length > 0);
+    const changed = open.filter((s, _i) => JSON.stringify(s.draft) !== JSON.stringify(isOffer(s.turn) ? s.turn.proposal.draft : (s.turn as DebtChoice).draft));
+    const saved = now.filter((s) => s.turn.state === "added" && s.said.length > 0);
+    if (open.length === 0 && saved.length === 0) return false;
+
+    setDraftState((d) => (d.trim() === note.trim() ? "" : d));
+    say({ kind: "you", text: note.trim() });
+    log(aiEvent("asked", "add", { text: note.trim() }));
+    // Said by what they are now, each once: "Wallet B: Drinks ₱90.00 and 2 more."
+    const groups = new Map<string, string[]>();
+    for (const s of open) {
+      const key = s.said.map(whatWords).join(", ");
+      groups.set(key, [...(groups.get(key) ?? []), name(s.draft)]);
+    }
+    const lines = [...groups].map(([what, names]) => `**${what}**: ${names.length === seen.filter((s) => s.turn.state === "open").length && names.length > 1 ? `${names.length === 2 ? "both" : `all ${names.length}`} cards still open` : listWords(names)}.`);
+    const toChange: string[] = [];
+    for (const s of saved) {
+      const was = isOffer(s.turn) ? (s.turn.live ?? s.turn.proposal.draft) : s.draft;
+      const number = isOffer(s.turn) && s.turn.recordNumber !== undefined ? s.turn.recordNumber : null;
+      const label = number !== null ? `#${String(number).padStart(4, "0")}` : "The one already added";
+      if (JSON.stringify(was) === JSON.stringify(s.draft)) lines.push(`${label}, ${name(was)}, is saved as ${s.said.map(whatWords).join(", ")} already.`);
+      else if (number !== null) toChange.push(...s.said.map((w) => `change ${label} to ${whatWords(w)}`));
+    }
+    const words = lines.join("\n");
+    if (words) {
+      say({ kind: "assistant", text: words, from: "this device" });
+      log(aiEvent("answered", "add", { text: words, model: "this device" }));
+    }
+    if (changed.length > 0) {
+      const next = new Map<number, Offered | DebtChoice>();
+      for (const s of changed) {
+        const turn: Offered | DebtChoice = isOffer(s.turn)
+          ? { ...s.turn, proposal: { ...s.turn.proposal, draft: s.draft, adjustments: reasonsAsTold(s.turn.proposal.adjustments, s.said) } }
+          : { ...(s.turn as DebtChoice), draft: s.draft };
+        next.set(s.index, turn);
+        recordCard(turn);
+        if (s.said.some((w) => w.is === "day")) {
+          const was = isOffer(s.turn) ? s.turn.proposal.draft : (s.turn as DebtChoice).draft;
+          if (was.date !== s.draft.date) log(aiEvent("edited", "add", { field: "date", proposed: was.date, corrected: s.draft.date, entry: `${s.draft.date} ${s.draft.flow} ${s.draft.item}` }));
+        }
+      }
+      // Every open card comes down under what was said, in the order it was in, so none is left behind above it.
+      const ids = new Set(seen.filter((s) => s.turn.state === "open").map((s) => (s.turn as Offered | DebtChoice).cardId));
+      const byId = new Map([...next.values()].map((t) => [t.cardId, t]));
+      setTurns((prev) => {
+        const down = prev.filter((t): t is Offered | DebtChoice => (isOffer(t) || isDebt(t)) && t.state === "open" && ids.has(t.cardId)).map((t) => byId.get(t.cardId) ?? t);
+        const rest = prev.filter((t) => !((isOffer(t) || isDebt(t)) && t.state === "open" && ids.has(t.cardId)));
+        return [...rest, ...down];
+      });
+    }
+    // A saved entry that differs: the usual change card, for them to apply.
+    for (const ask of toChange) {
+      quietYou.current = true;
+      await send(ask);
+    }
+    return true;
+  };
+
+  /** A message of entries that also says something about them, sent as its entries alone, with what was said put on their cards. */
+  const sendWithTold = async (typedNow: string): Promise<boolean> => {
+    const note = typedNow.trim();
+    const context = tellContext();
+    const lifted = liftTold(note, context);
+    if (!lifted) return false;
+    const lines = entriesIn(lifted.rest);
+    const reads = readParts(lines, transactions, reference, asOf);
+    const entries = reads.filter((r) => r.worthOffering || r.readsAsDebt);
+    if (entries.length === 0 || !lines.some((l) => figuresIn(l).length > 0)) return false;
+    const only = lifted.told.length === 1 && lifted.told[0]?.what.length === 1 ? lifted.told[0].what[0] : undefined;
+    /*
+     * One entry with its account or its day said after it is read well as it
+     * is. Only its kind goes missing, so that is said the way the readers know.
+     */
+    if (lines.length === 1 && !lifted.told.some((t) => t.what.some((w) => w.is === "kind"))) return false;
+    const text = lines.length === 1 && only?.is === "kind" ? `${lifted.rest.replace(/[.!\s]+$/, "")}. Put it under ${only.name}.` : lifted.rest;
+    if (text.toLowerCase() === note.toLowerCase()) return false;
+    setDraftState((d) => (d.trim() === note ? "" : d));
+    say({ kind: "you", text: note });
+    readAs.current.set(note, text);
+    if (text === lifted.rest) toldNow.current = { told: lifted.told, lines, context, made: 0 };
+    quietYou.current = true;
+    try {
+      await send(text);
+    } finally {
+      toldNow.current = null;
+      quietYou.current = false;
+    }
+    return true;
+  };
+
   const send = async (typed?: string, as?: Intent): Promise<void> => {
     /*
      * The same words again while the first are still being read: "I recieved
@@ -7051,6 +7230,14 @@ export function AskPanel({
       await clearView();
       return;
     }
+    /*
+     * "That is all Wallet B. But the 150 that I already added is cash", with cards
+     * open: about those cards, whatever words it uses, and never a new entry
+     * (`aboutCards.ts`, owner, 28 December 2026).
+     */
+    if (files.length === 0 && !as && pending === null && (await tellOpenCards(typed ?? draft))) return;
+    // "This is all yesterday ... this is Pets, not gas" inside a message of entries: said of its cards, never an entry or a part of a name.
+    if (files.length === 0 && !as && pending === null && !toldNow.current && (await sendWithTold(typed ?? draft))) return;
     // A list of requests, one to a line: each is sent by itself, in order (domain/lineAsks.ts).
     const listed = files.length === 0 && !as ? lineAsks(typed ?? draft, [...reference.wallets, ...reference.savings]) : null;
     if (listed) {
@@ -14975,7 +15162,54 @@ export function AskPanel({
        * (`runningBudget.ts`). It was given a usual month's budget, thousands
        * more than the wallets held (owner, 22 December 2026).
        */
-      const revises = !essay ? readRunningBudget(ruled, asOf, knownItems) : null;
+      /*
+       * "Redo my budget base on my income etc": from the income. With nothing
+       * left this month, the month ahead is the one planned (`budgetRedo.ts`);
+       * with room, the income plan's own card further down.
+       */
+      const onIncome = !essay && files.length === 0 && sink.canBudget && /\bbudget/i.test(ruled) ? readIncomePlan(ruled) : null;
+      if (onIncome) {
+        const thisMonthNow = { year: Number(asOf.slice(0, 4)), month: Number(asOf.slice(5, 7)) };
+        const target = spanIn(ruled, asOf) ?? thisMonthNow;
+        const runs = target.year === thisMonthNow.year && target.month === thisMonthNow.month;
+        const now = runs ? (budgetLookedAt()?.r ?? null) : null;
+        const over = now !== null && nothingToPlanWith(now);
+        const month = over ? nextOf(asOf) : target;
+        if (over || month.year * 12 + month.month > thisMonthNow.year * 12 + thisMonthNow.month) {
+          const nextUp = nextOf(asOf);
+          const given = {
+            transactions: reportRows,
+            year: month.year,
+            month: month.month,
+            asOf,
+            stopped: settings.stopped ?? [],
+            debts,
+            spendingTypes: reference.spendingTypes,
+            planned: plannedIn((settings.plans ?? []).map((p) => viewOf(p, { transactions, accounts: settings.accounts, asOf })), month.year, month.month),
+            ...(month.year * 12 + month.month > nextUp.year * 12 + nextUp.month ? { readBefore: { year: nextUp.year, month: nextUp.month } } : {}),
+          };
+          const income = onIncome.income ?? budgetAdvice(given).typicalIncome;
+          if (income > 0) {
+            const keep = onIncome.keep ? ("percent" in onIncome.keep ? Math.floor((income * onIncome.keep.percent) / 100) : onIncome.keep.amount) : null;
+            const advice = budgetAdvice({ ...given, income, keep });
+            const words = fromIncomeWords({ advice, said: onIncome.income !== null, running: over ? now : null, pay: regularPay(transactions, asOf), money: formatMoney });
+            lastAdvice.current = { advice, text: words, asked: note };
+            incomeAnswered.current = null;
+            setDraft("");
+            await askQuestion(note, true, {
+              text: [
+                `They asked for their budget to be made again from their income. The app worked it out; every figure is right, so use them as they are and work out none of your own.${over ? ` The running month cannot be made again: say so first in one sentence, and never offer to raise it.` : ""}`,
+                "Then give the new budget with the table kept as a table, and say in your own words what it means for their days. A card with these figures is under your answer to apply: say so in one short sentence, never that it is applied. Do not write a line that sets a budget.",
+                words,
+              ].join("\n"),
+              fallback: words,
+            });
+            offerAdvisedBudget(advice);
+            return;
+          }
+        }
+      }
+      const revises = !essay && !onIncome ? readRunningBudget(ruled, asOf, knownItems) : null;
       const kindsAgain = !revises && lastAdvice.current?.running && lastAdvice.current.advice.month === Number(asOf.slice(5, 7)) && asksForTheSplit(ruled) && ruled.split(/\s+/).length <= 16 && turns.slice(-4).some((t) => isSaid(t) && t.kind === "assistant") ? lastAdvice.current.running : null;
       if (kindsAgain) {
         setDraft("");
@@ -19399,6 +19633,31 @@ export function AskPanel({
     if (twin) return "ledger";
     return sink.check(d).ok ? "ready" : "check";
   };
+  const doubtNow = useMemo((): WhichPaid | null => {
+    const context = { accounts: [...reference.wallets, ...reference.savings], kinds: [], asOf };
+    let asked = "";
+    const cards = turns.flatMap((t, i) => {
+      if (isSaid(t) && t.kind === "you") asked = t.text;
+      if (!isOffer(t) || t.state !== "open" || t.paper?.teach || alreadyInLedger.has(i) || repeatOfCard.has(i)) return [];
+      const d = t.proposal.draft;
+      const first = firstRead.current.get(t.cardId);
+      const words = [t.proposal.said ?? "", asked];
+      const own = splitEntries(words[0] || asked, reference).find((l) => figuresIn(l).includes(d.amount ?? -1)) ?? "";
+      const guessed =
+        d.flow === "Spending" &&
+        d.fromWallet !== "" &&
+        !paidAsIs.has(t.cardId) &&
+        !readOffPicture(t.proposal) &&
+        !(first && first.fromWallet !== d.fromWallet) &&
+        !t.proposal.adjustments.some((a) => a.startsWith(`${d.fromWallet}, as you said`) || /^From .* instead/.test(a)) &&
+        !namesOwn(own, context).wallet &&
+        !words.some((w) => saysPaidFrom(w, d.fromWallet));
+      return [{ cardId: t.cardId, draft: d, guessed }];
+    });
+    return cards.some((c) => c.guessed) ? whichPaid(cards, reference.wallets, (w) => walletBalance(transactions, w)) : null;
+  }, [turns, transactions, reference, asOf, paidAsIs, alreadyInLedger, repeatOfCard]);
+  paidDoubt.current = asking || pending ? null : doubtNow;
+
   const standing = new Map<number, Standing>();
   for (const i of openIndexes) {
     const t = turns[i];
@@ -20736,6 +20995,31 @@ export function AskPanel({
         </div>
       )}
 
+      {/* Which account paid, when nobody said and the guess cannot hold it: asked once for all of them. */}
+      {doubtNow && !asking && !pending && (
+        <div className="fms-askq" role="status" aria-live="polite">
+          <div className="fms-askq-head">
+            <span className="t-label" style={{ color: "var(--ink-2)" }}>
+              One question
+            </span>
+            <span className="fms-askq-skip">
+              <button type="button" className="t-caption fms-linkbtn" disabled={busy} onClick={() => payWith(doubtNow.wallet)}>
+                Skip
+              </button>
+            </span>
+          </div>
+          <p className="t-body-strong fms-askq-text">{whichPaidQuestion(doubtNow, formatMoney)}</p>
+          <div className="fms-askq-choices" role="group" aria-label="Accounts">
+            {doubtNow.choices.map((c) => (
+              <button key={c.name} type="button" className="fms-choice fms-choice--has t-body" disabled={busy} onClick={() => payWith(c.name)}>
+                <span>{c.name}</span>
+                <span className="t-caption fms-choice-has">{formatMoney(c.has)}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {pending && pendingOptions.length > 0 && (
         <div className="fms-askq-choices fms-pending-choices" role="group" aria-label="Answers">
           {pendingOptions.map((choice) => (
@@ -21297,6 +21581,7 @@ function ProposalCard({
   const { asked, dialog } = useAskFirst();
   const pressAdd = asked("add", addQuestion([draft], { unusual: check.unusual !== undefined ? `The largest of its kind so far is ${formatMoney(check.unusual)}. Check the zeros.` : undefined, again: alreadyInLedger.length > 0 || repeatOfCard !== undefined }), onAdd);
   const pressDiscard = asked("discard", discardQuestion(draft), onDiscard);
+  const pressSkip = asked("skip", skipQuestion(draft), onDiscard);
   // Stable and unique per card, so each label points at its own select.
   const pickerId = useId();
   const itemPickerId = useId();
@@ -21317,7 +21602,7 @@ function ProposalCard({
       <div ref={hostRef} className="fms-turn fms-discarded">
         <div className="fms-discardedwhat">
           <span className="t-caption">
-            <span className="t-body-strong">Discarded, not added:</span> {gone.what}
+            <span className="t-body-strong">Not added:</span> {gone.what}
           </span>
           {gone.detail && <span className="t-micro">{gone.detail}</span>}
         </div>
@@ -21609,7 +21894,7 @@ function ProposalCard({
           </p>
         )}
         <div className="fms-proposalactions">
-          <Button size="sm" onClick={pressDiscard}>
+          <Button size="sm" onClick={pressSkip}>
             Skip it
           </Button>
           <Button size="sm" disabled={!check.ok} onClick={pressAdd}>
@@ -23720,7 +24005,7 @@ function DebtCard({
   if (state === "discarded") {
     return (
       <div ref={hostRef} className="fms-turn t-micro" style={{ color: "var(--ink-3)" }}>
-        Discarded: {debts.find((d) => d.id === draft.debtId)?.name ?? (behalf ? ON_BEHALF.toLowerCase() : "a debt movement")}, {formatMoney(draft.amount ?? 0)}. Nothing was saved.
+        Not added: {debts.find((d) => d.id === draft.debtId)?.name ?? (behalf ? ON_BEHALF.toLowerCase() : "a debt movement")}, {formatMoney(draft.amount ?? 0)}. Nothing was saved.
       </div>
     );
   }
@@ -24151,7 +24436,7 @@ function DebtCard({
           button (owner's 29 November backup).
         */}
         {copy && (
-          <Button size="sm" variant="primary" onClick={asked("discard", discardQuestion(draft), () => onSettle())}>
+          <Button size="sm" variant="primary" onClick={asked("skip", skipQuestion(draft), () => onSettle())}>
             Skip it
           </Button>
         )}

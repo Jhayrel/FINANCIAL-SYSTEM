@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { describeRow } from "./activity";
+import { describeRow, updated } from "./activity";
 import { factChanges, readRow } from "./activityRead";
 import type { Transaction } from "./types";
 
@@ -62,5 +62,21 @@ describe("reading an activity line back", () => {
     );
     expect(changes.map((c) => c.label)).toEqual(["From", "Amount"]);
     expect(changes[0]).toMatchObject({ before: "Maya", after: "Cash" });
+  });
+
+  it("says what a changed name, note and category were and are, and nothing of them when they stayed", () => {
+    const was = row({ description: "drinks", notes: "" });
+    const now = row({ description: "Drinks at Burger Palace | upstairs", notes: "for Ana" });
+    const edit = updated(was, now);
+    expect(factChanges(edit.before, edit.after).map((c) => [c.label, c.before, c.after])).toEqual([
+      ["Description", "drinks", "Drinks at Burger Palace / upstairs"],
+      ["Notes", "", "for Ana"],
+    ]);
+    expect(readRow(edit.after)?.status).toBe(readRow(describeRow(now))?.status);
+    const priced = updated(was, row({ description: "drinks", notes: "", amount: 25000, total: 25000 }));
+    expect(priced.before).toBe(describeRow(was));
+    expect(factChanges(priced.before, priced.after).map((c) => c.label)).toEqual(["Amount"]);
+    // A long note is cut, never refused by the database.
+    expect((updated(was, row({ description: "x".repeat(900), notes: "y".repeat(900) })).after ?? "").length).toBeLessThanOrEqual(600);
   });
 });

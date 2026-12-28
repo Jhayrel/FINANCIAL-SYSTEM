@@ -18,6 +18,10 @@ export interface RowFacts {
   readonly amount: string;
   readonly fee: string;
   readonly status: string;
+  /** Held only by an edit that changed them (`describeEdit`). */
+  readonly category: string;
+  readonly description: string;
+  readonly notes: string;
 }
 
 /**
@@ -32,6 +36,7 @@ export function readRow(line: string | undefined): RowFacts | null {
 
   const [date = "", type = "", from = "", to = "", item = "", amount = "", ...rest] = parts;
   const blank = (v: string): string => (v === "-" ? "" : v);
+  const worded = (label: string): string => rest.find((p) => p.startsWith(`${label}:`))?.slice(label.length + 1).trim() ?? "";
 
   return {
     date,
@@ -41,7 +46,10 @@ export function readRow(line: string | undefined): RowFacts | null {
     item: blank(item),
     amount,
     fee: rest.find((p) => p.startsWith("fee "))?.slice(4) ?? "",
-    status: rest.find((p) => !p.startsWith("fee ")) ?? "",
+    status: rest.find((p) => !/^(?:fee |category:|description:|notes:)/.test(p)) ?? "",
+    category: worded("category"),
+    description: worded("description"),
+    notes: worded("notes"),
   };
 }
 
@@ -54,6 +62,9 @@ export const FACT_LABEL: Record<keyof RowFacts, string> = {
   amount: "Amount",
   fee: "Fee",
   status: "Status",
+  category: "Category",
+  description: "Description",
+  notes: "Notes",
 };
 
 export interface FactChange {

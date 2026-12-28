@@ -97,6 +97,8 @@ describe("a discarded card's own line pasted back", () => {
     const w = discardedWords(sent);
     expect(pastedDiscarded(`This one\n\nDiscarded, not added: ${w.what}\n${w.detail}`, cards)).toBe(1);
     expect(pastedDiscarded(`Discarded, not added: ${w.what} ${w.detail} this`, cards)).toBe(1);
+    // The words since 28 December 2026, a card skipped or discarded alike.
+    expect(pastedDiscarded(`Not added: ${w.what}\n${w.detail}`, cards)).toBe(1);
   });
   it("and nothing without the line, or with a line no card has", () => {
     expect(pastedDiscarded("This one", cards)).toBeNull();

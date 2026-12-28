@@ -78,6 +78,16 @@ describe("a budget raised to make room", () => {
     expect(q.body).toMatch(/^₱2,880\.00 of its ₱3,000\.00 is spent\. Raising it to ₱3,500\.00 adds ₱500\.00, leaving ₱620\.00 to spend\./);
     expect(q.keep).toBe("Keep ₱3,000.00");
   });
+
+  it("never says the money is there when the raise only reaches what is spent", () => {
+    const before = plan(200_000, []);
+    const saved = saveTracks(before, 2026, 12, { spending: 288_000, billsSubs: 100_000 }, "month", "2026-12-20", "2026-12-20T10:00:00");
+    const [added] = raisesFromSave({ before, after: saved.plan, year: 2026, month: 12, transactions: ledger });
+    const body = raiseQuestion(added!, 12, formatMoney, 0).body;
+    expect(body).toContain("exactly what is spent");
+    expect(body).toContain("It adds nothing to spend, and nothing in your wallets is free after the bills and debt still to pay.");
+    expect(body).not.toMatch(/still ₱0\.00 over|the money is there/);
+  });
 });
 
 describe("an honest change is left alone", () => {

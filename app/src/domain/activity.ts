@@ -166,6 +166,19 @@ export function describeRow(t: Transaction): string {
   return parts.join(" | ").slice(0, 600);
 }
 
+/**
+ * A row as an edit is recorded: the line above, and the words that changed.
+ *
+ * "Changed #4180: description." said a name was changed and not from what to
+ * what, while an item changed in the same edit showed both (owner, 28
+ * December 2026). Only the fields the line does not hold, and only when they
+ * changed, so a line stays short and an old one still reads the same.
+ */
+export function describeEdit(t: Transaction, changed: readonly string[]): string {
+  const words = (label: string, said: string): string => ` | ${label}: ${said.replace(/\s+/g, " ").replace(/\s\|\s/g, " / ").trim().slice(0, 160)}`;
+  return `${describeRow(t).slice(0, 240)}${changed.includes("category") ? words("category", t.category) : ""}${changed.includes("description") ? words("description", t.description) : ""}${changed.includes("notes") ? words("notes", t.notes) : ""}`.slice(0, 600);
+}
+
 /** Which fields differ, for the summary line of an edit. */
 /** The owner's words for a field, in the trail: "days covered", never "coversTo" (12 October 2026 audit). */
 const FIELD_WORDS: Readonly<Record<string, string>> = {
@@ -263,8 +276,8 @@ export function updated(
       targetId: after.id,
       recordNumber: after.recordNumber,
       amount: after.total,
-      before: describeRow(before),
-      after: describeRow(after),
+      before: describeEdit(before, changed),
+      after: describeEdit(after, changed),
     },
   );
 }

@@ -41,7 +41,19 @@ export function coverWords(t: Pick<Transaction, "type" | "date" | "coversTo">): 
  * the first day; the amount is shared evenly in centavos, the remainder on
  * the last day. A part keeps the row's record number and points back at it.
  */
+const spreadMade = new WeakMap<readonly Transaction[], { readonly length: number; readonly out: readonly Transaction[] }>();
+const wholeMade = new WeakMap<readonly Transaction[], { readonly length: number; readonly out: readonly Transaction[] }>();
+
+/** The same ledger gives the same list back, so what is worked out from it once is not worked out again (29 December 2026). */
 export function spreadCovered<T extends Transaction>(rows: readonly T[]): T[] {
+  const kept = spreadMade.get(rows);
+  if (kept && kept.length === rows.length) return kept.out as T[];
+  const out = spreadRows(rows);
+  spreadMade.set(rows, { length: rows.length, out });
+  return out;
+}
+
+function spreadRows<T extends Transaction>(rows: readonly T[]): T[] {
   if (!rows.some(covers)) return rows as T[];
   const out: T[] = [];
   for (const t of rows) {
@@ -71,6 +83,25 @@ export function spreadCovered<T extends Transaction>(rows: readonly T[]): T[] {
  * that were never spread pass through unchanged.
  */
 export function wholeRows<T extends Transaction>(rows: readonly T[]): T[] {
+  const kept = wholeMade.get(rows);
+  if (kept && kept.length === rows.length) return kept.out as T[];
+  const out = joinRows(rows);
+  wholeMade.set(rows, { length: rows.length, out });
+  return out;
+}
+
+const byIdMade = new WeakMap<readonly Transaction[], { readonly length: number; readonly byId: ReadonlyMap<string, Transaction> }>();
+
+/** Every whole row by its id, made once for a ledger: each plan asked about made it again from 4,000 rows. */
+export function wholeById(rows: readonly Transaction[]): ReadonlyMap<string, Transaction> {
+  const kept = byIdMade.get(rows);
+  if (kept && kept.length === rows.length) return kept.byId;
+  const byId = new Map(wholeRows(rows).map((t) => [t.id, t] as const));
+  byIdMade.set(rows, { length: rows.length, byId });
+  return byId;
+}
+
+function joinRows<T extends Transaction>(rows: readonly T[]): T[] {
   if (!rows.some((t) => t.coveredBy)) return rows as T[];
   const parts = new Map<string, T[]>();
   const out: T[] = [];

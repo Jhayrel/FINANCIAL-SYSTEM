@@ -53,6 +53,11 @@ export function discardQuestion(draft: Draft | null): PressQuestion {
   return { title: "Discard this card?", body: `${draft ? `${lineOf(draft)} ` : ""}Nothing on it is saved.`, confirmLabel: "Discard", cancelLabel: "Keep it" };
 }
 
+/** Skipping a copy of what is saved already: asked in the button's own word (owner, 28 December 2026: "I click skip it in chat and it say discard"). */
+export function skipQuestion(draft: Draft | null): PressQuestion {
+  return { title: "Skip this card?", body: `${draft ? `${lineOf(draft)} ` : ""}It is not added again. What is in the ledger already stays.`, confirmLabel: "Skip it", cancelLabel: "Keep it" };
+}
+
 export function binQuestion(rows: readonly Transaction[]): PressQuestion {
   const number = (t: Transaction): string => `#${String(t.recordNumber).padStart(4, "0")}`;
   const [first] = rows;

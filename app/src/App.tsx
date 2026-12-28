@@ -17,7 +17,7 @@
 import { backupJob, saveReadyBackup, startBackup } from "./data/backupJob";
 import { ledgerMark } from "./domain/backupReady";
 import { raisesFromSave, raiseWords } from "./domain/budgetRaise";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 
 import { AddTransaction, formDraftNow } from "./features/AddTransaction";
 import { Bin } from "./features/Bin";
@@ -63,6 +63,7 @@ import { applyOpeningMigration, planOpeningMigration } from "./domain/year";
 import { misdatedOpenings, OBSOLETE_REVENUE_CATEGORY } from "./domain/opening";
 import { cleanedSettings } from "./domain/settingsCleanup";
 import { asAmountAndFees, netWorth, owedChange, parentOf, partOf, positionsOf, renameDebtAccount, withDebt, withFeesPaid, type Debt, type DebtEffect } from "./domain/debt";
+import { keepSame, keepValue } from "./domain/keepRows";
 import { financeAlerts, type Alert as Finding } from "./domain/alerts";
 import { isBehalf, landingMonth, landingOf, type Landing } from "./domain/landing";
 import { LANDED_MS, landingTarget } from "./features/landingTarget";
@@ -676,8 +677,9 @@ export default function App() {
             landing.current = null;
           }
         }
-        setTransactions([...snap.transactions]);
-        setDeleted([...snap.deleted]);
+        // The same rows as shown stay the same list, so no figure is worked out again for them (`keepRows.ts`).
+        setTransactions((held) => keepSame(held, snap.transactions) as Transaction[]);
+        setDeleted((held) => keepSame(held, snap.deleted) as DeletedTransaction[]);
         setLedgerSource("live");
         // A live update answers a failed read or upload of the ledger, and nothing else.
         setSyncError((was) => (was && (was.what === "ledger-read" || was.what === "upload") ? null : was));
@@ -708,7 +710,7 @@ export default function App() {
       uid,
       (b) => {
         setBudgetsHeard(true);
-        if (Object.keys(b).length > 0) setBudgets(b);
+        if (Object.keys(b).length > 0) setBudgets((held) => keepValue(held, b));
       },
       () => setBudgetsHeard(true),
     );
@@ -1180,27 +1182,42 @@ export default function App() {
   const binCtx = useMemo<BinContext>(() => ({ reference, accounts: settings.accounts, debts: settings.credits, asOf }), [reference, settings.accounts, settings.credits, asOf]);
   const inBin = useMemo(() => binItems(binState, binCtx), [binState, binCtx]);
 
+  /*
+   * The bell follows the screen, a moment behind. Its findings read the whole
+   * ledger several times over, and doing that in the same breath as a save
+   * held the screen still (owner, 28 December 2026: "it lags a bit then its
+   * instantly ok").
+   */
+  const { accounts, credits, lowBalanceThreshold, plans: plansNow, allocations: allocationsNow } = settings;
+  const read = useMemo(
+    () => ({ transactions, reportRows, budgets, reference, accounts, credits, lowBalanceThreshold, plans: plansNow ?? [], allocations: allocationsNow ?? [] }),
+    [transactions, reportRows, budgets, reference, accounts, credits, lowBalanceThreshold, plansNow, allocationsNow],
+  );
+  const late = useDeferredValue(read);
+  // Turns true in the same pass as the rows it speaks for, so an empty ledger's findings are never shown first.
+  const lateReady = useDeferredValue(ready);
   const financeFindings = useMemo(() => {
-    const safe = monthBrief({ transactions: reportRows, reference, budgets, debts: settings.credits, year: getYear(asOf), month: getMonth(asOf), asOf }).safe;
+    const { transactions, reportRows, budgets, reference, accounts, credits, lowBalanceThreshold, plans, allocations } = late;
+    const safe = monthBrief({ transactions: reportRows, reference, budgets, debts: credits, year: getYear(asOf), month: getMonth(asOf), asOf }).safe;
     return financeAlerts({
       transactions: reportRows,
-      accounts: settings.accounts,
+      accounts,
       budgets,
-      debts: settings.credits,
+      debts: credits,
       bills: billStatuses(transactions, reference, asOf),
-      lowBalanceThreshold: settings.lowBalanceThreshold,
+      lowBalanceThreshold,
       asOf,
       spendingTypes: reference.spendingTypes,
       safe,
       // The month's last week, as the Dashboard shows it.
-      next: safe && safe.monthDaysLeft <= 7 ? nextMonthStart({ transactions: reportRows, reference, budgets, debts: settings.credits, asOf }, safe) : null,
-      plans: settings.plans ?? [],
+      next: safe && safe.monthDaysLeft <= 7 ? nextMonthStart({ transactions: reportRows, reference, budgets, debts: credits, asOf }, safe) : null,
+      plans,
       // This month's money before its plans: next month's first days are not this month's plans' to cover (`Planner.tsx`).
       freeBeforePlans: safe ? safe.free + safe.reservedPlans + safe.reservedAhead : null,
-      allocations: settings.allocations ?? [],
+      allocations,
     });
   },
-    [reportRows, settings.accounts, settings.credits, settings.lowBalanceThreshold, settings.plans, settings.allocations, budgets, reference, asOf],
+    [late, asOf],
   );
   const alerts = useMemo(() => (usageAlert ? [usageAlert, ...financeFindings] : financeFindings), [usageAlert, financeFindings]);
 
@@ -3475,7 +3492,7 @@ export default function App() {
               seen, so the real ones came back as new.
             */}
             <Notifications
-              alerts={ready ? alerts : NO_FINDINGS}
+              alerts={ready && lateReady ? alerts : NO_FINDINGS}
               asOf={asOf}
               settled={ready && (loadedStore === store || settingsFailed)}
               cleared={settings.bell?.cleared}
@@ -3484,7 +3501,7 @@ export default function App() {
               status={unsaved.length === 0 ? sync : null}
               onOpenChange={setBellOpen}
               footer={
-                ready && alerts.length > 0 && aiSurfaceOn(settings.ai, "alerts") ? (
+                ready && lateReady && alerts.length > 0 && aiSurfaceOn(settings.ai, "alerts") ? (
                   <AlertsSummary
                     settings={settings}
                     transactions={transactions}

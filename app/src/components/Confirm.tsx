@@ -48,7 +48,38 @@ export interface ConfirmRequest {
 }
 
 interface Pending extends ConfirmRequest {
+  /** One per question: the next starts fresh, whatever its words. */
+  readonly id: number;
   readonly resolve: (ok: boolean) => void;
+  /** Answered, and on its way out: it fades and takes no more presses. */
+  readonly closing?: boolean;
+}
+
+/** As long as the fade out in `layout.css`. */
+const CLOSE_MS = 140;
+
+/**
+ * Runs once the screen has drawn what was just set.
+ *
+ * Saving an entry works out every figure again, on a phone for most of a
+ * second. Done in the same breath as the press, the question stayed on
+ * screen, stuck, and then everything changed at once (owner, 28 December
+ * 2026). The question starts to close first, and the work follows.
+ */
+export function afterPaint(go: () => void): void {
+  let done = false;
+  const once = (): void => {
+    if (done) return;
+    done = true;
+    go();
+  };
+  if (typeof requestAnimationFrame !== "function") {
+    once();
+    return;
+  }
+  requestAnimationFrame(() => setTimeout(once, 0));
+  // A tab in the background draws nothing, and the answer must not wait for it.
+  setTimeout(once, 120);
 }
 
 export function useConfirm(): {
@@ -56,25 +87,37 @@ export function useConfirm(): {
   dialog: ReactNode;
 } {
   const [pending, setPending] = useState<Pending | null>(null);
+  const count = useRef(0);
 
   const confirm = useCallback(
     (req: ConfirmRequest) =>
       new Promise<boolean>((resolve) => {
-        setPending({ ...req, resolve });
+        count.current += 1;
+        setPending({ ...req, resolve, id: count.current });
       }),
     [],
   );
 
-  const settle = useCallback((ok: boolean) => {
-    setPending((p) => {
-      p?.resolve(ok);
-      return null;
-    });
-  }, []);
+  const settled = useRef(0);
+  const settle = useCallback(
+    (ok: boolean) => {
+      // One answer to one question: a second press while it closes is nothing.
+      if (!pending || settled.current === pending.id) return;
+      const { id, resolve } = pending;
+      settled.current = id;
+      setPending((p) => (p?.id === id ? { ...p, closing: true } : p));
+      afterPaint(() => {
+        resolve(ok);
+        // A question asked by the answer to this one has taken its place by then.
+        setTimeout(() => setPending((p) => (p?.id === id ? null : p)), CLOSE_MS);
+      });
+    },
+    [pending],
+  );
 
   return {
     confirm,
-    dialog: pending ? <ConfirmDialog request={pending} onSettle={settle} /> : null,
+    dialog: pending ? <ConfirmDialog key={pending.id} request={pending} closing={pending.closing === true} onSettle={settle} /> : null,
   };
 }
 
@@ -111,16 +154,21 @@ const DOUBLE_TAP_MS = 350;
 
 function ConfirmDialog({
   request,
-  onSettle,
+  closing,
+  onSettle: answer,
 }: {
   request: ConfirmRequest;
+  closing: boolean;
   onSettle: (ok: boolean) => void;
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
+  const latest = useRef(answer);
+  latest.current = answer;
+  const onSettle = useCallback((ok: boolean) => latest.current(ok), []);
   useScrollEdges(panel, box);
   // A phone's Back is a no to the question, not a way out of the sheet behind it.
-  useBackToClose(true, () => onSettle(false));
+  useBackToClose(!closing, () => onSettle(false));
   const confirmButton = useRef<HTMLDivElement>(null);
   const typed = useRef<HTMLInputElement>(null);
   const typedId = useId();
@@ -132,6 +180,8 @@ function ConfirmDialog({
   // Escape always cancels. Tab is kept inside the panel so a keyboard user
   // cannot end up operating the page behind the dialog.
   useEffect(() => {
+    // Answered: the keyboard is the page's again at once, not once the fade is over.
+    if (closing) return;
     const returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
     const onKey = (e: KeyboardEvent): void => {
@@ -167,11 +217,12 @@ function ConfirmDialog({
       // Style guide §3.11: focus goes back to whatever opened the dialog.
       returnTo?.focus();
     };
-  }, [onSettle]);
+  }, [onSettle, closing]);
 
   return createPortal(
     <div
       className="fms-backdrop"
+      data-closing={closing || undefined}
       onClick={(e) => {
         if (e.target === e.currentTarget) onSettle(false);
       }}

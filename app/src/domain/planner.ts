@@ -15,7 +15,7 @@
  */
 import { addDays, daysBetween, formatMedium, lastOfMonth, MONTH_NAMES } from "./dates";
 import { walletBalance } from "./balances";
-import { wholeRows } from "./covers";
+import { wholeById, wholeRows } from "./covers";
 import { formatMoney, type Centavos } from "./money";
 import type { IsoDate, ReferenceLists, Transaction } from "./types";
 import type { Account } from "./accounts";
@@ -677,7 +677,7 @@ export function paidSoFar(plan: Plan, transactions: readonly Transaction[]): { r
    * "Trip to Abra" read as unpaid and was set aside a second time
    * (27 October 2026: ₱11,200.00 on the Dashboard, ₱2,200.00 on the Planner).
    */
-  const byId = new Map(wholeRows(transactions).map((t) => [t.id, t] as const));
+  const byId = wholeById(transactions);
   let amount = 0;
   let lastOn: IsoDate | null = null;
   const gone: string[] = [];

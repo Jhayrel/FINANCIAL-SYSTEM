@@ -29,6 +29,7 @@
  * Nothing here saves anything. Today's answer is the afford answer with the
  * day's figures; a later one is a Planner card to press.
  */
+import { readIncomePlan } from "./incomeBudget";
 import { addDays, formatMedium, lastOfMonth, MONTH_NAMES } from "./dates";
 import { formatMoney, withoutYears, type Centavos } from "./money";
 import { aheadMonthIn, plannedSpendIn } from "./plannedSpend";
@@ -407,6 +408,8 @@ function stillOpen(ctx: PlanContext): readonly string[] | null {
 export function readPlanIntent(text: string, ctx: PlanContext): PlanIntent | null {
   const t = text.trim();
   if (!t || t.split(/\s+/).length > 45) return null;
+  // "Base my budget next month on my income, save 10%" is the budget: the 10% is what it keeps, not a plan (28 December 2026).
+  if (readIncomePlan(t)) return null;
   // Money to save or move into one of their own accounts or goals (P11), before anything reads it as spending.
   const saved = readSaveIntent(t, ctx);
   if (saved) return saved;

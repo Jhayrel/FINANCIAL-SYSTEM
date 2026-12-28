@@ -148,6 +148,11 @@ describe("the budget from income (owner, 13 October 2026)", () => {
     expect(readIncomePlan("base my budget on my 10k income, save 20%")).toEqual({ income: 1000000, keep: { percent: 20 } });
     expect(readIncomePlan("set my budget from my salary of 15000, keep 3000 for savings")).toEqual({ income: 1500000, keep: { amount: 300000 } });
     expect(readIncomePlan("make my november budget income based")).toEqual({ income: null, keep: null });
+    // Every way it was said on 28 December 2026.
+    for (const t of ["redo my budget base on my income etc", "fix my budget based on what i earn", "make my budget match my income", "recompute my budget using how much I make", "change my budget to fit my income and bills"])
+      expect(readIncomePlan(t), t).toEqual({ income: null, keep: null });
+    expect(readIncomePlan("base my budget next month on my income, save 10%")).toEqual({ income: null, keep: { percent: 10 } });
+    for (const t of ["does my budget match my income", "is my budget based on my income", "what I earn is not in the budget?"]) expect(readIncomePlan(t), t).toBeNull();
     expect(readIncomePlan("plan my budget from income 12,500 and 3k to savings")).toEqual({ income: 1250000, keep: { amount: 300000 } });
     expect(readIncomePlan("set my budget to 5000")).toBeNull();
     expect(readIncomePlan("is my budget still right after this income?")).toBeNull();

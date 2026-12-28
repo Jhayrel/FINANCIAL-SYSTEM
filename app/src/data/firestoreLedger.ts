@@ -302,15 +302,16 @@ export function firestoreLedger(uid: string): LedgerStore {
     subscribe(onChange, onError) {
       let stopped = false;
       let ready = false;
-      let latest: QuerySnapshot<DocumentData> | null = null;
+      let heard = false;
+      /** Every row as last read. Only the ones that changed are read again: 4,000 took a tenth of a second on a phone, on every save. */
+      const rows = new Map<string, ReturnType<typeof fromDocument>>();
       const stops: (() => void)[] = [];
 
-      const emit = (qs: QuerySnapshot<DocumentData>): void => {
+      const emit = (): void => {
           const live: Transaction[] = [];
           const binned: DeletedTransaction[] = [];
 
-          for (const snap of qs.docs) {
-            const row = fromDocument(snap);
+          for (const row of rows.values()) {
             // Set aside by starting clean: kept in the database, shown nowhere.
             if (row.discardedAt) continue;
             if (row.deletedAt) {
@@ -340,8 +341,12 @@ export function firestoreLedger(uid: string): LedgerStore {
           txCollection(db, uid),
           { source: "cache" },
           (qs) => {
-            latest = qs;
-            if (ready) emit(qs);
+            heard = true;
+            for (const change of qs.docChanges()) {
+              if (change.type === "removed") rows.delete(change.doc.id);
+              else rows.set(change.doc.id, fromDocument(change.doc));
+            }
+            if (ready) emit();
           },
           (e) => onError(e as Error),
         ),
@@ -349,7 +354,7 @@ export function firestoreLedger(uid: string): LedgerStore {
 
       const show = (): void => {
         ready = true;
-        if (latest && !stopped) emit(latest);
+        if (heard && !stopped) emit();
       };
 
       void (async () => {

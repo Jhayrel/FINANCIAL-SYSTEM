@@ -6631,6 +6631,42 @@ The chat, new readers, each asked in `askedNow` (AskPanel):
 - "This weekend" with "did", on a weekday, is the weekend that was.
 - "Find 723" searches amounts as well as words.
 
+### 28 December 2026: replies about open cards, asking when unsure, and the lag
+
+What the owner reported: a kind said plainly was ignored, "that is all Wallet B"
+made a new card, no question was asked when an account was only guessed, adding
+a card froze the phone, "Skip it" asked about discarding, the trail said a name
+was changed without saying from what, and a budget "from my income" was the
+month raised to what it had already spent, twice.
+
+| Module | What it does |
+|---|---|
+| `domain/aboutCards.ts` | Statements about cards: "this is all yesterday", "this is Pets, not Water", "all Wallet B but the 90 is cash". `tellsCards` reads a reply about open cards, `liftTold` takes the statements out of a message of entries |
+| `domain/whichPaid.ts` | One question for every card whose guessed account cannot hold them, with what each account has. Worked out from the open cards on every draw, never stored |
+| `domain/budgetRedo.ts` | A budget from income: a month with nothing free stays as it is, and the month ahead is planned from a usual month's income |
+| `domain/keepRows.ts` | The database's echo of a save keeps the same list, so nothing is worked out twice |
+
+- **A statement is not an entry.** It changes the cards it means and says so in
+  one line. An account name said exactly wins over a kind that starts with the
+  same word. A card already saved gets the usual change card, never a silent
+  edit.
+- **Asked only when it matters.** A guess the account can cover stays on the
+  card. One that cannot is asked once, with buttons; "Skip" keeps the guess and
+  is not asked again. Typing the account answers it too.
+- **A press answers first, and the work follows.** `ConfirmDialog` starts to
+  fade, then the save runs after the next paint (`afterPaint`). Findings read a
+  deferred copy of the ledger. `covers.ts`, `dates.ts` and `useAi.ts` no longer
+  work the same thing out on every draw. On a phone slowed five times, the
+  longest freeze after "Add to ledger" went from about 2 seconds to about 0.6.
+- The words of a question are the words of its button: "Skip this card?" and
+  "Skip it". Both kinds of card left out read "Not added:". `cardAgain.ts` still
+  reads the older "Discarded, not added:".
+- An edit now records the old and new category, description and notes when they
+  changed (`describeEdit`, read back by `activityRead.ts`). Lines saved before
+  this cannot say it.
+- A raise is never offered to exactly what is spent, and one answer never holds
+  two budget cards for the same month.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

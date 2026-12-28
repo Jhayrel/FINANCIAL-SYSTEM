@@ -285,4 +285,9 @@ describe("the owner's chat, 1 November 2026", () => {
     const got = read("I am planning to eat outside tomorrow I know I can afford it but should I just eat at home or outside?");
     expect(got?.kind === "later" ? got.plans.map((p) => p.title) : got).toEqual(["Eat outside"]);
   });
+
+  it("leaves a budget from income to the budget, whatever it keeps", () => {
+    expect(read("base my budget next month on my income, save 10%")).toBeNull();
+    expect(read("make my budget next month from my salary, keep 2000 for savings")).toBeNull();
+  });
 });

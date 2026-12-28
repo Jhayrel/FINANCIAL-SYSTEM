@@ -107,7 +107,8 @@ export function runningBudget(input: {
     verdict = "set";
     // Nothing set yet: the usual pace, as far as the money goes with what usually still comes in.
     spending = Math.min(need, Math.max(ib.spent, ib.most + toCome));
-  } else if (within >= ib.budget + BUDGET_STEP) {
+  } else if (within >= ib.budget + BUDGET_STEP && free >= BUDGET_STEP) {
+    // With nothing free there is nothing to raise it with: raised to what is spent, it only hides the month went over (29 December 2026).
     verdict = "raise";
     spending = within;
   } else if (ib.over > toCome) {

@@ -125,8 +125,8 @@ const flat = (t: string): string => t.toLowerCase().replace(/\s+/g, " ").trim();
  * November 2026). The card whose line it is, newest first, or null.
  */
 export function pastedDiscarded(text: string, cards: readonly DiscardedCard[]): number | null {
-  if (!/discarded,?\s+not\s+added\s*:/i.test(text)) return null;
-  const said = flat(text.slice(text.search(/discarded,?\s+not\s+added\s*:/i)));
+  if (!/\bnot\s+added\s*:/i.test(text)) return null;
+  const said = flat(text.slice(text.search(/\bnot\s+added\s*:/i)));
   for (let i = cards.length - 1; i >= 0; i -= 1) {
     const words = discardedWords(cards[i]!.draft);
     if (said.includes(flat(words.what)) && (!words.detail || said.includes(flat(words.detail).slice(0, 40)))) return i;

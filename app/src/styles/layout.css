@@ -3195,6 +3195,20 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .fms-dialog { animation: fms-dialog-in var(--motion-sheet) var(--ease-sheet); }
+  .fms-backdrop { animation: fms-fade-in 120ms ease-out; }
+  /* Answered: it leaves by opacity and movement alone, which run on their own while the entry is being saved. */
+  .fms-backdrop[data-closing] { will-change: opacity; animation: fms-fade-out 140ms ease-in both; }
+  .fms-backdrop[data-closing] .fms-dialog { will-change: transform; animation: fms-dialog-out 140ms ease-in both; }
+}
+
+/* Presses are still taken by the closing question, so a second tap never lands on what is behind it. */
+.fms-backdrop[data-closing] { opacity: 0; }
+
+@keyframes fms-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fms-fade-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes fms-dialog-out {
+  from { transform: none; }
+  to   { transform: translateY(6px); }
 }
 
 @keyframes fms-dialog-in {
@@ -4633,6 +4647,23 @@
 
 .fms-askq-choices > .fms-choice {
   color: var(--ink);
+}
+
+/* An account to pick, with what it holds. */
+.fms-askq-choices > .fms-choice--has {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.fms-askq-choices > .fms-choice--has > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.fms-choice-has {
+  flex: 0 0 auto;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
 }
 
 /* The same answers under a single entry's question, above the box that answers it. */

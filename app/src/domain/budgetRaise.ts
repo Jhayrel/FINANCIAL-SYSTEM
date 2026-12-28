@@ -270,7 +270,12 @@ export function raiseQuestion(
     : free !== null && t.track === "spending"
       ? r.now - r.spentThen > free
         ? ` ${beyondMoneyWords(r.now, r.spentThen, free, money)}`
-        : ` Your wallets have ${money(free)} for it after the bills and debt still to pay, so the money is there.`
+        : r.now > r.spentThen
+          ? ` Your wallets have ${money(free)} for it after the bills and debt still to pay, so the money is there.`
+          : // At what is spent or under it, nothing is added to spend: "₱0.00 over ... the money is there" was said of an empty wallet (29 December 2026).
+            free > 0
+            ? ` It adds nothing to spend. Your wallets have ${money(free)} after the bills and debt still to pay.`
+            : " It adds nothing to spend, and nothing in your wallets is free after the bills and debt still to pay."
       : r.withinIncome
       ? ` ${money(r.cameIn)} has come in this month, more than both budgets together.`
       : r.toUsual
@@ -278,7 +283,7 @@ export function raiseQuestion(
         : "";
   return {
     title: `Raise ${monthName(month)}'s ${name}?`,
-    body: `${spent}. Raising it to ${money(r.now)} adds ${money(r.now - r.was)}${r.now > r.spentThen ? `, leaving ${money(r.now - r.spentThen)} to spend` : `, and it is still ${money(r.spentThen - r.now)} over`}.${soft} If the month really needs it, go ahead: the month is still shown against ${money(t.before)} as well, on Budget, the Dashboard and in the chat.`,
+    body: `${spent}. Raising it to ${money(r.now)} adds ${money(r.now - r.was)}${r.now > r.spentThen ? `, leaving ${money(r.now - r.spentThen)} to spend` : r.now === r.spentThen ? ", exactly what is spent" : `, and it is still ${money(r.spentThen - r.now)} over`}.${soft} If the month really needs it, go ahead: the month is still shown against ${money(t.before)} as well, on Budget, the Dashboard and in the chat.`,
     keep: `Keep ${money(r.was)}`,
   };
 }

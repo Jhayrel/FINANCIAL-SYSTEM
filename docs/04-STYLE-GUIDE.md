@@ -456,6 +456,18 @@ All badges: `micro`, 22px tall, 8px horizontal padding, never interactive unless
 
 **Confirm dialog**: for anything irreversible. Title states the action (`Delete record #0442?`), body states the consequence and where it goes (`It moves to the bin and can be restored.`), buttons `Cancel` (secondary) and the verb (`Delete`, danger). **Permanent deletion requires typing the record number to confirm.**
 
+**A dialog answers the press at once.** It comes in over 120ms and goes out over
+140ms, fade only, and starts to go before the work it asked for runs, so a press
+is never met with a frozen screen. With reduced motion it simply goes. The
+question uses the word on the button that opened it: "Skip it" asks "Skip this
+card?", never "Discard".
+
+**Asked when unsure** (`.fms-askq`): one bordered box above the message box, for
+an account nobody said and the guess cannot cover. One question for all the
+cards it is about, the accounts as buttons with what each holds at the right,
+the guess last, and Skip at the top right. Never shown while another question
+waits.
+
 **Severity rules**
 
 | Severity | Colour | When |

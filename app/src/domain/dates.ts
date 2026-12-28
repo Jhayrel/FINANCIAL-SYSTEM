@@ -106,10 +106,19 @@ export function addMonths(d: IsoDate, months: number): IsoDate {
 
 /** Whole days from `a` to `b`. Negative when `b` is earlier. */
 export function daysBetween(a: IsoDate, b: IsoDate): number {
-  const ms =
-    Date.UTC(getYear(b), getMonth(b) - 1, getDay(b)) -
-    Date.UTC(getYear(a), getMonth(a) - 1, getDay(a));
-  return Math.round(ms / 86_400_000);
+  return dayNumber(b) - dayNumber(a);
+}
+
+const dayNumbers = new Map<string, number>();
+
+/** A date as a count of days, worked out once per date: a ledger holds a few thousand dates, compared hundreds of thousands of times. */
+function dayNumber(d: IsoDate): number {
+  const kept = dayNumbers.get(d);
+  if (kept !== undefined) return kept;
+  const n = Math.round(Date.UTC(getYear(d), getMonth(d) - 1, getDay(d)) / 86_400_000);
+  if (dayNumbers.size > 20_000) dayNumbers.clear();
+  dayNumbers.set(d, n);
+  return n;
 }
 
 /** Inclusive on both ends. */

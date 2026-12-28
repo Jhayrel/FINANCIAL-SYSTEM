@@ -157,9 +157,16 @@ export function useAi({
    */
   const disabled = !ai.enabled || (feature !== "tryout" && ai.features[feature] === false);
 
-  const context = useMemo(
-    () =>
-      buildContext({
+  /**
+   * What the model is told, made when something is asked and kept until the
+   * ledger changes. It was made on every change instead: adding a card from
+   * the chat worked all of it out before the screen could move, half of the
+   * wait on a phone (29 December 2026).
+   */
+  const contextOf = useMemo(() => {
+    let made: ReturnType<typeof buildContext> | null = null;
+    return () =>
+      (made ??= buildContext({
         transactions,
         accounts: settings.accounts,
         budgets,
@@ -168,9 +175,8 @@ export function useAi({
         lowBalanceThreshold: settings.lowBalanceThreshold,
         asOf: asOf ?? today(),
         owner: settings.owner,
-      }),
-    [transactions, budgets, settings, reference, asOf],
-  );
+      }));
+  }, [transactions, budgets, settings, reference, asOf]);
 
   /**
    * The key for this exact question.
@@ -180,8 +186,8 @@ export function useAi({
    */
   const keyFor = useCallback(
     // The model is in the key too: an answer from one model is not shown as the answer of the next one picked.
-    (task: AiTask): string => cacheKey(task, `${ai.tone}|${ai.provider}:${ai.model}`, contextToText(context)),
-    [context, ai.tone, ai.provider, ai.model],
+    (task: AiTask): string => cacheKey(task, `${ai.tone}|${ai.provider}:${ai.model}`, contextToText(contextOf())),
+    [contextOf, ai.tone, ai.provider, ai.model],
   );
 
   /**
@@ -192,6 +198,8 @@ export function useAi({
    * figures change is automatic, since the figures are in the key.
    */
   useEffect(() => {
+    // The chat keeps its answers in the conversation and never shows this one.
+    if (feature === "chat") return;
     const cached = readCache(keyFor("summary"));
     setAnswer(
       // A stored failure from before failures stopped being stored is not shown.
@@ -205,10 +213,11 @@ export function useAi({
           }
         : null,
     );
-  }, [keyFor]);
+  }, [keyFor, feature]);
 
   const run = useCallback(
     async (task: AiTask): Promise<void> => {
+      const context = contextOf();
       // Switched off means nothing is sent, not that nothing is shown.
       if (disabled) {
         setAnswer({
@@ -245,7 +254,7 @@ export function useAi({
         setLoading(false);
       }
     },
-    [context, disabled, ai.enabled, ai.tone, keyFor],
+    [contextOf, disabled, ai.enabled, ai.tone, keyFor],
   );
 
   const ask = useCallback(
@@ -281,6 +290,7 @@ export function useAi({
         claims?: ((text: string) => string) | undefined;
       } = {},
     ): Promise<AiAnswer> => {
+      const context = contextOf();
       // Switched off means nothing is sent, not that nothing comes back.
       if (disabled) {
         return {
@@ -529,7 +539,7 @@ export function useAi({
       const shown = notes.length === 0 ? answered : { ...answered, text: [answered.text, ...notes].join("\n\n") };
       return revising ? { ...shown, revising: true } : shown;
     },
-    [context, disabled, ai.enabled, ai.tone, ai.provider, ai.model, transactions, asOf, budgets, settings.credits, deleted, bin],
+    [contextOf, disabled, ai.enabled, ai.tone, ai.provider, ai.model, transactions, asOf, budgets, settings.credits, deleted, bin],
   );
 
   const clear = useCallback(() => setAnswer(null), []);
