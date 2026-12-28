@@ -50,6 +50,8 @@ export function readAskedFigure(said: string, ctx: { readonly asOf: IsoDate; rea
     const debt = [...ctx.debts].sort((a, b) => b.name.length - a.name.length).find((d) => d.kind === "payable" && naming(text, [d.name]).length > 0);
     if (debt) return { kind: "debtMade", debt };
   }
+  // "How does today compare to a usual day": the same question, with no "higher" in it (28 December 2026).
+  if (/\btoday\b[^.?]{0,20}\b(?:compared?|against|versus|vs\.?|next\s+to|beside)\b[^.?]{0,20}\b(?:usual|normal|average|typical|ordinary)\s+day\b/i.test(text)) return { kind: "today" };
   if (/\b(?:is|was|did|am)\b[^.?]*\btoday\b/i.test(text) && /\b(?:higher|lower|more|less|above|below|worse|better|different|normal)\b/i.test(text) && /\b(?:usual|normal|average|typical|ordinary)\s+(?:day|spending|daily)\b/i.test(text)) return { kind: "today" };
   if (new RegExp(String.raw`\b(?:this\s+month|${MONTH_NAMES[Number(ctx.asOf.slice(5, 7)) - 1] ?? "this month"})\b`, "i").test(text) && /\b(?:worse|bad|weak|low(?:er)?|behind|less|slow(?:er)?)\b/i.test(text) && /\b(?:not|isn'?t|still)\s+(?:just\s+)?(?:finished|over|done|complete|running|ended)\b/i.test(text)) {
     return { kind: "unfinished", before: monthAgainst(text, ctx.asOf) };

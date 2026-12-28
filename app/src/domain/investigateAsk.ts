@@ -163,7 +163,9 @@ function pocketIn(text: string, accounts: readonly string[]): string {
 
 /** The account a sentence names: the longest name first, whole words only. */
 function accountIn(text: string, accounts: readonly string[]): string {
-  const flat = ` ${text.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
+  const own = new Set(accounts.map((a) => a.toLowerCase()));
+  // "What I owe Wallet Credit" names the lender, never the wallet whose name it starts with.
+  const flat = ` ${text.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `.replace(/ ([a-z0-9]+) (?:credit|loan) /g, (all, word: string) => (own.has(word) && !own.has(all.trim()) ? " " : all));
   for (const name of [...accounts].sort((a, b) => b.length - a.length)) {
     const needle = name.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
     if (needle && flat.includes(` ${needle} `)) return name;
@@ -293,7 +295,8 @@ export function readInvestigateAsk(
     if (/^\s*(?:pesos?\s*)?,?\s*(?:and\s+|but\s+)?(?:not|hindi|instead\s+of|rather\s+than)\s*$/i.test(between) && own(two)) return { account, actual: one.value, gap: null, ...when };
     if (/\bnot\s*$/i.test(text.slice(0, one.index)) && /^\s*(?:pesos?\s*)?,?\s*(?:but|kundi|it'?s)\s*(?:only\s*)?$/i.test(between) && own(one)) return { account, actual: two.value, gap: null, ...when };
   }
-  const counted = /\b(counted|count|bilang|binilang)\b/i.test(text) && account !== "";
+  // "Don't count bills" leaves something out of a sum: nobody counted a wallet (28 December 2026).
+  const counted = /\b(counted|count|bilang|binilang)\b/i.test(text.replace(/\b(?:don'?t|do\s+not|not|never|without|huwag|wag)\s+(?:mo\s+)?(?:counted|counting|count|bilang\w*)\b/gi, " ")) && account !== "";
   /*
    * "maya app says 30,000 but here it says 50,000": two figures set against
    * each other. Cash has no app of its own, so for cash "the app says" is

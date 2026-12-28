@@ -79,15 +79,35 @@ export function lineAsks(said: string, accounts: readonly string[] = []): string
   return lines;
 }
 
+/** Opens a look at the books: nothing here is saved or changed. */
+const LOOKS = /^(?:how|what|which|who|when|where|compare|list|show|did|do|does|is|are|was|were|will)\b/i;
+/** Stands on the sentence before it, on a condition, or on a picture of it: "is that a lot", "if I skip it", "show it as a chart". */
+const STANDS_ON =
+  /\b(?:if|it|its|that|them|they|those|these|he|she|him|her|instead|same|there|both|above|too|also|else|other|others|rest|difference|chart|graph|pie|trend|bars?)\b|\bthis\b(?!\s+(?:month|week|year|day|december|november|october|january))|\bthe\s+(?:one|first|second|last|biggest|largest|highest|lowest|total)\b|^(?:what|how)\s+about\b/i;
+
+/**
+ * "Compare October and November. How does today compare to a usual day? List
+ * the bills still due." (28 December 2026): the reader for the last sentence
+ * took all three, and two were never answered. Two to four plain questions,
+ * each whole by itself, are answered one by one like a list.
+ */
+function plainAsks(sentences: readonly string[]): string[] | null {
+  if (sentences.length < 2 || sentences.length > 4) return null;
+  const bare = sentences.map((s) => s.replace(/^(?:first|second|third|then|next|now|lastly|finally|and|okay|ok|so)\b[\s,:]*/i, ""));
+  const whole = bare.every((s) => words(s) >= 3 && words(s) <= 24 && LOOKS.test(s) && !STANDS_ON.test(s));
+  // "How much in November?" is short for the question before it.
+  return whole && bare.slice(1).every((s) => words(s) >= 5) ? bare.map((s) => s.charAt(0).toUpperCase() + s.slice(1)) : null;
+}
+
 /**
  * The same said as one paragraph: "First, compare ... Then compare ... Is
  * today higher than usual? Now the gym: how many ...". Long ones only, and
  * only when nearly every sentence asks for something.
  */
 function sentenceAsks(text: string, accounts: readonly string[]): string[] | null {
-  if (text.length < 260) return null;
   const sentences = (text.match(/[^.?!]+(?:[.?!](?!\s|$)[^.?!]*)*[.?!]*/g) ?? []).map((s) => s.trim()).filter(Boolean);
-  if (sentences.length < 5) return null;
+  if (sentences.length < 5) return plainAsks(sentences);
+  if (text.length < 260) return null;
   const read = sentences.map((s) => readLine(s.replace(/^(?:first|second|third|then|next|now|lastly|finally|separately|also|and|okay|ok|so)\b[\s,:]*(?:the\s+)?/i, ""), accounts));
   if (read.filter((r) => r === "question").length < 3) return null;
   const out: string[] = [];

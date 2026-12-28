@@ -5,6 +5,8 @@
  * only some of them. The app has every row, so a table asked for in full is in
  * the answer in full, whichever model wrote it.
  */
+import { figuresIn } from "./aiFigures";
+
 interface TableIn {
   readonly at: number;
   readonly end: number;
@@ -46,4 +48,41 @@ export function withWholeTable(answer: string, worked: string): string {
   const close = lines.findIndex((l) => CLOSING.test(l));
   const put = close > 0 ? close : lines.length;
   return [lines.slice(0, put).join("\n").trimEnd(), whole.lines.join("\n"), lines.slice(put).join("\n").trim()].filter(Boolean).join("\n\n");
+}
+
+/** "Enough" or "not enough" as first said, past "whether it is enough". Null when it is not said. */
+function enoughSaid(text: string): boolean | null {
+  for (const m of text.replace(/\*\*/g, "").matchAll(/([^.?!\n]{0,40})\benough\b/gi)) {
+    const before = m[1] ?? "";
+    if (/\b(?:if|whether|kung)\b/i.test(before)) continue;
+    return !/(?:\bnot|n[\u2019']?t|\bnever|\bcannot|\bhindi)\b(?:\s+\w+){0,3}\s*$/i.test(before);
+  }
+  return null;
+}
+
+/**
+ * Whether a model's answer left what was worked out for it, when every part
+ * of the question was (`whole`).
+ *
+ * "Food cost the most, so you would have saved 5,000.00 and that is enough"
+ * stood over the app's own table, which said another kind, another saving
+ * and not enough (a made-up reply, 28 December 2026). Three things are held:
+ * the verdict, every amount, and that at least one of the figures the answer
+ * opens with is said. A figure rounded to the nearest hundred or ten stands,
+ * and so does one step between two that are both written.
+ */
+export function offWhole(answer: string, worked: string): boolean {
+  if (!worked.trim() || !answer.trim()) return false;
+  const lead = worked.split(/\n\s*\n/)[0] ?? "";
+  const [ours, theirs] = [enoughSaid(lead), enoughSaid(answer)];
+  if (ours !== null && theirs !== null && ours !== theirs) return true;
+  const known = [...new Set(figuresIn(worked).map(Math.abs))];
+  if (known.length === 0) return false;
+  const said = [...new Set(figuresIn(answer).map(Math.abs))];
+  const written = said.filter((f) => known.includes(f));
+  const rounded = (f: number): boolean => f % 1000 === 0 && known.some((k) => Math.abs(k - f) <= (f % 10_000 === 0 ? 5_000 : 500) && Math.abs(k - f) * 20 <= k);
+  const step = (f: number): boolean => written.some((a) => written.some((b) => a !== b && (a + b === f || a - b === f)));
+  if (said.some((f) => f !== 0 && !known.includes(f) && !rounded(f) && !step(f))) return true;
+  const opening = figuresIn(lead).map(Math.abs).filter((f) => f !== 0);
+  return opening.length >= 2 && !opening.some((f) => said.some((x) => x === f || (rounded(x) && Math.abs(x - f) <= 5_000)));
 }

@@ -6486,6 +6486,33 @@ All of them go through `workedNow` in `AskPanel.tsx`, which is asked before a me
 
 `functions/api/reasoning.test.ts` runs the whole request with only the sign-in check and the provider stood in for. The real model was not reachable from where this was written.
 
+## 2026-12-28: one very hard question, and what it broke
+
+The owner asked for one very hard question made from their own backup. It was:
+which kinds went up from October to November and came down in December, with
+three kinds, bills and fees left out; what the largest of them would have
+saved at October's cost; and whether that pays off a debt. It was worked out
+apart from the app first, in a separate script, and then asked in the chat.
+
+| What went wrong | What it was | Now |
+|---|---|---|
+| It answered "What does the wallet really hold?" | "Dont count bills" was read as money counted, and a lender's name as the wallet it starts with | `investigateAsk.ts` hears neither. "I counted my cash and it is 300" still opens it |
+| Nothing could answer it | No reader for kinds that move a certain way over months | `kindPath.ts`: the months, the kinds left out, the one meant, the saving, the debt. Each part is read by itself, so a question may have only the first |
+| "Think again" printed the app's own instructions to the model | `partsWorked` was used as the answer when no model replied | It has a plain form for that, and a question asked again goes through `workedNow` first |
+| Three short questions in one message: two never answered | The reader for the last one took them all | `plainAsks` in `lineAsks.ts`: two to four questions that each stand alone are answered one by one. One that leans on another stays whole |
+| "How does today compare to a usual day?" gave "compare comes to 0.00 a day" | "compare" was taken for a thing bought | Read as today against a usual day |
+
+An answer whose every part was worked out by the app (`whole`) is now held to
+that working when a model says it: the verdict, every amount, and at least one
+of the figures it opens with (`offWhole` in `answerWhole.ts`). A made-up reply,
+"5,000.00 saved and that is enough", had stood over the app's own right table.
+When it does not hold, the app's words are the answer. The second look is held
+the same way.
+
+A kind that cost more but did not move that way is named under the table, since
+it is the easy wrong answer. Tests: `kindPath.test.ts`. The 263 kept answers
+are unchanged. The real AI model was not tried: this sandbox cannot reach it.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

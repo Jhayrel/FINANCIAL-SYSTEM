@@ -90,6 +90,7 @@ import { dayWalkWords, nthDay, readDayWalk, usualIncomeOf, type WalkStep } from 
 import { goalUnderWords, readGoalUnder } from "../domain/goalUnder";
 import { rankedIn, readKindStep, whyMonthWords, withoutBiggestWords } from "../domain/kindTalk";
 import { readRecordLook, recordLookWords } from "../domain/recordLook";
+import { kindPathWords, readKindPath, workKindPath } from "../domain/kindPath";
 import { readWithoutKind, withoutKindWords } from "../domain/withoutKind";
 import { dateSaid, daysIn, pricedFromWallet, readEntry, readParts, splitEntries } from "../domain/readEntry";
 import { sameAsBefore, withoutAside, type RecentEntry } from "../domain/entryAside";
@@ -215,7 +216,7 @@ import { asksBeforePlans, asksCarryOver, asksNextMonth, asksSafeToSpend, nextMon
 import { challengedAnswer, challengesAnswer, everydayPrices } from "../domain/dayFit";
 import { decisionTalk, decisionWords, decisionWorked, readDecision, weighsFirst, withTheThing, leavesOut, opensDecision, type DecisionRead } from "../domain/decision";
 import { contradicts } from "../domain/answerSense";
-import { withWholeTable } from "../domain/answerWhole";
+import { offWhole, withWholeTable } from "../domain/answerWhole";
 import { habitFactWords, habitQuestion, readHabitFact } from "../domain/habitFact";
 import { inListWords } from "../domain/nameSaid";
 import { amountsWritten } from "../domain/shorthand";
@@ -2713,7 +2714,8 @@ export function AskPanel({
     }
     settledHeld.current.add(key);
     heldAnswers.current.delete(key);
-    const settled = better ?? { text: first.text, from: first.from, checked: first.checked };
+    // The second look is held to the app's working as the first was.
+    const settled = better && !(first.whole && offWhole(better.text, first.whole)) ? better : { text: first.text, from: first.from, checked: first.checked };
     const kept: HeldAnswer = { ...settled, ...(first.whole ? { text: withWholeTable(settled.text, first.whole) } : {}), working: first.working };
     setTurns((prev) => prev.map((t) => (isSaid(t) && t.held === key ? { ...t, text: kept.text, ...(kept.from !== undefined ? { from: kept.from } : {}), checked: kept.checked, held: undefined } : t)));
     void keep(said("assistant", withCheckWords(kept.text, kept.checked), kept.from, undefined, kept.working, first.next))
@@ -6056,12 +6058,13 @@ export function AskPanel({
    * model's own sums, two of them wrong, beside a chart of something else
    * (10 November 2026; `chartParts.ts`).
    */
-  const partsWorked = (sentences: readonly string[]): string => {
+  /** `plain` is the same working as it is read by the owner, when no model answers: never the words that tell the model what to do with it (28 December 2026). */
+  const partsWorked = (sentences: readonly string[], plain = false): string => {
     const out: string[] = [];
     for (const s of sentences) {
       const found: string[] = [];
       const pair = comparedPeriods(s, asOf);
-      if (pair) found.push(comparisonWorked(s, reportRows, pair));
+      if (pair) found.push(plain ? comparisonWords(s, reportRows, pair) : comparisonWorked(s, reportRows, pair));
       if (/\btoday\b/i.test(s) && /\b(?:usual|normal|average|typical|ordinary)\b/i.test(s)) {
         // Like with like: the usual day leaves bills and subscriptions out (`recentPace`), so today does too.
         const spent = reportRows
@@ -6101,10 +6104,11 @@ export function AskPanel({
       const ahead = forecastMeant(s, sentences, asOf);
       if (ahead) {
         const c = chartsFor(ahead, { money: "forecast" }, null);
-        if (c.length > 0) found.push(chartsWorked(c, chartAsText));
+        if (c.length > 0) found.push(plain ? c.map(chartReading).filter(Boolean).join(" ") : chartsWorked(c, chartAsText));
       }
-      if (found.length > 0) out.push(`For "${s}":\n${found.join("\n")}`);
+      if (found.length > 0) out.push(plain ? found.join("\n\n") : `For "${s}":\n${found.join("\n")}`);
     }
+    if (plain) return out.join("\n\n");
     return out.length > 0 ? `Worked out by the app for the other questions in the message, each in turn. Answer every one with these figures:\n\n${out.join("\n\n")}` : "";
   };
 
@@ -6556,7 +6560,8 @@ export function AskPanel({
      * answers. Any model, however small, then leaves a reply worth reading.
      */
     // A plain yes where the figures say no, or the other way round, is not said: the app's own answer is (`answerSense.ts`).
-    const wrongCall = answer.source === "model" && contradicts(weighing ? decisionWords(weighing, formatMoney) : (worked?.fallback ?? ""), answerText);
+    // And one whose every part was worked out here is held to it: the verdict and each amount (`offWhole`).
+    const wrongCall = (whole !== undefined && offWhole(answer.text, whole)) || (answer.source === "model" && contradicts(weighing ? decisionWords(weighing, formatMoney) : (worked?.fallback ?? ""), answerText));
     if (wrongCall && worked?.fallback) {
       say({ kind: "assistant", text: worked.fallback, from: "this device, because the AI's answer went against the figures", ...opens });
       log(aiEvent("answered", "add", { text: `The AI said the opposite of the figures: ${answerText.slice(0, 200)}`, model: "this device" }));
@@ -7178,7 +7183,9 @@ export function AskPanel({
       else if (plainly) await sendFollowUp((typed ?? draft).trim(), { text: plainly });
       else if (leaned) {
         leaning.current = (typed ?? draft).trim();
-        await sendFollowUp((typed ?? draft).trim(), { text: leaned });
+        const inFull = workedNow(leaned, leaning.current);
+        if (inFull) readAs.current.set(leaning.current, leaned);
+        await (inFull ? inFull() : sendFollowUp(leaning.current, { text: leaned }));
       }
       else if (didIt) await sendFollowUp((typed ?? draft).trim(), { text: didIt });
       else if (asNow !== (typed ?? draft)) await sendFollowUp((typed ?? draft).trim(), { text: asNow.trim() });
@@ -7223,12 +7230,12 @@ export function AskPanel({
   };
 
   /** A question asked with all it needs in it, answered whole from the ledger. Null when it is not one of these. */
-  const workedNow = (note: string): (() => Promise<void>) | null => {
+  const workedNow = (note: string, asTyped = note): (() => Promise<void>) | null => {
     if (!note || /^\s*\/\//.test(note)) return null;
     const kinds = [...reference.spendingTypes.map((k) => k.name), ...reference.bills, ...reference.subscriptions];
     const tell = async (words: string, go: GoPlace, where: AiWhere, rules: string): Promise<void> => {
-      setDraftState((now) => (now.trim() === note ? "" : now));
-      say({ kind: "you", text: note });
+      setDraftState((now) => (now.trim() === asTyped ? "" : now));
+      say({ kind: "you", text: asTyped });
       log(aiEvent("asked", where, { text: note }));
       settledHere.current = true;
       try {
@@ -7247,8 +7254,8 @@ export function AskPanel({
     const shared = !isQuestion(note) || /\b(?:record|add|log|save)\b/i.test(note) ? readSharedPayment(note) : null;
     if (shared && !isWhatIf(note)) {
       return async () => {
-        setDraftState((now) => (now.trim() === note ? "" : now));
-        say({ kind: "you", text: note });
+        setDraftState((now) => (now.trim() === asTyped ? "" : now));
+        say({ kind: "you", text: asTyped });
         log(aiEvent("asked", "add", { text: note }));
         const own = readEntry(shared.mine, transactions, reference, asOf);
         const theirs = readEntry(shared.theirs, transactions, reference, asOf);
@@ -7264,6 +7271,14 @@ export function AskPanel({
 
     const imagined = readWithoutKind(note, asOf, kinds);
     if (imagined) return () => tell(withoutKindWords(imagined, reportRows), { screen: "insights", label: "Insights" }, "database", "It is imagined: say plainly that nothing is deleted, and never tell them how to delete.");
+
+    // "Which kinds went up, then came down, and is what the biggest one would have saved enough for what I owe" (`kindPath.ts`).
+    const moved = readKindPath(note, asOf, kinds, debts.filter((d) => d.kind === "payable").map((d) => d.name));
+    if (moved) {
+      const owing = positionsOf(debts, transactions, asOf).filter((p) => p.debt.kind === "payable" && p.outstanding > 0 && (moved.toPay === "all" || p.debt.name === moved.toPay));
+      const owed = moved.toPay === null ? null : owing.reduce((s, p) => s + p.outstanding, 0);
+      return () => tell(kindPathWords(moved, workKindPath(moved, reportRows), owed, asOf), { screen: "insights", label: "Insights" }, "database", "Name only the kinds in the table, keep every sum as written, and keep the sentence on what was left out.");
+    }
 
     const look = readRecordLook(note);
     if (look) return () => tell(recordLookWords(look, transactions, asOf), { screen: "database", label: "Database" }, "database", "Keep every entry number, written as #0000, so it opens. Name no other entry, and call nothing else doubled or wrong. Change nothing.");
@@ -17816,7 +17831,7 @@ export function AskPanel({
           // The other sentences' questions, each worked out here too, so the answer has the app's figures for every part (`partsWorked`).
           const others = sentences.length >= 2 ? partsWorked(sentences.filter((x) => !asksChartIn(x))) : "";
           const words = [chartsWorked(drawn, chartAsText), others].filter(Boolean).join("\n\n");
-          await askQuestion(note, false, { text: words, fallback: [drawn.map(chartReading).filter(Boolean).join(" "), others].filter(Boolean).join("\n\n") });
+          await askQuestion(note, false, { text: words, fallback: [drawn.map(chartReading).filter(Boolean).join(" "), others && partsWorked(sentences.filter((x) => !asksChartIn(x)), true)].filter(Boolean).join("\n\n") });
         } finally {
           setBusy(false);
         }
@@ -18553,7 +18568,7 @@ export function AskPanel({
           note,
           true,
           compared
-            ? { text: `${pair ? "Two periods side by side, worked out by the app from the ledger" : "Worked out by the app from the ledger"}, for every part of the message. Answer each part, in the order asked, with these figures:\n${compared}`, fallback: [pair ? comparisonWords(comparing ?? ruled, reportRows, pair) : "", others].filter(Boolean).join("\n\n") }
+            ? { text: `${pair ? "Two periods side by side, worked out by the app from the ledger" : "Worked out by the app from the ledger"}, for every part of the message. Answer each part, in the order asked, with these figures:\n${compared}`, fallback: [pair ? comparisonWords(comparing ?? ruled, reportRows, pair) : "", others && partsWorked(parts.filter((x) => x !== comparing && !asksChartIn(x)), true)].filter(Boolean).join("\n\n") }
             : plan
               ? {
                   text: correctsAnswer ? `They are correcting a figure your last answer took. Answer again with the figure they say.\n${plan}` : plan,
