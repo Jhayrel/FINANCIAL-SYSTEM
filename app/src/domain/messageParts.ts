@@ -111,6 +111,12 @@ function kindOf(raw: string, accounts: readonly string[] = []): { readonly kind:
   return none;
 }
 
+/** What one line of a list asks for by itself, for `lineAsks.ts`. Null when it says nothing alone. */
+export const lineKind = (line: string, accounts: readonly string[] = []): PartKind | null => {
+  const read = kindOf(line, accounts);
+  return read.whole ? read.kind : null;
+};
+
 const MONTH_SAID = String.raw`(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)(?:\s+20\d{2})?`;
 const PER = String.raw`(?:\s+(?:a|per|each|every)\s+(?:day|week|month)|\s+(?:daily|weekly|monthly))?`;
 const FIG = String.raw`(?:₱|php\s*)?\d[\d,.]*k?`;

@@ -18,3 +18,7 @@ describe("a question with its period said as an owner", () => {
   // An entry keeps its words: it was paid today, whatever month it is for.
   it.each(["paid last month's internet 1500", "show ana's debt", "how much was food last month", "last month's food 120 cash", "what is ben's balance"])("leaves alone: %s", (said) => expect(periodLast(said)).toBeNull());
 });
+
+it("keeps safe to spend one name", () => {
+  expect(periodLast("which plans are in today's safe to spend and which are not?")).toBe("which plans are in safe to spend today and which are not?");
+});

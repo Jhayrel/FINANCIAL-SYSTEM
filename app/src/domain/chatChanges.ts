@@ -295,6 +295,21 @@ export function notWhatItIs(said: string): string | null {
   return m?.[1]?.trim() ?? null;
 }
 
+/**
+ * "Change the date of my last entry to next year": a day that has not come,
+ * for a row that is money already moved. Said why, rather than left with no
+ * answer.
+ */
+export function futureDateAsked(said: string, asOf: IsoDate): boolean {
+  if (said.length > 160 || /\n|\?\s*$/.test(said) || /\b(?:plans?|planner|bills?|budget|allocations?|limits?|due|reminder)\b/i.test(said)) return false;
+  if (!/^\s*(?:(?:please|pls|can\s+you|ok(?:ay)?|now|and)[\s,]+)*(?:change|set|move|edit|make|put|update)\b/i.test(said) || !/#\s*\d|\b(?:date|entry|entries|record|transaction)\b/i.test(said)) return false;
+  if (/\b(?:to|into|on)\s+(?:next\s+(?:year|month|week)|tomorrow|bukas)\b/i.test(said)) return true;
+  const at = /\bto\s+(?:the\s+)?(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+)?(?:(\d{1,2})(?:st|nd|rd|th)?,?\s+)?(20\d{2})\b/i.exec(said);
+  if (!at?.[3]) return false;
+  const month = at[1] ? "janfebmaraprmayjunjulaugsepoctnovdec".indexOf(at[1].toLowerCase()) / 3 + 1 : 1;
+  return `${at[3]}-${String(month).padStart(2, "0")}-${String(at[2] ?? "01").padStart(2, "0")}` > asOf;
+}
+
 export function readEditAsk(said: string, reference: ReferenceLists, asOf: IsoDate): EditAsk | null {
   const text = asMoved(asPlainEdit(said, reference), reference);
   const accounts = [...reference.wallets, ...reference.savings];
@@ -395,11 +410,15 @@ export function readEditAsk(said: string, reference: ReferenceLists, asOf: IsoDa
   }
 
   // "Change all Wallet B food to Cash", "change the last one to Cash": saved entries, so the account is where they move to.
-  if (!change.wallet && (/\b(move|switch|ilipat)\b/i.test(text) || /\b(?:change|update|edit)\b.*\b(?:all|every|last|latest)\b/i.test(text))) {
+  // "Change yesterday's lunch to Wallet A instead of Cash": the day says it is a saved one, and "instead of" which account it is on (28 December 2026).
+  const insteadOf = /\s+(?:instead\s+of|rather\s+than|not)\s+(?:my\s+|the\s+)?([a-z][a-z0-9 ()]{1,28}?)\s*[.!]*\s*$/i.exec(rest);
+  const wasOn = insteadOf?.[1] ? nameIn(insteadOf[1], accounts) : "";
+  if (!change.wallet && (/\b(move|switch|ilipat)\b/i.test(text) || /\b(?:change|update|edit)\b.*\b(?:all|every|last|latest)\b/i.test(text) || (/\b(?:change|update|edit|set|put)\b/i.test(text) && (wasOn !== "" || /\b(?:yesterday|today|kahapon|kanina)\b/i.test(text))))) {
+    if (insteadOf && wasOn) rest = rest.replace(insteadOf[0], " ");
     const onto = new RegExp(String.raw`\b(?:to|into|sa)\s+(.+?)(?=$|[,.]|\s+(?:instead|and|on|for|this|last)\b)`, "i").exec(rest);
     const to = onto?.[1] ? nameIn(onto[1], accounts) : "";
-    if (onto && to) {
-      change.wallet = { to };
+    if (onto && to && to !== wasOn) {
+      change.wallet = wasOn ? { from: wasOn, to } : { to };
       rest = rest.replace(onto[0], " ");
     }
   }

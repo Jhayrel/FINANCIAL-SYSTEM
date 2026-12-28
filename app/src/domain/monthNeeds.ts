@@ -159,6 +159,8 @@ export function leftOutIn(text: string): Set<NeedKey> {
 
 /** "How much do I need this month", "how much can I spend this month without allocations". */
 export function asksMonthNeeds(text: string): boolean {
+  // "How much do I need to add so the gas allocation lasts until the 31st" is that allocation's, never the whole month's (28 December 2026).
+  if (/\ballo\w*ions?\b[^?.!]*\blasts?\b/i.test(text)) return false;
   return (
     /\bhow\s+much\b[^?.!]*\b(?:need|needed|needs)\b[^?.!]*\b(?:this\s+month|the\s+month|to\s+cover|for\s+the\s+month|until|till)\b/i.test(text) ||
     /\bhow\s+much\b[^?.!]*\bcan\s+i\s+spend\b[^?.!]*\b(?:without|w\/o|with|excluding|no)\s+(?:the\s+|my\s+)?(?:allocations?|plans?|planning|subscriptions?|bills?|debts?)\b/i.test(text) ||

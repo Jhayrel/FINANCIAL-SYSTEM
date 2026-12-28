@@ -98,3 +98,7 @@ describe("that month, after an answer that named one", () => {
     expect(withPeriodSpoken("what did I buy that month", "You're welcome.", TODAY)).toBeNull();
   });
 });
+
+it.each(["why it declines in july?", "why did it drop in july", "why is it lower in july"])("reads why a month moved, in any words: %s", (said) => {
+  expect(last("chart my food by month in 2026", said)).toMatchObject({ kind: "ask", text: "why was my Food spending low in July 2026" });
+});

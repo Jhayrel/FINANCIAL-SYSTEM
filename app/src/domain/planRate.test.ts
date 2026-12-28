@@ -8,7 +8,7 @@
 import { describe, expect, it } from "vitest";
 
 import { correctsWhatWasSaid } from "./intent";
-import { figuresIn, periodIn, planWorked } from "./planRate";
+import { costsIn, costsWords, figuresIn, periodIn, planWorked, scenarioCosts } from "./planRate";
 import type { Budgets, Transaction } from "./types";
 
 const spent = (date: string, amount: number): Transaction => ({
@@ -72,5 +72,49 @@ describe("a plan against the money", () => {
     expect(worked).toContain("What is safe to spend, the Dashboard's figure and the money: ₱2,010.56 until the month ends; ₱0.00 today, then ₱80.42 a day from tomorrow.");
     // Today at the ₱3,219.00 already spent, then 25 days at ₱150.00: ₱6,969.00 against ₱5,229.56.
     expect(worked).toContain("Against the money: it is ₱1,739.44 more than is safe to spend, counting today at the ₱3,219.00 already spent.");
+  });
+});
+
+describe("a plan of several costs, each on its own terms", () => {
+  it("reads each figure with its own period, and a price paid once", () => {
+    expect(costsIn("i want 2 million worth of car then gas is like 4k per week and maintenance it per 3 or 6 months is 40k or 90k what will you say?")).toEqual([
+      { low: 200_000_000, high: 200_000_000, per: "once" },
+      { low: 400_000, high: 400_000, per: "week" },
+      { low: 4_000_000, high: 9_000_000, per: { low: 3, high: 6 } },
+    ]);
+    expect(costsIn("a bike for 25k and 600 a month for parking")).toEqual([
+      { low: 2_500_000, high: 2_500_000, per: "once" },
+      { low: 60_000, high: 60_000, per: "month" },
+    ]);
+    expect(costsIn("a gym at 90 a day and insurance 6000 a year")).toEqual([
+      { low: 9_000, high: 9_000, per: "day" },
+      { low: 600_000, high: 600_000, per: { low: 12, high: 12 } },
+    ]);
+  });
+
+  it("leaves one period said for all of them to the plan reader", () => {
+    expect(costsIn("food 90, bus 50 and snacks 30 a day, would that work?")).toBeNull();
+    expect(costsIn("150 a day, would that work?")).toBeNull();
+    expect(costsIn("80 pesos per session and 3x per week")).toBeNull();
+    expect(costsIn("can I spend 500 for food and 200 for gas?")).toBeNull();
+  });
+
+  it("never adds a price to what is paid each week", () => {
+    const costs = costsIn("a car worth 2 million, gas 4k per week, maintenance per 3 or 6 months is 40k or 90k")!;
+    const words = costsWords(costs, { income: 2_000_000, spending: 1_500_000, held: 300_000 });
+    expect(words).toContain("**No, not on what comes in now.**");
+    // 4,000 a week over 365 days is 17,380.95 a month; 40,000 every six months to 90,000 every three.
+    expect(words).toContain("| ₱4,000.00 | a week | ₱17,380.95 |");
+    expect(words).toContain("| ₱40,000.00 to ₱90,000.00 | every 3 to 6 months | ₱6,666.67 to ₱30,000.00 |");
+    expect(words).toContain("| Running it | in all | ₱24,047.62 to ₱47,380.95 |");
+    expect(words).toContain("| ₱2,000,000.00 | once | the price |");
+    expect(words).toContain("saving all ₱5,000.00 spare each month, the price takes about 33 years");
+  });
+
+  it("is a thing thought of, never one paid, planned from pay or set aside", () => {
+    expect(scenarioCosts("if i buy a dog for 8k and food is 500 a week, can I?")).toHaveLength(2);
+    expect(scenarioCosts("I paid 8000 for the dog and 500 a week for food")).toBeNull();
+    expect(scenarioCosts("if I earn 40k a month can I buy a 45k laptop?")).toBeNull();
+    expect(scenarioCosts("Allocate 50 a day for bus and 900 a month for pets?")).toBeNull();
   });
 });

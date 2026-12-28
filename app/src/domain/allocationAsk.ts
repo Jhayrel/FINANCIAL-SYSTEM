@@ -6,7 +6,7 @@
  * on; said as they are when none is.
  */
 
-import { addDays, dayOfWeek, formatMedium, lastOfMonth } from "./dates";
+import { addDays, dayOfWeek, formatMedium, lastOfMonth, MONTH_NAMES } from "./dates";
 import { formatMoney } from "./money";
 import { daysWords, monthAfter, monthBefore, monthOfDay, monthWords, monthWordsFor, statusWords, type AllocationLine, type AllocationStatus, type MonthAllocations } from "./monthAllocation";
 import type { IsoDate } from "./types";
@@ -457,6 +457,37 @@ export function kindAsked(text: string, kinds: readonly string[], month: MonthAl
   if (!kind) return null;
   // One with an allocation is `allocationWords`'s.
   return month.lines.some((s) => s.line.kind.trim().toLowerCase() === kind.trim().toLowerCase()) ? null : kind;
+}
+
+/** Words before "allocation" that name none: the month's, all of them, or how it is set. */
+const NO_NAME = new RegExp(String.raw`^(?:(?:my|the|our|a|an|all|any|each|every|total|full|whole|current|existing|active|other|new|old|monthly|weekly|daily|this|next|last|month|week|year|months?'?s?|budget|money|spending|today'?s?|own|in|for|of|and|is|are|what|show|me|how|much|left|does|do|i|have|left\s+in|${MONTH_NAMES.join("|")}|\d+)\s*)+$`, "i");
+
+/**
+ * An allocation asked for by a name nothing here goes by: "how much is left
+ * in my groceries allocation", with only Gas set. It was answered with every
+ * allocation and a chart of Gas, as if Gas were the groceries (28 December
+ * 2026). The name as they said it, or null.
+ */
+export function unknownAllocation(text: string, kinds: readonly string[], month: MonthAllocations): string | null {
+  if (/\d|\b(?:should|would|could|can|add|need|want|set\s+up|make|create|allocate|best|right|enough|if|copy|remove|delete|cancel|stop|change|edit|move)\b/i.test(text)) return null;
+  if (!/^\s*(?:(?:and|so|but|ok(?:ay)?)\s+)*(?:how|what|what's|where|show|is|are|do|does|did|have|my|the|check|magkano)\b/i.test(text)) return null;
+  const m = /\b(?:my|the|our|a)\s+((?:[a-z][\w'-]*\s+){1,3})allocations?\b/i.exec(text);
+  const name = m?.[1]?.trim() ?? "";
+  if (!name || NO_NAME.test(name) || linesNamed(text, month.lines.map((s) => s.line)).length > 0) return null;
+  return kinds.find((k) => k.toLowerCase() === name.toLowerCase()) ?? name;
+}
+
+/** That there is none by that name, which there are, and how to set it. */
+export function unknownAllocationWords(name: string, month: MonthAllocations): string {
+  const said = name.charAt(0).toUpperCase() + name.slice(1);
+  const there = month.lines.map((s) => `- ${s.name}: ${s.left < 0 ? `${formatMoney(-s.left)} over` : `${formatMoney(s.left)} left`}`);
+  return [
+    `**There is no ${said} allocation for ${monthWords(month.month)}**, so nothing is set aside under that name.`,
+    there.length > 0 ? `${there.length === 1 ? "The one there is" : "The ones there are"}:\n${there.join("\n")}` : "",
+    month.phase === "past" ? "" : `To set one, say it with its amount: "allocate 1,500 for ${name.toLowerCase()}". A card waiting to be added counts only once you press Add.`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 /** What is left for a kind with no allocation: what it has spent, its limit if it has one, and how to set money aside for it. */

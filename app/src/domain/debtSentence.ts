@@ -476,6 +476,22 @@ const FOR_THEIR_THING =
 const OWED_TO_ME = /\bowes?\s+me\b|\bowed\s+me\b|\butang\s+(?:niya|nya|nila)\b|\bpay\s+me\s+back\b|\bpay\s+(?:the\s+)?(?:₱|php\s*)?[\d,.]+\b/i;
 const I_OWE = /\bi\s+owe\b|\butang\s+ko\b/i;
 
+/**
+ * Who is let off, in "forget the 250 my friend owes me, write it off": the
+ * name as said, or null. Held to the record before a card is made: with
+ * nobody of that name on it, the card said "after this you hold 250 for
+ * Friend" (28 December 2026).
+ */
+export function letOff(text: string): string | null {
+  if (!WRITE_OFF.test(text) && !WAIVE.test(text)) return null;
+  const m = /\b(?:my\s+)?([a-z][\w'-]{1,20})\s+owes?\s+me\b/i.exec(text);
+  return m && !/^(?:he|she|they|it|who|that|still|also|and|you)$/i.test(m[1]!) ? m[1]! : null;
+}
+
+/** They owe it because the owner paid for something of theirs. */
+export const paidAndOwed = (text: string): boolean =>
+  /\bowes?\s+me\b/i.test(text) && /\bi\s+(?:just\s+|already\s+|have\s+)?(?:paid|covered|bought|shouldered|treated|advanced|fronted|got|ordered)\b/i.test(text) && !/\?\s*$/.test(text);
+
 /** Holding someone's money: "I hold 1000 for my brother", "keeping 500 for mama". */
 const HOLDING = /\b(?:hold|holding|safekeep\w*|keeping|itinatago)\b[^.]{0,30}?\bfor\s+(?:my |her |his |the |our )?[a-z]+/i;
 
@@ -501,6 +517,8 @@ export function readBehalf(said: string): { side: "owed" | "held"; effect: DebtE
   if (COLLECT_VERB.test(text)) return null;
   // Theirs, on its way back: "someone sent me 3000 by mistake, I will return it" was read as money they owe.
   if (/\b(?:sent|send|gave|transferred|deposited|padala)\s+(?:me|sa\s+akin)\b|\b(?:received|recieved|got|natanggap)\b/i.test(text) && /\bi\s+(?:will|have\s+to|need\s+to|should|must|am\s+going\s+to)\s+(?:return|give|send|pay)\s+(?:it|them|that|the\s+money)(?:\s+back)?\b|\b(?:by|on)\s+(?:mistake|accident)\b|\bibabalik\s+ko\b/i.test(text)) return { side: "held", effect: "draw" };
+  // "Ben owes me 250, I paid his lunch": paid for them, and they owe it. It was read as a payment on the owner's credit line (28 December 2026).
+  if (paidAndOwed(text)) return { side: "owed", effect: "lend" };
   if (FRONTED.test(text) || THEY_WILL_PAY.test(text) || NAME_WILL_PAY.test(text)) return { side: "owed", effect: "lend" };
   if (RELEASE.test(text)) return { side: "held", effect: "repay" };
   // "Bought office supplies 3200 for the office" is paid for them; "received 5000 for the client" is theirs.

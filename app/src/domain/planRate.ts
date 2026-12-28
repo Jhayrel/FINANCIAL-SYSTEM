@@ -36,7 +36,7 @@ export function periodIn(text: string): Per | null {
  */
 export function figuresIn(text: string): Centavos[] {
   const out: Centavos[] = [];
-  const re = /(?:₱|php\s*)?(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?(?![\d,])\s*(k\b)?(?!\s*(?:%|days?|weeks?|months?|years?|times?|classes|class|pcs|pieces|x\b|am\b|pm\b|people|persons|kids|items|hours?|hrs?|mins?|minutes?))/gi;
+  const re = /(?:₱|php\s*)?(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?(?!\d|,\d)\s*(k\b)?(?!\s*(?:%|days?|weeks?|months?|years?|times?|classes|class|pcs|pieces|x\b|am\b|pm\b|people|persons|kids|items|hours?|hrs?|mins?|minutes?))/gi;
   // Years taken out as years, so 2000 to 2099 can still be money (`withoutYears`).
   for (const m of withoutYears(text).matchAll(re)) {
     const whole = Number((m[1] ?? "").replace(/,/g, ""));
@@ -185,3 +185,137 @@ export function planRateWords(text: string, data: Parameters<typeof planWorked>[
     .filter(Boolean)
     .join("\n\n");
 }
+
+/** One cost said in a plan: what it is each time, and how often. `months` is every how many months, the least and the most said. */
+export interface SaidCost {
+  /** The least and the most of it: "50k or 100k" is both. */
+  readonly low: Centavos;
+  readonly high: Centavos;
+  readonly per: Per | "once" | { readonly low: number; readonly high: number };
+}
+
+const EVERY_MONTHS = /\b(?:per|every|each|kada)\s+(\d{1,2})(?:\s*(?:or|to|-|and)\s*(\d{1,2}))?\s*(?:months?|mos?|buwan)\b/i;
+const EVERY_YEAR = /\b(?:per|a|every|each|kada)\s+(?:year|taon)\b|\b(?:yearly|annually)\b/i;
+
+/**
+ * A plan of several costs, each on its own terms: "a car worth 2 million, gas
+ * 4k per week, maintenance per 3 or 6 months 40k or 90k". Every figure was
+ * put on the one period found first, and two million a week was the answer
+ * (20 December 2026, replayed on the 28th). Null when it is one kind of cost
+ * said on one period, which `planWorked` works out.
+ */
+export function costsIn(text: string): SaidCost[] | null {
+  if (timesIn(text)) return null;
+  const plain = text
+    .replace(/\b(?:not|hindi)\s+(?:php\s*|₱)?\d[\d,.]*\s*k?\b/gi, " ")
+    .replace(/(\d+(?:\.\d+)?)\s*(?:m|mil|million)\b/gi, (_, n: string) => String(Math.round(Number(n) * 1_000_000)))
+    // "Per 3 or 6 months": a stretch of time, never two figures.
+    .replace(new RegExp(EVERY_MONTHS.source, "gi"), (_w, a: string, b?: string) => ` everymonths_${"i".repeat(Number(a))}_${b ? "i".repeat(Number(b)) : ""} `);
+  const found = [...plain.matchAll(/(?:₱|php\s*)?(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?(?!\d|,\d)\s*(k\b)?/gi)].flatMap((m) => {
+    const [amount] = figuresIn(m[0] + plain.slice(m.index + m[0].length, m.index + m[0].length + 12).replace(/^,/, " "));
+    return amount ? [{ amount, at: m.index, end: m.index + m[0].length }] : [];
+  });
+  if (found.length < 2) return null;
+  const stretch = (t: string): SaidCost["per"] | null => {
+    const own = /everymonths_(i+)_(i*)/.exec(t);
+    if (own) return { low: own[1]!.length, high: own[2] ? own[2].length : own[1]!.length };
+    return periodIn(t) ?? (EVERY_YEAR.test(t) ? { low: 12, high: 12 } : null);
+  };
+  const costs: SaidCost[] = [];
+  found.forEach((f, i) => {
+    const before = plain.slice(found[i - 1]?.end ?? 0, f.at);
+    const after = plain.slice(f.end, found[i + 1]?.at ?? plain.length);
+    // "50k or 100k": one cost, said as a range.
+    const last = costs[costs.length - 1];
+    if (i > 0 && last && /^\s*(?:or|to|-)\s*$/i.test(before)) {
+      costs[costs.length - 1] = { ...last, high: Math.max(last.high, f.amount), low: Math.min(last.low, f.amount), per: last.per !== "once" ? last.per : (stretch(after.split(/[,.;?!\n]|\band\b|\bthen\b/i)[0] ?? "") ?? "once") };
+      return;
+    }
+    // After it first, within its own clause; else in the clause that leads to it ("maintenance per 3 months is 50k").
+    const mine = stretch(after.split(/[,.;?!\n]|\band\b|\bthen\b|\bplus\b/i)[0] ?? "");
+    const lead = mine ? null : stretch(before.split(/[,.;?!\n]|\band\b|\bthen\b|\bplus\b/i).pop() ?? "");
+    costs.push({ low: f.amount, high: f.amount, per: mine ?? lead ?? "once" });
+  });
+  const said = (c: SaidCost): string => (typeof c.per === "string" ? c.per : `${c.per.low}-${c.per.high}`);
+  // "90, 50 and 30 a day": one period, said once for all of them.
+  const timed = costs.filter((c) => c.per !== "once");
+  if (timed.length === 0 || costs.length < 2) return null;
+  const listed = /^[^.?!;\n]*$/.test(plain.slice(found[0]!.at, found[found.length - 1]!.at)) && !/\b(?:worth|costs?|price[ds]?|buy|bili|is|then|tapos|pesos\s+worth|once)\b/i.test(plain.slice(0, found[found.length - 1]!.at));
+  // "25k and 600 a month for parking": the period says what it is for, so it is that figure's own.
+  const itsOwn = /^\s*(?:a|an|per|every|each|\/)\s*[a-z]+\s+for\s+(?:the\s+|my\s+)?[a-z]/i.test(plain.slice(found[found.length - 1]!.end));
+  if (listed && !itsOwn && timed.length === 1 && costs[costs.length - 1]!.per !== "once") return null;
+  return new Set(costs.map(said)).size > 1 || costs.some((c) => typeof c.per !== "string" || c.low !== c.high) ? costs : null;
+}
+
+/** The same, when it is something thought of and not something paid, planned or earned. */
+export function scenarioCosts(text: string): SaidCost[] | null {
+  if (text.length > 600 || /\b(?:earn\w*|salary|income|allowance|sahod|sweldo|wage|payday|allocate|set\s+aside|budget|save|saving)\b/i.test(text)) return null;
+  if (/^\s*(?:i|we)\s+(?:just\s+|already\s+)?(?:paid|bought|spent|sent|withdrew|transferred|received)\b/i.test(text)) return null;
+  const thought = /\?|\b(?:if|example|suppose|supposing|imagine|let'?s\s+say|scenario|i\s+(?:want|wanna|like|plan)|should\s+i|can\s+i|afford|what\s+will|what\s+would|what\s+do\s+you)\b/i.test(text);
+  return thought ? costsIn(text) : null;
+}
+
+/** What a cost comes to in a month, the least and the most. Nothing for one paid once. */
+export function costInMonth(c: SaidCost): { readonly low: Centavos; readonly high: Centavos } {
+  if (c.per === "once") return { low: 0, high: 0 };
+  // Twelve months of a year: 365 days, 52 weeks and a day.
+  if (c.per === "day") return { low: Math.round((c.low * 365) / 12), high: Math.round((c.high * 365) / 12) };
+  if (c.per === "week") return { low: Math.round((c.low * 365) / 84), high: Math.round((c.high * 365) / 84) };
+  if (c.per === "month") return { low: c.low, high: c.high };
+  return { low: Math.round(c.low / c.per.high), high: Math.round(c.high / c.per.low) };
+}
+
+const often = (c: SaidCost): string =>
+  c.per === "once" ? "once" : typeof c.per === "string" ? `a ${c.per}` : c.per.low === 12 && c.per.high === 12 ? "a year" : c.per.low === c.per.high ? (c.per.low === 1 ? "a month" : `every ${c.per.low} months`) : `every ${c.per.low} to ${c.per.high} months`;
+const range = (low: Centavos, high: Centavos): string => (low === high ? formatMoney(low) : `${formatMoney(low)} to ${formatMoney(high)}`);
+
+/**
+ * Several costs held against what a usual month brings and takes: what
+ * running it comes to a month, what is spare for it, and how long the price
+ * takes to save. Plain figures, the answer first.
+ */
+export function costsWords(
+  costs: readonly SaidCost[],
+  month: { /** What a usual month brings in. */ readonly income: Centavos; /** What a usual month takes, bills in it. */ readonly spending: Centavos; /** Everything held, savings with it. */ readonly held: Centavos },
+): string {
+  const running = costs.filter((c) => c.per !== "once");
+  const once = costs.filter((c) => c.per === "once");
+  const each = running.map((c) => ({ c, m: costInMonth(c) }));
+  const low = each.reduce((s, e) => s + e.m.low, 0);
+  const high = each.reduce((s, e) => s + e.m.high, 0);
+  const price = { low: once.reduce((s, c) => s + c.low, 0), high: once.reduce((s, c) => s + c.high, 0) };
+  const spare = month.income - month.spending;
+  const lines = [
+    "| Cost | How often | A month |",
+    "|---|---|---:|",
+    ...each.map(({ c, m }) => `| ${range(c.low, c.high)} | ${often(c)} | ${range(m.low, m.high)} |`),
+    ...(running.length > 1 ? [`| Running it | in all | ${range(low, high)} |`] : []),
+    ...once.map((c) => `| ${range(c.low, c.high)} | once | the price |`),
+  ];
+  const fits = spare >= high && price.high <= month.held;
+  const could = spare >= high;
+  const head = fits
+    ? `**Yes, your usual month can carry it.** Running it takes ${range(low, high)} a month and ${formatMoney(spare)} is spare.`
+    : could
+      ? `**Not yet.** Your usual month can carry the running costs, ${range(low, high)} of the ${formatMoney(spare)} spare, but the price is not there: you hold ${formatMoney(month.held)}.`
+      : `**No, not on what comes in now.** Running it alone takes ${range(low, high)} a month${price.high > 0 ? `, before the ${range(price.low, price.high)} price` : ""}, and a usual month leaves ${spare > 0 ? `only ${formatMoney(spare)}` : "nothing"} spare.`;
+  const after = spare - high;
+  const wait =
+    price.high === 0 || fits
+      ? ""
+      : could && after > 0
+        ? `Saving the ${formatMoney(after)} left after running it, the price takes about ${monthsWords(Math.ceil(Math.max(0, price.high - month.held) / after))}.`
+        : spare > 0
+          ? `Even with nothing to run, saving all ${formatMoney(spare)} spare each month, the price takes about ${monthsWords(Math.ceil(Math.max(0, price.high - month.held) / spare))}.`
+          : "There is nothing spare to save toward the price yet.";
+  return [
+    head,
+    lines.join("\n"),
+    `A usual month brings ${formatMoney(month.income)} and takes ${formatMoney(month.spending)}.${could ? "" : ` To run it with nothing else changed you would need about ${range(month.spending + low, month.spending + high)} coming in each month.`}`,
+    wait,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+const monthsWords = (n: number): string => (n < 24 ? `${n} ${n === 1 ? "month" : "months"}` : `${Math.round(n / 12)} years`);

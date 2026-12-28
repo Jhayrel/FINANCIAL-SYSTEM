@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { loadFixture } from "../fixtures/load";
 
-import { changeWords, planEdit, readEditAsk } from "./chatChanges";
+import { changeWords, planEdit, readEditAsk, futureDateAsked } from "./chatChanges";
+import { LISTS as SMALL, TODAY as NOW } from "./smallLedger.testkit";
 import type { ReferenceLists, Transaction } from "./types";
 
 const reference: ReferenceLists = {
@@ -153,5 +154,16 @@ describe("the wallet a row is on now", () => {
   it("leaves a plain move alone", () => {
     const ask = readEditAsk("move my spotify from gcash to maya", fx2.reference, "2026-09-20");
     expect(ask?.change.wallet).toEqual({ from: "Gcash", to: "Maya" });
+  });
+});
+
+describe("a saved entry named by its day, and a day that has not come", () => {
+  it("reads where it moves to and where it is now", () => {
+    expect(readEditAsk("Change yesterday's lunch to Wallet A instead of Cash.", SMALL, NOW)).toMatchObject({ change: { wallet: { from: "Cash", to: "Wallet A" } } });
+    expect(readEditAsk("change the food yesterday to Wallet A", SMALL, NOW)).toMatchObject({ change: { wallet: { to: "Wallet A" } } });
+  });
+  it("knows a day still to come", () => {
+    for (const said of ["Change the date of my last entry to next year.", "move entry #12 to tomorrow", "set the date of #12 to December 2027"]) expect(futureDateAsked(said, NOW), said).toBe(true);
+    for (const said of ["change the date of my last entry to yesterday", "move my trip plan to next month", "change the date of #12 to July 2026", "can I change an entry to next year?"]) expect(futureDateAsked(said, NOW), said).toBe(false);
   });
 });

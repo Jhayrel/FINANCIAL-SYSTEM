@@ -57,7 +57,7 @@ export interface JustShown {
 export type FollowUp =
   | { readonly text: string; readonly replaces?: boolean }
   /** `whole`: every entry the answer is of, when it lists some, so "delete all of them" is never only those on screen. */
-  | { readonly say: string; readonly chart?: Chart | undefined; readonly whole?: readonly Transaction[] | undefined };
+  | { readonly say: string; readonly chart?: Chart | undefined; readonly whole?: readonly Transaction[] | undefined; /** Buttons under it. */ readonly says?: readonly string[] | undefined };
 
 const no = (n: number): string => `#${String(n).padStart(4, "0")}`;
 const escaped = (n: string): string => n.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

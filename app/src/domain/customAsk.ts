@@ -115,6 +115,8 @@ interface Name {
   readonly part: Part;
   /** A bill or an account goes by a word of its own ("the internet" is Home Internet); a kind only by its first. */
   readonly byAnyWord: boolean;
+  /** On the lists now. One closed since is still known by its whole name, and gives up its short one. */
+  readonly live?: boolean;
 }
 
 /** Every name the owner has: what the lists hold and what the ledger does, so one since removed is still known. */
@@ -145,7 +147,7 @@ function namesOf(lists: ChoiceLists, ctx: CustomContext): Name[] {
     debts.set(d.name.trim().toLowerCase(), at);
   }
   return [
-    ...[...accounts].map((name): Name => ({ name, part: { as: "account", names: [name] }, byAnyWord: true })),
+    ...[...accounts].map((name): Name => ({ name, part: { as: "account", names: [name] }, byAnyWord: true, live: lists.reference.wallets.includes(name) || lists.reference.savings.includes(name) })),
     ...[...kinds.values()].map((k): Name => {
       const keys = [...(k.used.size > 0 ? k.used : k.listed)];
       // Income called interest is Interest earned, as the picker offers it.
@@ -162,10 +164,19 @@ function formsOf(names: readonly Name[]): { readonly text: string; readonly part
   for (const n of names) for (const w of new Set(words(n.name))) uses.set(w, (uses.get(w) ?? 0) + 1);
   const bare = new Map<string, number>();
   for (const n of names) bare.set(bareOf(n.name).toLowerCase(), (bare.get(bareOf(n.name).toLowerCase()) ?? 0) + 1);
+  /*
+   * "Savings Bank" with one open account of that name and four closed ones
+   * is the open one. Shared by five, the short name was nobody's, and "how
+   * much interest did it earn" was answered for another account whose name
+   * is its first word (28 December 2026).
+   */
+  const open = new Map<string, number>();
+  for (const n of names) if (n.live) open.set(bareOf(n.name).toLowerCase(), (open.get(bareOf(n.name).toLowerCase()) ?? 0) + 1);
+  const itsOwn = (n: Name, short: string): boolean => bare.get(short) === 1 || (n.live === true && open.get(short) === 1);
   return names.flatMap((n) => {
     const out = [{ text: n.name, part: n.part, weight: 3 }];
     const short = bareOf(n.name);
-    if (short.length >= 3 && short !== n.name && bare.get(short.toLowerCase()) === 1) out.push({ text: short, part: n.part, weight: 2 });
+    if (short.length >= 3 && short !== n.name && itsOwn(n, short.toLowerCase())) out.push({ text: short, part: n.part, weight: 2 });
     const parts = words(short);
     if (parts.length > 1) {
       for (const w of n.byAnyWord ? parts : parts.slice(0, 1)) {

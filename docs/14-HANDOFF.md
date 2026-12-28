@@ -6410,6 +6410,42 @@ emptied by a wallet or a year offered no way out.
 - `DayRange.tsx` is the two boxes, here and in Activity. A year being typed
   ("0002") no longer swaps the boxes under the hand.
 
+### 2026-12-28: every note in the chat replayed, and what still failed
+
+The owner asked for every "//" note ever left in the chat to be really fixed. All 310 of
+them (268 different texts, about 236 messages) were sent again to the current code, in
+order, on the ledger of their own day. What still failed is fixed here.
+
+- **A pasted list gets one answer a line** (`domain/lineAsks.ts`, `sendLines` in
+  `AskPanel.tsx`). Two to 25 lines that each ask, order or tell something are sent one after
+  another, each with its own answer or card. A list of entries, a pasted card, and a question
+  with its context under it stay one message. A long paragraph of several questions is split
+  the same way. `questionList.ts`, which sent a list whole to the model, now only gets what
+  this refuses.
+- **The budget talked about** (`domain/budgetTalk.ts`): the budget a month started with, when
+  it was raised and by how much, the most it can be, undoing the last change, "the same as
+  this month", "exactly what I have spent", and moving an amount between the two tracks. Each
+  change is the usual card; nothing is set by the chat.
+- **Costs on their own periods** (`planRate.ts`, `scenarioCosts`): a price paid once, a cost a
+  week and one every 3 to 6 months are each worked out on their own, ranges kept, and held
+  against a usual month.
+- **Questions with one worked answer** (`domain/askedFigures.ts`): how much is really theirs,
+  what a debt is made of, which plans safe to spend counts and why the others are not, income
+  and spending over two periods, why one kind moved (how often, and how much each time: the
+  two add up to the change), whether a figure is a lot by their own months, what a month ahead
+  will take, the months an estimate stands on, today against a usual day, whether a month is
+  worse or only not over, and whether a plan can be paid by a day.
+- **A card pasted back in is a card** (`domain/pastedCard.ts`), never seven transfers.
+- **Names.** An account's short name is the open one's when closed ones share it
+  (`customAsk.ts`). An allocation asked for by a name nothing goes by is said to be none
+  (`unknownAllocation`), instead of showing another one.
+- **"I just added"** looks only among the newest eight entries. A day that has not come is
+  refused with the reason. "That plan" with none named asks which, with a button each.
+- "Today's safe to spend" was turned into "safe today to spend" by `periodPhrase.ts`, so
+  nothing knew it. It is one name now.
+
+Not possible here, and said so to the owner: the real AI model, real photos and the live site.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

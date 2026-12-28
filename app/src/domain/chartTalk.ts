@@ -206,9 +206,13 @@ const ASKS_MOVE = (way: string): RegExp =>
 const ASKS_UP = ASKS_MOVE(UP);
 const ASKS_DOWN = ASKS_MOVE(DOWN);
 const ASKS_CHANGE = ASKS_MOVE(MOVED);
+const WENT_LOW = new RegExp(String.raw`\b(?:low\w*|${DOWN})\b`);
+/** "Why it declines", "why did it drop", "why does food go up": the move itself, in any of its words. */
+const WHY_MOVED = String.raw`^(?:but\s+)?(?:why|bakit|how\s+come)\s+(?:(?:is|was|did|does|do|has)\s+)?(?:it|that|this|the\s+(?:total|spending|amount)|my\s+spending)\s+(?:(?:so|suddenly|go|goes|went|is|was|got|get|really)\s+)*(?:${DOWN}|${UP})(?:\s+(?:so\s+(?:much|low|high)|a\s+lot|suddenly))?$`;
 /** "Why", "why is it lower", "what made it go up", "what caused that", "explain the difference". */
-const ASKS_WHY =
+const WHY_ASKED =
   /^(?:(?:but\s+)?(?:why|bakit|how\s+come)(?:\s+(?:is|was|did|does|are|were)\s+(?:it|that|this|the\s+(?:total|spending|difference|change|month|day))(?:\s+(?:so|too|that|go|went|going|get|got|happen(?:ed)?|much|higher|lower|high|low|big|small|bigger|smaller|less|more|up|down|different|expensive))*|\s+(?:so|the\s+(?:difference|change|drop|increase|rise))(?:\s+(?:much|high|low))?|\s+that)?|(?:what|ano)\s+(?:is|was)\s+(?:the\s+)?(?:reason|cause)(?:\s+(?:for|of)\s+(?:it|that))?|what\s+(?:happened|(?:caused|made|drove|explains)\s+(?:it|that|this|the\s+(?:difference|change|drop|increase))(?:\s+(?:go\s+)?(?:so\s+)?(?:up|down|higher|lower|high|low|happen))?)|explain(?:\s+(?:it|that|this|the\s+(?:difference|change)))?)$/;
+const ASKS_WHY = new RegExp(`(?:${WHY_ASKED.source})|(?:${WHY_MOVED})`);
 const MOST = String.raw`(?:top|biggest|bigger|largest|larger|highest|higher|most|more|greatest|greater|main|number\s+one|no\s+1|pinaka\s*mataas|pinaka\s*malaki|peak)`;
 const LEAST = String.raw`(?:smallest|smaller|lowest|lower|least|less|cheapest|cheaper|tiniest|pinaka\s*mababa|pinaka\s*maliit)`;
 const THING = String.raw`(?:one|kind|category|item|type|part|slice|bar|source|wallet|account|month|day|week|year|date|point|spending|expense|cost|income)`;
@@ -436,6 +440,9 @@ function rowsAsk(chart: Chart, row: string | null, spot: Spot | null): string {
   return `show my ${row ?? named ?? (income ? "income" : "")} entries${span}`;
 }
 
+/** "Why did it drop in may" is about it and may, one thing: said once. */
+const withoutTwice = (t: string): string => (/\b(?:it|that|this|spending|total|amount)\b.*\sit$/.test(t) ? t.replace(/\s+it$/, "") : t);
+
 /** One message, read against the chart and what the talk had settled on. Null when it is about something else. */
 function step(said: string, chart: Chart, focus: Focus, lists: ChartTalkLists, opening = false): Step | null {
   const t0 = plain(said);
@@ -459,7 +466,7 @@ function step(said: string, chart: Chart, focus: Focus, lists: ChartTalkLists, o
       const m = /^([A-Z][a-z]+)(?: (20\d{2}))?$/.exec(x.label);
       const word = m ? new RegExp(String.raw`\b(?:in\s+)?(?:${m[1]!.toLowerCase()}|${m[1]!.slice(0, 3).toLowerCase()})(?:\s+${m[2] ?? ""})?(?:'?s)?\b`) : null;
       const spot = word?.test(t0) ? spotOfRow(x.label, chart, lists.asOf) : null;
-      return spot && word ? [{ spot, rest: t0.replace(word, "it").replace(/\s+/g, " ").trim() }] : [];
+      return spot && word ? [{ spot, rest: withoutTwice(t0.replace(word, "it").replace(/\s+/g, " ").trim()) }] : [];
     });
     const only = at.length === 1 ? at[0]! : null;
     if (only && (ASKS_WHY.test(only.rest) || ASKS_BREAK.test(only.rest) || /^(?:show|open|list|see)\s+(?:me\s+)?it(?:\s+(?:entries|transactions))?$/.test(only.rest))) return step(only.rest, chart, { ...focus, spot: only.spot, listed: false }, lists);
@@ -559,7 +566,7 @@ function step(said: string, chart: Chart, focus: Focus, lists: ChartTalkLists, o
         const both = linesOf(pair, lists);
         return both.length > 0 ? say(whyApart(both, pair), { ...focus, spot: at }) : null;
       }
-      return ask(`why was my ${isWhole(chart) ? "" : `${subjectOf(chart)} `}spending ${/\blow/.test(t) ? "low" : "high"} ${when(at)}`, { ...focus, spot: at });
+      return ask(`why was my ${isWhole(chart) ? "" : `${subjectOf(chart)} `}spending ${WENT_LOW.test(t) ? "low" : "high"} ${when(at)}`, { ...focus, spot: at });
     }
     if (ASKS_ROWS.test(t)) return ask(rowsAsk(chart, null, focus.spot), { ...focus, listed: true });
     if (ASKS_BOUGHT.test(t) && !income) return focus.spot ? ask(`what did I ${isWhole(chart) ? "buy" : `spend on ${subjectOf(chart)}`} ${when(focus.spot)}`, focus) : null;
@@ -647,7 +654,7 @@ function step(said: string, chart: Chart, focus: Focus, lists: ChartTalkLists, o
   if (!period) return null;
   const span = spotOf(period.from, period.to, lists.asOf);
   if (ASKS_ROWS.test(t)) return ask(rowsAsk(chart, row, span), { ...now, listed: true });
-  if ((ASKS_WHY.test(t) || (named && /^why\b/.test(t))) && here && !income && chart.by === "item") return ask(`why was my ${here.label} spending ${/\blow/.test(t) ? "low" : "high"} ${when(span)}`, now);
+  if ((ASKS_WHY.test(t) || (named && /^why\b/.test(t))) && here && !income && chart.by === "item") return ask(`why was my ${here.label} spending ${WENT_LOW.test(t) ? "low" : "high"} ${when(span)}`, now);
   if (ASKS_BREAK.test(t) && here && chart.by === "item") return ask(`full breakdown of my ${here.label} ${when(span)}`, now);
   return null;
 }

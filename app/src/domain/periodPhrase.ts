@@ -21,10 +21,12 @@ const ASKS = /^\s*(?:(?:ok(?:ay)?|so|and|hey|hi|please|pls|now|then|also|can\s+y
 export function periodLast(text: string): string | null {
   const t = text.trim();
   if (!t || /\n/.test(t) || t.split(/\s+/).length > 24 || !(ASKS.test(t) || /\?\s*$/.test(t))) return null;
-  const turned = t.replace(OWNED, (_all, when: string, thing: string) => {
+  // "Today's safe to spend" is one name: turned round it read "safe today to spend", and nothing knew it (28 December 2026).
+  const turned = t.replace(/\bsafe\s+to\s+spend\b/gi, "safe-to-spend").replace(OWNED, (_all, when: string, thing: string) => {
     const gap = /\s+$/.test(thing) ? " " : "";
     const at = /^(?:last|this|next|previous|today|yesterday)\b/i.test(when) ? when : /day$/i.test(when) ? `on ${when}` : `in ${when}`;
     return `${thing.trim()} ${at}${gap}`;
   });
-  return turned === t ? null : turned;
+  const said = turned.replace(/\bsafe-to-spend\b/g, "safe to spend");
+  return said === t || said.toLowerCase() === t.toLowerCase() ? null : said;
 }

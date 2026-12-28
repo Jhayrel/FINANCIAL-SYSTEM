@@ -321,7 +321,7 @@ const WHO_DID = /^\s*(?:so\s+|and\s+)?who\s+(added|changed|edited|deleted|remove
 /** "What did I do today?", "what have you done this week": the days have to be said, or it is about the last thing alone. */
 const DID_WHAT = /^\s*(?:so\s+|and\s+|ok\s+)?what\s+(?:all\s+)?(?:did|have|has)\s+(?:i|you|the\s+ai|the\s+assistant)\s+(?:do|done|been\s+doing)\b/i;
 const COMPARED = /\b(?:compar\w*|vs\.?|versus|than|against|differen\w*)\b/i;
-const PICTURE = /\b(?:chart|graph|pie|trend|draw|plot)\b/i;
+const PICTURE = /\b(?:chart|graph|pie|trend|draw|plot|screen\s?shots?|attach\w*)\b/i;
 /** A figure that is money: not a day, a year, a count of days, or a record's number. */
 const FIGURE = /\d/;
 const withoutDates = (t: string): string =>

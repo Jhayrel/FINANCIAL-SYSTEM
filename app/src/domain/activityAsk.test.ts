@@ -146,3 +146,7 @@ describe("the answer", () => {
     expect(brief).toContain("read by the assistant and approved by them: Added #0051");
   });
 });
+
+it("leaves a screenshot they say they added", () => {
+  expect(readActivityAsk("this is the dashboard, what do you think, I added a screenshot", "2026-08-29")).toBeNull();
+});

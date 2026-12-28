@@ -3,7 +3,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { allocationWords, asksAllocations, linesNamed, monthAsked, SAFE_RULE } from "./allocationAsk";
+import { allocationWords, asksAllocations, linesNamed, monthAsked, SAFE_RULE, unknownAllocation, unknownAllocationWords } from "./allocationAsk";
 import { makeAllocation, monthAllocations } from "./monthAllocation";
 import type { Transaction } from "./types";
 
@@ -129,5 +129,18 @@ describe("a kind with no allocation (heavy test, 9 November 2026)", () => {
     // Making one, or asking whether to, is not asking what there is; a limit is not an allocation.
     for (const said of ["allocate 500 for food", "should I add a food allocation", "how much is left of my food limit", "what is my gas allocation at"]) expect(kindAsked(said, kinds, month), said).toBeNull();
     expect(kindLeftWords("Food", month, 1_000, null, null, true)).toMatch(/The (?:one allocation there is|allocations there are): Gas, /);
+  });
+});
+
+describe("an allocation nothing goes by", () => {
+  const month = { month: "2026-08", phase: "running", lines: [{ line: { id: "g", kind: "Gas", name: "", words: "", month: "2026-08", amount: 80000 }, name: "Gas", left: 40000 }] } as unknown as Parameters<typeof unknownAllocation>[2];
+  it("is said to be none, with the ones there are", () => {
+    expect(unknownAllocation("How much is left in my groceries allocation?", ["Food", "Gas"], month)).toBe("groceries");
+    expect(unknownAllocation("is my food allocation on pace?", ["Food", "Gas"], month)).toBe("Food");
+    expect(unknownAllocationWords("groceries", month)).toContain("There is no Groceries allocation for August 2026");
+    expect(unknownAllocationWords("groceries", month)).toContain("Gas: ₱400.00 left");
+  });
+  it.each(["how much is left in my gas allocation", "show my allocations", "what is my monthly allocation", "how is my August allocation", "add a groceries allocation", "should I set up a food allocation?"])("leaves the rest: %s", (said) => {
+    expect(unknownAllocation(said, ["Food", "Gas"], month)).toBeNull();
   });
 });
