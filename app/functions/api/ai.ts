@@ -1217,6 +1217,12 @@ const TASK_INSTRUCTIONS: Record<string, string> = {
      * draws it and adds up every figure; this only says what to draw.
      */
     "In draw, when a chart would show the answer better than words alone (intent chart, or a question about where the money went, what cost the most, how something changed over time, how two periods or a budget compare, or how a balance or a debt moved), say what to draw. shape: pie for shares of one whole, line for change over time, bars for a ranking or things side by side. by: item, category, wallet, day, week, month or year. money: spending, income, both (income and spending together), budget (spending against the budget), balance (what accounts hold, per account or over time), owed (what is owed on credit over time), forecast (the months ahead as the app plans them: a prediction, a projection, what next month will cost), allocation (each allocation's spending against what it holds), safe (safe to spend: what the wallets hold against what is still due) or upcoming (spending still to come: open plans, bills not paid yet, what allocations still hold, debt payments due, as in future spending, or what do I still have to pay). Draw whenever a picture shows the answer better, without waiting to be asked: a split, a ranking, a change over time, a comparison, a forecast, a budget, allocations. Leave each part empty when the message does not say or imply it, and leave draw empty for one figure, a yes or no, advice, an entry or anything a chart would not help.",
+    /*
+     * The other half of understanding: not only what they want, but the whole
+     * of it, said so a program can work it out. The app checks it against
+     * their words before using it (`understood.ts`).
+     */
+    "In ask, when their message is short, unclear, badly spelled, or only makes sense next to the conversation, write it again as one complete request in plain English that stands on its own, for a program that has not seen the conversation. Put what it, that, those, them, same, instead or a missing word stands for, taken from the recent conversation. Keep every figure, name and date exactly as they were said, add none, leave none of theirs out, and keep a question a question. At most 40 words. Leave ask empty when their message is already complete and clear, for small talk, and for a reply to something the assistant asked.",
     "Prefer correction and answer over entry when something is on screen waiting: someone who has just been asked how much is telling you how much, not starting a new entry.",
     /**
      * Worked examples, from the misroutings in the owner's record.
@@ -1230,6 +1236,8 @@ const TASK_INSTRUCTIONS: Record<string, string> = {
     "I have 20000 saved and tuition is 18000 next month, what should I do: question. It asks what to do, so it is never entry, whatever figures it contains.",
     "should I spend 30k at mcdonalds today: question.",
     "check my maya credit draw by draw: question, never chart.",
+    "what about the other one, after a question about food in May and an answer that named food and transport: question, ask: how much did I spend on transport in May.",
+    "no only the big ones, after a list of October's purchases: question, ask: show only my largest purchases in October.",
     "delete my latest spending thats wrong: delete, target last.",
     "restore my deleted entry yesterday: restore, period yesterday.",
     "my maya balance is 30000 but here it says 50000, where is the rest: investigate, target maya.",
@@ -1389,7 +1397,7 @@ const TASKS: Record<string, TaskSpec> = {
   route: {
     instruction: TASK_INSTRUCTIONS["route"] ?? "",
     shape:
-      '{"reasoning": "one short sentence", "intent": "entry or question or chart or correction or answer or delete or restore or editEntry or investigate or budget or export or chat", "target": "", "period": "", "compare": "", "draw": {"shape": "", "by": "", "money": ""}}',
+      '{"reasoning": "one short sentence", "intent": "entry or question or chart or correction or answer or delete or restore or editEntry or investigate or budget or export or chat", "target": "", "period": "", "compare": "", "ask": "", "draw": {"shape": "", "by": "", "money": ""}}',
     parse: (v) => {
       const intent = str(v["intent"]);
       if (!intent) return null;
@@ -1400,7 +1408,7 @@ const TASKS: Record<string, TaskSpec> = {
         text: intent,
         category: intent,
         confidence: str(v["target"]),
-        data: { intent, target: str(v["target"]), period: str(v["period"]), compare: str(v["compare"]), draw },
+        data: { intent, target: str(v["target"]), period: str(v["period"]), compare: str(v["compare"]), ask: str(v["ask"]).slice(0, 320), draw },
       };
     },
     maxTokens: 500,

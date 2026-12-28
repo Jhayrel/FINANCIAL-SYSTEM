@@ -259,7 +259,17 @@ function monthIn(raw: string, asOf: IsoDate): { year: number; month: number } {
     return now === 1 ? { year: year - 1, month: 12 } : { year, month: now - 1 };
   }
   const named = new RegExp(String.raw`\b${MONTH_TOKEN}\b(?:\s+(20\d{2}))?`, "i").exec(text.replace(/\blast month\b/gi, " "));
-  if (named?.[1]) return { year: named[2] ? Number(named[2]) : year, month: MONTHS.indexOf(named[1].slice(0, 3).toLowerCase()) + 1 };
+  if (named?.[1]) {
+    const month = MONTHS.indexOf(named[1].slice(0, 3).toLowerCase()) + 1;
+    /*
+     * "Set January's budget", said in December, is the January coming, not
+     * the one closed eleven months ago: with no year said, the nearer of the
+     * two (28 December 2026). "This year" and what was said of the past keep
+     * the year running.
+     */
+    const coming = !named[2] && month < now && month + 12 - now < now - month && !/\b(?:this\s+year|last|was|were|did|had|closed|past|ago)\b/i.test(text);
+    return { year: named[2] ? Number(named[2]) : coming ? year + 1 : year, month };
+  }
   return { year, month: now };
 }
 

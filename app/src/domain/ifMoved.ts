@@ -114,6 +114,8 @@ export interface IfMovedFacts {
   readonly savings: readonly string[];
   /** Safe to spend now, and what of it can be set aside with a usual day kept for each day ahead. */
   readonly safe: Centavos;
+  /** Below zero when the wallets are short of what is due. */
+  readonly free?: Centavos | undefined;
   readonly spare: Centavos;
   readonly until: IsoDate;
   /** The fee the last move between the two had, when it had one. */
@@ -142,7 +144,7 @@ export function ifMovedWords(ask: IfMoved, f: IfMovedFacts): { readonly words: s
         ? `It makes the days until ${days} tighter than usual: safe to spend goes from ${formatMoney(f.safe)} to ${formatMoney(after)}, and only ${formatMoney(f.spare)} of it is spare.`
         : `What falls due until ${days} needs ${formatMoney(-after)} of it: safe to spend is ${formatMoney(f.safe)}.`
     : outOfSavings
-      ? `It counts as money to spend from then on: safe to spend goes from ${formatMoney(f.safe)} to ${formatMoney(f.safe + amount)}.`
+      ? `It counts as money to spend from then on: safe to spend goes from ${formatMoney(f.safe)} to ${formatMoney(Math.max(0, (f.safe > 0 ? f.safe : (f.free ?? f.safe)) + amount))}.${f.safe <= 0 && (f.free ?? 0) < 0 ? ` Your wallets are ${formatMoney(-(f.free ?? 0))} short of what is due, so that is covered first.` : ""}`
       : from && to && isSaved(from)
         ? "It stays savings, so what is safe to spend stays the same."
         : to && !intoSavings

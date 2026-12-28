@@ -25,7 +25,7 @@ const IF = /\b(?:what\s+if|if|kung|what\s+happens?\s+if|suppose)\b/i;
  * money in at once (10 November 2026): bringing in, getting or adding money
  * is money in.
  */
-const INCOME = /\b(?:allowance|salary|sahod|income|pay\s*check|payday|bonus|refund|earn\w*|receiv\w*|get\s+paid|comes?\s+in|coming\s+in|padala|remittance|baon|bring(?:\s+in)?|brought\s+in|get\s+(?:another|an\s+extra|extra|more)|got\s+(?:another|an\s+extra|extra)|add\s+(?:another|an\s+extra|extra)|extra\s+(?:money|cash)|another\s+\d[\d,]*(?:\.\d+)?\s*k?\s*(?:pesos?)?\s*(?:in|coming)?\b(?=[^?]*\?|\s*$))\b/i;
+const INCOME = /\b(?:allowance|salary|sahod|income|pay\s*check|payday|bonus|refund|earn\w*|rec(?:ei|ie|e)v\w*|gifts?|get\s+paid|gets?\s+(?:a\s+|an\s+)?(?=\d)|got\s+(?:a\s+|an\s+)?(?=\d)|comes?\s+in|coming\s+in|padala|remittance|baon|bring(?:\s+in)?|brought\s+in|get\s+(?:another|an\s+extra|extra|more)|got\s+(?:another|an\s+extra|extra)|add\s+(?:another|an\s+extra|extra)|extra\s+(?:money|cash)|another\s+\d[\d,]*(?:\.\d+)?\s*k?\s*(?:pesos?)?\s*(?:in|coming)?\b(?=[^?]*\?|\s*$))\b/i;
 const SPENDS = /\b(?:buy|bought|spend|spent|afford|pay\s+for|purchase|order|gastos)\b/i;
 
 /** The figure in a sentence, in centavos: "5000", "5k", "₱1,250.50". Never a year or a count of days. */
@@ -95,6 +95,8 @@ export function readSkipIf(text: string, month: MonthAllocations): AllocationSta
 /** The figures these answers start from: the Dashboard's safe to spend. */
 export interface SafeNow {
   readonly safe: Centavos;
+  /** Wallets less everything due: below zero when they cannot cover it. */
+  readonly free?: Centavos | undefined;
   readonly perDay: Centavos;
   readonly perDayAfter: Centavos;
   readonly spentToday: Centavos;
@@ -105,6 +107,14 @@ export interface SafeNow {
   readonly monthDaysLeft?: number | undefined;
 }
 
+/**
+ * What is really free: below zero when the wallets are short of what is due.
+ * Money added to the shown figure, which stops at zero, was answered as
+ * "safe to spend goes from PHP 0.00 to PHP 500.00" with the wallets far
+ * short of the bills (28 December 2026).
+ */
+const freeOf = (s: SafeNow): Centavos => (s.safe > 0 ? s.safe : (s.free ?? s.safe));
+
 const until = (monthName: string): string => monthName.split(" ")[0] ?? "the month";
 
 /** "until November ends", or "until December 27" when the 30 days reach past the month. */
@@ -112,9 +122,15 @@ const lasts = (s: SafeNow, monthName: string): string => (s.lastsUntil ? lastsWo
 
 /** Money coming in: what is safe, today and from tomorrow, with it. The budget is not changed by it. */
 export function incomeIfWords(amount: Centavos, s: SafeNow, monthName: string): string {
-  const next = dayFigures(s.safe + amount, s.spentToday, s.daysLeft);
+  const free = freeOf(s);
+  const next = dayFigures(Math.max(0, free + amount), s.spentToday, s.daysLeft);
+  const then = Math.max(0, free + amount);
+  const head =
+    then <= 0
+      ? `If ${money(amount)} comes in today, safe to spend stays ${money(0)} ${lasts(s, monthName)}: your wallets are ${money(-free)} short of what falls due by then, so all of it goes to that, and ${money(-free - amount)} is still needed.`
+      : `If ${money(amount)} comes in today, safe to spend goes from ${money(Math.max(0, s.safe))} to ${money(then)} ${lasts(s, monthName)}: ${money(next.perDay)} today instead of ${money(s.perDay)}${s.daysLeft > 1 ? `, and ${money(next.perDayAfter)} a day from tomorrow` : ""}.${free < 0 ? ` The first ${money(-free)} of it covers what your wallets are short of.` : ""}`;
   return [
-    `If ${money(amount)} comes in today, safe to spend goes from ${money(Math.max(0, s.safe))} to ${money(Math.max(0, s.safe) + amount)} ${lasts(s, monthName)}: ${money(next.perDay)} today instead of ${money(s.perDay)}${s.daysLeft > 1 ? `, and ${money(next.perDayAfter)} a day from tomorrow` : ""}.`,
+    head,
     "Nothing changes until it is in: these are the figures once it is added as income. The bills, plans and allocations still to pay are set aside first, so they are already taken off.",
     "It does not raise the budget by itself. To do that, say \"add the money that came in to my budget\".",
   ].join(" ");
@@ -141,9 +157,10 @@ export function billPayWords(bill: { readonly item: string; readonly amount: Cen
 /** Skipping what an allocation is for: what it holds stays held until the month ends, unless it is removed. */
 export function skipWords(a: AllocationStatus, s: SafeNow, monthName: string): string {
   if (a.held <= 0) return `${a.name} holds nothing more this month (${a.over > 0 ? `${money(a.over)} over` : "all of it used"}), so skipping it changes no figure.`;
-  const freed = dayFigures(s.safe + a.held, s.spentToday, s.daysLeft);
+  const then = Math.max(0, freeOf(s) + a.held);
+  const freed = dayFigures(then, s.spentToday, s.daysLeft);
   return [
     `Skip it and the ${money(a.held)} left in the ${a.name} allocation stays set aside until ${until(monthName)} ends; then it is free money in the new month.`,
-    `To free it now, remove the allocation on Budget, under Allocations: safe to spend would go from ${money(Math.max(0, s.safe))} to ${money(Math.max(0, s.safe) + a.held)}, ${money(freed.perDay)} today instead of ${money(s.perDay)}. It goes to the bin, where you can restore it.`,
+    `To free it now, remove the allocation on Budget, under Allocations: safe to spend would go from ${money(Math.max(0, s.safe))} to ${money(then)}, ${money(freed.perDay)} today instead of ${money(s.perDay)}. It goes to the bin, where you can restore it.`,
   ].join(" ");
 }

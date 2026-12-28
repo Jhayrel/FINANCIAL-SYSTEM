@@ -6330,6 +6330,57 @@ tests are in `notesReplay.test.ts`, `plainQuestion.test.ts` and
 What a replay cannot show: the real model's own words, photos, and the live
 site. Those need the owner's phone.
 
+### 2026-12-28: the small model and the app as one, and a month told whole
+
+From the backup of 27 December. Every failed conversation in it was replayed
+on the owner's own ledger before and after.
+
+**The model understands, the app works it out, the model writes, the app
+checks.** The small model used only to sort a message. It now also says a
+short, misspelled or leaning message again as one complete request (`ask` in
+the `route` task), in the same call, so it costs no more round trips.
+`domain/understood.ts` holds that against what was really said and refuses it
+when it carries a figure, a name, a month or a year nobody said, drops one
+that was said, loses a "not", or turns a question into something to do. Only
+then do the app's own readers run on it, once, and only for questions, charts
+and files: nothing that changes the ledger is ever done on the model's
+wording. Refused or empty, the message is read as it was typed. The rest was
+there already: worked figures go to the model, and what it writes is checked
+against them, with one second try that is told the exact error.
+
+**New answers**
+
+- `domain/monthMoney.ts`: a month planned on the money said to be coming in
+  it. Each income by name, everything already due in the order it is due with
+  what is left after each, then needs before wants. "No, I mean ..." puts the
+  incomes right; "break it down" gives the whole of it. A button opens the
+  usual budget card.
+- `domain/incomingEffect.ts`: what money not in yet would change: what it pays
+  first, the figures now and with it, and the month they named. A question
+  about money to come never makes a card.
+- `domain/monthStory.ts`: a summary of everything is the month told as one
+  story whose sums meet: what the wallets held, what moved, what they hold.
+  "I mean this month" narrows the question before it.
+- "Show it as a pie" under a picture drawn from an answer is the same figures
+  in that shape, and "what about November" under a summary is that month's.
+- "How can I budget my money next year" is the months ahead with a monthly
+  budget first, never last year's spending against its budget.
+
+**Put right**
+
+- Money added to a safe figure that had stopped at zero called it free while
+  the wallets were short. Four answers did it: money coming in, an allocation
+  skipped, savings moved to a wallet, "if I had not spent yesterday". They
+  now start from the wallets less what is due, below zero or not.
+- A figure said loosely beside a picture belongs to the picture's row, with
+  the kind asked for; a typed purchase is never put on the picture's account;
+  a credit line's own balance over what was drawn becomes the card's fee
+  (`domain/besidePicture.ts`).
+- "Set January's budget", said in December, is the January coming.
+- A kind called Unknown can be exported, listed and charted like any other,
+  "all my <kind>" is the whole ledger, and "I want the entries" after a
+  figure lists what is behind it.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

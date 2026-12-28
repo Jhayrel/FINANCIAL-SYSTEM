@@ -27,7 +27,7 @@
  */
 
 import { movesApart } from "./betweenAccounts";
-import { saidUnder } from "./saidUnder";
+import { kindInstead, saidUnder } from "./saidUnder";
 import { walletBalance } from "./balances";
 import { withoutPlanClause } from "./planClause";
 import { withDayWordsFixed } from "./typos";
@@ -921,7 +921,13 @@ export function readEntry(
 ): ReadEntry {
   // "A hundred and twenty pesos" is 120 before anything is read out of it (`shorthand.ts`).
   const message = amountsWritten(said);
-  const under = saidUnder(message, reference);
+  // "But don't use the category Gas, use Repairs": the one refused is never the one named.
+  const instead = kindInstead(message, reference);
+  if (instead && !instead.name) {
+    const read = readWhole(instead.text, transactions, reference, asOf);
+    return read.draft.item === instead.refused ? { ...read, draft: { ...read.draft, item: "" }, because: [...read.because.filter((b) => !/^Booked as /.test(b)), `Not filed under ${instead.refused}, as you said.`] } : read;
+  }
+  const under = instead ?? saidUnder(message, reference);
   if (!under) return readWhole(message, transactions, reference, asOf);
   const read = readWhole(under.text, transactions, reference, asOf);
   const { name } = under;

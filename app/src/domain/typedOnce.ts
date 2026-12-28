@@ -41,6 +41,9 @@ export const sameMoney = (a: Read["draft"], b: Read["draft"]): boolean =>
   a.flow === b.flow && a.amount !== null && a.amount === b.amount && same(a.item, b.item) && same(a.fromWallet, b.fromWallet) && same(a.toWallet, b.toWallet);
 const filled = (d: Read["draft"]): number => [d.item, d.fromWallet, d.toWallet].filter((v) => v.trim() !== "").length;
 
+/** Read from what was typed, as the model marks it ("1000083964.jpg, user message", "What they said: ..."). */
+export const fromWords = (p: { readonly sourceRef: string }): boolean => /\b(?:user\s+message|message|text|what\s+they\s+said|typed)\b/i.test(p.sourceRef);
+
 export function typedOnce<P extends Read>(proposals: readonly P[], pictures: readonly string[], note: string): P[] {
   if (pictures.length === 0 || !note.trim()) return [...proposals];
   const said = new Set(
@@ -49,8 +52,6 @@ export function typedOnce<P extends Read>(proposals: readonly P[], pictures: rea
       .filter((v): v is Centavos => v !== null && v > 0),
   );
   const pictureOf = (p: P): string => pictures.find((name) => name && p.sourceRef.includes(name)) ?? "";
-  // Read from what was typed, as the model marks it ("1000083964.jpg, user message", "What they said: ...").
-  const fromWords = (p: P): boolean => /\b(?:user\s+message|message|text|what\s+they\s+said|typed)\b/i.test(p.sourceRef);
   const alike = (a: P["draft"], b: P["draft"]): boolean =>
     a.flow === b.flow && a.date === b.date && a.amount === b.amount && same(a.item, b.item) && same(a.fromWallet, b.fromWallet) && same(a.toWallet, b.toWallet);
   const out: P[] = [];

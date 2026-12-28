@@ -87,6 +87,8 @@ export interface AheadAsk {
   readonly unread: string | null;
   /** Every month asked for: "month by month", "full breakdown", "table". */
   readonly monthly: boolean;
+  /** What a month can be budgeted at was asked, over months ahead: "how can I budget my money next year". */
+  readonly budget?: boolean;
 }
 
 const indexOfDay = (d: IsoDate): number => Number(d.slice(0, 4)) * 12 + Number(d.slice(5, 7)) - 1;
@@ -187,6 +189,10 @@ const AHEAD_TENSE = /\b(?:will|would|can|could|going\s+to|gonna|might|if)\b/i;
 /** A subject of its own, with its own answer. */
 const OTHER =
   /\b(?:budgets?|allocat\w*|planner|plans?|planning|reminders?|statements?|pdf|csv|receipts?|entr(?:y|ies)|transactions?|bills?|subscriptions?|debts?|loans?|owe[ds]?|interest|fees?|charges?|goals?|limits?|bin|activity|due|birthday|afford|trip)\b/i;
+
+/** How to spread their money over the months ahead, or what each of them can take. */
+const BUDGETS_AHEAD =
+  /\b(?:budget|manage|stretch|divide|spread|allocate|handle|use)\b[^.?!]{0,24}\b(?:money|cash|pera|income|it)\b|\b(?:can|could|should)\s+i\s+(?:only\s+)?spend\b[^.?!]{0,12}\b(?:each|every|a|per)\s+month\b|\bbudget\b[^.?!]{0,20}\b(?:each|every|a|per)\s+month\b/i;
 
 /** Asked to be done, not asked about. */
 const DOES = /^\s*(?:(?:please|pls|can\s+you|could\s+you|i\s+(?:want|need|plan|would\s+like)\s+(?:you\s+)?to|help\s+me)\s+)*(?:add|set|record|log|save|move|transfer|remind|delete|remove|edit|change|put|buy|pay|plan)\b/i;
@@ -440,6 +446,15 @@ const named = (text: string, names: AheadNames): boolean => [...names.things, ..
 
 function readAlone(text: string, asOf: IsoDate, names: AheadNames): AheadAsk | null {
   if (text.length > 320 || /^\s*\/\//.test(text) || !ASKS.test(text)) return null;
+  /*
+   * How to budget the money left over next year drew
+   * this year's spending against its budget (27 December 2026). It is about
+   * the months ahead: what comes in, and what a month can take.
+   */
+  if (BUDGETS_AHEAD.test(text) && !/\d/.test(text.replace(/\b20\d{2}\b|\b\d{1,2}\s+months?\b/g, "")) && !DOES.test(text)) {
+    const time = reachIn(text, asOf);
+    if (time && time.last > time.first && !named(text, names)) return { reach: time, about: "look", changes: [], unread: null, monthly: /\bmonth\s+by\s+month\b|\b(?:full|detailed)\b/i.test(text), budget: true };
+  }
   const { changes, rest } = changesIn(text, names.things, asOf);
   const conditional = CONDITION.test(text) || WOULD.test(text);
   if (DOES.test(text) && !conditional) return null;

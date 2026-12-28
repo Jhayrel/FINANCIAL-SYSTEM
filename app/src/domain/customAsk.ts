@@ -122,7 +122,9 @@ function namesOf(lists: ChoiceLists, ctx: CustomContext): Name[] {
   const kinds = new Map<string, { readonly name: string; readonly listed: Set<string>; readonly used: Set<string> }>();
   const put = (key: string, used: boolean): void => {
     const name = key.slice(key.indexOf(":") + 1).trim();
-    if (name.length < 3 || APP_WORD.test(name) || name === "Unknown" || name === "No kind") return;
+    if (name.length < 3 || APP_WORD.test(name) || name === "No kind") return;
+    // A blank kind is called Unknown too: a name of theirs only when it is on their own list.
+    if (name === "Unknown" && !lists.reference.spendingTypes.some((k) => k.name === name)) return;
     const at = kinds.get(name.toLowerCase()) ?? { name, listed: new Set<string>(), used: new Set<string>() };
     kinds.set(name.toLowerCase(), at);
     (used ? at.used : at.listed).add(key);

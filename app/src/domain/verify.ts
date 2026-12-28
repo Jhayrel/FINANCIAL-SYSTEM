@@ -31,6 +31,7 @@
  * can stop a save, and a row this flags is still a row they can add.
  */
 
+import { kindInstead } from "./saidUnder";
 import { withoutTotals } from "./entryTotals";
 import { splitEntries } from "./readEntry";
 import { itemsFor, needs, type Draft, type FieldName } from "./entry";
@@ -442,8 +443,14 @@ export function followNamedKind(
   asOf: string,
   was: Confidence,
 ): { draft: Draft; named: string | undefined; checked: Verified } {
-  const named = first.namedItem !== undefined && splitEntries(clause).length <= 1 ? first.namedItem : undefined;
+  // "Don't use the category Gas, use Repairs" names Repairs, and never Gas.
+  const instead = splitEntries(clause).length <= 1 ? kindInstead(clause, reference) : null;
+  if (instead && !instead.name) {
+    const next = draft.item === instead.refused ? { ...draft, item: "" } : draft;
+    return { draft: next, named: undefined, checked: verifyReading(next, instead.text, reference, asOf, was) };
+  }
+  const named = instead ? (draft.item === instead.name ? undefined : instead.name) : first.namedItem !== undefined && splitEntries(clause).length <= 1 ? first.namedItem : undefined;
   if (named === undefined) return { draft, named, checked: first };
   const next = { ...draft, item: named };
-  return { draft: next, named, checked: verifyReading(next, clause, reference, asOf, was) };
+  return { draft: next, named, checked: verifyReading(next, instead ? instead.text : clause, reference, asOf, was) };
 }

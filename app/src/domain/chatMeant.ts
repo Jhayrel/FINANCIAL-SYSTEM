@@ -13,7 +13,7 @@
  */
 export function isWhatIf(text: string): boolean {
   const t = text.toLowerCase();
-  return /\b(?:for\s+example|example|e\.g\.|scenario|hypothetical(?:ly)?|what\s+if|suppose|supposing|imagine|kunwari|let'?s\s+say|lets\s+say|what\s+(?:will|would)\s+you\s+(?:say|recommend)|how\s+(?:will|would)\s+the\s+(?:system|app)|if\s+i\s+(?:had|have|were|was|win|won)\b|if\s+my\s+(?:wallets?|accounts?|balances?|savings?|money)\s+(?:had|have|has|were|was|is|are))\b/.test(
+  return /\b(?:for\s+example|example|e\.g\.|scenario|hypothetical(?:ly)?|what\s+if|suppose|supposing|imagine|kunwari|let'?s\s+say|lets\s+say|what\s+(?:will|would)\s+you\s+(?:say|recommend)|how\s+(?:will|would)\s+the\s+(?:system|app)|what\s+(?:will|would|could|might)\s+(?:happen|change)\b|what\s+(?:happens|changes)\s+(?:if|when|once)\b|(?:what|how)\b[^.?!]{0,60}\bif\s+i\s+(?:rec[ei]+ve?|get|got|earn|am\s+given)\w*|if\s+i\s+(?:rec[ei]+ve?|get|got|earn|am\s+given)\w*\b[^.?!]{0,60}\b(?:what|how|will|would|can|could|should|is\s+it)\b|if\s+i\s+(?:had|have|were|was|win|won)\b|if\s+my\s+(?:wallets?|accounts?|balances?|savings?|money)\s+(?:had|have|has|were|was|is|are))\b/.test(
     t,
   );
 }

@@ -149,6 +149,10 @@ export function leansOn(text: string): Lean | null {
 }
 
 const NOTHING_ASKED = /^\s*(?:(?:ok(?:ay)?|yes|no|yep|yeah|nope|thanks?|thank\s+you|salamat|sige|great|good|nice|cool|noted|got\s+it|done|wow|hmm+|lol|haha\w*|sorry|please|hi|hello|hey)[\s,.!]*)+$/i;
+/** "So run the calculations", "do the analysis", "compute it": work it out in full, about what was just asked. */
+export const asksToWorkItOut = (text: string): boolean =>
+  text.trim().split(/\s+/).length <= 8 && !/\d/.test(text) && /\b(?:run|do|make|show|give|see|start)\b[^.?!]{0,16}\b(?:calculations?|computations?|analysis|analy[sz]e|numbers|math)\b|^\s*(?:(?:so|ok(?:ay)?|then|now|just|please)[\s,]+)*(?:calculate|compute|analy[sz]e)(?:\s+(?:it|that|this))?\s*[.!?]*$/i.test(text);
+
 const JUST_ASKING = /^\s*(?:that|it|this)?\s*'?i?s?\s*(?:a\s+)?question\s*[.!?]*$|^\s*(?:i'?\s?a?m\s+)?just\s+asking\b/i;
 
 /**
@@ -159,7 +163,7 @@ export function onTheTable(said: readonly string[]): string | null {
   const kept = withoutDropped(said.filter((s) => s.trim() && !s.trim().startsWith("//")));
   for (let i = kept.length - 1; i >= Math.max(0, kept.length - 10); i -= 1) {
     const s = kept[i]!.trim();
-    if (NOTHING_ASKED.test(s) || JUST_ASKING.test(s) || leansOn(s)) continue;
+    if (NOTHING_ASKED.test(s) || JUST_ASKING.test(s) || leansOn(s) || asksToWorkItOut(s)) continue;
     return s;
   }
   return null;

@@ -244,9 +244,38 @@ function countedWords(r: MonthsAhead, money: Money): string[] {
   return out;
 }
 
+/**
+ * What a month ahead can be budgeted at, first, when that is what was asked:
+ * no more than comes in, the usual month out of it, and what that leaves for
+ * the one-off buys, which are what decides a year.
+ */
+export function budgetAheadWords(r: MonthsAhead, money: Money): string {
+  const comesIn = r.each.count > 0 ? r.each.cameIn : r.usual.cameIn;
+  const usual = r.usual.wentOut;
+  const oneOffs = r.each.count > 0 ? Math.max(0, r.each.wentOut - usual) : 0;
+  const room = comesIn - usual;
+  const out: string[] = [`**Budget no more than about ${money(comesIn)} a month**: that is what comes in on average, so a month kept inside it never leaves you with less than it started with.`, ""];
+  out.push(`- Your usual month, bills and subscriptions included: about ${money(usual)}`);
+  if (room >= 0) {
+    out.push(`- Left for one-off buys, plans and saving: about ${money(room)} a month`);
+    if (oneOffs > 0) {
+      out.push(
+        "",
+        oneOffs > room
+          ? `One-off buys took about ${money(oneOffs)} a month, ${money(oneOffs - room)} more than that leaves. They are what decides the year, so put them on the Planner and buy each one only when its month has room.`
+          : `One-off buys took about ${money(oneOffs)} a month, so ${money(room - oneOffs)} a month can go to savings.`,
+      );
+    }
+  } else out.push("", `Your usual month alone takes ${money(-room)} more than comes in, so either that much is cut from it every month or that much more has to come in.`);
+  const tight = r.months.filter((m) => m.wentOut > comesIn && m.wentOut > (r.each.count > 0 ? r.each.wentOut : usual)).sort((a, b) => b.wentOut - a.wentOut)[0];
+  if (tight) out.push("", `**The tightest is ${tight.name}**: about ${money(tight.wentOut)} goes out, ${money(tight.wentOut - comesIn)} more than a month brings in, so keep money for it before it starts, or move something in it to a later month.`);
+  if (r.opening.end > 0) out.push("", `You are likely to start with ${level(r.opening.end, money)}. Keep it as a cushion, and do not budget it a second time.`);
+  return out.join("\n");
+}
+
 /** The months ahead in words: the device's own answer. */
 export function aheadWords(r: MonthsAhead, money: Money, opts: { readonly drawn?: boolean } = {}): string {
-  const out: string[] = [leadWords(r, money)];
+  const out: string[] = r.ask.budget ? [budgetAheadWords(r, money), "", `**What happens if nothing changes**: ${leadWords(r, money).replace(/\*\*/g, "")}`] : [leadWords(r, money)];
   const beside = r.ask.changes.length > 0 ? changeTable(r, money) : "";
   if (beside) out.push("", beside);
   // Each month once: in the chart, or in a table when one was asked for or nothing is drawn.
@@ -267,6 +296,7 @@ export function aheadWorked(r: MonthsAhead, money: Money, drawn: boolean): strin
     "It is an estimate, never a promise: say it as \"about\" and \"as things are\". Never say the money is there when a month ends below zero.",
     ...(drawn ? ["A chart of what is left at the end of each month is already drawn above your answer: do not list the months again unless a table was asked for."] : []),
     ...(r.ask.unread ? [`The app could not work in their condition (${r.ask.unread}): say what it needs, and never guess its effect in figures.`] : []),
+    ...(r.ask.budget ? ["They asked how to budget these months: give the monthly budget first, part by part, then the tightest month, then what happens if nothing changes, which is what the chart shows."] : []),
     "Start with the answer to what they asked, then what it means for them and the one or two things that would change it most. No Entry, Plan or Budget line: they are asking.",
     "",
     aheadWords(r, money, { drawn: true }),

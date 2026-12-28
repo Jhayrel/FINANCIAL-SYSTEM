@@ -84,6 +84,8 @@ export function describeFile(
   file: { readonly name: string; readonly bytes: number; readonly kind: "image" | "text" },
   found: readonly Draft[],
   asOf: IsoDate,
+  /** What it showed when it held no entry: "Pay Later ₱1,240.55 owed". */
+  balances = "",
 ): string {
   const what = file.kind === "text" ? "file" : found.length > 0 ? "receipt" : "photo";
   const head = `${file.name}, ${bytesIn(file.bytes)}`;
@@ -91,7 +93,7 @@ export function describeFile(
   if (found.length === 0) {
     return [
       head,
-      `A ${what}, read on ${asOf}. Nothing readable in it: no amount and no date were found.`,
+      balances ? `A ${what}, read on ${asOf}. No entry of its own; a balance was read: ${balances}.` : `A ${what}, read on ${asOf}. Nothing readable in it: no amount and no date were found.`,
     ].join("\n");
   }
 

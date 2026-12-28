@@ -373,6 +373,10 @@ function draftOwed(d: Draft, debtId: string): Centavos {
   return 0;
 }
 
+/** What a credit line is owed once these cards are added. */
+export const cardOutstanding = (adding: readonly Draft[], debtId: string, transactions: readonly Transaction[]): Centavos =>
+  outstandingOf(transactions, debtId) + adding.reduce((sum, d) => sum + draftOwed(d, debtId), 0);
+
 /**
  * The balances the pictures showed, against the ledger once the missing rows
  * are added: the check that a catch-up is complete. The owner's 29 November

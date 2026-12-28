@@ -1612,6 +1612,8 @@ export interface Routed {
    * ["this month", "last month"]. Empty when they named one or none.
    */
   readonly compare: readonly [string, string] | readonly [];
+  /** The message said again as one complete request, when it only makes sense next to the conversation. Checked before it is used (`understood.ts`). */
+  readonly ask: string;
   /** What to draw, when a chart would show the answer: shape, grouping and money (`chartAsk.ts`). */
   readonly draw: ChartHint | null;
 }
@@ -1699,7 +1701,7 @@ export async function routeMessage(options: {
       return (await response.json()) as { data?: unknown };
     }, options.timeoutMs ?? ROUTE_TIMEOUT_MS);
     if (!payload) return null;
-    const data = payload.data as { intent?: unknown; target?: unknown; period?: unknown; compare?: unknown; draw?: unknown } | undefined;
+    const data = payload.data as { intent?: unknown; target?: unknown; period?: unknown; compare?: unknown; ask?: unknown; draw?: unknown } | undefined;
     const intent = typeof data?.intent === "string" ? data.intent : "";
 
     // Checked against the list, so an invented intent is ignored rather than
@@ -1711,6 +1713,7 @@ export async function routeMessage(options: {
       target: typeof data?.target === "string" ? data.target.slice(0, 120) : "",
       period: typeof data?.period === "string" ? data.period.slice(0, 60) : "",
       compare: twoPeriods(data?.compare),
+      ask: typeof data?.ask === "string" ? data.ask.slice(0, 320) : "",
       draw: hintFrom(data?.draw),
     };
   } catch {

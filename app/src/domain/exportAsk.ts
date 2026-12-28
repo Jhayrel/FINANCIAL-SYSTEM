@@ -117,7 +117,7 @@ export const trailOf = (ask: ExportAsk): TrailFilter => ask.trail ?? { ...WHOLE_
 const EXPORTING = /\b(export|exports|exported|download|save|backup|back\s?up|csv|spreadsheet|excel|copy|file|pdf|print|document|statement|statements)\b/i;
 
 /** Every year there is, however it is said. */
-const ALL_TIME = /\ball[\s-]?time\b|\ball\s+(?:the\s+)?years\b|\bevery\s+year\b|\bsince\s+(?:the\s+)?(?:start|beginning|my\s+first\s+entry|i\s+(?:started|began))\b|\bfrom\s+the\s+(?:start|beginning)(?!\s+of)\b|\bever(?!\s*y)\b/i;
+const ALL_TIME = /\ball[\s-]?time\b|\ball\s+(?:the\s+)?years\b|\bevery\s+year\b|\bsince\s+(?:the\s+)?(?:start|beginning|my\s+first\s+entry|i\s+(?:started|began))\b|\bfrom\s+the\s+(?:start|beginning)(?!\s+of)\b|\bever(?!\s*y)\b|\ball\s+(?:of\s+)?my\s+(?!(?:recorded\s+)?(?:spending|expenses?|entries|income|revenue|transactions?|money|gastos)\b)(?:[a-z][\w'-]*\s+){1,3}(?:spending|expenses?|entries|purchases)\b/i;
 /** Words that mean the whole thing rather than a period. */
 const EVERYTHING = /\b(everything|all|whole|entire|full|complete|lahat)\b/i;
 

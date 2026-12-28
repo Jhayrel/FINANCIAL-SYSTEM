@@ -42,7 +42,8 @@ export function itemNamed(text: string, items: readonly string[]): string | null
   const lower = text.toLowerCase();
   return (
     [...items]
-      .filter((n) => n.trim().length > 2 && !/^(?:unknown|random|spending|revenue|transfer)$/i.test(n.trim()))
+      // "Random" and "unknown" are ordinary words too: a kind of theirs only when said as one, "my unknown spending".
+      .filter((n) => n.trim().length > 2 && !/^(?:spending|revenue|transfer)$/i.test(n.trim()) && (!/^(?:unknown|random)$/i.test(n.trim()) || new RegExp(`\\b${saidAs(n)}\\s+(?:spending|expenses?|entries|purchases|kind|category|income|money)\\b`, "i").test(lower)))
       .sort((a, b) => b.length - a.length)
       .find((n) => new RegExp(`\\b${saidAs(n)}\\b`, "i").test(lower)) ?? null
   );

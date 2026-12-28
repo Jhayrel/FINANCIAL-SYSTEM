@@ -262,8 +262,8 @@ const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "frida
 
 /** The money a message expects, and the day: "I expect a 5000 allowance on sunday, where will it go?". */
 export function asksWhereIncomingGoes(text: string, asOf: IsoDate): { amount: Centavos; on: IsoDate } | null {
-  const coming = /\b(?:expect\w*|will\s+(?:receive|get|have)|i'?ll\s+(?:receive|get|have)|getting|gonna\s+get|coming\s+in|comes?\s+in|arriv\w+|incoming|darating)\b/i.test(text);
-  const asks = /\b(?:where|analys[ie]s|analy[sz]e|breakdown|break\s+down|split|divide|allocate|how\s+(?:should|will|would|do|can)\s+i\s+(?:use|spend|split|divide|budget)|what\s+(?:will|should|would|can)\s+(?:it|i|that|this)|go(?:es)?\s+to)\b/i.test(text);
+  const coming = /\b(?:expect\w*|will\s+(?:be\s+)?(?:receiv\w*|get(?:ting)?|have)|i'?ll\s+(?:receive|get|have)|getting|gonna\s+get|coming\s+in|comes?\s+in|arriv\w+|incoming|darating)\b/i.test(text);
+  const asks = /\b(?:where|analys[ie]s|analy[sz]e|breakdown|break\s+down|split|divide|allocate|how\s+(?:should|will|would|do|can)\s+i\s+(?:use|spend|split|divide|budget)|what\s+(?:will|should|would|can)\s+(?:it|i|that|this)|go(?:es)?\s+to|(?:how|what|will|would|does|do|can)\b[^.?!]{0,30}\b(?:help|affect|effect|impact|change)\w*)\b/i.test(text);
   if (!coming || !asks) return null;
   const figures = figuresIn(text.replace(/\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}\b|\b\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\b/gi, " ")).filter((f) => f > 0);
   // "a 5000 allowance ... where the 5000 will go": the same figure said twice is one.
