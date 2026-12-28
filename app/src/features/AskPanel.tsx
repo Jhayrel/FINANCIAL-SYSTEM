@@ -216,7 +216,7 @@ import { asksBeforePlans, asksCarryOver, asksNextMonth, asksSafeToSpend, nextMon
 import { challengedAnswer, challengesAnswer, everydayPrices } from "../domain/dayFit";
 import { decisionTalk, decisionWords, decisionWorked, readDecision, weighsFirst, withTheThing, leavesOut, opensDecision, type DecisionRead } from "../domain/decision";
 import { contradicts } from "../domain/answerSense";
-import { offWhole, withWholeTable } from "../domain/answerWhole";
+import { offWhole, withSigns, withWholeTable } from "../domain/answerWhole";
 import { habitFactWords, habitQuestion, readHabitFact } from "../domain/habitFact";
 import { inListWords } from "../domain/nameSaid";
 import { amountsWritten } from "../domain/shorthand";
@@ -2716,7 +2716,7 @@ export function AskPanel({
     heldAnswers.current.delete(key);
     // The second look is held to the app's working as the first was.
     const settled = better && !(first.whole && offWhole(better.text, first.whole)) ? better : { text: first.text, from: first.from, checked: first.checked };
-    const kept: HeldAnswer = { ...settled, ...(first.whole ? { text: withWholeTable(settled.text, first.whole) } : {}), working: first.working };
+    const kept: HeldAnswer = { ...settled, ...(first.whole ? { text: withWholeTable(withSigns(settled.text), first.whole) } : {}), working: first.working };
     setTurns((prev) => prev.map((t) => (isSaid(t) && t.held === key ? { ...t, text: kept.text, ...(kept.from !== undefined ? { from: kept.from } : {}), checked: kept.checked, held: undefined } : t)));
     void keep(said("assistant", withCheckWords(kept.text, kept.checked), kept.from, undefined, kept.working, first.next))
       .catch(() => {});
@@ -6553,7 +6553,7 @@ export function AskPanel({
     const writtenLine = answer.source === "model" ? budgetLineIn(answer.text) : null;
     const proposedLine = settledHere.current ? null : writtenLine;
     const whole = answer.source === "model" && worked?.whole ? worked.fallback : undefined;
-    const answerText = answer.source === "model" ? withWholeTable(withoutFalseDenial(writtenLine ? writtenLine.rest : answer.text), whole ?? "") : tookTooLong ? `${NOT_ANSWERED} the AI took too long. Your question is kept; press Try again.` : answer.text;
+    const answerText = answer.source === "model" ? withWholeTable(withSigns(withoutFalseDenial(writtenLine ? writtenLine.rest : answer.text)), whole ?? "") : tookTooLong ? `${NOT_ANSWERED} the AI took too long. Your question is kept; press Try again.` : answer.text;
     /*
      * An answer with nothing left to read, empty or only a Plan line, is no
      * answer: the app's own working is said instead, as when no model

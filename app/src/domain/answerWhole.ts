@@ -31,14 +31,61 @@ function tablesIn(lines: readonly string[]): TableIn[] {
   return out;
 }
 
+/**
+ * The app's table, back in place of a list that spells the same rows out.
+ *
+ * "Treat: October ..., November ..., December ..." eight times over, two
+ * lines each on a phone, stood where a table of three months had been handed
+ * over (the owner's phone, 28 December 2026): right, and not comparable. Only
+ * a table of three columns or more, and only a list that says every row with
+ * that row's own figures and nothing else's. Null when there is none.
+ */
+function listAsTable(lines: readonly string[], whole: TableIn): string | null {
+  const heads = cells(whole.lines[0] ?? "").map(plain);
+  if (heads.length < 3 || whole.labels.length < 2) return null;
+  const bare = (l: string): string => plain(l.replace(/^[\s>#*\u2022-]+|^\s*\d+[.)]\s+/g, ""));
+  const opensWith = (l: string, w: string): boolean => bare(l).startsWith(w) && !/^[a-z0-9]/.test(bare(l).slice(w.length));
+  const rowOf = (l: string): number => whole.labels.reduce((best, w, i) => (opensWith(l, w) && (best < 0 || w.length > whole.labels[best]!.length) ? i : best), -1);
+  const own = whole.lines.slice(whole.lines.length - whole.labels.length).map((l) => figuresIn(l));
+  const start = lines.findIndex((l) => rowOf(l) >= 0 && /^\s*(?:[*\u2022-]|\d+[.)])\s/.test(l));
+  if (start < 0) return null;
+  const said = new Map<number, number>();
+  let [end, row] = [start, -1];
+  for (let i = start; i < lines.length; i += 1) {
+    const line = lines[i]!;
+    if (!line.trim()) continue;
+    const at = rowOf(line);
+    // A month on a line of its own under its row.
+    if (at < 0 && !(row >= 0 && heads.slice(1).some((h) => opensWith(line, h)))) break;
+    if (at >= 0) row = at;
+    const found = figuresIn(line);
+    if (found.some((f) => !own[row]!.includes(f))) return null;
+    said.set(row, (said.get(row) ?? 0) + found.length);
+    end = i;
+  }
+  if (said.size !== whole.labels.length || [...said.values()].some((n) => n < 2)) return null;
+  return [lines.slice(0, start).join("\n").trimEnd(), whole.lines.join("\n"), lines.slice(end + 1).join("\n").trim()].filter(Boolean).join("\n\n");
+}
+
+/** "A minus B equals C" as the sum it is, with its signs. Words round it stay. */
+export function withSigns(text: string): string {
+  const money = String.raw`(?:\*\*)?(?:[\u2212-]\s?)?(?:\u20b1|PHP\s?)[\d,]+(?:\.\d{1,2})?(?:\*\*)?`;
+  return text.replace(new RegExp(String.raw`${money}(?:\s+(?:minus|plus|less)\s+${money})+\s+(?:equals?|is|makes|leaves)\s+${money}`, "gi"), (sum) =>
+    sum.replace(/\s+(?:minus|less)\s+/gi, " \u2212 ").replace(/\s+plus\s+/gi, " + ").replace(/\s+(?:equals?|is|makes|leaves)\s+/i, " = "),
+  );
+}
+
 /** What closes an answer: the table goes above it. */
 const CLOSING = /^\W*(?:what\s+(?:would|will|could|can|to|you)\s+(?:\w+\s+)?(?:change|do|help)|next\s+steps?|how\s+to\s+(?:fix|change)|my\s+advice|moving\s+forward)\b/i;
 
 /** The answer with the first table of `worked` whole: in place of its own short copy of it, else above its closing advice. */
 export function withWholeTable(answer: string, worked: string): string {
   const whole = tablesIn(worked.split("\n"))[0];
-  if (!whole || whole.labels.length < 4 || !answer.trim()) return answer;
+  if (!whole || !answer.trim()) return answer;
   const lines = answer.split("\n");
+  const back = tablesIn(lines).length === 0 ? listAsTable(lines, whole) : null;
+  if (back !== null) return back;
+  if (whole.labels.length < 4) return answer;
   // A row is said when a line opens with it: a month only named inside a sentence has none of its figures.
   const opens = lines.map((l) => plain(l.replace(/^[\s|>#*•-]+|^\s*\d+[.)]\s+/g, "")));
   const missing = whole.labels.filter((w) => !opens.some((l) => l === w || (l.startsWith(w) && !/^[a-z0-9]/.test(l.slice(w.length)))));

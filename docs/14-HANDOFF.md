@@ -6509,6 +6509,12 @@ of the figures it opens with (`offWhole` in `answerWhole.ts`). A made-up reply,
 When it does not hold, the app's words are the answer. The second look is held
 the same way.
 
+The owner then asked it on the live site. The model's figures were all right,
+but it had spelled the table out as a list, two lines a row on a phone.
+`withWholeTable` now puts the app's table back in place of such a list, only
+when every row is there with its own figures, and `withSigns` writes "A minus
+B equals C" with its signs.
+
 A kind that cost more but did not move that way is named under the table, since
 it is the easy wrong answer. Tests: `kindPath.test.ts`. The 263 kept answers
 are unchanged. The real AI model was not tried: this sandbox cannot reach it.

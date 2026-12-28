@@ -1,7 +1,7 @@
 /** One very hard question of 28 December 2026, with every part of it worked out. Invented data. */
 import { describe, expect, it } from "vitest";
 
-import { offWhole } from "./answerWhole";
+import { offWhole, withSigns, withWholeTable } from "./answerWhole";
 import { readAskedFigure } from "./askedFigures";
 import { readInvestigateAsk } from "./investigateAsk";
 import { kindPathWords, readKindPath, workKindPath } from "./kindPath";
@@ -140,4 +140,29 @@ describe("a model's answer is held to what was worked out for it", () => {
     own,
   ])("said: %s", (text) => expect(offWhole(text, own)).toBe(false));
   it("has nothing to say about an answer with no figures worked out", () => expect(offWhole("Nothing is doubled.", "**Nothing is doubled.**")).toBe(false));
+});
+
+describe("a table the model spelled out as a list", () => {
+  const ask = readKindPath(HARD, asOf, KINDS, ["Pay Later"])!;
+  const own = kindPathWords(ask, workKindPath(ask, ROWS), 200_000, asOf);
+  const table = own.split("\n").filter((l) => l.startsWith("|")).join("\n");
+  const list = "- Drinks: October ₱500.00, November ₱2,000.00, December ₱700.00\n- Pets: October ₱100.00, November ₱900.00, December ₱300.00\n- **Money Send**: October ₱0.00, November ₱600.00, December ₱0.00";
+  const said = (rows: string): string => `Drinks, and it is not enough.\n\nKinds that went up:\n\n${rows}\n\n**Sums**\n\n- ₱2,000.00 \u2212 ₱500.00 = ₱1,500.00`;
+  it("is a table again, in its place, with the words round it kept", () => {
+    expect(withWholeTable(said(list), own)).toBe(said(table));
+    expect(withWholeTable(said(table), own)).toBe(said(table));
+    const under = "- Drinks\n  - October: ₱500.00\n  - November: ₱2,000.00\n  - December: ₱700.00\n- Pets\n  - October: ₱100.00\n  - November: ₱900.00\n- Money Send\n  - October: ₱0.00\n  - November: ₱600.00";
+    expect(withWholeTable(said(under), own)).toBe(said(table));
+  });
+  it("stays a list when a row is missing or its figures are another's", () => {
+    const short = said(list.split("\n").slice(0, 2).join("\n"));
+    expect(withWholeTable(short, own)).toBe(short);
+    const wrong = said(list.replace("₱900.00", "₱2,000.00"));
+    expect(withWholeTable(wrong, own)).toBe(wrong);
+  });
+  it("writes a sum with its signs", () => {
+    expect(withSigns("- ₱2,000.00 minus ₱500.00 equals ₱1,500.00 saved")).toBe("- ₱2,000.00 \u2212 ₱500.00 = ₱1,500.00 saved");
+    expect(withSigns("**₱100.00** plus ₱50.00 plus ₱5.00 is **₱155.00**.")).toBe("**₱100.00** + ₱50.00 + ₱5.00 = **₱155.00**.");
+    expect(withSigns("The budget is ₱500.00, minus what you spent.")).toBe("The budget is ₱500.00, minus what you spent.");
+  });
 });
