@@ -794,6 +794,20 @@ same on a phone, a tablet and a computer.
   for a moment after.
 - **The list of cards to check** takes a third of the floating chat at most.
 
+### 3.14f Entries and points in an answer; asking before acting
+
+- An entry named in an answer is a row to press: its kind in bold, its number,
+  day, words and account under it, what the answer says of it under that, its
+  amount on the right, a chevron. Hairlines between, never a card each.
+- A name that several entries stand under is a label (`--ink-2`), not a point.
+- A list of named points has each figure beside its name, and the row opens
+  the screen it is about. A figure that is half of a comparison is not shown
+  alone.
+- A button that adds, changes, discards or bins asks first in the confirm
+  window: the title names the thing, the body says what happens and how to get
+  it back, the first button is the no. A button that opens, shows or saves a
+  file does not ask. The Add form's Save does not ask.
+
 ### 3.15 A printed statement
 
 The PDF a statement exports (`pdf/statementPdf.ts`). From the owner's Excel

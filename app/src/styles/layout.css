@@ -7527,6 +7527,81 @@ button.fms-recent-row:disabled {
 }
 
 /*
+ * The points of an answer (`domain/answerPoints.ts`): a name and its figure on
+ * one line, what is said under it, and the whole row pressed to open the
+ * screen it is about. Lines between, as every list in the app has.
+ */
+.fms-points {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fms-points > li + li {
+  border-top: 1px solid var(--hairline);
+}
+
+.fms-point {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: var(--space-2) 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+}
+
+button.fms-point {
+  cursor: pointer;
+}
+
+.fms-point > svg {
+  flex: 0 0 auto;
+  color: var(--ink-3);
+}
+
+.fms-point-at {
+  flex: 0 0 auto;
+  align-self: start;
+  min-width: var(--space-4);
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.fms-point-what {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 2px;
+  min-width: 0;
+}
+
+.fms-point-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--space-3);
+  min-width: 0;
+}
+
+.fms-point-words {
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+@media (hover: hover) {
+  button.fms-point:hover .t-body-strong {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+
+/*
  * A list of amounts, drawn in the list's place (`domain/answerPicture.ts`).
  * Name and figure share a line, so the bar has the whole width on a phone.
  */
@@ -7894,6 +7969,10 @@ button.fms-recent-row:disabled {
   color: var(--ink-2);
 }
 
+.fms-entryrow-about {
+  color: var(--ink-3);
+}
+
 .fms-entryrow-note {
   color: var(--warn);
 }
@@ -7918,8 +7997,15 @@ button.fms-recent-row:disabled {
   border-top: 1px solid var(--hairline);
 }
 
-.fms-richlist > .fms-richentry::before {
+.fms-richlist > :is(.fms-richentry, .fms-richentry-head)::before {
   content: none;
+}
+
+/* The name a line gave the entries under it: a label, not a point of its own. */
+.fms-richlist > .fms-richentry-head {
+  margin-left: calc(var(--space-3) * -1);
+  padding-top: var(--space-2);
+  color: var(--ink-2);
 }
 
 .fms-richlist--ordered > .fms-richentry {

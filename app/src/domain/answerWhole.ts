@@ -97,6 +97,44 @@ export function withWholeTable(answer: string, worked: string): string {
   return [lines.slice(0, put).join("\n").trimEnd(), whole.lines.join("\n"), lines.slice(put).join("\n").trim()].filter(Boolean).join("\n\n");
 }
 
+/** An entry on a line of a list, by its number. */
+const entryAt = (line: string): number | null => {
+  const m = /^\s*(?:[*\u2022-]|\d+[.)])\s+\**#(\d{3,6})\b/.exec(line);
+  return m ? Number(m[1]) : null;
+};
+
+/**
+ * The app's list of entries, whole again when the answer named only some.
+ *
+ * "Show me some over spending entry" was answered with one of them (28
+ * December 2026). Only when the working has one list of entries: with several,
+ * which of them a line belongs to is not known.
+ */
+export function withWholeEntries(answer: string, worked: string): string {
+  const own = worked.split("\n");
+  const from = own.findIndex((l) => entryAt(l) !== null);
+  if (from < 0 || !answer.trim()) return answer;
+  let to = from;
+  while (to + 1 < own.length && entryAt(own[to + 1]!) !== null) to += 1;
+  if (to === from || own.slice(to + 1).some((l) => entryAt(l) !== null)) return answer;
+  const list = own.slice(from, to + 1);
+  const lines = answer.split("\n");
+  const said = new Set(lines.map(entryAt).filter((n) => n !== null));
+  if (list.every((l) => said.has(entryAt(l) ?? -1))) return answer;
+  const first = lines.findIndex((l) => entryAt(l) !== null);
+  const kept = lines.filter((l) => entryAt(l) === null);
+  // Where the first of them stood, else under the opening paragraph.
+  const gap = kept.findIndex((l, i) => i > 0 && !l.trim());
+  const put = first >= 0 ? first : gap > 0 ? gap : kept.length;
+  // "Here is an entry" opens a list of several now.
+  const opening = kept.slice(0, put).join("\n").trimEnd();
+  // An opening with none of the working's figures says nothing of why: the app's own says it.
+  const why = own.slice(0, from).join("\n").trim();
+  const sums = why.match(/\u20b1[\d,]+\.\d{2}/g) ?? [];
+  const lead = sums.length > 0 && !sums.some((f) => opening.includes(f)) ? why : opening.replace(/\bhere\s+is\s+(?:an?|one|the)\s+entry\b/i, "Here are the entries");
+  return [lead, list.join("\n"), kept.slice(put).join("\n").trim()].filter(Boolean).join("\n\n");
+}
+
 /** "Enough" or "not enough" as first said, past "whether it is enough". Null when it is not said. */
 function enoughSaid(text: string): boolean | null {
   for (const m of text.replace(/\*\*/g, "").matchAll(/([^.?!\n]{0,40})\benough\b/gi)) {

@@ -22,8 +22,14 @@ import { Fragment, useContext, useLayoutEffect, useRef, type ReactNode } from "r
 import { barsOf, figureCell, figureColumn, placeCharts, shownByChart, tableItems, underTop, type AnswerBars, type BarNames } from "../domain/answerPicture";
 import type { Chart } from "../domain/charts";
 import { formatAmount, withPesoSigns } from "../domain/money";
-import { readRich, type Segment } from "../domain/richText";
-import { EntryPeekContext, EntryRow, RefText, useEntryLine } from "./EntryRefs";
+import { pointsOf, type AnswerPoint } from "../domain/answerPoints";
+import { entryLinesApart, layEntries, type LaidItem, type LaidList } from "../domain/entryLayout";
+import type { GoPlace } from "../domain/goAsk";
+import { readableDates, readRich, type Segment } from "../domain/richText";
+import { EntryPeekContext, EntryRow, RefText } from "./EntryRefs";
+import { Figures } from "./Figures";
+import { Icon } from "./Icon";
+import { Money } from "./primitives";
 
 /**
  * "PHP 1,250.40" as the app writes money everywhere else, "₱1,250.40". The
@@ -52,21 +58,34 @@ function Spans({ spans }: { spans: readonly Segment[] }) {
   );
 }
 
-/** One line of a list: the entry's own row when the line is an entry and nothing else, its words otherwise. */
-function Item({ spans, size }: { spans: readonly Segment[]; size: string }) {
+/** One line of a list: the entry's own row when it is one, its words otherwise. */
+function Item({ item, size }: { item: LaidItem; size: string }) {
   const peek = useContext(EntryPeekContext);
-  const entry = useEntryLine(spans.map((s) => s.text).join(""));
-  if (peek && entry) {
+  if (peek && "entry" in item) {
+    const { row, about, note } = item.entry;
     return (
       <li className="fms-richentry">
-        <EntryRow row={entry.found.row} debts={peek.debts} note={entry.note || undefined} onOpen={() => peek.open(entry.found.row.id)} />
+        <EntryRow row={row} debts={peek.debts} about={about || undefined} note={note || undefined} onOpen={() => peek.open(row.id)} />
       </li>
     );
   }
+  if ("head" in item) return <li className="t-caption fms-richentry-head">{item.head}</li>;
   return (
     <li className={size}>
-      <Spans spans={spans} />
+      <Spans spans={"spans" in item ? item.spans : []} />
     </li>
+  );
+}
+
+/** A list: numbered as the model numbered it, so a ranking keeps its order and its numbers. */
+function ItemList({ list, size }: { list: LaidList; size: string }) {
+  const items = list.items.map((item, j) => <Item key={j} item={item} size={size} />);
+  if (!list.ordered) return <ul className="fms-richlist">{items}</ul>;
+  // The counter starts where the model's numbering did ("3." after a paragraph).
+  return (
+    <ol className="fms-richlist fms-richlist--ordered" {...(list.start === 1 ? {} : { start: list.start, style: { counterReset: `fms-rich ${list.start - 1}` } })}>
+      {items}
+    </ol>
   );
 }
 
@@ -151,6 +170,52 @@ function BarList({ bars }: { bars: AnswerBars }) {
   );
 }
 
+/** The points of an answer, each with its figure beside its name, and pressed to open the screen it is about. */
+function PointList({ points, start, go }: { points: readonly AnswerPoint[]; /** The first number, or null for a list with none. */ start: number | null; go: ((place: GoPlace) => void) | undefined }) {
+  const List = start === null ? "ul" : "ol";
+  return (
+    <List className="fms-points">
+      {points.map((p, i) => {
+        const inside = (
+          <>
+            {start !== null && (
+              <span className="t-caption fms-point-at" aria-hidden>
+                {start + i}
+              </span>
+            )}
+            <span className="fms-point-what">
+              <span className="fms-point-head">
+                <span className="t-body-strong">
+                  <Figures text={p.name} />
+                </span>
+                {p.value !== null && <Money value={p.value} size="s" />}
+              </span>
+              {p.words && (
+                <span className="t-caption fms-point-words">
+                  <Figures text={p.words} />
+                </span>
+              )}
+            </span>
+          </>
+        );
+        const place = p.go;
+        return (
+          <li key={i}>
+            {place && go ? (
+              <button type="button" className="fms-point" title={`Open ${place.label}`} onClick={() => go(place)}>
+                {inside}
+                <Icon name="chevronRight" size={16} />
+              </button>
+            ) : (
+              <div className="fms-point">{inside}</div>
+            )}
+          </li>
+        );
+      })}
+    </List>
+  );
+}
+
 /** What an answer may be drawn with: its charts, and the names and figures its lists are checked against. */
 export interface RichPicture {
   readonly names: BarNames;
@@ -161,7 +226,11 @@ export interface RichPicture {
   readonly charts: readonly Chart[];
   /** One of them already drawn above the words. */
   readonly top?: Chart | undefined;
+  /** Whether the entries a sentence names get rows under it: not while it is being written, nor where a card with them follows. */
+  readonly named?: boolean | undefined;
   readonly draw: (chart: Chart) => ReactNode;
+  /** Opens the screen a point is about. Left out where there is none to open. */
+  readonly go?: ((place: GoPlace) => void) | undefined;
 }
 
 /** One cell: an amount by itself has its peso muted and a real minus, as every amount in the app does. */
@@ -254,11 +323,15 @@ function RichTable({ head, rows, size }: { head: readonly (readonly Segment[])[]
 }
 
 export function Rich({ text: given, size = "t-caption", picture }: { text: string; size?: "t-caption" | "t-body"; picture?: RichPicture | undefined }) {
-  const text = withPeso(given);
+  const text = entryLinesApart(readableDates(withPeso(given)));
   const read = readRich(text);
+  const peek = useContext(EntryPeekContext);
   const blocks = picture?.top ? underTop(read, picture.top) : read;
   const inside = picture ? picture.charts.filter((c) => c !== picture.top) : [];
   const placed = inside.length > 0 ? placeCharts(blocks, inside) : null;
+
+  // Entries first: what is one is drawn as one, whichever way it was written.
+  const laid = peek ? layEntries(blocks, peek, picture?.named ?? false) : null;
 
   const barsFor = (items: readonly (readonly Segment[])[]): AnswerBars | null => {
     if (!picture || picture.doubted) return null;
@@ -278,33 +351,34 @@ export function Rich({ text: given, size = "t-caption", picture }: { text: strin
   return (
     <div className="fms-rich">
       {blocks.map((block, i) => {
-        const asBars = block.kind === "table" ? barsFor(tableItems(block) ?? []) : block.kind === "list" && !block.ordered ? barsFor(block.items) : null;
-        const shown = asBars ? (
+        const list = laid?.inPlace.get(i);
+        if (list === null) return null;
+        const asBars = list ? null : block.kind === "table" ? barsFor(tableItems(block) ?? []) : block.kind === "list" && !block.ordered ? barsFor(block.items) : null;
+        // A list of entries is drawn as entries, so only one that names none is a list of points.
+        const points = !list && !asBars && picture && block.kind === "list" ? pointsOf(block.items, (peek?.debts ?? []).map((d) => d.name)) : null;
+        const words = list ? (
+          <ItemList key={i} list={list} size={size} />
+        ) : asBars ? (
           <BarList key={i} bars={asBars} />
+        ) : points && block.kind === "list" ? (
+          <PointList key={i} points={points} start={block.ordered ? (block.start ?? 1) : null} go={picture?.go} />
         ) : block.kind === "table" ? (
           <RichTable key={i} head={block.head} rows={block.rows} size={size} />
         ) : block.kind === "paragraph" ? (
           <p key={i} className={block.heading ? `${size} fms-richhead` : size} style={{ margin: 0 }}>
             <Spans spans={block.spans} />
           </p>
-        ) : block.ordered ? (
-          // Numbered as the model numbered it: a ranking keeps its order and its numbers.
-          <ol
-            key={i}
-            className="fms-richlist fms-richlist--ordered"
-            // The counter starts where the model's numbering did ("3." after a paragraph).
-            {...(block.start ? { start: block.start, style: { counterReset: `fms-rich ${block.start - 1}` } } : {})}
-          >
-            {block.items.map((item, j) => (
-              <Item key={j} spans={item} size={size} />
-            ))}
-          </ol>
         ) : (
-          <ul key={i} className="fms-richlist">
-            {block.items.map((item, j) => (
-              <Item key={j} spans={item} size={size} />
-            ))}
-          </ul>
+          <ItemList key={i} list={{ items: block.items.map((spans) => ({ spans })), ordered: Boolean(block.ordered), start: block.start ?? 1 }} size={size} />
+        );
+        const named = laid?.under.get(i);
+        const shown = named ? (
+          <Fragment key={i}>
+            {words}
+            <ItemList list={named} size={size} />
+          </Fragment>
+        ) : (
+          words
         );
         const here = placed?.get(i);
         return here && picture ? (

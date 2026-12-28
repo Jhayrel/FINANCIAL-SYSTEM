@@ -3048,7 +3048,7 @@ function UnlistedKinds({
                     ariaLabel={`Move ${u.name} into one of your ${KIND_LIST_WORD[u.list]}`}
                     onChange={(to) => void move(u, to)}
                   />
-                  <Button size="sm" variant="secondary" onClick={() => putOn(u)}>
+                  <Button size="sm" variant="secondary" onClick={() => void confirm({ title: `Put ${u.name} on the list?`, body: "It can be picked for new entries. Its entries are not changed.", confirmLabel: "Put on the list", tone: "normal" }).then((ok) => { if (ok) putOn(u); })}>
                     Put on the list
                   </Button>
                 </span>
@@ -5633,7 +5633,9 @@ function AiLearningGroup({
   const [lessons, setLessons] = useState<readonly AiEvent[] | null>(null);
   useEffect(() => aiLogStore(uid).subscribeCorrections((found) => setLessons(found)), [uid]);
   const [forgot, setForgot] = useState<readonly AiEvent[]>([]);
-  const forget = (field: string, words: string): void => {
+  const { confirm, dialog: forgetDialog } = useConfirm();
+  const forget = async (field: string, words: string): Promise<void> => {
+    if (!(await confirm({ title: `Forget what "${words}" means?`, body: "The chat asks or guesses again next time. Your entries are not changed.", confirmLabel: "Forget it", tone: "normal" }))) return;
     const event = forgetLesson(field, words);
     // Gone from the list at once; the chat stops using it as soon as the database has it.
     setForgot((prev) => [...prev, event]);
@@ -5683,6 +5685,7 @@ function AiLearningGroup({
 
   return (
     <Group title="What it has learned" hint="Corrections, and what happened to each suggestion" wide>
+      {forgetDialog}
       {health.lastFailure ? (
         <Alert status="over" title="Not saving to the database">
           {health.failures} of {health.writes + health.failures} writes failed. {health.lastFailure}
@@ -5732,7 +5735,7 @@ function AiLearningGroup({
                     <span>
                       <span style={{ color: "var(--ink-3)" }}>{from}</span> is <strong>{to}</strong>
                     </span>
-                    <Button size="sm" variant="ghost" ariaLabel={`Forget that ${from} is ${to}`} onClick={() => forget("item", from)}>
+                    <Button size="sm" variant="ghost" ariaLabel={`Forget that ${from} is ${to}`} onClick={() => void forget("item", from)}>
                       Forget
                     </Button>
                   </li>
@@ -5744,7 +5747,7 @@ function AiLearningGroup({
                         <span style={{ color: "var(--ink-3)" }}>{from}</span> is <strong>{to}</strong>
                         <span style={{ color: "var(--ink-3)" }}> for the {what}</span>
                       </span>
-                      <Button size="sm" variant="ghost" ariaLabel={`Forget that ${from} is ${to} for the ${what}`} onClick={() => forget(field, from)}>
+                      <Button size="sm" variant="ghost" ariaLabel={`Forget that ${from} is ${to} for the ${what}`} onClick={() => void forget(field, from)}>
                         Forget
                       </Button>
                     </li>

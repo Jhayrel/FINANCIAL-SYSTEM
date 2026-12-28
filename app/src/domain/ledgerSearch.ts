@@ -10,7 +10,7 @@ import { formatMedium } from "./dates";
 import { entryLine, recordNumbersIn } from "./ledgerList";
 import { formatMoney, type Centavos } from "./money";
 import { costOf, incomeOf } from "./totals";
-import type { Transaction } from "./types";
+import type { IsoDate, Transaction } from "./types";
 
 const ASK = /^\s*(?:(?:can|could) you\s+|please\s+|pls\s+)?(?:search|look up|lookup|find)\s+(?:for\s+|me\s+)?(?:all\s+|my\s+|the\s+)*(?:entries\s+(?:for|with|about)\s+)?(.{3,60}?)\s*[?.!]*\s*$/i;
 /*
@@ -75,7 +75,7 @@ function apart(a: string, b: string): number {
   return prev[b.length] ?? 3;
 }
 
-export function searchLedger(phrase: string, transactions: readonly Transaction[]): string {
+export function searchLedger(phrase: string, transactions: readonly Transaction[], within: { readonly from: IsoDate; readonly to: IsoDate; readonly when: string } | null = null): string {
   const words = phrase.toLowerCase().split(/[^a-z0-9ñ]+/).filter((w) => w.length >= 2 && !SMALL.has(w));
   if (words.length === 0) return `Say what to search for: a name, an item or a word from the description.`;
   const live = transactions.filter((t) => !(t as Transaction & { deletedAt?: string }).deletedAt);
@@ -128,6 +128,15 @@ export function searchLedger(phrase: string, transactions: readonly Transaction[
   }
   if (hits.length === 0) return `No entry mentions "${phrase}". Try one word of it, or the item's name as the entries spell it.`;
   if (!spelled) phrase = asked;
+  // "Entries from Burger Palace this month" listed three years of them (28 December 2026).
+  if (within) {
+    const inside = hits.filter((t) => t.date >= within.from && t.date <= within.to);
+    if (inside.length === 0) {
+      const newest = hits.reduce((a, b) => (b.date > a.date || (b.date === a.date && b.recordNumber > a.recordNumber) ? b : a));
+      return `**No entry mentions "${phrase}" in that time (${within.when}).** ${hits.length === 1 ? "There is one in all" : `There are ${hits.length} in all, the newest`}:\n\n${entryLine(newest)}`;
+    }
+    hits = inside;
+  }
   const money = (c: Centavos): string => `PHP ${formatMoney(c).replace(/^[−-]?₱/, "")}`;
   const came: Centavos = hits.reduce((s, t) => s + incomeOf(t), 0);
   const went: Centavos = hits.reduce((s, t) => s + costOf(t), 0);

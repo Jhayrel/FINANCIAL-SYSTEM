@@ -86,3 +86,72 @@ export function entryOnLine(line: string): { readonly record: number; readonly s
   const [pesos, centavos] = m[2].replace(/,/g, "").split(".");
   return { record: Number(m[1]), saidTotal: Number(pesos) * 100 + Number(centavos) };
 }
+
+const JOINS = String.raw`(?:for|from|on|in|at|to|via|with|using|of|the|an?|and|spent|paid|bought|worth|dated|(?:date|day|when|wallet|account|entry|record|amount|total|cost|price|category|kind|type|item|what|description)(?=\s*:)|(?:entry|record)(?=\s+(?:no\.?\s*)?#))`;
+const DAY = String.raw`(?:20\d{2}-\d{2}-\d{2}|(?:[A-Z][a-z]+day,?\s+)?(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\.?\s+\d{1,2}(?:,?\s+20\d{2})?)`;
+const FIGURE = String.raw`[+\u2212-]?\s?(?:\u20b1|PHP\s?)[\d,]+(?:\.\d{2})?`;
+
+/** The one entry a line names by number, or null when it names none or more than one. */
+export function entryNamed(line: string): number | null {
+  const refs = refParts(line).flatMap((p) => ("record" in p ? [p.record] : []));
+  return refs.length === 1 ? (refs[0] ?? null) : null;
+}
+
+export interface PartsOfLine {
+  /** What is said past what the entry's row shows. */
+  readonly rest: string;
+  readonly numbered: boolean;
+  readonly priced: boolean;
+  readonly dated: boolean;
+  /** The figure said is the entry's fee, not its total. */
+  readonly fee: boolean;
+}
+
+/** A line about an entry with everything its row shows taken off the front: number, amount, day, names. Null when it names another entry. */
+export function partsOfLine(line: string, row: Transaction): PartsOfLine | null {
+  const known = [row.description, row.item, row.fromWallet, row.toWallet, row.category, row.type, row.type === "Transfer" ? "Transaction Fee" : ""]
+    .map((n) => n.trim())
+    .filter((n) => n.length > 1)
+    .sort((a, b) => b.length - a.length)
+    .map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const next = new RegExp(String.raw`^[\s:;,.()|\u00b7"-]*(?:${JOINS}[\s:]+)*(#\d{3,6}\b|${FIGURE}|${DAY}${known.length > 0 ? `|(?:${known.join("|")})(?![A-Za-z0-9])` : ""})`, "i");
+  let left = line.replace(/\*\*/g, "").trim();
+  let [numbered, priced, dated, fee] = [false, false, false, false];
+  for (let m = next.exec(left); m; m = next.exec(left)) {
+    const part = m[1] ?? "";
+    if (/^#/.test(part)) {
+      if (numbered || Number(part.slice(1)) !== row.recordNumber) return null;
+      numbered = true;
+    } else if (/\u20b1|PHP/i.test(part)) {
+      const [pesos, centavos = "00"] = part.replace(/[^\d.]/g, "").split(".");
+      const value = Number(pesos) * 100 + Number(centavos);
+      // Another figure is something said about it: "₱200.00 more than usual".
+      if (priced || (value !== row.total && value !== row.amount && (row.fee === 0 || value !== row.fee))) break;
+      priced = true;
+      fee = value !== row.total && value !== row.amount;
+    } else if (new RegExp(`^${DAY}$`, "i").test(part)) {
+      if (dated) break;
+      dated = true;
+    } else if (/^\s+(?:is|was|are|were|has|had|took|went|cost|costs)\b/i.test(left.slice(m[0].length))) {
+      // "Food is ₱50.00 above its usual month" is about Food, not the entry's own name again.
+      break;
+    }
+    left = left.slice(m[0].length);
+  }
+  const rest = left.replace(/^[\s:;,.()|\u00b7"-]+/, "").replace(/^(?:(?:and|which|that)\s+)?(?:is|was)\s+/i, "").trim();
+  return { rest: /[a-z]{3}/i.test(rest) ? rest.charAt(0).toUpperCase() + rest.slice(1) : "", numbered, priced, dated, fee };
+}
+
+/**
+ * What a line says about an entry past what its row already shows: "part of
+ * the spending that put December over" of "#0045: ₱330.00 for Food from
+ * Cash on December 26, 2026, part of the ...". Empty when it says no more.
+ * Null when the line is a sentence with an entry in it, not an entry with
+ * something said of it: its number and its own amount have to come first, or
+ * its number alone when the line gives no amount.
+ */
+export function saidOfEntry(line: string, row: Transaction): string | null {
+  const p = partsOfLine(line, row);
+  if (!p?.numbered || (!p.priced && /\u20b1|PHP\s?\d/i.test(line))) return null;
+  return p.rest;
+}

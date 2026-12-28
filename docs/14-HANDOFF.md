@@ -6519,6 +6519,63 @@ A kind that cost more but did not move that way is named under the table, since
 it is the easy wrong answer. Tests: `kindPath.test.ts`. The 263 kept answers
 are unchanged. The real AI model was not tried: this sandbox cannot reach it.
 
+## 2026-12-28: a button that is pressed asks first, and answers are laid out
+
+Owner: "Add validation to all buttons to avoid accidentally clicking like
+everything in ai etc", then, on two live answers that were plain sentences,
+"Add ui to this. Overthink some ui scenarios also fix reasoning etc".
+
+**Buttons.** `useAskFirst` (`components/Confirm.tsx`) gives a press handler
+that asks, names the thing, and runs the action once after a yes. The window's
+own confirm button ignores a press in its first 350 ms, so the second half of
+a double tap does not answer for the owner. The words are in
+`domain/pressQuestions.ts`. In the chat it is on Add, Add all, Discard, Skip,
+Teach, Apply, Put back, Move to bin, a debt's and a settlement's own buttons.
+Outside it: a plan opened again, an entry kept in the Database, a name put on
+the list or forgotten in Settings, and Discard on entries that could not be
+saved. Restore asked already. Buttons that only open, show or save a file do
+not ask, and the Add form's own Save stays one press: it is filled in by hand
+and the owner wants it quick.
+
+**Entries over the budget** (`domain/overEntries.ts`). "Show me some over
+spending entry" was answered with one meal that happened to be in the month.
+It has an exact answer: the budget runs out on one entry, and it and what came
+after are past it. Bills are left out, a trip spread over its days is listed
+once, and a borrowing is listed for its charge only. When the model names only
+some of them, `withWholeEntries` puts the list back, and the app's opening too
+when the model's has none of its figures.
+
+**What needs attention** (`domain/attention.ts`) is one ranked list: the
+bell's findings, plus nothing being safe to spend and a payment due within two
+weeks. "Just show 3 crucial" is the first three of it, with the AI on or off.
+A bare "just 2" is read that way only right after the list.
+
+**Entries are always laid out** (`domain/entryLayout.ts`, "Overthink all
+scenarios that entries need to be in layout"). Every answer passes through one
+step that finds its entries and draws them as rows to press, with what was said
+of each under it: a line with a number, a line with only an amount and a day,
+several on one line (the line's name becomes a label), lines with no list mark,
+a table of entries, a name with "Date:" and "Wallet:" under it, and a sentence.
+A sentence gets rows when it names several, or is the whole answer; one number
+in a long answer stays a button in the words, and nothing is added while an
+answer is being written or where a card with the entry stands beside it. An
+entry is never guessed: its number names it, or its exact amount and day belong
+to one entry only. A table that compares, with more than two things said of
+each row, stays a table.
+
+**Questions about entries asked in passing** (`domain/plainEntryAsk.ts`) are
+answered with the entries, with the AI on or off: "did I buy gas this month",
+"the last 3 things I added", "which bills did I pay", "transfers with a fee",
+"the biggest fee", "what did I borrow", "why is my food so high", "compare my
+two biggest purchases", "open the database for food this month". A search that
+says when ("entries from Burger Palace this month") keeps to it: it listed
+every year.
+
+**Points** (`components/Rich.tsx`). A list of named points is drawn with each figure beside
+its name, and pressed to open its screen (`domain/answerPoints.ts`). A figure
+that is half of a comparison is not shown alone. A date written as 2027-01-06
+is shown as January 6, 2027.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

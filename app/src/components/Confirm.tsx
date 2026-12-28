@@ -78,6 +78,37 @@ export function useConfirm(): {
   };
 }
 
+/**
+ * A button that asks before it acts.
+ *
+ *   const { asked, dialog } = useAskFirst();
+ *   <Button onClick={asked("apply", { title: "Apply it?" }, onApply)}>
+ *
+ * What runs is the latest `go` given for that key, not the one from when the
+ * question opened: entries can arrive from another device while it is read,
+ * and a row must be saved against the ledger as it is now. A card that has
+ * gone takes its question with it, and nothing runs.
+ */
+export function useAskFirst(): {
+  asked: (key: string, request: ConfirmRequest, go: () => void) => () => void;
+  dialog: ReactNode;
+} {
+  const { confirm, dialog } = useConfirm();
+  const latest = useRef(new Map<string, () => void>());
+  const asked = (key: string, request: ConfirmRequest, go: () => void): (() => void) => {
+    latest.current.set(key, go);
+    return () => {
+      void confirm(request).then((ok) => {
+        if (ok) latest.current.get(key)?.();
+      });
+    };
+  };
+  return { asked, dialog };
+}
+
+/** Two quick taps on a button must not answer the question the first one opened. */
+const DOUBLE_TAP_MS = 350;
+
 function ConfirmDialog({
   request,
   onSettle,
@@ -94,6 +125,7 @@ function ConfirmDialog({
   const typed = useRef<HTMLInputElement>(null);
   const typedId = useId();
   const [word, setWord] = useState("");
+  const [openedAt] = useState(() => Date.now());
   const must = request.typeToConfirm?.trim();
   const ready = !must || word.trim().toLowerCase() === must.toLowerCase();
 
@@ -197,7 +229,9 @@ function ConfirmDialog({
             <Button
               variant={request.tone === "danger" ? "danger" : "primary"}
               disabled={!ready}
-              onClick={() => onSettle(true)}
+              onClick={() => {
+                if (Date.now() - openedAt >= DOUBLE_TAP_MS) onSettle(true);
+              }}
             >
               {request.confirmLabel ?? "OK"}
             </Button>

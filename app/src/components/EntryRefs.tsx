@@ -10,7 +10,7 @@
 import { createContext, useContext } from "react";
 
 import { entryDay } from "../domain/ledgerList";
-import { entryOnLine, refParts } from "../domain/entryRefs";
+import { refParts } from "../domain/entryRefs";
 import { entryNumber, flowSign, rowTitle, toneOf, walletPath } from "../domain/entryWords";
 import type { BinContext, BinItem, BinState } from "../domain/binItems";
 import type { Debt } from "../domain/debt";
@@ -28,6 +28,8 @@ export interface FoundEntry {
 export interface EntryPeek {
   /** The entry with this number, or null when there is none, or more than one. */
   readonly find: (record: number) => FoundEntry | null;
+  /** Live entries of one total on one day, "2026-12-26" or "12-26": how an answer that gives no number names one. */
+  readonly on: (total: number, day: string) => readonly Transaction[];
   readonly open: (id: string) => void;
   readonly debts: readonly Debt[];
   /** Something in the Bin that is not an entry, as it stands now: a plan, an allocation, a limit. Null once it is back. */
@@ -67,7 +69,7 @@ export function RefText({ text }: { text: string }) {
 }
 
 /** One entry as a row to press: what it was on the left, its amount on the right. */
-export function EntryRow({ row, debts = [], onOpen, note }: { row: Transaction; debts?: readonly Debt[]; onOpen: () => void; note?: string | undefined }) {
+export function EntryRow({ row, debts = [], onOpen, note, about }: { row: Transaction; debts?: readonly Debt[]; onOpen: () => void; note?: string | undefined; /** Why it is listed, in the words of the answer it is in. */ about?: string | undefined }) {
   const title = rowTitle(row, debts);
   const more = [row.item.trim() && row.description.trim() !== title ? row.description.trim() : "", walletPath(row)].filter(Boolean).join(" · ");
   return (
@@ -78,23 +80,15 @@ export function EntryRow({ row, debts = [], onOpen, note }: { row: Transaction; 
           {entryNumber(row)} · {entryDay(row.date)}
           {more ? ` · ${more}` : ""}
         </span>
+        {about && (
+          <span className="t-micro fms-entryrow-about">
+            <Figures text={about} />
+          </span>
+        )}
         {note && <span className="t-micro fms-entryrow-note">{note}</span>}
       </span>
       <Money value={flowSign(row) === 0 ? row.total : flowSign(row) * row.total} signed={flowSign(row) !== 0} size="s" tone={toneOf(row)} />
       <Icon name="chevronRight" size={16} />
     </button>
   );
-}
-
-/**
- * A listed entry, as the ledger holds it now. The line said one figure when
- * it was written; when the entry has been edited or binned since, the row
- * says so rather than disagree with the total above it in silence.
- */
-export function useEntryLine(line: string): { readonly found: FoundEntry; readonly note: string } | null {
-  const peek = useContext(EntryPeekContext);
-  const said = entryOnLine(line);
-  const found = peek && said ? peek.find(said.record) : null;
-  if (!found || !said) return null;
-  return { found, note: found.binned ? "In the bin now" : found.row.total !== said.saidTotal ? "Edited since this was written" : "" };
 }

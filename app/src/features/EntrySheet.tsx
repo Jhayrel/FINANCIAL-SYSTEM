@@ -350,6 +350,26 @@ export function EntryPeekProvider({
     return map;
   }, [transactions, deleted]);
 
+  // By total, made the first time an answer asks: most screens never do.
+  const byTotal = useMemo(() => {
+    let map: Map<number, Transaction[]> | null = null;
+    return (total: number): readonly Transaction[] => {
+      if (!map) {
+        map = new Map();
+        for (const t of transactions) map.set(t.total, [...(map.get(t.total) ?? []), t]);
+      }
+      return map.get(total) ?? [];
+    };
+  }, [transactions]);
+  const on = useCallback(
+    (total: number, day: string): readonly Transaction[] => {
+      const all = byTotal(total).filter((t) => t.date.endsWith(day));
+      const newest = all.reduce((y, t) => (t.date > y ? t.date : y), "");
+      return all.filter((t) => t.date === newest).sort((a, b) => a.recordNumber - b.recordNumber);
+    },
+    [byTotal],
+  );
+
   const open = useCallback((id: string) => setOpenId(id), []);
   const [removedKey, setRemovedKey] = useState<string | null>(null);
   const byKey = useMemo(() => new Map(bin.items.map((i) => [i.key, i] as const)), [bin.items]);
@@ -358,8 +378,8 @@ export function EntryPeekProvider({
     else setRemovedKey(key);
   }, []);
   const peek = useMemo<EntryPeek>(
-    () => ({ find: (n) => byNumber.get(n) ?? null, open, debts, findRemoved: (key) => byKey.get(key) ?? null, openRemoved, bin: { items: bin.items, state: bin.state, ctx: bin.ctx } }),
-    [byNumber, open, debts, byKey, openRemoved, bin.items, bin.state, bin.ctx],
+    () => ({ find: (n) => byNumber.get(n) ?? null, on, open, debts, findRemoved: (key) => byKey.get(key) ?? null, openRemoved, bin: { items: bin.items, state: bin.state, ctx: bin.ctx } }),
+    [byNumber, on, open, debts, byKey, openRemoved, bin.items, bin.state, bin.ctx],
   );
   const removed = removedKey ? (byKey.get(removedKey) ?? null) : null;
 

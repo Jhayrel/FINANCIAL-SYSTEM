@@ -4052,7 +4052,20 @@ export default function App() {
                 <Button size="sm" variant="primary" onClick={retryUnsaved}>
                   Try again
                 </Button>
-                <Button size="sm" onClick={() => keepUnsaved([])}>
+                <Button
+                  size="sm"
+                  onClick={() =>
+                    void confirmSettle({
+                      title: unsaved.length === 1 ? "Discard the entry that was not saved?" : `Discard ${unsaved.length} entries that were not saved?`,
+                      body: "They are only on this device, so they cannot be brought back. Try again saves them.".replace(/^They are/, unsaved.length === 1 ? "It is" : "They are").replace("they cannot", unsaved.length === 1 ? "it cannot" : "they cannot").replace("saves them", unsaved.length === 1 ? "saves it" : "saves them"),
+                      confirmLabel: unsaved.length === 1 ? "Discard it" : "Discard them",
+                      cancelLabel: unsaved.length === 1 ? "Keep it" : "Keep them",
+                      tone: "danger",
+                    }).then((ok) => {
+                      if (ok) keepUnsaved([]);
+                    })
+                  }
+                >
                   Discard {unsaved.length === 1 ? "it" : "them"}
                 </Button>
               </>

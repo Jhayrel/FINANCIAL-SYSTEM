@@ -877,7 +877,7 @@ function PlanSheet(props: {
     : [
         // A paid or skipped plan can still be edited, and stays paid or skipped (16-PLANNER.md P10).
         { label: "Edit", icon: "edit", run: props.onEdit },
-        { label: v.state === "skipped" ? "Put it back" : "Open it again", icon: "planner", run: props.onReopen },
+        { label: v.state === "skipped" ? "Put it back" : "Open it again", icon: "planner", run: asked(v.state === "skipped" ? `Put "${p.title}" back?` : `Open "${p.title}" again?`, "It is on the plan list again, and counted as still to pay.", v.state === "skipped" ? "Put it back" : "Open it again", props.onReopen) },
         { label: "Remove", icon: "bin", run: props.onRemove, danger: true },
       ];
   /*

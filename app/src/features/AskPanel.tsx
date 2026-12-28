@@ -71,7 +71,8 @@ import { createPortal } from "react-dom";
 
 import { Button, Money } from "../components/primitives";
 import { PlainBox } from "../components/PlainBox";
-import { useConfirm } from "../components/Confirm";
+import { useAskFirst, useConfirm } from "../components/Confirm";
+import { addQuestion, binQuestion, discardQuestion } from "../domain/pressQuestions";
 import { keepDraft, keptDraft } from "../data/askDraft";
 import {
   amend,
@@ -90,6 +91,9 @@ import { dayWalkWords, nthDay, readDayWalk, usualIncomeOf, type WalkStep } from 
 import { goalUnderWords, readGoalUnder } from "../domain/goalUnder";
 import { rankedIn, readKindStep, whyMonthWords, withoutBiggestWords } from "../domain/kindTalk";
 import { readRecordLook, recordLookWords } from "../domain/recordLook";
+import { asksAttention, attentionCount, pressingNow, pressingWords } from "../domain/attention";
+import { databaseFor, periodOf as entryPeriodOf, plainEntryWords, readPlainEntryAsk, workPlainEntryAsk } from "../domain/plainEntryAsk";
+import { overEntriesWords, readOverEntries, workOverEntries } from "../domain/overEntries";
 import { kindPathWords, readKindPath, workKindPath } from "../domain/kindPath";
 import { readWithoutKind, withoutKindWords } from "../domain/withoutKind";
 import { dateSaid, daysIn, pricedFromWallet, readEntry, readParts, splitEntries } from "../domain/readEntry";
@@ -216,7 +220,7 @@ import { asksBeforePlans, asksCarryOver, asksNextMonth, asksSafeToSpend, nextMon
 import { challengedAnswer, challengesAnswer, everydayPrices } from "../domain/dayFit";
 import { decisionTalk, decisionWords, decisionWorked, readDecision, weighsFirst, withTheThing, leavesOut, opensDecision, type DecisionRead } from "../domain/decision";
 import { contradicts } from "../domain/answerSense";
-import { offWhole, withSigns, withWholeTable } from "../domain/answerWhole";
+import { offWhole, withSigns, withWholeEntries, withWholeTable } from "../domain/answerWhole";
 import { habitFactWords, habitQuestion, readHabitFact } from "../domain/habitFact";
 import { inListWords } from "../domain/nameSaid";
 import { amountsWritten } from "../domain/shorthand";
@@ -2414,6 +2418,8 @@ export function AskPanel({
    * that is added loses its buttons and everything under it moves up.
    */
   const { confirm, dialog: clearing } = useConfirm();
+  /** Every button in the chat that saves, changes or throws away asks first (the owner, 28 December 2026). Typed words do not: they are meant. */
+  const { asked, dialog: askingFirst } = useAskFirst();
   const view = useChatView(turns, busy, inFlight);
   const askBox = useSlimBox(draft);
 
@@ -2716,7 +2722,7 @@ export function AskPanel({
     heldAnswers.current.delete(key);
     // The second look is held to the app's working as the first was.
     const settled = better && !(first.whole && offWhole(better.text, first.whole)) ? better : { text: first.text, from: first.from, checked: first.checked };
-    const kept: HeldAnswer = { ...settled, ...(first.whole ? { text: withWholeTable(withSigns(settled.text), first.whole) } : {}), working: first.working };
+    const kept: HeldAnswer = { ...settled, ...(first.whole ? { text: withWholeEntries(withWholeTable(withSigns(settled.text), first.whole), first.whole) } : {}), working: first.working };
     setTurns((prev) => prev.map((t) => (isSaid(t) && t.held === key ? { ...t, text: kept.text, ...(kept.from !== undefined ? { from: kept.from } : {}), checked: kept.checked, held: undefined } : t)));
     void keep(said("assistant", withCheckWords(kept.text, kept.checked), kept.from, undefined, kept.working, first.next))
       .catch(() => {});
@@ -6553,7 +6559,7 @@ export function AskPanel({
     const writtenLine = answer.source === "model" ? budgetLineIn(answer.text) : null;
     const proposedLine = settledHere.current ? null : writtenLine;
     const whole = answer.source === "model" && worked?.whole ? worked.fallback : undefined;
-    const answerText = answer.source === "model" ? withWholeTable(withSigns(withoutFalseDenial(writtenLine ? writtenLine.rest : answer.text)), whole ?? "") : tookTooLong ? `${NOT_ANSWERED} the AI took too long. Your question is kept; press Try again.` : answer.text;
+    const answerText = answer.source === "model" ? withWholeEntries(withWholeTable(withSigns(withoutFalseDenial(writtenLine ? writtenLine.rest : answer.text)), whole ?? ""), whole ?? "") : tookTooLong ? `${NOT_ANSWERED} the AI took too long. Your question is kept; press Try again.` : answer.text;
     /*
      * An answer with nothing left to read, empty or only a Plan line, is no
      * answer: the app's own working is said instead, as when no model
@@ -7230,17 +7236,34 @@ export function AskPanel({
   };
 
   /** A question asked with all it needs in it, answered whole from the ledger. Null when it is not one of these. */
+  /** Everything the app would warn about now, most urgent first (`attention.ts`). */
+  const pressing = () => {
+    const safe = monthBrief({ transactions: reportRows, reference, budgets, debts, year: Number(asOf.slice(0, 4)), month: Number(asOf.slice(5, 7)), asOf }).safe;
+    const found = financeAlerts({
+      transactions: reportRows,
+      accounts: settings.accounts,
+      budgets,
+      debts,
+      bills: billStatuses(transactions, reference, asOf),
+      lowBalanceThreshold: settings.lowBalanceThreshold,
+      asOf,
+      spendingTypes: reference.spendingTypes,
+      safe,
+    });
+    return pressingNow({ found, safe, debts, transactions, asOf });
+  };
+
   const workedNow = (note: string, asTyped = note): (() => Promise<void>) | null => {
     if (!note || /^\s*\/\//.test(note)) return null;
     const kinds = [...reference.spendingTypes.map((k) => k.name), ...reference.bills, ...reference.subscriptions];
-    const tell = async (words: string, go: GoPlace, where: AiWhere, rules: string): Promise<void> => {
+    const tell = async (words: string, go: GoPlace | undefined, where: AiWhere, rules: string): Promise<void> => {
       setDraftState((now) => (now.trim() === asTyped ? "" : now));
       say({ kind: "you", text: asTyped });
       log(aiEvent("asked", where, { text: note }));
       settledHere.current = true;
       try {
         await aiFirst(note, words, {
-          go,
+          ...(go ? { go } : {}),
           where,
           whole: true,
           rules: `Everything they asked is answered below, worked out by the app from their entries. Give it in the same order: the answer first, the table or the list exactly as it is, then what to do. Every figure, day and number must be one from it. Add no Entry, Plan or Budget line. ${rules}`,
@@ -7271,6 +7294,27 @@ export function AskPanel({
 
     const imagined = readWithoutKind(note, asOf, kinds);
     if (imagined) return () => tell(withoutKindWords(imagined, reportRows), { screen: "insights", label: "Insights" }, "database", "It is imagined: say plainly that nothing is deleted, and never tell them how to delete.");
+
+    // "Just show 3 crucial": the first of what needs attention, asked alone or right after that list (`attention.ts`).
+    const lately = saidLately().filter((t) => t !== note);
+    const listed = lately.slice(-3).reverse().find((t) => attentionCount(t, false) === null);
+    const few = attentionCount(note, listed !== undefined && asksAttention(listed));
+    if (few !== null) return () => tell(pressingWords(pressing(), few), undefined, "insights", "Keep the numbered list as it is, each name in bold with its figures after it.");
+
+    // "Did I buy gas this month", "the last 3 things I added", "what did I borrow": answered with the entries (`plainEntryAsk.ts`).
+    // "Open the database for food this month": those entries here, and the screen opened on them.
+    const opened = databaseFor(note);
+    const wanted = opened ? readListAsk(`show ${opened}${/\b(?:entries|transactions|records)\b/i.test(opened) ? "" : " entries"}`, reference, asOf) : null;
+    if (wanted) {
+      const show = setFilter(wanted.set);
+      return () => tell(listAnswer(wanted, transactions).words, { screen: "database", label: "the Database", ...(show ? { show } : {}) }, "database", "Keep every entry on a line of its own that opens with its number, all of them, in the order given.");
+    }
+    const plainAsk = readPlainEntryAsk(note, reference, asOf);
+    if (plainAsk) return () => tell(plainEntryWords(plainAsk, workPlainEntryAsk(plainAsk, transactions, reportRows)), { screen: "database", label: "the Database" }, "database", "Keep every entry on a line of its own that opens with its number, all of them, in the order given.");
+
+    // "Show me some over spending entry in database": the ones past the budget, not one that happened to be in the month (`overEntries.ts`).
+    const past = readOverEntries(note, asOf, kinds);
+    if (past) return () => tell(overEntriesWords(past, workOverEntries(past, reportRows, budgets, transactions)), { screen: "budget", label: "Budget" }, "budget", "Keep every entry on a line of its own that opens with its number, all of them, in the order given.");
 
     // "Which kinds went up, then came down, and is what the biggest one would have saved enough for what I owe" (`kindPath.ts`).
     const moved = readKindPath(note, asOf, kinds, debts.filter((d) => d.kind === "payable").map((d) => d.name));
@@ -11857,33 +11901,14 @@ export function AskPanel({
      * own figures (backup of 12 October 2026: flagged "not a figure this app
      * worked out").
      */
-    if (files.length === 0 && !as && /\b(?:what\s+needs\s+(?:my\s+)?attention|anything\s+(?:i\s+should|to)\s+(?:watch|worry|fix|check)|what\s+should\s+i\s+(?:watch|worry\s+about|fix|check)|any\s+(?:problems?|issues?|warnings?|alerts?)|(?:my|any|the)\s+notifications?|what\s+(?:are\s+)?(?:my\s+)?notifications?|anything\s+urgent|what(?:'s|\s+is)\s+urgent|the\s+bell)\b/i.test(ruled)) {
-      const found = financeAlerts({
-        transactions: reportRows,
-        accounts: settings.accounts,
-        budgets,
-        debts,
-        bills: billStatuses(transactions, reference, asOf),
-        lowBalanceThreshold: settings.lowBalanceThreshold,
-        asOf,
-        spendingTypes: reference.spendingTypes,
-        safe: monthBrief({ transactions: reportRows, reference, budgets, debts, year: Number(asOf.slice(0, 4)), month: Number(asOf.slice(5, 7)), asOf }).safe,
-      });
-      const order = { over: 0, warn: 1, info: 2 } as Record<string, number>;
-      /*
-       * What has a date comes first, whatever its level: the subscription due
-       * in two days was cut for two "reached zero" patterns (19 October 2026
-       * audit). Patterns last.
-       */
-      const dated = (a: (typeof found)[number]): number => (a.area === "bills" || a.id.startsWith("debt-") ? 0 : a.area === "pattern" ? 2 : 1);
-      const top = [...found].sort((x, y) => dated(x) - dated(y) || (order[x.level] ?? 3) - (order[y.level] ?? 3) || y.weight - x.weight).slice(0, 6);
-      const words = top.length > 0 ? top.map((a) => `- ${a.title}. ${a.detail}`).join("\n") : "Nothing needs attention: the app has no warnings for you right now.";
+    if (files.length === 0 && !as && asksAttention(ruled)) {
+      const words = pressingWords(pressing(), null);
       setDraft("");
       say({ kind: "you", text: note });
       log(aiEvent("asked", "add", { text: note }));
       setBusy(true);
       try {
-        await askQuestion(note, false, { text: `What needs attention, as the app found it (the bell), most urgent first. Answer from these only, in order, and say what to do about each:\n${words}`, fallback: words });
+        await askQuestion(note, false, { text: `What needs attention, as the app found it (the bell), most urgent first. Answer from these only, in order. Keep the numbered list as it is, each name in bold with its figures after it, and add what to do about each in a few words on its own line:\n${words}`, fallback: words });
       } finally {
         setBusy(false);
       }
@@ -16371,7 +16396,8 @@ export function AskPanel({
       setDraft("");
       say({ kind: "you", text: note });
       log(aiEvent("asked", "insights", { text: note }));
-      const words = searchLedger(searchFor, transactions);
+      const timed = entryPeriodOf(searchFor, reference, asOf);
+      const words = timed?.said && timed.bare.length > 1 ? searchLedger(timed.bare, transactions, timed) : searchLedger(searchFor, transactions);
       say({ kind: "assistant", text: words, from: "this device" });
       log(aiEvent("answered", "insights", { text: words, model: "this device" }));
       return;
@@ -19452,6 +19478,17 @@ export function AskPanel({
     say({ kind: "assistant", text: [done, ...(rest.length > 0 ? [`Left on screen for their own buttons. ${rest.join(" ")}`] : [])].join(" "), from: "this device" });
   };
 
+  /** Whether a card stands in the same exchange as this answer: what it names is on the card already. */
+  const cardBeside = (i: number): boolean => {
+    const plain = (t: Turn): boolean => t.kind === "assistant" || t.kind === "you";
+    let from = i;
+    while (from > 0 && turns[from]?.kind !== "you") from -= 1;
+    for (let k = from + 1; k < turns.length && turns[k]?.kind !== "you"; k += 1) if (!plain(turns[k]!)) return true;
+    return false;
+  };
+  const readyDrafts = turns.flatMap((t, i) => ((isOffer(t) || isDebt(t)) && t.state === "open" && standing.get(i) === "ready" ? [isOffer(t) ? (t.live ?? t.proposal.draft) : t.draft] : []));
+  const askedReady = asked("addReady", addQuestion(readyDrafts), addReady);
+
   const discardOpen = (): void => {
     discardEveryOpen();
   };
@@ -19619,6 +19656,7 @@ export function AskPanel({
       </div>
       {barSlot && createPortal(clearButton, barSlot)}
       {clearing}
+      {askingFirst}
 
       {/*
         A batch gets one bar rather than eight decisions.
@@ -19658,11 +19696,11 @@ export function AskPanel({
               ready ones instead, the thing most often wanted.
             */}
             {barFull ? (
-              <Button size="sm" tone="danger" disabled={busy} onClick={discardOpen}>
+              <Button size="sm" tone="danger" disabled={busy} onClick={asked("discardAll", { title: `Discard all ${openCount} cards?`, body: "Nothing on them is saved, the ready ones included.", confirmLabel: `Discard all ${openCount}`, cancelLabel: "Keep them", tone: "danger" }, discardOpen)}>
                 {`Discard all ${openCount}`}
               </Button>
             ) : readyCount > 0 ? (
-              <Button size="sm" variant="primary" onClick={addReady}>
+              <Button size="sm" variant="primary" onClick={askedReady}>
                 {readyCount > 1 ? `Add ${readyCount} ready` : "Add the ready one"}
               </Button>
             ) : null}
@@ -19674,9 +19712,9 @@ export function AskPanel({
             const many = g.cards.length > 1;
             const action =
               g.key === "ready"
-                ? { label: many ? `Add these ${g.cards.length}` : "Add it", press: addReady, primary: true }
+                ? { label: many ? `Add these ${g.cards.length}` : "Add it", press: askedReady, primary: true }
                 : g.key === "ledger" || g.key === "repeat"
-                  ? { label: many ? `Skip these ${g.cards.length}` : "Skip it", press: () => skipCards(g.cards), primary: false }
+                  ? { label: many ? `Skip these ${g.cards.length}` : "Skip it", press: asked(`skip:${g.key}`, { title: many ? `Skip these ${g.cards.length} cards?` : "Skip this card?", body: "Nothing on them is added. What is in the ledger already stays.".replace("them", many ? "them" : "it"), confirmLabel: many ? `Skip ${g.cards.length}` : "Skip it", cancelLabel: many ? "Keep them" : "Keep it" }, () => skipCards(g.cards)), primary: false }
                   : { label: `Go to card ${places[0]}`, press: () => jumpTo(g.cards[0]!), primary: false };
             return (
               <div key={g.key} className="fms-batchset">
@@ -20196,6 +20234,8 @@ export function AskPanel({
               {turn.kind === "assistant" ? (
                 <>
                   <AnswerWords
+                    onGo={sink.go}
+                    named={!cardBeside(i)}
                     charts={chartsOf(i)}
                     chartFirst={chartFirst.has(i)}
                     names={barNames}
@@ -20897,11 +20937,11 @@ const NONE_PRESSED: ReadonlySet<string> = new Set();
 const NO_FIGURES: readonly number[] = [];
 const NO_CHARTS: readonly Chart[] = [];
 
-function AnswerWords({ text, from, held, busy, done, onCommand, charts, chartFirst, names, loose, doubted }: { readonly charts: readonly Chart[]; /** Its first chart was on screen before its words: it stays where it is, at the top. */ readonly chartFirst: boolean; readonly names: BarNames; readonly loose: readonly number[]; readonly doubted: boolean; readonly text: string; readonly from: string | undefined; readonly held: boolean; readonly busy: boolean; readonly done: ReadonlySet<string>; readonly onCommand: (command: string) => void }) {
+function AnswerWords({ text, from, held, busy, done, onCommand, onGo, named, charts, chartFirst, names, loose, doubted }: { readonly charts: readonly Chart[]; /** Its first chart was on screen before its words: it stays where it is, at the top. */ readonly chartFirst: boolean; readonly names: BarNames; readonly loose: readonly number[]; readonly doubted: boolean; readonly text: string; readonly from: string | undefined; readonly held: boolean; readonly busy: boolean; readonly done: ReadonlySet<string>; readonly onCommand: (command: string) => void; /** Opens the screen a point of the answer is about. */ readonly onGo?: ((place: GoPlace) => void) | undefined; /** The entries it names get rows: no card with them stands beside it. */ readonly named: boolean }) {
   const top = chartFirst ? charts[0] : undefined;
   const commands = from && !/^this device/i.test(from) ? suggestedCommands(text) : [];
   // No words yet: they are being written, or checked. The rest of the charts come with them, each under its own part.
-  const words = held && !text ? null : <Rich text={withoutOrderLines(commands.length > 0 ? withoutCommandLines(text, commands) : text)} picture={{ names, loose, doubted, charts, top, draw: (c) => <ChartView chart={c} within /> }} />;
+  const words = held && !text ? null : <Rich text={withoutOrderLines(commands.length > 0 ? withoutCommandLines(text, commands) : text)} picture={{ names, loose, doubted, charts, top, draw: (c) => <ChartView chart={c} within />, go: onGo, named: named && !held }} />;
   return (
     <>
       {top && <ChartView chart={top} within />}
@@ -21137,23 +21177,16 @@ function ProposalCard({
    *
    * The Add form asks before saving an amount far larger than anything of its
    * kind. A card saved it on the first tap with the warning printed above it,
-   * which is all it took for PHP 1,000,000.00 to land in the income line. The
-   * first tap now only says the figure was read; the second adds it.
+   * which is all it took for PHP 1,000,000.00 to land in the income line.
+   * Every card asks before it is added now, and this one says why.
    */
-  const [sure, setSure] = useState(false);
   /** A card already in the ledger shows as one line until the owner asks to see all of it. */
   const [unfolded, setUnfolded] = useState(false);
   const cardTotal = (draft.amount ?? 0) + draft.fee;
-  const askFirst = check.unusual !== undefined && !sure;
-  const addLabel = askFirst
-    ? `Check ${formatMoney(cardTotal)} first`
-    : check.unusual !== undefined
-      ? `Yes, add ${formatMoney(cardTotal)}`
-      : "Add to ledger";
-  const pressAdd = (): void => {
-    if (askFirst) setSure(true);
-    else onAdd();
-  };
+  const addLabel = check.unusual !== undefined ? `Check ${formatMoney(cardTotal)} first` : "Add to ledger";
+  const { asked, dialog } = useAskFirst();
+  const pressAdd = asked("add", addQuestion([draft], { unusual: check.unusual !== undefined ? `The largest of its kind so far is ${formatMoney(check.unusual)}. Check the zeros.` : undefined, again: alreadyInLedger.length > 0 || repeatOfCard !== undefined }), onAdd);
+  const pressDiscard = asked("discard", discardQuestion(draft), onDiscard);
   // Stable and unique per card, so each label points at its own select.
   const pickerId = useId();
   const itemPickerId = useId();
@@ -21407,6 +21440,7 @@ function ProposalCard({
     const splitMatch = Boolean(copyOf?.also?.length);
     return (
       <div ref={hostRef} tabIndex={-1} className="fms-proposal fms-proposal--copy">
+        {dialog}
         {placeLine ?? <p className="t-micro fms-cardplace">{copyOf ? "Already in your ledger" : "Same as a card above"}</p>}
         <div className="fms-proposalsum">
           {summaryTop}
@@ -21465,7 +21499,7 @@ function ProposalCard({
           </p>
         )}
         <div className="fms-proposalactions">
-          <Button size="sm" onClick={onDiscard}>
+          <Button size="sm" onClick={pressDiscard}>
             Skip it
           </Button>
           <Button size="sm" disabled={!check.ok} onClick={pressAdd}>
@@ -21481,6 +21515,7 @@ function ProposalCard({
 
   return (
     <div ref={hostRef} tabIndex={-1} className={settled ? "fms-proposal fms-proposal--settled" : "fms-proposal"}>
+      {dialog}
       {!settled && placeLine}
       {/*
         What it is, in three lines: the kind, what it was and the amount;
@@ -21723,7 +21758,7 @@ function ProposalCard({
               <Button size="sm" variant="primary" disabled={!check.ok} onClick={pressAdd}>
                 {addLabel}
               </Button>
-              <Button size="sm" onClick={onDiscard}>
+              <Button size="sm" onClick={pressDiscard}>
                 Discard
               </Button>
             </div>
@@ -21749,10 +21784,10 @@ function ProposalCard({
             ))}
           </select>
           <div className="fms-proposalactions">
-            <Button size="sm" variant="primary" onClick={() => onTeach?.(paperKind)}>
+            <Button size="sm" variant="primary" onClick={asked("teach", { title: "Teach this?", body: "It is kept as an example for reading pictures. Nothing is added to the ledger.", confirmLabel: "Teach this", cancelLabel: "Not yet" }, () => onTeach?.(paperKind))}>
               Teach this
             </Button>
-            <Button size="sm" onClick={onDiscard}>
+            <Button size="sm" onClick={pressDiscard}>
               Discard
             </Button>
           </div>
@@ -21767,7 +21802,7 @@ function ProposalCard({
             <Button size="sm" onClick={onUse}>
               Edit first
             </Button>
-            <Button size="sm" onClick={onDiscard}>
+            <Button size="sm" onClick={pressDiscard}>
               Discard
             </Button>
           </div>
@@ -21801,9 +21836,14 @@ function ChangeCard({
   onPutBack?: () => void;
 }) {
   const { plan, state } = turn;
+  const { asked, dialog } = useAskFirst();
   const number = (t: Transaction): string => `#${String(t.recordNumber).padStart(4, "0")}`;
+  const keeps = Boolean(turn.title && /^keep|: keep it as it is$/i.test(turn.title));
+  const many = plan.rows.length > 1;
+  const which = plan.rows.length <= 4 ? plan.rows.map((r) => number(r.before)).join(", ") : `${plan.rows.length} entries`;
   return (
     <div className="fms-proposal">
+      {dialog}
       <div className="fms-proposalhead">
         <span className="t-label" style={{ color: "var(--ink-2)" }}>
           {turn.title ?? (plan.rows.length === 1 ? "Change one entry" : `Change ${plan.rows.length} entries`)}
@@ -21850,7 +21890,7 @@ function ChangeCard({
       </ul>
       {state === "open" && (
         <div className="fms-proposalactions">
-          <Button size="sm" variant="primary" onClick={onApply}>
+          <Button size="sm" variant="primary" onClick={asked("apply", keeps ? { title: many ? "Keep them as they are?" : "Keep it as it is?", body: `${which}: no amount changes, and ${many ? "they are" : "it is"} not pointed out again.`, confirmLabel: many ? "Keep them" : "Keep it", cancelLabel: "Not yet" } : { title: many ? `Apply ${plan.rows.length} changes?` : `Change ${which}?`, body: many ? `It changes ${which}. You can put them back after.` : `${plan.rows[0] ? `${plan.rows[0].before.item || plan.rows[0].before.type}: ${changeWords(plan.rows[0]).replace(/[.\s]+$/, "")}. ` : ""}You can put it back as it was after.`, confirmLabel: "Apply", cancelLabel: "Not yet" }, onApply)}>
             {turn.title && /^keep|: keep it as it is$/i.test(turn.title)
               ? plan.rows.length === 1
                 ? "Keep it as it is"
@@ -21859,7 +21899,7 @@ function ChangeCard({
                 ? "Apply the change"
                 : `Apply ${plan.rows.length} changes`}
           </Button>
-          <Button size="sm" onClick={onDiscard}>
+          <Button size="sm" onClick={asked("discard", discardQuestion(null), onDiscard)}>
             Discard
           </Button>
         </div>
@@ -21867,7 +21907,7 @@ function ChangeCard({
       {/* Applied and later found wrong: one press puts every entry back (20 October 2026). */}
       {state === "applied" && onPutBack && (
         <div className="fms-proposalactions">
-          <Button size="sm" onClick={onPutBack}>
+          <Button size="sm" onClick={asked("back", { title: many ? "Put them back as they were?" : `Put ${which} back as it was?`, body: "This change is undone.", confirmLabel: many ? "Put them back" : "Put it back", cancelLabel: "Leave it" }, onPutBack)}>
             Put it back as it was
           </Button>
         </div>
@@ -21908,6 +21948,7 @@ function SettleCard({
   onEdit?: (() => void) | undefined;
 }) {
   const { detail, planner, owner, allocation, category } = turn;
+  const { asked, dialog } = useAskFirst();
   const rows = planner?.rows ?? allocation?.rows ?? category?.rows ?? [];
   const renames = category ? renameOf(category.rows) !== null : false;
   /*
@@ -21919,6 +21960,7 @@ function SettleCard({
   const shown = allocation && rows.length > 0 ? settleCardWords(turn.words) : turn.words;
   return (
     <div className="fms-proposal">
+      {dialog}
       <div className="fms-proposalhead">
         <span className="t-label" style={{ color: "var(--ink-2)" }}>
           {turn.bin ? "Bin" : renames ? "Rename a category" : category ? "New category" : owner ? "Your details" : planner ? "Planner" : allocation ? "Allocation" : detail ? "Change a line" : "Clear a line"}
@@ -21978,7 +22020,7 @@ function SettleCard({
       {turn.state === "open" && (
         <div className="fms-proposalactions">
           {canSettle && (
-            <Button size="sm" variant="primary" onClick={onSettle}>
+            <Button size="sm" variant="primary" onClick={asked("settle", { title: `${turn.action.replace(/[.?!]+$/, "")}?`, body: shown, confirmLabel: turn.action, cancelLabel: "Not yet" }, onSettle)}>
               {turn.action}
             </Button>
           )}
@@ -21992,7 +22034,7 @@ function SettleCard({
               Edit
             </Button>
           )}
-          <Button size="sm" onClick={onDiscard}>
+          <Button size="sm" onClick={asked("discard", discardQuestion(null), onDiscard)}>
             Not now
           </Button>
         </div>
@@ -22220,6 +22262,7 @@ function BudgetCard({
   onEdit?: ((figures: CardFigures) => string | null) | undefined;
 }) {
   const { plan, state } = turn;
+  const { asked, dialog } = useAskFirst();
   const blocks = budgetBlocks(plan);
   const skipped = plan.outcome.skipped;
 
@@ -22258,6 +22301,7 @@ function BudgetCard({
 
   return (
     <div className="fms-proposal">
+      {dialog}
       <div className="fms-proposalhead">
         <span className="t-label" style={{ color: "var(--ink-2)" }}>
           Budget change
@@ -22358,7 +22402,7 @@ function BudgetCard({
       )}
       {state === "open" && !editing && (
         <div className="fms-proposalactions">
-          <Button size="sm" variant="primary" onClick={onApply}>
+          <Button size="sm" variant="primary" onClick={asked("apply", { title: "Apply this to the budget?", body: [plan.words.replace(/([^.?!])$/, "$1."), raise].filter(Boolean).join(" "), confirmLabel: "Apply", cancelLabel: "Not yet" }, onApply)}>
             Apply
           </Button>
           {onEdit && blocks.length > 0 && (
@@ -22366,7 +22410,7 @@ function BudgetCard({
               Change the figures
             </Button>
           )}
-          <Button size="sm" onClick={onDiscard}>
+          <Button size="sm" onClick={asked("discard", discardQuestion(null), onDiscard)}>
             Discard
           </Button>
         </div>
@@ -22399,6 +22443,10 @@ function FoundList({
   onOpenPlace: (place: GoPlace) => void;
 }) {
   const { action, done, sweep, view } = found;
+  const { asked, dialog } = useAskFirst();
+  /** Opening an entry in the form changes nothing, and a restore is asked about where it is done (App, `askRestore`). */
+  const act = (row: Transaction, how?: "bin"): (() => void) =>
+    how === "bin" || action === "bin" ? asked(`bin:${row.id}`, binQuestion([row]), () => onAct(row.id, how)) : () => onAct(row.id);
   const peek = useContext(EntryPeekContext);
   /*
    * The card follows the ledger, not only its own buttons. An entry moved to
@@ -22435,6 +22483,7 @@ function FoundList({
 
   return (
     <div className="fms-proposal">
+      {dialog}
       <div className="fms-proposalhead">
         <span className="t-label" style={{ color: "var(--ink-2)" }}>
           {view
@@ -22498,7 +22547,7 @@ function FoundList({
             <Button
               size="sm"
               variant="danger"
-              onClick={() => onActAll(left.map((c) => c.row.id))}
+              onClick={asked("binAll", binQuestion(left.map((c) => c.row)), () => onActAll(left.map((c) => c.row.id)))}
             >
               Move all {left.length} to bin
             </Button>
@@ -22537,21 +22586,21 @@ function FoundList({
               </p>
             ) : sweep ? null : found.alsoBin && !noBin ? (
               <div className="fms-proposalactions">
-                <Button size="sm" onClick={() => onAct(row.id)}>
+                <Button size="sm" onClick={act(row)}>
                   {verb}
                 </Button>
-                <Button size="sm" variant="danger" onClick={() => onAct(row.id, "bin")}>
+                <Button size="sm" variant="danger" onClick={act(row, "bin")}>
                   Move to bin
                 </Button>
               </div>
             ) : found.review ? (
               <div className="fms-proposalactions">
-                <Button size="sm" onClick={() => onAct(row.id)}>
+                <Button size="sm" onClick={act(row)}>
                   {verb}
                 </Button>
               </div>
             ) : (
-              <Button size="sm" onClick={() => (action === "restore" ? onRestore([`entry:${row.id}`]) : onAct(row.id))}>
+              <Button size="sm" onClick={action === "restore" ? () => onRestore([`entry:${row.id}`]) : act(row)}>
                 {verb}
               </Button>
             )}
@@ -23474,6 +23523,7 @@ function DebtCard({
   above?: readonly Draft[] | undefined;
 }) {
   const { draft, state } = turn;
+  const { asked, dialog } = useAskFirst();
   const behalf = draft.behalf;
   // "Someone new" picked, before a letter of their name is typed.
   const [typing, setTyping] = useState(false);
@@ -23593,6 +23643,7 @@ function DebtCard({
 
   return (
     <div ref={hostRef} className="fms-proposal">
+      {dialog}
       <div className="fms-proposalhead">
         <span className="t-label" style={{ color: "var(--ink-2)" }}>
           {behalf ? ON_BEHALF : "Debt movement"}
@@ -23990,7 +24041,7 @@ function DebtCard({
           button (owner's 29 November backup).
         */}
         {copy && (
-          <Button size="sm" variant="primary" onClick={() => onSettle()}>
+          <Button size="sm" variant="primary" onClick={asked("discard", discardQuestion(draft), () => onSettle())}>
             Skip it
           </Button>
         )}
@@ -23998,7 +24049,7 @@ function DebtCard({
           size="sm"
           variant={copy ? "secondary" : "primary"}
           disabled={!check.ok}
-          onClick={() => {
+          onClick={asked("add", addQuestion([ready], { again: Boolean(copy), who: personName }), () => {
             // Someone new first, then the row that names them.
             if (person) sink.addDebt(person);
             // Said back as saved: a payment in its two parts is one payment of the whole (`withFeesPaid`).
@@ -24006,14 +24057,14 @@ function DebtCard({
             const rows = sink.addRows ? sink.addRows(ready, { actor: "ai", via: "ai_chat" }) : (sink.add(ready, { actor: "ai", via: "ai_chat" }), null);
             onSettle(saved);
             if (rows && rows.length > 0) onAdded?.(rows);
-          }}
+          })}
         >
           {copy ? "Add anyway" : "Add to ledger"}
         </Button>
         <Button size="sm" onClick={() => sink.use(draft)}>
           Open in the form
         </Button>
-        <Button size="sm" onClick={() => onSettle()}>
+        <Button size="sm" onClick={asked("discard", discardQuestion(draft), () => onSettle())}>
           Discard
         </Button>
       </div>

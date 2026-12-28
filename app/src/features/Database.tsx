@@ -322,7 +322,9 @@ export function Database({
     return t && issuesById.has(t.id) ? explainOf(t) : null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reviewing, opened, issuesById, transactions, reference, asOf]);
-  const keep = (rows: readonly Transaction[]): void => {
+  const keep = async (rows: readonly Transaction[]): Promise<void> => {
+    const many = rows.length > 1;
+    if (!(await confirm({ title: many ? `Keep these ${rows.length} as they are?` : "Keep it as it is?", body: `Nothing on ${many ? "them" : "it"} changes, and ${many ? "they are" : "it is"} not pointed out again.`, confirmLabel: many ? "Keep them" : "Keep it" }))) return;
     setReviewing(null);
     setOpened(null);
     onKeep?.([...rows]);
@@ -946,7 +948,7 @@ export function Database({
                 </Button>
               )}
               {onKeep && explained.kept.length > 0 && (
-                <Button variant="primary" onClick={() => keep(explained.kept)}>
+                <Button variant="primary" onClick={() => void keep(explained.kept)}>
                   {explained.kept.length > 1 ? `Keep these ${explained.kept.length} as they are` : "Keep as it is"}
                 </Button>
               )}

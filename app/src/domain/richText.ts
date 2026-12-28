@@ -30,6 +30,9 @@
  * compare months writes one whatever it is told, so it is read.
  */
 
+import { formatMedium, MONTH_NAMES } from "./dates";
+import type { IsoDate } from "./types";
+
 export interface Segment {
   readonly text: string;
   readonly bold: boolean;
@@ -233,4 +236,11 @@ export function readRich(text: string): Block[] {
   closeParagraph();
 
   return blocks.filter((b) => (b.kind === "paragraph" ? b.spans.length > 0 : b.kind === "table" ? b.rows.length > 0 : b.items.length > 0));
+}
+
+/** "2027-01-06" as "January 6, 2027": a date is given to the model in figures and is not for reading that way (28 December 2026). A file's name keeps its own. */
+export function readableDates(text: string): string {
+  return text
+    .replace(/(?<![\w#/.-])(20\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]))(?![\w-]|\.\w)/g, (d) => formatMedium(d as IsoDate))
+    .replace(/(?<![\w#/.-])(20\d{2})-(0[1-9]|1[0-2])(?![\w-]|\.\w)/g, (_, y: string, m: string) => `${MONTH_NAMES[Number(m) - 1]} ${y}`);
 }
