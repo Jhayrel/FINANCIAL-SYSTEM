@@ -40,7 +40,7 @@ import { accountGroups, type Account } from "../domain/accounts";
 import type { Debt } from "../domain/debt";
 import type { Plan } from "../domain/planner";
 import { ON_BEHALF } from "../domain/debtWords";
-import { binQuestion, flowSign, rowTitle, toneOf, walletPath } from "../domain/entryWords";
+import { binQuestion, flowSign, itemShown, rowTitle, toneOf, walletPath } from "../domain/entryWords";
 import { EntrySheet } from "./EntrySheet";
 import { useReportScreen } from "./screenReport";
 
@@ -349,7 +349,7 @@ export function Database({
         case "amount":
           return (a.total - b.total) * dir;
         case "item":
-          return a.item.localeCompare(b.item) * dir;
+          return itemShown(a, debts).localeCompare(itemShown(b, debts)) * dir;
         case "record":
           return (a.recordNumber - b.recordNumber) * dir;
         default:
@@ -359,7 +359,7 @@ export function Database({
       }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [transactions, query, f, asOf, issuesById, sortKey, sortDir, behalfIds, kindsById]);
+  }, [transactions, query, f, asOf, issuesById, sortKey, sortDir, behalfIds, kindsById, debts]);
 
   const shown = rows.slice(0, limit);
   const flaggedCount = issuesById.size;
@@ -514,8 +514,8 @@ export function Database({
       sortable: true,
       render: (t) => (
         <>
-          <span className="t-body-strong fms-twolines" title={t.item}>
-            {t.item}
+          <span className="t-body-strong fms-twolines" title={itemShown(t, debts)}>
+            {itemShown(t, debts)}
           </span>
           {/* Shown only while the Type and Description columns are gone. */}
           <span className="fms-dt-sub fms-dt-only-narrow">

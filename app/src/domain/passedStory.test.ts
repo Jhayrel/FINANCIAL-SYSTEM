@@ -157,7 +157,11 @@ describe("on a line the person already has", () => {
     const [held, kept] = storyDrafts(read("my mother sent me 500 in wallet a for my grandmother. my grandmother said i can keep it")!.moves, emptyDraft(TODAY)).map((c) => ({ ...c.draft, debtId: "mother", ...(c.draft.debtEffect === "writeoff" ? { item: "Allowance" } : {}) }));
     const above = draftToTransactions(held!, 1, "h");
     expect(checkDraft(kept!, [], REFERENCE, [mother], TODAY, above).warnings).toEqual([]);
-    expect(checkDraft(kept!, [], REFERENCE, [mother], TODAY).warnings.map((w) => w.message).join(" ")).toContain("Only ₱0.00 is outstanding");
+    expect(checkDraft(kept!, [], REFERENCE, [mother], TODAY).errors.map((w) => w.message).join(" ")).toContain("You hold nothing for Mother, so there is nothing to keep");
+    // Held in part: no more than that. Kept on top of money given in its place was about to be saved (29 December 2026).
+    const part = draftToTransactions({ ...held!, amount: 20_000 }, 1, "p");
+    expect(checkDraft(kept!, part, REFERENCE, [mother], TODAY).errors.map((w) => w.message).join(" ")).toContain("You hold ₱200.00 for Mother, so that is the most you can keep");
+    expect(checkDraft(kept!, draftToTransactions(held!, 1, "f"), REFERENCE, [mother], TODAY).errors).toEqual([]);
   });
   it("a gift to a grandmother left the accounts", () => {
     expect(readEntry("i gave my grandmother 500 from wallet a with 10 fee", [], REFERENCE, TODAY).draft).toMatchObject({ flow: "Transfer", sentOut: true, fromWallet: "Wallet A", toWallet: "", fee: 1_000 });

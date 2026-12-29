@@ -24,6 +24,7 @@
  */
 
 import { everydayVerbs } from "./everydayVerbs";
+import { asHappened } from "./saidNow";
 
 export type Intent = "ask" | "log";
 
@@ -296,7 +297,7 @@ export function isBudgetCommand(text: string): boolean {
   const said = text.trim();
   if (!said || said.length > 120) return false;
   if (!BUDGET_WORD.test(said)) return false;
-  if (said.endsWith("?") || asks(said) || REQUESTING.test(said) || ADVICE.test(said)) return false;
+  if (said.endsWith("?") || asks(said) || REQUESTING.test(asHappened(said)) || ADVICE.test(said)) return false;
   return BUDGET_VERB.test(said);
 }
 
@@ -506,7 +507,7 @@ export function isQuestion(text: string): boolean {
     trimmed.endsWith("?") ||
     askedThenSaid(trimmed) ||
     asks(trimmed) ||
-    REQUESTING.test(trimmed) ||
+    REQUESTING.test(asHappened(trimmed)) ||
     ADVICE.test(trimmed) ||
     ASKING_ANYWHERE.test(trimmed) ||
     HOW_OR_IF.test(trimmed) ||

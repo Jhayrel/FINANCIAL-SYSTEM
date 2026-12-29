@@ -1121,6 +1121,8 @@ export function AddTransaction({
     }
     return [...people.values()];
   })();
+  /** What is held of theirs: on the line for it, or paid back past what they owed. */
+  const heldFor = (p: (typeof behalfPeople)[number]): Centavos => p.lines.reduce((sum, l) => sum + Math.max(0, l.debt.kind === "payable" ? l.left : -l.left), 0);
   /** The debt the choices are worded for: the one picked, or the person being added. */
   const debtShape = selectedDebt ?? (draft.behalf || personKind ? { kind: newKind, form: draft.behalf ? ("pass-through" as const) : ("informal" as const) } : undefined);
   const effects = choicesFor(debtShape?.kind ?? "payable", draft.debtEffect, debtShape?.form);
@@ -1187,6 +1189,26 @@ export function AddTransaction({
     const known = debtOptions.length > 0 || (Boolean(draft.behalf) && behalfPeople.length > 0);
     // On behalf, a person picked from the list who needs a new line here is not typed: the box is for someone new.
     const typing = (newPerson !== null && (!draft.behalf || freeName || !known)) || (!known && Boolean(onAddDebt));
+    /*
+     * "Kept as yours" is only for someone whose money is held. Everyone was on
+     * the list, so money already given out of the owner's own account could be
+     * counted as income a second time (29 December 2026).
+     */
+    const keeping = draft.behalf === "held" && draft.debtEffect === "writeoff" && !editing;
+    if (keeping && !behalfPeople.some((p) => heldFor(p) > 0)) {
+      return (
+        <Field label="Whose money" {...share("who")} error={errorFor("debt")}>
+          <p className="t-caption" style={{ margin: 0, color: "var(--ink-2)" }}>
+            You hold nobody's money now, so there is nothing to keep. Money given to you to have is Revenue.
+          </p>
+          <div>
+            <Button size="sm" onClick={() => chooseBehalf("held", "draw")}>
+              Received for them
+            </Button>
+          </div>
+        </Field>
+      );
+    }
     return (
       <Field
         label={draft.behalf ? (draft.behalf === "owed" ? "On whose behalf" : "Whose money") : "Which debt"}
@@ -1243,6 +1265,7 @@ export function AddTransaction({
           const lineHere = (p: (typeof behalfPeople)[number]) =>
             p.lines.find((l) => l.debt.kind === kindHere && !l.debt.archived) ?? p.lines.find((l) => l.debt.kind === kindHere);
           const statusOf = (p: (typeof behalfPeople)[number]): string => {
+            if (keeping) return `you hold ${formatMoney(heldFor(p))}`;
             const here = lineHere(p);
             if (!here) return p.lines.every((l) => l.debt.archived) ? "archived, reopens" : "new on this side";
             if (here.debt.archived) return "archived, reopens";
@@ -1252,7 +1275,7 @@ export function AddTransaction({
               ? left > 0 ? `owes you ${formatMoney(left)}` : `gave you ${formatMoney(-left)} extra`
               : left > 0 ? `you hold ${formatMoney(left)}` : `you gave ${formatMoney(-left)} extra`;
           };
-          const people = [...behalfPeople].sort((a, b) => {
+          const people = behalfPeople.filter((p) => !keeping || heldFor(p) > 0).sort((a, b) => {
             const rank = (p: (typeof behalfPeople)[number]) => {
               const st = statusOf(p);
               return st === "archived, reopens" ? 3 : st === "new on this side" ? 2 : st === "settled" ? 1 : 0;
@@ -1260,6 +1283,7 @@ export function AddTransaction({
             return rank(a) - rank(b) || a.name.localeCompare(b.name);
           });
           const groupOf = (p: (typeof behalfPeople)[number]): string => {
+            if (keeping) return "Money still open";
             const st = statusOf(p);
             return st === "archived, reopens" ? "Archived" : st === "new on this side" ? "On the other side" : st === "settled" ? "Settled" : "Money still open";
           };
@@ -1291,7 +1315,7 @@ export function AddTransaction({
                   setDraft((d) => ({ ...d, debtId: undefined }));
                 }
               }}
-              options={[...people.map((p) => p.name), NEW]}
+              options={keeping ? people.map((p) => p.name) : [...people.map((p) => p.name), NEW]}
               details={Object.fromEntries(people.map((p) => [p.name, statusOf(p)]))}
               groups={{ ...Object.fromEntries(people.map((p) => [p.name, groupOf(p)])), [NEW]: "Add" }}
               placeholder="Pick a person"

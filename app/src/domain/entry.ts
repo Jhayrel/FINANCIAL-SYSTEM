@@ -1016,6 +1016,27 @@ export function checkDraft(
         field: "amount",
         message: `${debt?.name ?? "They"} ${debt ? "owes" : "owe"} you nothing yet, so there is nothing to write off and no money leaves a wallet. Giving them money now? Use Transfer with no destination: it leaves your wallet and counts as Money Send.`,
       });
+    } else if (draft.debtEffect === "writeoff" && draft.behalf === "held") {
+      /*
+       * Only what is held can be kept: past that the row is income that never
+       * came in. The owner had given their own money in place of what was sent,
+       * and was about to save it as kept (29 December 2026, then "fix the
+       * logic of this so this wont happen"). It is not saved, and it says what to do.
+       * Money of theirs can also stand on their other line, paid back past
+       * what they owed.
+       */
+      const same = (d: Debt): boolean => d.id !== draft.debtId && d.form === "pass-through" && d.kind === "receivable" && d.name.trim().toLowerCase() === (debt?.name ?? "").trim().toLowerCase();
+      const holds = Math.max(0, stands) + debts.filter(same).reduce((sum, d) => sum + Math.max(0, -outstandingOf(others, d.id)), 0);
+      const who = debt?.name.trim() || "them";
+      if (amount > holds) {
+        errors.push({
+          field: "amount",
+          message:
+            holds === 0
+              ? `You hold nothing for ${who}, so there is nothing to keep. If you gave your own money in place of theirs, what they sent is yours already and nothing more is to be added. Money given to you to have is Revenue.`
+              : `You hold ${money(holds)} for ${who}, so that is the most you can keep. If more came in, add it first with Received for them.`,
+        });
+      }
     } else if ((draft.debtEffect === "collect" || draft.debtEffect === "writeoff") && amount > Math.max(0, stands)) {
       // Collecting or forgiving more than is outstanding takes it below zero.
       warnings.push({

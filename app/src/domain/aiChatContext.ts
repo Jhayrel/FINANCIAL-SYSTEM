@@ -1187,7 +1187,14 @@ export function buildChatContext(input: ChatContextInput): ChatContext {
         p.debt.form === "pass-through"
           ? p.debt.kind === "receivable"
             ? `Paid for them ${php(p.drawn)}, paid you back ${php(p.repaid)}, let go ${php(p.writtenOff)}. None of it is income or spending except what was let go (spending).`
-            : `Received for them ${php(p.drawn)}, given to them ${php(p.repaid)}, kept as yours ${php(p.writtenOff)}. None of it is income or spending except what was kept (income).`
+            : `Received for them ${php(p.drawn)}, given to them ${php(p.repaid)}, kept as yours ${php(p.writtenOff)}. None of it is income or spending except what was kept (income).${
+                // What the owner asked with everything recorded: whether to declare it as theirs (29 December 2026).
+                p.outstanding === 0 && p.repaid > 0
+                  ? ` I hold nothing for them now, so this is finished and nothing more is to be recorded: not as Revenue and not as Kept as yours, which would count the money twice. If I passed it on from another account of mine, what they sent is my own money now, in place of what I gave.`
+                  : p.outstanding > 0
+                    ? ` I still hold ${php(p.outstanding)} of theirs: it is not mine unless they let me keep it.`
+                    : ""
+              }`
           : `Drawn ${php(p.drawn)}, charged ${php(p.charged)}, repaid ${php(p.repaid)}, interest paid ${php(
               p.interestPaid,
             )}, written off ${php(p.writtenOff)}.`,

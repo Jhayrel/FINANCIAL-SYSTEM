@@ -42,6 +42,7 @@ import { belongsIn, STATEMENT_LABEL, type StatementType } from "./statements";
 import { WHOLE_TRAIL, type TrailDetail, type TrailFilter } from "./trailFilter";
 import type { IsoDate, ReferenceLists, Transaction } from "./types";
 import { cashWallet } from "./withdrawal";
+import { tellsMoneyMoved } from "./toldMoney";
 
 export type ExportKind =
   /** Everything, as the JSON file a restore reads back. */
@@ -603,6 +604,7 @@ function readFile(said: string, asOf: IsoDate): ExportAsk | null {
   // pdf of my gastos" is a file (4 November 2026).
   const figure = /\d/.test(text.replace(/\b20\d{2}\b/g, "").replace(/\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?\b/gi, ""));
   if (figure && /\b(paid|spent|bought|bayad|gastos|received|natanggap)\b/i.test(text)) return null;
+  if (tellsMoneyMoved(text)) return null;
 
   // "The activity log as pdf": the record of what happened, with whatever filters it names (`activityAsk.ts`).
   const trail = readActivityAsk(text, asOf);

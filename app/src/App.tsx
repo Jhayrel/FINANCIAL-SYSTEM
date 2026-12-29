@@ -1312,7 +1312,8 @@ export default function App() {
      * that landed at #0300 sent you looking for the wrong row.
      */
     const landed = renumbers
-      ? insertChronologically(transactions, stamped).find((t) => t.id === stamped[0]?.id)
+      ? // The rows saved a moment ago counted: two cards added together both said "Record #0432" (29 December 2026).
+        insertChronologically(ledgerNow.current.filter((t) => !stamped.some((r) => r.id === t.id)), stamped).find((t) => t.id === stamped[0]?.id)
       : stamped[0];
     const number = `#${String(landed?.recordNumber ?? 0).padStart(4, "0")}`;
     flash(

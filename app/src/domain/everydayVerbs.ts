@@ -33,6 +33,7 @@
  */
 import { itemHintIn, RIDES, weakHintIn } from "./filipino";
 import { accountPattern, saidAsTransfer } from "./betweenAccounts";
+import { asHappened } from "./saidNow";
 
 const FIGURE = String.raw`(?:₱|php\s*)?\d[\d,]*(?:\.\d+)?k?`;
 
@@ -81,6 +82,8 @@ const thingAfter = (rest: string): string =>
  * or subscriptions; the everyday words for things are known without it.
  */
 export function everydayVerbs(text: string, accounts: readonly string[] = [], isTheirs: (words: string) => boolean = () => false): string {
+  // "Ana give me 200": what she did, said as if it were now.
+  text = asHappened(text);
   const t = text.trim();
   if (!t || t.length > 400) return text;
   const priced = PRICED.test(t);

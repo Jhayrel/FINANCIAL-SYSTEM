@@ -273,13 +273,13 @@ export function readDebtSentence(
   const plain = (effect: "repay" | "lend" | "draw" | "writeoff" | "collect"): DebtSentence => ({ effect, amount: amountOf(text), charges: null, interest: null, interestUnstated: false });
   // Let go, by either side: read first, since "will never pay" holds a payment verb.
   if (WAIVE.test(text) || RETAIN.test(text)) return plain("writeoff");
-  if (!/\b(?:me\s+back|back\s+to\s+me|sa\s+akin)\b/i.test(text) && /\b(?:i|ako)\s+(?:already\s+|just\s+)?(?:gave|returned|paid|sent|ibinalik|binalik)\b[^.]*\b(?:back|i\s+borrowed|i\s+owe|utang\s+ko|hiniram\s+ko)\b/i.test(text)) return plain("repay");
+  if (!/\b(?:me\s+back|back\s+to\s+me|sa\s+akin)\b/i.test(text) && /(?:^\s*|\b(?:i|ako)\s+)(?:already\s+|just\s+)?(?:gave|returned|paid|sent|ibinalik|binalik)\b[^.]*\b(?:back|i\s+borrowed|i\s+owe|utang\s+ko|hiniram\s+ko)\b/i.test(text)) return plain("repay");
   // Someone else did the borrowing or the giving back: "Ana borrowed 300" is lending, and "she gave back 100" is money coming in (22 December 2026 sweep).
   if (THEY_BORROWED.test(text)) return plain("lend");
   if (THEY_GAVE_BACK.test(text) || (THEY_PAID_ME.test(text) && !PAID_FOR_ME.test(text))) return plain("collect");
   if (PAID_FOR_ME.test(text) || OWE_FOR.test(text) || COVERED_ME.test(text)) return { ...plain("draw"), bought: true };
   if (/\bborrow(?:ed|s)?\b[^.]{0,30}\bfrom\s+me\b|\b(?:nangutang|umutang)\s+sa\s+akin\b|\butang\s+(?:niya|nya|nila)\s+sa\s+akin\b/i.test(text)) return plain("lend");
-  if (/\b(?:lent|loaned|lend)\s+(?:it\s+|the\s+money\s+|(?:₱|php\s*)?[\d,.]+k?\s+)?(?:to\s+)?me\b|\bpinahiram\s+(?:niya\s+|nya\s+)?(?:ako|sa\s+akin)\b/i.test(text)) return plain("draw");
+  if (/\b(?:lent|loaned|lend)\s+(?:it\s+|the\s+money\s+|(?:₱|php\s*)?[\d,.]+k?\s+)?(?:to\s+)?me\b|\b(?:pinahiram|pinautang)\s+(?:niya\s+|nya\s+|nila\s+)?(?:ako|sa\s+akin)\b|\blets?\s+me\s+borrow\b/i.test(text)) return plain("draw");
   if (COLLECT_VERB.test(text)) {
     return { effect: "collect", amount: amountOf(text), charges: null, interest: null, interestUnstated: false };
   }

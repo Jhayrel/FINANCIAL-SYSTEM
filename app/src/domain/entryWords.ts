@@ -26,6 +26,15 @@ export function rowTitle(t: Transaction, debts: readonly Debt[] = []): string {
 }
 
 /**
+ * What stands in the Item column: the row's own item, or on a debt or On
+ * behalf row the person or line it is with. Those rows are often saved with
+ * no item, and the column was blank on a PC (the owner's two rows of 29
+ * December 2026).
+ */
+export const itemShown = (t: Transaction, debts: readonly Debt[] = []): string =>
+  t.item.trim() || (t.type === "Debt" ? (debts.find((d) => d.id === t.debtId)?.name.trim() ?? "") : "");
+
+/**
  * Which way a row moved your money: into a wallet (+), out of one (−), or
  * between two of your own, or none at all, with no sign.
  *

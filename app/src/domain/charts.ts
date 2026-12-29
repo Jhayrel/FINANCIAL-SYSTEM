@@ -24,6 +24,7 @@ import { dayFromWords, weekdaysIn, weekendIn } from "./dayWords";
 import { partIn, plainPeriod, spanIn } from "./periodIn";
 import { toPesos } from "./money";
 import { editsBetween } from "./nearly";
+import { asksToBeSent, tellsMoneyMoved } from "./toldMoney";
 import { costOf, incomeOf, writtenOffAsSpending } from "./totals";
 import type { IsoDate, Transaction } from "./types";
 
@@ -906,7 +907,7 @@ const ASKS_IF_ONE = /^\s*(?:(?:so|but|and|then|ok(?:ay)?)\s+)*(?:is|was|are|were
 
 export const asksIfOne = (question: string): boolean => ASKS_IF_ONE.test(question);
 
-export const wantsChart = (question: string): boolean => WANTS_CHART.test(question) && !ASKS_IF_ONE.test(question) && !/\b(?:not|no|without|ayoko ng)\s+(?:a |the |any )?(?:chart|graph|pie|bars?)\b/i.test(question);
+export const wantsChart = (question: string): boolean => WANTS_CHART.test(question) && !tellsMoneyMoved(question) && !ASKS_IF_ONE.test(question) && !/\b(?:not|no|without|ayoko ng)\s+(?:a |the |any )?(?:chart|graph|pie|bars?)\b/i.test(question);
 
 /**
  * How the answer should come: drawn, written, or either.
@@ -2508,7 +2509,7 @@ export function chartInWords(chart: Chart): string {
  * rather than answered with a flat no.
  */
 const WANTS_A_FILE =
-  /\b(pdf|download|print|printable|export|excel|spreadsheet|csv|file|copy of|send me|statement|statements)\b/i;
+  /\b(pdf|download|print|printable|export|excel|spreadsheet|csv|file|copy of|statement|statements)\b/i;
 
 /*
  * A summary is words on screen, never a file: "Summary my spending last
@@ -2517,7 +2518,9 @@ const WANTS_A_FILE =
  * position, or a file named outright, points at Statements.
  */
 export const wantsStatement = (question: string): boolean =>
-  WANTS_A_FILE.test(question) || (/\breport\b/i.test(question) && /\b(financial status|position|monthly report)\b/i.test(question));
+  // Money told as moved is an entry, whatever word stands in it: "paid 50 to print my thesis" (`toldMoney.ts`).
+  !tellsMoneyMoved(question) &&
+  (WANTS_A_FILE.test(question) || asksToBeSent(question) || (/\breport\b/i.test(question) && /\b(financial status|position|monthly report)\b/i.test(question)));
 
 /**
  * The same question with the file part taken out.

@@ -134,6 +134,40 @@ export function roleIn(text: string): string | null {
   return cap(role);
 }
 
+/** Lent to the owner: "my sister lent me 200", "ana let me borrow 300", "pinautang ako ni kuya". */
+const LENT_ME =
+  /((?:[a-z][a-z'\u2019-]*\s+)?[a-z][a-z'\u2019-]*)\s+(?:(?:just|already|also|only|even|kindly)\s+)*(?:(?:lent|lend|lends|loaned)\s+(?:it\s+)?(?:to\s+)?me\b|(?:let|lets)\s+me\s+borrow\b)|\b(?:pinautang|pinahiram)\s+(?:ako|sa\s+akin)(?:\s+(?:ni|ng)\s+((?:(?:aking|kong)\s+)?[a-z][a-z'\u2019-]*(?:\s+[a-z][a-z'\u2019-]*)?))?/i;
+/** Borrowed from someone, or paid back to them. */
+const BORROWED_FROM = /\b(?:borrow(?:ed)?|utang|nangutang|umutang|hiniram|humiram|loaned)\b[^.?!\n]*?\b(?:from|kay|sa)\s+((?:(?:my|our|a|an|the|aking)\s+)?[a-z][a-z'\u2019-]*(?:\s+[a-z][a-z'\u2019-]*)?)/i;
+const PAID_BACK_TO = /\b(?:to|back|kay|si|sa|owe)\s+((?:my|our|aking)\s+[a-z][a-z'\u2019-]*(?:\s+[a-z][a-z'\u2019-]*)?|(?:si\s+)?[a-z][a-z'\u2019-]*(?=\s+(?:ng\s+)?(?:(?:₱|php\s*)?\d|the\b)))/i;
+
+/**
+ * Who lent it, or was paid back, when a person did.
+ *
+ * Nearly every way of saying it was filed on the owner's one credit line:
+ * "my sister lent me 200", "ana lent me 200", "borrowed 200 from my sister"
+ * (29 December 2026). Money from a person is owed to that person. `said` is
+ * whether someone other than a named line is said to have lent it at all, so
+ * "someone lent me 100" is asked about and never put on a credit line.
+ */
+export function lenderIn(text: string, effect: DebtEffect | undefined, accounts: readonly string[]): { readonly who: string | null; readonly said: boolean } {
+  const lent = LENT_ME.exec(text);
+  const from = lent ? null : BORROWED_FROM.exec(text);
+  const back = lent || from || effect === "draw" ? null : PAID_BACK_TO.exec(text);
+  const raw = lent?.[1] ?? lent?.[2] ?? from?.[1] ?? back?.[1];
+  if (!raw) return { who: null, said: false };
+  const taken = new Set(accounts.flatMap((a) => a.toLowerCase().split(/[^a-z0-9]+/)).filter((w) => w.length > 1));
+  const words = raw.trim().split(/\s+/).filter((w) => !/^(?:my|our|a|an|the|aking|kong|si|because|and|then|today|yesterday|so|since|also|kanina|kahapon)$/i.test(w));
+  // "Friend Dan" is two words for one person; "again ana" is Ana.
+  const named = words.length > 1 && !ROLES.has(words[0]!.toLowerCase()) && !/^(?:kuya|ate|tita|tito|lola|lolo|mama|papa|mommy|daddy|nanay|tatay|mom|mother|dad|father)$/i.test(words[0]!) ? (lent?.[1] ? words.slice(-1) : words.slice(0, 1)) : words;
+  const plain = named.map((w) => w.replace(/['\u2019]s?$/, "").toLowerCase());
+  // A credit line or an account by its name, or a word for a lender that is nobody.
+  if (plain.some((w) => taken.has(w)) || /\b(?:credit|card|line|loans?|app|wallet)\b/i.test(raw)) return { who: null, said: false };
+  if (!plain[0] || /\d/.test(plain.join("")) || (NOT_A_NAME.has(plain[0]) && !ROLES.has(plain[0])) || /^(?:bank|company|lender|coop|cooperative|store|someone|somebody|school|office|him|her|them|me|it)$/.test(plain[0])) return { who: null, said: true };
+  if (named.length > 1 && !NOT_A_NAME.has(plain[1]!) && !/^(?:cash|the|for|in|to|using|with|by|on|na|ng|yesterday|today)$/.test(plain[1]!)) return { who: ROLES.has(plain[0]) ? cap(named[1]!.replace(/['\u2019]s?$/, "")) : `${cap(plain[0])} ${cap(named[1]!.replace(/['\u2019]s?$/, ""))}`, said: true };
+  return { who: ROLES.has(plain[0]) ? (roleIn(`my ${plain[0]}`) ?? cap(plain[0])) : cap(plain[0]), said: true };
+}
+
 /** Words of a sentence about someone else's money that are not what it was for. */
 const NOT_WHAT_FOR = new Set(
   ("i i'm im we you he she they it them him her his their its my our your me us the a an and or but so then also just already still again ok okay please pls po na nga naman lang pa ba ako ko akin siya niya nila sila kami namin "
@@ -250,7 +284,8 @@ export function fillDebt(
   if (!next.debtId) {
     const notThem = [...accounts, ...live.filter((d) => d.counterpartyType !== "person").map((d) => d.name)];
     // Nobody named: what they called them, for money that is someone else's or lent to someone.
-    const person = apart?.name ?? personIn(text, notThem) ?? (next.behalf || RECEIVABLE_EFFECTS.includes(next.debtEffect ?? "draw") ? roleIn(text) : null);
+    const lender = !next.behalf && (next.debtEffect === "draw" || next.debtEffect === "repay" || next.debtEffect === undefined) ? lenderIn(text, next.debtEffect, notThem) : { who: null, said: false };
+    const person = apart?.name ?? lender.who ?? personIn(text, notThem) ?? (next.behalf || RECEIVABLE_EFFECTS.includes(next.debtEffect ?? "draw") ? roleIn(text) : null);
     const named = (d: Debt): boolean => {
       const name = d.name.trim().toLowerCase();
       const who = (d.counterparty ?? "").trim().toLowerCase();
@@ -270,7 +305,7 @@ export function fillDebt(
      * debt, and "lent 300 to Tita" offered a second Tita (20 October 2026).
      */
     // What they paid for the owner is the owner's to pay back, never money held or paid for them.
-    const fitting = (d: Debt): boolean => named(d) && !wrongSide(d) && !(d.form === "pass-through" && PAID_FOR_ME.test(text));
+    const fitting = (d: Debt): boolean => named(d) && !wrongSide(d) && !(d.form === "pass-through" && (PAID_FOR_ME.test(text) || LENT_ME.test(text) || BORROWED_FROM.test(text)));
     const byName = person ? (live.find(fitting) ?? debts.find((d) => d.archived && fitting(d))) : undefined;
     const other = byName ? undefined : (apart ?? (person ? live.find((d) => named(d) && wrongSide(d)) : undefined));
     if (other) keptApart(other);
@@ -287,10 +322,10 @@ export function fillDebt(
       };
     } else if (
       person &&
-      (other || next.behalf || next.debtEffect === undefined || RECEIVABLE_EFFECTS.includes(next.debtEffect) || /\b(borrow|borrowed|utang|owe)\b/i.test(text) || PAID_FOR_ME.test(text))
+      (other || next.behalf || lender.who !== null || next.debtEffect === undefined || RECEIVABLE_EFFECTS.includes(next.debtEffect) || /\b(borrow|borrowed|utang|owe)\b/i.test(text) || PAID_FOR_ME.test(text))
     ) {
       newPerson = person;
-    } else if (!next.behalf) {
+    } else if (!next.behalf && !lender.said) {
       const receivable = next.debtEffect !== undefined && RECEIVABLE_EFFECTS.includes(next.debtEffect);
       const pool = live.filter((d) => (receivable ? d.kind === "receivable" : d.kind === "payable") && d.form !== "pass-through");
       const saysCredit = /\b(credit|card)\b/i.test(text);

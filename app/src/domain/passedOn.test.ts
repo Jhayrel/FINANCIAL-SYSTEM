@@ -105,7 +105,7 @@ describe("what it does to the ledger", () => {
     expect(words).toContain("Only the ₱15.00 fee is yours.");
     expect(words).toContain("| You gave it to Grandmother | Wallet B | \u2212₱800.00 |");
     expect(words).toContain("The ₱800.00 that stays in Wallet A is yours now, because your own ₱800.00 from Wallet B went in its place. In all you are ₱15.00 down, the fee.");
-    expect(words).toContain("After both you hold nothing for Mother.");
+    expect(words).toContain("After both you hold nothing for Mother, so there is nothing more to record.");
     expect(held.description).toBe("Christmas gift for Grandmother, from Mother");
   });
 

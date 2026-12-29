@@ -305,6 +305,8 @@ import {
 import { buildSheet, sheetMode, type StatementSheet } from "../domain/statementSheet";
 import { STATEMENT_LABEL } from "../domain/statements";
 import { asStatement, customExamples } from "../domain/customAsk";
+import { asHappened } from "../domain/saidNow";
+import { plainlyAnEntry, tellsMoneyMoved } from "../domain/toldMoney";
 import { readPick as readCustomPick, type CustomPick } from "../domain/customStatement";
 import { figureTone } from "./sheetTones";
 import { asksToAddTheDifference, differenceNextStep, namedForTheDifference, spreadForTheDifference } from "../domain/differenceFollowUp";
@@ -9591,7 +9593,7 @@ export function AskPanel({
      * The sentence with its command words spelled right, for the rules to
      * read (`domain/typos.ts`). What is shown and stored is always `note`.
      */
-    const ruled = withCommandWordsFixed(withNewNames(amountsWritten(aboutIt), oldNames));
+    const ruled = asHappened(withCommandWordsFixed(withNewNames(amountsWritten(aboutIt), oldNames)));
     /*
      * "pie", "bars please", "yes as a trend" right after a picture was
      * offered: the question that was answered in words, drawn that way.
@@ -14981,6 +14983,8 @@ export function AskPanel({
       }
       // Stopped, or the view cleared, while it was being read: nothing more happens.
       if (generation.current !== began) return;
+      // Money told as moved is an entry, whatever the model sorted it as (`toldMoney.ts`). A reply to a card or a question keeps its place.
+      if (routed && !waiting && routed.intent !== "entry" && routed.intent !== "correction" && routed.intent !== "answer" && (routed.intent === "export" || routed.intent === "chart" ? tellsMoneyMoved(ruled) : plainlyAnEntry(ruled))) routed = { ...routed, intent: "entry", ask: "", draw: null };
       /*
        * The small model and the app as one: the model says the message as one
        * complete request, the app holds that against what was really said
@@ -17697,7 +17701,7 @@ export function AskPanel({
      * Said first, then the question is answered normally, so the figures
      * still arrive rather than being replaced by a signpost.
      */
-    if (files.length === 0 && !as && wantsStatement(note)) {
+    if (files.length === 0 && !as && wantsStatement(ruled)) {
       /*
        * The app makes the file itself now: the statement for the period said,
        * this month when none is, offered with its button. "I cannot make a

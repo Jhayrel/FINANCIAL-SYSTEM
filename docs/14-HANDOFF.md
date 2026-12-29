@@ -6715,6 +6715,33 @@ answered with a statement, a withdrawal or a hunt for a difference.
   and cash swapped with a friend for the same amount in a wallet (a withdrawal
   through them).
 
+### 29 December 2026, later: a word is not a request, and only what is held is kept
+
+The owner's own sentence ("my mother send me ... in one account") was answered
+with a statement of that account before the release above reached the site. The
+release read it, and the cause underneath was still there for other sentences.
+
+- **"Send me" and the words for a file.** `wantsStatement` answered with a
+  statement for one word: a friend who "send me 300", printing a thesis, a
+  file case, an excel class. `domain/toldMoney.ts` decides by what the
+  sentence does: money told as moved, with its figure, is an entry, and a file
+  or a chart is made only when one is asked for. `domain/saidNow.ts` reads
+  "my mother give me 500" as gave, unless it is a habit or an if.
+- **The model's sorting is held to the same rule.** A telling sorted as an
+  export, a chart, a delete or an edit is still an entry. Corrections and
+  answers to a card keep their place.
+- **Borrowed from a person** was filed on the only credit line, in nearly
+  every wording ("my sister lent me 200", "borrowed 200 from ana", "pinautang
+  ako ni kuya", which was also read backwards). `lenderIn` (`debtFill.ts`)
+  finds who lent it. An unnamed lender is asked about.
+- **Kept as yours only for what is held.** With the owner's own money given in
+  place of the money sent, saving it as kept counts it as income twice. It is
+  refused now, in the form and on a card, and the form lists only people whose
+  money is held. The answer says "nothing more to record", and the model is
+  told the line is finished.
+- The Item column on a PC names the person on a row saved with no item. Two
+  cards added together no longer both say the same record number.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

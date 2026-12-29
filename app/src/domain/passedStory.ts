@@ -738,7 +738,7 @@ export function storyWords(story: Story, saved?: { readonly key: string; readonl
     return { p: p === STRANGER ? "anyone" : p, held };
   });
   const after = moves.length === 1 ? "After it" : moves.length === 2 ? "After both" : "After these";
-  if (stands.every((s) => s.held === 0)) lines.push(of("advanced").length > 0 ? `${after} nothing is left between you and ${who}.` : `${after} you hold nothing for ${people.length > 1 ? "any of them" : stands[0]?.p}.`);
+  if (stands.every((s) => s.held === 0)) lines.push(of("advanced").length > 0 ? `${after} nothing is left between you and ${who}.` : `${after} you hold nothing for ${people.length > 1 ? "any of them" : stands[0]?.p}${allKept ? "" : ", so there is nothing more to record"}.`);
   else if (moves.length === 1 && gave.length === 1 && !saved) lines.push(`What ${who} sent you is not on record, so after it ${who} owes you ${formatMoney(-stands[0]!.held)}. If it reached you already, say it, such as "received ${formatMoney(moves[0]!.amount)} from ${who}", and it comes to zero.`);
   else lines.push(`${after} ${list(stands.filter((s) => s.held !== 0).map((s) => (s.held > 0 ? `you ${saved || gave.length > 0 ? "still " : ""}hold ${formatMoney(s.held)} for ${s.p}` : `${s.p} owes you ${formatMoney(-s.held)}`)))}.`);
   return lines.join("\n\n");
