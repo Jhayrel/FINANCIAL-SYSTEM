@@ -166,6 +166,20 @@ export function whatForIn(text: string, who: string | null, accounts: readonly s
 const RECEIVABLE_EFFECTS: readonly DebtEffect[] = ["lend", "collect"];
 
 /**
+ * The same movement on the line a person already has, the money still going
+ * the way it went. Father owes for a bill, and what he sends is held on that
+ * line: it comes in as a payment back, and passing it on is paid for him.
+ *
+ * It was turned round instead: "papa gave me 300 for his bill" became money
+ * lent to him, out of an account it had just come into (29 December 2026).
+ */
+export function onTheirLine(draft: Draft, kind: "receivable" | "payable"): Draft {
+  const same: Partial<Record<DebtEffect, DebtEffect>> = kind === "receivable" ? { draw: "collect", repay: "lend" } : { lend: "repay", collect: "draw" };
+  const effect = draft.debtEffect ? same[draft.debtEffect] : undefined;
+  return effect ? { ...withDebtEffect(draft, effect), behalf: kind === "receivable" ? "owed" : "held" } : draft;
+}
+
+/**
  * Fill the line and the amount a debt sentence leaves out, where only one
  * answer fits.
  */
@@ -261,7 +275,10 @@ export function fillDebt(
     const other = byName ? undefined : (apart ?? (person ? live.find((d) => named(d) && wrongSide(d)) : undefined));
     if (other) keptApart(other);
 
-    if (byName && (!next.behalf || byName.form === "pass-through")) {
+    if (byName && next.behalf === "held" && next.debtEffect === "writeoff" && byName.form === "pass-through" && byName.kind === "receivable") {
+      // Theirs, kept by the owner, is income. On the line of what they owe, the same row would be a debt let go: spending.
+      newPerson = byName.name;
+    } else if (byName && (!next.behalf || byName.form === "pass-through")) {
       // Someone on the list for money on their behalf makes the card On behalf, on their side.
       next = {
         ...next,
@@ -321,7 +338,10 @@ export function fillDebt(
   }
 
   // The chosen line decides which way round the effect reads.
-  if (debt && next.debtEffect) {
+  // An archived line named outright is that line too: saving reopens it.
+  const line = debt ?? debts.find((d) => d.id === next.debtId);
+  if (line?.form === "pass-through") next = onTheirLine(next, line.kind);
+  else if (debt && next.debtEffect) {
     const flipped =
       debt.kind === "receivable" && (next.debtEffect === "draw" || next.debtEffect === "repay")
         ? next.debtEffect === "draw" ? "lend" : "collect"

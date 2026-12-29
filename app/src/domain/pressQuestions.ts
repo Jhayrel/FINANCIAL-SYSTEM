@@ -8,7 +8,7 @@
  */
 
 import { formatMedium } from "./dates";
-import { discardedWords } from "./discarded";
+import { behalfLabel, discardedWords } from "./discarded";
 import type { Draft } from "./entry";
 import { formatMoney } from "./money";
 import type { Transaction } from "./types";
@@ -39,7 +39,7 @@ export function addQuestion(drafts: readonly Draft[], more: { readonly unusual?:
       cancelLabel: "Not yet",
     };
   }
-  const named = drafts.slice(0, 3).map((d) => `${d.item || d.flow || "Entry"} ${formatMoney(totalOf(d))}`);
+  const named = drafts.slice(0, 3).map((d) => `${d.item || (d.behalf && d.debtEffect ? behalfLabel(d.behalf, d.debtEffect) : d.flow) || "Entry"} ${formatMoney(totalOf(d))}`);
   return {
     title: `Add ${drafts.length} entries?`,
     body: `${named.join(", ")}${drafts.length > 3 ? `, and ${drafts.length - 3} more` : ""}.`,

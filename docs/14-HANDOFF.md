@@ -6667,6 +6667,54 @@ month raised to what it had already spent, twice.
 - A raise is never offered to exactly what is spent, and one answer never holds
   two budget cards for the same month.
 
+### 29 December 2026: money that only passes through
+
+The owner asked whether the system can hold this: somebody sends money into
+one account for somebody else's gift, sending it on from there costs a fee, so
+the owner gives their own from another account and pays the fee. The ledger
+could (two On behalf movements, spec 5.6.1). The chat could not read it, and
+answered with a statement, a withdrawal or a hunt for a difference.
+
+- **`domain/passedOn.ts`** reads the plain story: who sent it, for whom, and
+  that the owner passed it on. All three have to be said.
+- **`domain/passedStory.ts`** reads the ones like it, asked for the same day:
+  an errand with the change kept, returned or still held; several people
+  sending, several receiving, two accounts; the owner's own gift on top; a
+  share or a tip for the owner; a wrong send returned; pay received through
+  the owner's account; given first and paid back after, or still to be. Each
+  movement is one card on that person's line. A "what if" gets the table and
+  no cards.
+- **`tellPassedOn`** in `AskPanel` runs before the readers of single entries.
+  It also takes the second half told later ("I gave it to my lola, 300 + 10
+  fee") against money held or a card still open, and a correction while the
+  cards are open ("the fee is 15 not 10", "I gave it in cash"): `amendStory`.
+- **A person new on several cards is one person.** The first card saved gives
+  the others its line, and Add ready adds the person once.
+- **A bug under it, older than the request:** passing on more than was held
+  was split by rule D2 into principal and interest, so the rest was booked as
+  the owner's interest spending while the card said they were owed it. Money on
+  someone's behalf has no interest in it: it is one row now, and `checkDraft`
+  says what is held and what will be owed. The historical ledger has no such
+  row, so no documented figure moved.
+- **Another, found on the way:** money in from somebody whose line is on the
+  other side was turned round. A father who owes for a bill and sends money for
+  it was carded as money lent to him. `onTheirLine` (`debtFill.ts`) keeps the
+  money going the way it went, on an open line and on an archived one.
+- "I gave my grandmother 500" asked which of the owner's accounts it went to:
+  a grandparent, niece, nephew or godchild is a person now, as an aunt was.
+- "Passed on" in a person's answer added the fee to the amount: it says the
+  fee apart now. An On behalf card in a list of cards says Received, Given or
+  Kept, since the two halves of one story read as a repeat.
+- **Nothing in the message is lost.** A figure that is not part of the story
+  means another entry was told with it: the story is carded and the rest is
+  read by itself (`storyAmong`). Checked against about 24,500 messages from
+  the tests and earlier sweeps: it answers only the ones about money for
+  someone.
+- Left as they were, on purpose: a parent's money for "our" rent (whose bill
+  it is was not said), a friend's share of a meal (money back, not an errand),
+  and cash swapped with a friend for the same amount in a wallet (a withdrawal
+  through them).
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

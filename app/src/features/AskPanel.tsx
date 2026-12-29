@@ -105,6 +105,8 @@ import { kindPathWords, readKindPath, workKindPath } from "../domain/kindPath";
 import { readWithoutKind, withoutKindWords } from "../domain/withoutKind";
 import { dateSaid, daysIn, pricedFromWallet, readEntry, readParts, splitEntries } from "../domain/readEntry";
 import { accountAnswered, liftTold, namesOwn, reasonsAsTold, saidOfEach, saysPaidFrom, tellDraft, tellsCards, toldOfOne, whatWords, type TellContext, type Told, type What } from "../domain/aboutCards";
+import { readGivenOn, storyText, type HeldFor } from "../domain/passedOn";
+import { amendStory, movesOf, storyAmong, storyDrafts, storyWords, type Move } from "../domain/passedStory";
 import { whichPaid, whichPaidQuestion, type WhichPaid } from "../domain/whichPaid";
 import { sameAsBefore, withoutAside, type RecentEntry } from "../domain/entryAside";
 import { aboutLast, correctsSaved, discardedNamed, disputedFigure, pastedDiscarded, retriesLast } from "../domain/cardAgain";
@@ -437,9 +439,9 @@ import { BEHALF_EFFECTS, BEHALF_SIDE_LABEL, ON_BEHALF, behalfAfter, behalfBrief,
 import { coveredBy, debtCardIntro, letOff, paidAndOwed } from "../domain/debtSentence";
 import { asksTheBasis, asksWhatAMonthTakes, basisWords, debtMadeWords, finishPlanWords, inAndOutWords, isMuchWords, kindChangeWords, mineWords, monthAheadWords, plansCountedWords, readAskedFigure, todayWords, unfinishedWords } from "../domain/askedFigures";
 import { cardEqualTo, pastedCard, pastedCardWords } from "../domain/pastedCard";
-import { splitsWhose } from "../domain/behalfFor";
+import { namesPerson, splitsWhose } from "../domain/behalfFor";
 import { entryLineIn } from "../domain/intent";
-import { fillDebt, personDebt } from "../domain/debtFill";
+import { fillDebt, onTheirLine, personDebt, roleIn } from "../domain/debtFill";
 import { foldInterestWith } from "../domain/interestFold";
 import { afterFigureChange } from "../domain/cardEdit";
 import { accountDenied, changesSide, onlyAChange } from "../domain/cardFix";
@@ -894,6 +896,9 @@ interface Drawn {
  * money into the income line for eight months. So they are chosen, not
  * inferred, and they are chosen here rather than by sending you to the form.
  */
+/** An On behalf movement in one word, for a list of cards: received and given of the same amount read as a repeat. */
+const BEHALF_SHORT: Partial<Record<DebtEffect, string>> = { draw: "Received", repay: "Given", lend: "Paid for", collect: "Paid back" };
+
 interface DebtChoice {
   readonly kind: "debt";
   readonly draft: Draft;
@@ -7072,6 +7077,104 @@ export function AskPanel({
     asOf,
   });
 
+  /**
+   * "My mom sent me 500 for my lola, I used my own from Wallet B plus a 10
+   * fee": held for one, given to the other, out of another account.
+   */
+  const storyNow = useRef<readonly { readonly cardId: string; readonly move: Move }[]>([]);
+  const tellPassedOn = async (typed: string): Promise<boolean> => {
+    const note = typed.trim();
+    const accounts = [...reference.wallets, ...reference.savings];
+    // Their line of that side, or the one they have: a person is one line, unless some of it is kept.
+    const lineOf = (who: string, kind: Debt["kind"], kept = false): Debt | undefined => {
+      const theirs = debts.filter((d) => !d.archived && d.form === "pass-through" && (namesPerson(who, d.name) || namesPerson(who, d.counterparty)));
+      return theirs.find((d) => d.kind === kind) ?? (kept ? undefined : theirs[0]);
+    };
+    // "The fee is 15 not 10", "I gave it in cash", with its cards open: said of them, and never a new entry.
+    const open = storyNow.current.filter((s) => turns.some((t) => isDebt(t) && t.state === "open" && t.cardId === s.cardId));
+    const amended = open.length > 0 ? amendStory(open.map((s) => s.move), note, accounts, asOf) : null;
+    if (amended) {
+      const changed = new Map<string, DebtChoice>();
+      open.forEach((s, i) => {
+        const t = turns.find((x): x is DebtChoice => isDebt(x) && x.cardId === s.cardId);
+        const to = amended.moves[i]!;
+        if (!t) return;
+        const side = to.account === s.move.account ? {} : t.draft.toWallet || (!t.draft.fromWallet && (to.step === "came" || to.step === "paidBack")) ? { toWallet: to.account } : { fromWallet: to.account };
+        changed.set(s.cardId, { ...t, draft: { ...t.draft, ...side, ...(to.amount === s.move.amount ? {} : { amount: to.amount }), ...(to.fee === s.move.fee ? {} : { fee: to.fee }), ...(to.on === s.move.on ? {} : { date: to.on }) } });
+      });
+      storyNow.current = open.map((s, i) => ({ ...s, move: amended.moves[i]! }));
+      setDraftState((d) => (d.trim() === note ? "" : d));
+      say({ kind: "you", text: note });
+      log(aiEvent("asked", "add", { text: note }));
+      const text = `Changed: ${amended.said.join(", and ")}. ${changed.size === 1 ? "The card is" : "The cards are"} below.`;
+      say({ kind: "assistant", text, from: "this device" });
+      for (const card of changed.values()) recordCard(card);
+      setTurns((prev) => [...prev.filter((t) => !(isDebt(t) && changed.has(t.cardId))), ...changed.values()]);
+      log(aiEvent("answered", "add", { text, model: "this device" }));
+      return true;
+    }
+    const among = storyAmong(note, accounts, asOf);
+    const whole = among?.story ?? null;
+    // Or its second half alone, with the first saved or on a card above: "I gave it to my lola, 500 + 10 fee".
+    const lines = whole
+      ? []
+      : [
+          ...debts
+            .filter((d) => !d.archived && d.form === "pass-through" && d.kind === "payable" && outstandingOf(transactions, d.id) > 0)
+            .flatMap((d): HeldFor[] => {
+              const came = transactions.filter((t) => t.debtId === d.id && t.debtEffect === "draw").sort((a, b) => b.date.localeCompare(a.date) || b.recordNumber - a.recordNumber)[0];
+              return came ? [{ key: `#${String(came.recordNumber).padStart(4, "0")}`, name: d.name, amount: outstandingOf(transactions, d.id), about: `${came.description} ${came.notes} ${d.notes}`, into: came.toWallet, cameOn: came.date }] : [];
+            }),
+          ...openDebts
+            .filter((t) => t.draft.behalf === "held" && t.draft.debtEffect === "draw" && t.draft.amount)
+            .map((t): HeldFor => ({ key: "On the card above", name: debts.find((d) => d.id === t.draft.debtId)?.name ?? t.newPerson ?? "", amount: t.draft.amount ?? 0, about: t.draft.description, into: t.draft.toWallet, cameOn: t.draft.date }))
+            .filter((h) => h.name !== ""),
+        ];
+    const half = whole ? null : readGivenOn(note, accounts, asOf, lines);
+    if (!whole && !half) return false;
+    const story = whole ?? { moves: movesOf(half!.story, true), errand: "", feeTheirs: 0, asked: half!.story.asked };
+    const came = story.moves.filter((m) => m.step === "came");
+    // Said on the day it came and told again when it was given: the first part is saved, so only the rest is left.
+    const line = came.length === 1 && story.moves.length > 1 ? lineOf(came[0]!.who, "payable") : undefined;
+    const before = line
+      ? transactions.find((t) => t.debtId === line.id && line.kind === "payable" && t.debtEffect === "draw" && t.amount === came[0]!.amount && t.date <= story.moves[1]!.on && t.date >= addDays(story.moves[1]!.on, -31) && outstandingOf(transactions, line.id) >= t.amount)
+      : undefined;
+    const saved = half?.key ? { key: half.key, amount: half.story.amount } : before ? { key: `#${String(before.recordNumber).padStart(4, "0")}`, amount: before.amount } : undefined;
+    const moves = before ? story.moves.slice(1) : story.moves;
+    // Supposing, not telling: what it would come to, and no cards.
+    const only = isWhatIf(storyText(note));
+    setDraftState((d) => (d.trim() === note ? "" : d));
+    say({ kind: "you", text: note });
+    log(aiEvent("asked", only ? "dashboard" : "add", { text: note }));
+    const text = `${storyWords({ ...story, moves }, saved)}${only ? "\n\nNothing is added. Tell me when it happens and the cards come with it." : ""}`;
+    say({ kind: "assistant", text, from: "this device" });
+    log(aiEvent("answered", only ? "dashboard" : "add", { text, model: "this device" }));
+    if (only) return true;
+    const now: { cardId: string; move: Move }[] = half ? [...open] : [];
+    storyNow.current = now;
+    for (const [i, { who, draft: d }] of storyDrafts(moves, emptyDraft(asOf)).entries()) {
+      if (!who) {
+        await offer({ draft: d, confidence: "medium", sourceRef: "the story", adjustments: [d.flow === "Transfer" ? "Your own money on top, so it is a gift from you." : "The part of it that is yours."], said: d.description }, d.description, true);
+        continue;
+      }
+      const theirs = lineOf(who, d.behalf === "owed" ? "receivable" : "payable", moves.some((m) => m.step === "kept" && m.who === who));
+      const card: DebtChoice = { kind: "debt", state: "open", cardId: newCardId(), draft: theirs ? onTheirLine({ ...d, debtId: theirs.id }, theirs.kind) : d, ...(theirs ? {} : { newPerson: who }) };
+      now.push({ cardId: card.cardId, move: moves[i]! });
+      say(card);
+      recordCard(card);
+    }
+    // The other entries told with it, read as they always are.
+    if (among?.rest) {
+      quietYou.current = true;
+      try {
+        await send(among.rest);
+      } finally {
+        quietYou.current = false;
+      }
+    }
+    return true;
+  };
+
   /** Cards whose guessed account cannot hold them, being asked about (`whichPaid.ts`); worked out from the open cards on every draw, never stored. */
   const paidDoubt = useRef<WhichPaid | null>(null);
   /** Cards left with their guess: asked once, not again. */
@@ -7235,6 +7338,8 @@ export function AskPanel({
      * open: about those cards, whatever words it uses, and never a new entry
      * (`aboutCards.ts`, owner, 28 December 2026).
      */
+    // Someone's money for somebody else, and passed on: two On behalf cards, read whole before any part of it is (`passedOn.ts`).
+    if (files.length === 0 && !as && pending === null && (await tellPassedOn(typed ?? draft))) return;
     if (files.length === 0 && !as && pending === null && (await tellOpenCards(typed ?? draft))) return;
     // "This is all yesterday ... this is Pets, not gas" inside a message of entries: said of its cards, never an entry or a part of a name.
     if (files.length === 0 && !as && pending === null && !toldNow.current && (await sendWithTold(typed ?? draft))) return;
@@ -19625,7 +19730,10 @@ export function AskPanel({
   /** A debt card's standing, by the same tests its own Add button makes. */
   const debtStanding = (t: DebtChoice): Standing => {
     const d = t.draft;
-    if (!d.debtId || !d.debtEffect || !d.amount || d.amount <= 0 || t.newPerson) return "question";
+    // Someone new with a name of their own is added with the card; "Friend" may be any friend, so that one is asked.
+    const person = !d.debtId && t.newPerson && sink.canAddDebt && !roleIn(`my ${t.newPerson}`) ? personDebt(t.newPerson, d, debts, "") : null;
+    if ((!d.debtId && !person) || !d.debtEffect || !d.amount || d.amount <= 0) return "question";
+    if (person) return sink.check({ ...d, debtId: person.id }, [person]).ok ? "ready" : "check";
     const day = 86_400_000;
     const twin = duplicatesOf(d, transactions).some(
       (m) => m.certainty === "same" && m.row.debtId === d.debtId && m.row.debtEffect === d.debtEffect && Math.abs(Date.parse(`${m.row.date}T00:00:00Z`) - Date.parse(`${d.date}T00:00:00Z`)) <= day,
@@ -19675,7 +19783,8 @@ export function AskPanel({
       .flatMap((i) => {
         const t = turns[i];
         if (!t) return [];
-        if (isDebt(t)) return standing.get(i) !== "ledger" && t.draft.amount && t.draft.debtEffect ? [t.draft] : [];
+        // A person new on two cards is one person: the second is checked against what the first holds.
+        if (isDebt(t)) return standing.get(i) !== "ledger" && t.draft.amount && t.draft.debtEffect ? [t.newPerson && !t.draft.debtId ? { ...t.draft, debtId: personDebt(t.newPerson, t.draft, debts, "").id } : t.draft] : [];
         return isOffer(t) && standing.get(i) === "ready" ? [t.live ?? t.proposal.draft] : [];
       });
 
@@ -19790,12 +19899,20 @@ export function AskPanel({
     // afterwards showed every card in the batch the same figure.
     const given = new Map<number, Offered>();
     const settledDebts = new Map<number, DebtChoice>();
+    /** People new with these cards, each added once however many cards name them. */
+    const met = new Set<string>();
     const numbers: number[] = [];
     turns.forEach((t, i) => {
       // A debt card, as its own Add to ledger saves it.
       if (isDebt(t) && t.state === "open" && standing.get(i) === "ready") {
-        const paidAsSaved = withFeesPaid(t.draft, transactions);
-        const rows = sink.addRows ? sink.addRows(t.draft, { actor: "ai", via: "ai_chat" }) : null;
+        const person = !t.draft.debtId && t.newPerson ? personDebt(t.newPerson, t.draft, debts, reference.wallets[0] ?? "") : null;
+        if (person && !met.has(person.id)) {
+          sink.addDebt(person);
+          met.add(person.id);
+        }
+        const whose = person ? { ...t.draft, debtId: person.id } : t.draft;
+        const paidAsSaved = withFeesPaid(whose, transactions);
+        const rows = sink.addRows ? sink.addRows(whose, { actor: "ai", via: "ai_chat" }) : null;
         if (!rows || rows.length === 0) return;
         const done: DebtChoice = { ...t, draft: paidAsSaved, state: "settled" };
         recordCard(done);
@@ -20119,7 +20236,7 @@ export function AskPanel({
                               {d.description || d.item || kind}
                               {match && <span className="fms-batchrow-match"> = #{String(match.row.recordNumber).padStart(4, "0")}</span>}
                             </span>
-                            <span className={`fms-proposalkind fms-proposalkind--${tone} fms-batchrow-kind`}>{d.behalf ? "On behalf" : kind === "Transfer" && d.status === "Withdrawn" ? "Withdrawal" : kind}</span>
+                            <span className={`fms-proposalkind fms-proposalkind--${tone} fms-batchrow-kind`}>{d.behalf ? (d.debtEffect === "writeoff" ? (d.behalf === "held" ? "Kept" : "Let go") : d.debtEffect ? BEHALF_SHORT[d.debtEffect] : undefined) ?? "On behalf" : kind === "Transfer" && d.status === "Withdrawn" ? "Withdrawal" : kind}</span>
                             {d.amount === null ? (
                               <span className="t-caption" style={{ color: "var(--over)" }}>
                                 No amount
@@ -20449,9 +20566,15 @@ export function AskPanel({
                 const state = final ? "settled" : "discarded";
                 recordCard({ ...turn, draft: final ?? turn.draft, state });
                 setTurns((prev) =>
-                  prev.map((t, j) =>
-                    j === i && isDebt(t) ? { ...t, draft: final ?? t.draft, state } : t,
-                  ),
+                  prev.map((t, j) => {
+                    if (j === i && isDebt(t)) return { ...t, draft: final ?? t.draft, state };
+                    // Someone new was added with this card: another card for the same person is theirs now, never a second line of that name.
+                    if (final?.debtId && turn.newPerson && isDebt(t) && t.state === "open" && !t.draft.debtId && t.newPerson === turn.newPerson && t.draft.behalf === final.behalf) {
+                      const { newPerson: _added, ...rest } = t;
+                      return { ...rest, draft: { ...t.draft, debtId: final.debtId } };
+                    }
+                    return t;
+                  }),
                 );
               }}
               onChange={(draft) =>
@@ -23946,6 +24069,9 @@ function DebtCard({
   const person = !draft.debtId && turn.newPerson && sink.canAddDebt ? personDebt(turn.newPerson, draft, debts, wallets[0] ?? "") : null;
   const ready: Draft = person ? { ...draft, debtId: person.id } : draft;
   const check = sink.check(ready, person ? [person] : undefined, above);
+  /** Where the person stands once the cards above this one are added: received on one card, passed on by the next. */
+  const standsAt = (id: string): Centavos =>
+    (above ?? []).reduce((sum, d) => (d.debtId !== id || !d.debtEffect || d.amount === null ? sum : sum + (d.debtEffect === "draw" || d.debtEffect === "lend" ? d.amount : -d.amount)), outstandingOf(transactions, id));
   /*
    * The same ₱2,000.00 borrowing on Maya Credit was entered on 18 September
    * and again on the 19th, and the debt card said nothing: only entry cards
@@ -24083,7 +24209,7 @@ function DebtCard({
           })}
           <p className="t-micro fms-proposalnote">
             {draft.debtEffect ? `${behalfBrief(behalf, draft.debtEffect)} ` : ""}
-            {draft.debtEffect && draft.amount && personName ? `${behalfAfter(behalf, draft.debtEffect, personName, draft.debtId ? outstandingOf(transactions, draft.debtId) : 0, draft.amount)} ` : ""}
+            {draft.debtEffect && draft.amount && personName ? `${behalfAfter(behalf, draft.debtEffect, personName, ready.debtId ? standsAt(ready.debtId) : 0, draft.amount)} ` : ""}
             <button type="button" className="t-micro fms-linkish" onClick={() => (behalf === "owed" ? chooseSide("held", "draw") : chooseSide("owed", "lend"))}>
               {behalf === "owed" ? "It is their money instead" : "They owe me instead"}
             </button>

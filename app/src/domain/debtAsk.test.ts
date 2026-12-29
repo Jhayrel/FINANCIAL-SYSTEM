@@ -66,6 +66,12 @@ describe("someone's money held, and who owes (23 December 2026)", () => {
     for (const q of ["how much of my mom's money do i still have?", "how much of moms money is left with me"]) expect(readDebtAsk(q, [mom, card, friend])?.debt?.id).toBe("mom");
     expect(readDebtAsk("how much money do i have left?", [mom, card, friend])).toBeNull();
   });
+  it("counts what was passed on without the fee, which is the owner's", () => {
+    const passed = [...rows, row({ debtId: "mom", debtEffect: "repay", amount: 200_000, fee: 1_500, total: 201_500, fromWallet: "Cash" })];
+    const words = debtAnswer(readDebtAsk("how much of my mom's money do i still have?", [mom])!, [mom], passed, "2026-02-01");
+    expect(words).toContain("passed on PHP 2,000.00");
+    expect(words).toContain("The PHP 15.00 of fees to send it was yours.");
+  });
   it("leads with the people who owe, and keeps what is owed to one line", () => {
     const words = debtAnswer(readDebtAsk("who owes me money?", [mom, card, friend])!, [mom, card, friend], rows, "2026-02-01");
     expect(words.indexOf("Pal")).toBeLessThan(words.indexOf("You owe"));

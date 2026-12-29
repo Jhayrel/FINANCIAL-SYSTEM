@@ -8,6 +8,7 @@
  * record of what was proposed and turned down.
  */
 
+import { effectLabel } from "./debtWords";
 import type { Draft } from "./entry";
 import { MONTH_NAMES } from "./dates";
 import { formatMoney } from "./money";
@@ -31,9 +32,14 @@ function route(d: Draft): string {
   return d.fromWallet ? `from ${d.fromWallet}` : "";
 }
 
+/** "Received for them", "Given to them", as the card's own buttons say it. */
+export const behalfLabel = (side: NonNullable<Draft["behalf"]>, effect: NonNullable<Draft["debtEffect"]>): string =>
+  effectLabel(effect, { kind: side === "owed" ? "receivable" : "payable", form: "pass-through" });
+
 export function discardedWords(d: Draft): { readonly what: string; readonly detail: string } {
   const amount = d.amount === null ? "no amount" : formatMoney(d.amount + d.fee);
-  const kind = d.flow || "Entry";
+  // Money passing through is named as that, never "Debt".
+  const kind = d.behalf ? `On behalf${d.debtEffect ? `, ${behalfLabel(d.behalf, d.debtEffect).toLowerCase()}` : ""}` : d.flow || "Entry";
   const what = [kind, d.item, amount].filter(Boolean).join(", ");
   const described = d.description && d.description.toLowerCase() !== d.item.toLowerCase() ? `"${d.description}"` : "";
   const detail = [route(d), shortDate(d.date), described].filter(Boolean).join(", ");

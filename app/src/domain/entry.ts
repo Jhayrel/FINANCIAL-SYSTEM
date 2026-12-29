@@ -476,7 +476,8 @@ export function checkDraft(
    * What the cards waiting above this one would write. "Withdrew 1000 and
    * spent it all on groceries" is two cards, and the second said Cash would
    * go below zero, without the ₱1,000.00 the first puts there (24 December
-   * 2026). Counted in the account's balance and in nothing else.
+   * 2026). Counted in the account's balance, and in what is held for the
+   * person on an On behalf card: received on one card, passed on by the next.
    */
   above: readonly Transaction[] = [],
 ): EntryCheck {
@@ -963,7 +964,24 @@ export function checkDraft(
       });
     }
 
-    if (draft.debtEffect === "repay" && amount > 0 && !(stated !== null && stated > amount)) {
+    /*
+     * Someone's own money passed on has no interest in it (spec 5.6.1: it is
+     * neither income nor spending). Passing on more than was held booked the
+     * rest as interest, so ₱500.00 of a mother's money became spending while
+     * the card said she owed it back (29 December 2026). It is one row, and
+     * what is past what was held is theirs to pay back.
+     */
+    const passing = Boolean(draft.behalf) || debt?.form === "pass-through";
+    if (passing && draft.debtEffect === "repay" && amount > 0) {
+      const holds = Math.max(0, outstandingOf([...others, ...above], draft.debtId));
+      if (amount > holds) {
+        const who = debt?.counterparty.trim() || debt?.name || "them";
+        warnings.push({
+          field: "amount",
+          message: `You hold ${holds > 0 ? `only ${money(holds)}` : "nothing"} for ${who}, so ${holds > 0 ? `${money(amount - holds)} of this` : "this"} is your own money and ${who} will owe it to you. If they sent it, add what you received first.`,
+        });
+      }
+    } else if (draft.debtEffect === "repay" && amount > 0 && !(stated !== null && stated > amount)) {
       const split = splitRepayment(amount, outstanding, stated);
       repaymentSplit = split;
       if (outstanding <= 0 && split.principal === 0 && (stated ?? 0) < amount) {
@@ -991,16 +1009,18 @@ export function checkDraft(
      * someone now is a transfer to no account of yours (3 October 2026, the
      * owner writing off PHP 500.00 against a name with nothing outstanding).
      */
-    if (draft.debtEffect === "writeoff" && draft.behalf === "owed" && Math.max(0, outstanding) === 0) {
+    // Someone's money received on the card above is there to be kept or given by this one.
+    const stands = passing && above.length > 0 ? outstandingOf([...others, ...above], draft.debtId) : outstanding;
+    if (draft.debtEffect === "writeoff" && draft.behalf === "owed" && Math.max(0, stands) === 0) {
       warnings.push({
         field: "amount",
         message: `${debt?.name ?? "They"} ${debt ? "owes" : "owe"} you nothing yet, so there is nothing to write off and no money leaves a wallet. Giving them money now? Use Transfer with no destination: it leaves your wallet and counts as Money Send.`,
       });
-    } else if ((draft.debtEffect === "collect" || draft.debtEffect === "writeoff") && amount > Math.max(0, outstanding)) {
+    } else if ((draft.debtEffect === "collect" || draft.debtEffect === "writeoff") && amount > Math.max(0, stands)) {
       // Collecting or forgiving more than is outstanding takes it below zero.
       warnings.push({
         field: "amount",
-        message: `Only ${money(Math.max(0, outstanding))} is outstanding on ${debt?.name ?? "this debt"}. ${
+        message: `Only ${money(Math.max(0, stands))} is outstanding on ${debt?.name ?? "this debt"}. ${
           draft.debtEffect === "collect" ? "Collecting" : "Writing off"
         } ${money(amount)} takes it below zero.`,
       });

@@ -99,7 +99,8 @@ export function entryImpact(
   // Interest and fees already owed, typed beside what was borrowed, are one payment and cost nothing new (`withFeesPaid`).
   const paid = withFeesPaid(draft, transactions);
   const split =
-    paid.flow === "Debt" && paid.debtEffect === "repay" && paid.debtId && paid.amount !== null
+    // Someone's own money passed on is never interest (`checkDraft`).
+    paid.flow === "Debt" && paid.debtEffect === "repay" && paid.debtId && paid.amount !== null && !paid.behalf && context.debts?.find((d) => d.id === paid.debtId)?.form !== "pass-through"
       ? splitRepayment(paid.amount, outstandingOf(others, paid.debtId), paid.interest)
       : undefined;
   const rows = draftToTransactions(paid, 0, draft.id ?? "draft-preview", split);

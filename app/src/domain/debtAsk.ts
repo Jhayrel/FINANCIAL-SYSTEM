@@ -121,10 +121,12 @@ export function debtAnswer(ask: DebtAsk, debts: readonly Debt[], transactions: r
     if (rows.length === 0) return "";
     const out = rows.filter((t) => t.debtEffect === "lend" || t.debtEffect === "draw");
     const back = rows.filter((t) => t.debtEffect === "collect" || t.debtEffect === "repay");
-    const sum = (rs: readonly Transaction[]): Centavos => rs.reduce((s, t) => s + t.total, 0);
-    const list = (rs: readonly Transaction[]): string => (rs.length > 0 ? ` (${rs.map((t) => `${money(t.total)} on ${formatMedium(t.date)}`).join(", ")})` : "");
+    const sum = (rs: readonly Transaction[]): Centavos => rs.reduce((s, t) => s + t.amount, 0);
+    // The fee to send it is the owner's own, never part of what was theirs: ₱510.00 "passed on" of the ₱500.00 received (29 December 2026).
+    const fees = rows.reduce((s, t) => s + t.fee, 0);
+    const list = (rs: readonly Transaction[]): string => (rs.length > 0 ? ` (${rs.map((t) => `${money(t.amount)} on ${formatMedium(t.date)}`).join(", ")})` : "");
     const gone = sum(out) - sum(back);
-    const notes = d.notes.trim() ? ` What the line is for: ${d.notes.trim()}` : "";
+    const notes = `${fees > 0 ? ` The ${money(fees)} of fees to send it was yours.` : ""}${d.notes.trim() ? ` What the line is for: ${d.notes.trim()}` : ""}`;
     return d.kind === "receivable"
       ? ` In ${year} you paid ${money(sum(out))} for ${who(d)}${list(out)}, and ${who(d)} gave back ${money(sum(back))}${list(back)}. ${gone <= 0 ? "So none of it was your own money in the end: everything you paid for them came back." : `So ${money(gone)} of your own money is still out, theirs to give back.`}${notes}`
       : ` In ${year} you received ${money(sum(out))} for ${who(d)}${list(out)}, and passed on ${money(sum(back))}${list(back)}.${notes}`;
