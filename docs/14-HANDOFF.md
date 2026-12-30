@@ -6937,7 +6937,10 @@ The app was run on the owner's data with the day set to 1 and 2 January 2027
   brings and spends, less pay said not to be coming (`planReach.ts`).
 - **"The 200 gas on Monday was for Dan"** finds the entry already saved
   (`savedFor.ts`), never makes a second one, and says what to press: whether
-  the money comes back is the owner's to know. Nothing is changed by it.
+  the money comes back is the owner's to know. Nothing is changed by it. The
+  route it names was walked in the browser (Edit, On behalf, Paid for them,
+  Someone new, Save): the wallet stays, net worth rises by the amount owed.
+  Switching to On behalf dropped the description; it is kept now.
 - Said the wrong way round: "returned the shoes and got 800 back" was
   spending, "load 100 got 10 cashback" was one entry of income, "my cash is
   actually 150 not 190" offered entries of 190 to edit, "add for Dan to #0045"

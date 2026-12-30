@@ -2022,8 +2022,9 @@ export function AddTransaction({
       ...(plain && outOf(draft.flow) && outOf(flow) && draft.fromWallet ? { fromWallet: draft.fromWallet } : {}),
       ...(plain && into(draft.flow) && into(flow) && draft.toWallet ? { toWallet: draft.toWallet } : {}),
       amount: draft.amount,
+      // On behalf shows a description too, though its flow is Debt: turning a saved entry into one lost what it was for (30 December 2026).
       description:
-        needs(flow, "description") && !suggested.has("description") ? draft.description : "",
+        (needs(flow, "description") || Boolean(side)) && !suggested.has("description") ? draft.description : "",
       notes: needs(flow, "notes") ? draft.notes : "",
     };
 

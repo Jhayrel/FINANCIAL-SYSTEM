@@ -84,7 +84,7 @@ export function savedForWords(s: SavedFor, money: (c: Centavos) => string): stri
   const Who = who.replace(/^./, (c) => c.toUpperCase());
   const id = `#${String(row.recordNumber).padStart(4, "0")}`;
   const head = `**${id} is that entry: ${money(row.total)} on ${row.item || "no kind"}, ${formatMedium(row.date)}, saved as your own spending.** Nothing is changed yet.`;
-  const behalf = `press the entry, then Edit, and set it to On behalf, Paid for them, with ${who} as who it was for. It then stops counting as your spending and shows as ${money(row.total)} owed to you`;
+  const behalf = `press the entry, then Edit, and set it to On behalf, Paid for them, with ${who} as who it was for. It then stops counting as your spending and shows on the Dashboard, under On behalf, as ${money(row.total)} owed to you`;
   if (s.paidBy) {
     return [
       head,
