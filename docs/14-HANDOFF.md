@@ -6902,6 +6902,53 @@ exchange that went wrong, replayed until it did not.
 - **Wide tables in the chat**, once stacked for a narrow box, put the peso sign
   in the middle of the line, away from its figure. The figure is one piece now.
 
+### 30 December 2026, last: the first days of a year, one usual income, and questions about a whole year
+
+The app was run on the owner's data with the day set to 1 and 2 January 2027
+(`ASOF`), before those days came. What it found, and what was done:
+
+- **"Usual income" was four figures.** The Budget screen took the middle of
+  three months, "your usual month brings about" three months into the wallets,
+  the chat's budgets six, and a budget card's ceiling six with an empty month
+  counted as nothing. It is one rule now, the chat's: the six months before
+  that have entries, the running one only once three quarters of it has passed
+  (`usualIncome.ts`). "Usual" spending on the Budget screen is the usual month
+  the chat recommends (`budgetAdvice.ts`), with one-offs left out, and a
+  kind's own "usual" reads six months too. `incomeStillToCome` is gone:
+  `incomeToCome` does its work, into the spending wallets only. **Every one of
+  these figures on the Budget screen moved.** Nothing stored changed.
+- **A budget of zero is never offered.** With nothing free to spend yet, the
+  card says so and waits for money; the "Lower it to" button is not drawn.
+- **"About now" means about now.** On day one every habit said it, some not
+  bought for weeks. A kind past twice its usual gap is left out, and its price
+  is the middle of its recent entries, not an average one large buy can set.
+- **Questions about a stretch of the ledger** (`ledgerReview.ts`): a year told,
+  two years side by side to the same day, spending now against a month named,
+  which kind grew or fell the most, one kind month by month, days with nothing
+  spent, months that kept money, what can be cut, what was borrowed and what
+  it cost, what was given and to whom, bills or subscriptions over a year, net
+  worth then and now, and net worth taken to a figure by a month.
+- **Net worth on a past day** (`worthThen.ts`) counts accounts put away since
+  and empty now, for they held money then, and opens a year after its Opening
+  rows. Without it a year that kept money read as one that lost it.
+  `worthWhy.ts` counts the same accounts and names the Opening rows as such.
+- **"Will I have enough for the school fees"** is the plan in the Planner
+  weighed against what is held, what is due before it and what a usual month
+  brings and spends, less pay said not to be coming (`planReach.ts`).
+- **"The 200 gas on Monday was for Dan"** finds the entry already saved
+  (`savedFor.ts`), never makes a second one, and says what to press: whether
+  the money comes back is the owner's to know. Nothing is changed by it.
+- Said the wrong way round: "returned the shoes and got 800 back" was
+  spending, "load 100 got 10 cashback" was one entry of income, "my cash is
+  actually 150 not 190" offered entries of 190 to edit, "add for Dan to #0045"
+  was PHP 45.00 of spending, "change the description of #0045 to ..." kept the
+  word "of", and a plan for "water on the 5th" kept the day in its name.
+- A trend asked for with no period is the last six months, not one month by
+  day.
+
+Tests: `deepAsks.test.ts`, with the older ones for budgets and income updated
+to the one rule.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

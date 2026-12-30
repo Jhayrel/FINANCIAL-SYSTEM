@@ -39,7 +39,7 @@ export function readCheckAsk(said: string, asOf: IsoDate): CheckAsk | null {
   if (!t || words > 14 || /#\s*\d|\n/.test(t) || /\d{3,}/.test(t.replace(/\b20\d{2}\b/g, ""))) return null;
   if (/\b(?:chart|graph|budget|card|allowance|allocation|plans?|tab|screen)\b/i.test(t)) return null;
   const remove = /^\s*(?:please\s+|pls\s+|can\s+you\s+|could\s+you\s+)?(?:delete|remove|bin|erase|clean\s+up|get\s+rid\s+of)\b/i.test(t);
-  if (TWICE.test(t) && (remove || /\?|^\s*(?:any|are|is|did|do|have|has|check|find|show|look|list|scan|may|meron)\b/i.test(t) || words <= 2)) return { kind: "twice", remove };
+  if (TWICE.test(t) && (remove || /\?|^\s*(?:any|what|which|where|are|is|did|do|have|has|check|find|show|look|list|scan|may|meron)\b/i.test(t) || words <= 2)) return { kind: "twice", remove };
   if (FORGOT.test(t) && !remove && !/\b(?:i\s+forgot\s+to\s+(?:log|add|record|enter)\s+(?:my|the|a|an)\b)/i.test(t)) return { kind: "forgot" };
   if (LAST.test(t)) return { kind: "last" };
   if (AUDIT.test(t) && namesWindow(t) && !/\b(?:spending|expenses|income|compare|versus|vs)\b/i.test(t)) {

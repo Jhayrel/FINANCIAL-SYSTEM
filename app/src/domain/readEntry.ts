@@ -1957,12 +1957,26 @@ export function sharesApart(said: string): string {
   return `${one(part, m[4] ?? "")}\n${one(whole - part, m[5] ?? "")}`.replace(/ {2,}/g, " ");
 }
 
+/**
+ * "Load 100 got 10 cashback wallet a" is a load of 100 and 10 that came back: it
+ * was one entry, PHP 100.00 of income (30 December 2026 sweep). The account
+ * said once is the account of both.
+ */
+export function cashbackApart(said: string, named: (words: string) => string): string {
+  const m = /^\s*([^\n?]*?[a-z][^\n?]*?\d[^\n?]*?|[^\n?]*?\d[^\n?]*?[a-z][^\n?]*?)\s*(?:[,;]|\band\b|\bbut\b|\bthen\b|\bwith\b)?\s*(?:i\s+)?\b(?:got|received|earned|gained|with)\s+(?:a\s+|an\s+)?((?:₱|php\s*)?\d[\d,]*(?:\.\d{1,2})?)\s*(?:pesos?\s+)?(?:of\s+|in\s+)?cash\s?back\b([^\n?]*)$/i.exec(said);
+  if (!m || /\bcash\s?back\b/i.test(m[1]!)) return said;
+  const [first, sum, rest] = [m[1]!.trim(), m[2]!, m[3]!.trim()];
+  const account = named(first) || named(rest);
+  const with_ = (words: string, own: string): string => (account && !named(own) ? `${words} ${account}` : words);
+  return `${with_(first, first)}\n${with_(`received ${sum} cashback${rest ? ` ${rest}` : ""}`, rest)}`;
+}
+
 export function splitEntries(said: string, lists?: SplitLists): string[] {
   const accounts = lists ? [...lists.wallets, ...lists.savings] : [];
   const named = (words: string): string => (accounts.length > 0 ? walletIn(words, accounts) : "");
   // A day or an account over a list, one to a line, is said for every line under it (`entryShared.ts`).
   // "And spent it all on groceries": said again with its figure (`spentIt.ts`).
-  const text = underHeadings(spentAfter(sharesApart(feeBeside(amountsWritten(said))), named, cashWallet(lists?.wallets ?? [])), named);
+  const text = underHeadings(spentAfter(sharesApart(cashbackApart(feeBeside(amountsWritten(said)), named)), named, cashWallet(lists?.wallets ?? [])), named);
   const wayOf = (part: string): string => {
     const flow = flowOf(everydayVerbs(part, accounts));
     if (flow) return flow;

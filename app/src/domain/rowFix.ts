@@ -61,6 +61,8 @@ function fieldsIn(said: string, reference: ReferenceLists, asOf: IsoDate): Entry
   const names = [...accounts, ...kinds].filter((n) => n.trim().length > 1).sort((a, b) => b.length - a.length);
   // What it is not: said to be sure, and not a value to give it.
   rest = rest.replace(new RegExp(String.raw`,?\s*\b(?:and\s+)?(?:not|instead\s+of|rather\s+than|hindi)\s+(?:from\s+|on\s+|with\s+)?(?:${FIG}|${names.map(esc).join("|") || "\\b\\B"}|today|yesterday)(?![a-z0-9])`, "gi"), " ");
+  // "Change the description of #0045 to gas for Dan": the number is out by now, and "of to gas for Dan" was made its description (30 December 2026).
+  rest = rest.replace(/\b(description|notes?)\s+(?:of|for|on)\s+(?=(?:to|as|is)\b|:)/i, "$1 ");
   const told = /\b(?:described\s+as|description\s*(?:is|to|as|:)?|notes?\s*(?:is|to|as|:)|(?:named|called|saying))\s+["“']?(.{2,120}?)["”']?\s*[.!]*\s*$/i.exec(rest);
   // "Change the description of #0045" says no description: it made one that read "of" (23 December 2026 sweep).
   if (told?.[1] && /^(?:of|for|on|in|from|to|as|is)$/i.test(told[1].trim())) return null;
@@ -113,6 +115,12 @@ export function readRowFix(said: string, transactions: readonly Transaction[], r
 
   const numbers = recordNumbersIn(t.replace(/(\bentry\s+#?\d{1,6})\s*[:,-]/i, "$1. "));
   if (numbers.length > 0) {
+    // "Add for Dan to #0045": said after what it says already. It was read as PHP 45.00 of new spending (30 December 2026).
+    const more = /^\s*(?:please\s+|pls\s+)?(?:add|put|append|write)\s+(["\u201c'])?(.{2,80}?)["\u201d']?\s+(?:to|in|on)\s+(?:the\s+)?(?:(description|notes?|details)\s+(?:of|for|on|in)\s+)?(?:the\s+)?(?:entry|record|number)?\s*#?\s*\d{1,6}(?:'s)?\s*(description|notes?|details)?\s*[.!]*$/i.exec(t);
+    if (more?.[2] && numbers.length === 1 && !/\d/.test(more[2]) && (more[1] || more[3] || more[4] || /^for\s/i.test(more[2]))) {
+      const rows = transactions.filter((x) => x.recordNumber === numbers[0]);
+      if (rows.length === 1) return { rows, change: { description: [rows[0]!.description.trim(), more[2].trim()].filter(Boolean).join(" ") } };
+    }
     const without = t.replace(/#\s*\d{1,6}/g, " ").replace(/\b(?:entr(?:y|ies)|records?|transactions?)\s+(?:nos?\.?\s*|numbers?\s+)?\d{1,6}(?:\s*(?:,|and|&)\s*\d{1,6}\b(?!\s*(?:pesos?|php)))*/gi, " ");
     const change = fieldsIn(without, reference, asOf);
     if (!change) return null;
@@ -123,6 +131,9 @@ export function readRowFix(said: string, transactions: readonly Transaction[], r
   // "The food on aug 4 was 130 not 120": found by what it was, and by what it says now.
   const put = new RegExp(String.raw`^(?:(?:actually|oops|sorry|wait|no|oh)\b[\s,.!]*)*(?:the\s+|my\s+)?(.{2,60}?)\s+(?:was|is|were|should\s+(?:be|have\s+been)|cost)\s+(?:only\s+|actually\s+|really\s+)?${FIG}\s*,?\s*(?:and\s+)?(?:not|instead\s+of|rather\s+than|hindi)\s+${FIG}\s*[.!]*$`, "i").exec(t);
   if (!put?.[1] || /^(?:it|that|this)\b/i.test(put[1])) return null;
+  // "My cash is actually 150 not 190" is what the wallet holds, never an entry of 190 (30 December 2026 sweep).
+  const subject = put[1].toLowerCase().replace(/\b(?:my|the|actual|real|current|balance|wallet|account|total|in|on|of|money)\b/g, " ").replace(/\s+/g, " ").trim();
+  if (/\bis\b/i.test(t) && (subject === "" || [...reference.wallets, ...reference.savings].some((w) => w.toLowerCase() === subject))) return null;
   const now = readMoney(put[2] ?? "");
   const was = readMoney(put[3] ?? "");
   const set = readLedgerSet(put[1], reference, asOf);

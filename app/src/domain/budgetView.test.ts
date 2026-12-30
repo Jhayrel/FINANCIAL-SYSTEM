@@ -6,6 +6,7 @@
  * that every card asking the same question gets the same figure.
  */
 
+import { budgetAdvice } from "./budgetAdvice";
 import { describe, expect, it } from "vitest";
 
 import { loadFixture } from "../fixtures/load";
@@ -303,11 +304,10 @@ describe("a budget that starts from the ledger", () => {
     expect(s.spendingLastMonth).toBe(assessMonthFor(fx.transactions, fx.budgets, YEAR, MONTH).spending.spent);
   });
 
-  it("takes the usual income from the middle of the three months before", () => {
-    const incomes = [MONTH, MONTH - 1, MONTH - 2]
-      .map((m) => monthTotals(fx.transactions, YEAR, m).revenue)
-      .sort((a, b) => a - b);
-    expect(s.usualIncome).toBe(incomes[1]);
+  it("takes the usual income and the usual spending from the same months as the chat's budget", () => {
+    const chat = budgetAdvice({ transactions: fx.transactions, year: YEAR, month: next, asOf: AS_OF, spendingTypes: fx.reference.spendingTypes });
+    expect(s.usualIncome).toBe(chat.typicalIncome);
+    expect(s.spendingUsual).toBe(chat.spending);
   });
 
   it("shows the planner the very bills the Bills card shows", () => {

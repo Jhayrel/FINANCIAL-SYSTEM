@@ -272,7 +272,7 @@ export function Budget({
   const m = useMemo(
     () => ({
       view: monthPlanView(transactions, budgets, year, month, asOf),
-      lines: categoryLines(transactions, year, month, 3, limits, debts),
+      lines: categoryLines(transactions, year, month, 6, limits, debts),
       bills: monthBills(transactions, reference, year, month, asOf),
       suggestions: planSuggestions(transactions, reference, budgets, year, month, asOf),
     }),
@@ -2414,23 +2414,26 @@ function IncomeSplitCard({
             income still to come is said beside it, and lowering stays a
             choice, not the first one offered.
           */}
-          {view.toCome && view.toCome.toCome > 0 && (
+          {((view.toCome && view.toCome.toCome > 0) || view.most <= 0) && (
             <p className="t-caption" style={{ color: "var(--ink-2)", margin: 0 }}>
-              {overWords(view.over, view.most, view.toCome).replace(/^The spending budget is .*? can cover\. /, "")}
+              {overWords(view.over, view.most, view.toCome ?? null).replace(/^The spending budget is .*? can cover(?:\. |: )/, "").replace(/^./, (c) => c.toUpperCase())}
             </p>
           )}
-          <Button
-            variant={view.toCome && view.toCome.toCome >= view.over ? "secondary" : "primary"}
-            onClick={() =>
-              void ask(
-                { spending: view.most, billsSubs: view.billsBudget },
-                `Lowered to match your money: ${formatMoney(view.most)} is what is spent plus ${view.plans > 0 ? "what the wallets can still pay this month, plans included" : "what is safe to spend"}`,
-                `Lower ${monthName}'s spending budget to ${formatMoney(view.most)}?`,
-              )
-            }
-          >
-            Lower it to {formatMoney(view.most)}
-          </Button>
+          {/* A budget of nothing is no budget: the button waits until there is money for it to match (1 January 2027, read ahead). */}
+          {view.most > 0 && (
+            <Button
+              variant={view.toCome && view.toCome.toCome >= view.over ? "secondary" : "primary"}
+              onClick={() =>
+                void ask(
+                  { spending: view.most, billsSubs: view.billsBudget },
+                  `Lowered to match your money: ${formatMoney(view.most)} is what is spent plus ${view.plans > 0 ? "what the wallets can still pay this month, plans included" : "what is safe to spend"}`,
+                  `Lower ${monthName}'s spending budget to ${formatMoney(view.most)}?`,
+                )
+              }
+            >
+              Lower it to {formatMoney(view.most)}
+            </Button>
+          )}
         </>
       )}
       {/* What came in, as figures; where from, one tap away and whole (into savings: never offered to the budget, owner, 27 October 2026). */}

@@ -230,7 +230,7 @@ import { spentFromLeft } from "../domain/leftOver";
 import { readSettleAsk, settleLine } from "../domain/settleLine";
 import { wholeRows } from "../domain/covers";
 import { monthTotals, costOf, incomeOf } from "../domain/totals";
-import { asksIncomeBudget, budgetFromIncome, checkSplit, holdToMoney, incomeBudget, incomeStillToCome, incomeBudgetWords, mostWords, overWords, readBudgetMove, readIncomePlan, answerMoveIn, type BudgetMove } from "../domain/incomeBudget";
+import { asksIncomeBudget, budgetFromIncome, checkSplit, holdToMoney, incomeBudget, incomeToCome, incomeBudgetWords, mostWords, overWords, readBudgetMove, readIncomePlan, answerMoveIn, type BudgetMove } from "../domain/incomeBudget";
 import { asksBeforePlans, asksCarryOver, asksNextMonth, asksSafeToSpend, nextMonthWords, rateIn, safeWords } from "../domain/safeAsk";
 import { challengedAnswer, challengesAnswer, everydayPrices } from "../domain/dayFit";
 import { decisionTalk, decisionWords, decisionWorked, readDecision, weighsFirst, withTheThing, leavesOut, opensDecision, type DecisionRead } from "../domain/decision";
@@ -532,6 +532,10 @@ import { leanMonth, leanWords, readLeanAsk, type LeanAsk, sourceUsual } from "..
 import { comesAfterAll, notComingSaid } from "../domain/notComing";
 import { readNotPaid } from "../domain/billNotPaid";
 import { hardUpWords, readHardUp } from "../domain/hardUp";
+import { readReview, reviewWords } from "../domain/ledgerReview";
+import { planReachWords, readPlanReach } from "../domain/planReach";
+import { readSavedFor, savedForWords } from "../domain/savedFor";
+import { emptiedSince, worthOn } from "../domain/worthThen";
 import { readYearBudget, readYearChange, yearBudget, yearBudgetWords, yearChangeIn, type YearBudget, type YearChange } from "../domain/yearBudget";
 import { asksWhatIsKept, forgetsIt, keptIn, pointsToRemember } from "../domain/rememberThat";
 import { alikeKey, answerCard, cardAnswerNote, cardQuestion, confirmsIncome, keepTheMoney, looksLikeAnswer, pendingChoices, SKIP_CARD, STOP_ASKING, whatChanged, type CardToAsk, type LineToName } from "../domain/cardQuestions";
@@ -3289,7 +3293,7 @@ export function AskPanel({
     if (ask.kind !== "tracks" || ask.by) return { ask, note: "" };
     if (ask.year !== Number(asOf.slice(0, 4)) || ask.month !== Number(asOf.slice(5, 7))) return { ask, note: "" };
     const ib = moneyThisMonth();
-    return ib ? holdToMoney(ask, ib, incomeStillToCome(reportRows, ask.year, ask.month, ib.cameIn)) : { ask, note: "" };
+    return ib ? holdToMoney(ask, ib, incomeToCome(reportRows, reference.wallets, ask.year, ask.month, asOf).toCome) : { ask, note: "" };
   };
 
   /**
@@ -7824,6 +7828,76 @@ export function AskPanel({
       return () => tell(words, { screen: "dashboard", label: "the Dashboard" }, "dashboard", "They are worried about money: be calm and practical, no lecture. Money that only usually comes is never counted as money held.");
     }
 
+    /*
+     * Whole stretches of the ledger: a year told, two years side by side,
+     * net worth then and now, what grew, what can be cut, what borrowing
+     * cost (`ledgerReview.ts`). Each had no figures of its own.
+     */
+    const review = pending === null ? readReview(note, asOf, { kinds, sources: reference.revenueCategories }) : null;
+    if (review) {
+      const [y, m] = [Number(asOf.slice(0, 4)), Number(asOf.slice(5, 7))];
+      const usual = budgetAdvice({ transactions: reportRows, year: y, month: m, asOf, stopped: settings.stopped ?? [], debts, spendingTypes: reference.spendingTypes });
+      const wanted = new Set(usual.wants ?? []);
+      const own = new Set(debts.filter((d) => d.kind === "payable" && d.form !== "pass-through").map((d) => d.id));
+      const words = reviewWords(
+        review,
+        {
+          rows: reportRows,
+          asOf,
+          worthOn: (day, opened) => worthOn(day, { transactions, reference, accounts: settings.accounts, debts }, opened),
+          ownDebt: (id) => own.has(id),
+          wants: [...usual.items, ...usual.sometimes].filter((l) => wanted.has(l.name)),
+          running: [...usual.bills.map((l) => ({ ...l, subscription: false })), ...usual.subscriptions.map((l) => ({ ...l, subscription: true }))],
+        },
+        formatMoney,
+      );
+      const go: GoPlace = review.kind === "aYear" ? { screen: "settings", label: "Settings, Categories", tab: "categories" } : review.kind === "borrowed" ? { screen: "debt", label: "Debt" } : { screen: "insights", label: "Insights" };
+      return () => tell(words, go, "insights", "Keep every table whole. After it, say in one or two sentences what stands out in these figures and one thing worth doing, using only what is there.");
+    }
+
+    // "Will I have enough for the school fees": the plan in the Planner, weighed against what is held and what usually comes (`planReach.ts`).
+    const aheadPlans = pending === null && /\b(?:enough|afford|cover|ready|track|sapat|kasya|kaya)\b/i.test(note)
+      ? plansAsNow(settings.plans ?? [], transactions)
+          .filter((p) => !p.into && !p.debtId)
+          .map((p) => viewOf(p, { transactions, accounts: settings.accounts, asOf }))
+          .filter((v) => !["paid", "skipped", "removed"].includes(v.state) && v.left > 0 && (v.plan.dueKind ?? "day") !== "none")
+          .map((v) => ({ title: v.plan.title, left: v.left, due: v.plan.due, dayKnown: (v.plan.dueKind ?? "day") === "day" }))
+      : [];
+    const reach = aheadPlans.length > 0 ? readPlanReach(note, aheadPlans, asOf) : null;
+    if (reach) {
+      const usual = budgetAdvice({ transactions: reportRows, year: Number(asOf.slice(0, 4)), month: Number(asOf.slice(5, 7)), asOf, stopped: settings.stopped ?? [], debts, spendingTypes: reference.spendingTypes });
+      const gone = goneNow();
+      const pay = regularPay(reportRows, asOf);
+      const still = gone ? regularPay(reportRows, asOf, gone) : pay;
+      const goneFrom = gone ? `${gone.month.year}-${String(gone.month.month).padStart(2, "0")}` : "";
+      const words = planReachWords(
+        reach,
+        {
+          asOf,
+          wallets: totalWalletBalance(transactions, reference.wallets),
+          before: [
+            ...positionsOf(debts.filter((d) => !d.archived), transactions, asOf)
+              .filter((p) => p.debt.kind === "payable" && p.debt.form !== "pass-through" && p.outstanding > 0)
+              .map((p) => ({ name: p.debt.name, amount: p.outstanding })),
+            ...aheadPlans.filter((p) => p.title !== reach.title && p.due <= reach.due).map((p) => ({ name: p.title, amount: p.left })),
+          ],
+          brings: usual.typicalIncome,
+          spends: usual.total,
+          // The pay they said is not coming is left out of what a usual month brings, by whichever name it goes.
+          gone: gone && pay && goneFrom >= asOf.slice(0, 7) && goneFrom <= reach.due.slice(0, 7) && still?.next !== pay.next ? { what: pay.item, amount: pay.amount } : null,
+        },
+        formatMoney,
+      );
+      return () => tell(words, { screen: "planner", label: "Planner" }, "budget", "Income still to come is never money they have. Keep the table whole, then say which of the ways fits them best and why.");
+    }
+
+    // "The 200 gas on Monday was for Dan": the entry already saved, never a second one (`savedFor.ts`).
+    const forSomeone = pending === null ? readSavedFor(note, transactions, asOf, kinds) : null;
+    if (forSomeone) {
+      const words = savedForWords(forSomeone, formatMoney);
+      return () => tell(words, undefined, "database", "They told you about an entry that is already saved. Nothing has been changed: say so, and never say it was. Keep the record number so it can be pressed.");
+    }
+
     // Part of it was someone else's: their own spending, and the rest held as owed to them.
     const shared = !isQuestion(note) || /\b(?:record|add|log|save)\b/i.test(note) ? billShared(note) : null;
     if (shared && !isWhatIf(note)) {
@@ -10901,7 +10975,7 @@ export function AskPanel({
     // "Why did my net worth go down in August", "what happened to Wallet B this month": every peso between the two days (`worthWhy.ts`).
     const worthAsked = files.length === 0 && !as && free && !isEssay(note) && !plainlyDone(note) && !isQuestionList(note) && (decisionFor(note)?.talk.since.length ?? 0) === 0 ? readWorthWhy(ruled, reference, asOf) : null;
     if (worthAsked) {
-      const told = worthWhyAnswer(worthAsked, { transactions, reportRows, reference, debts });
+      const told = worthWhyAnswer(worthAsked, { transactions, reportRows, reference, debts, closed: emptiedSince(settings.accounts, transactions) });
       setDraft("");
       emptyBox();
       if (pending) setPending(null);
@@ -11006,7 +11080,7 @@ export function AskPanel({
         }
         const ib = moneyThisMonth();
         if (!ib) return "What the money covers is worked out only for the month that is running.";
-        const toCome = incomeStillToCome(reportRows, y, m, ib.cameIn);
+        const { toCome } = incomeToCome(reportRows, reference.wallets, y, m, asOf);
         return [
           `**${formatMoney(ib.most + ib.billsBudget)} at most for ${MONTH_NAMES[m - 1] ?? "this month"} on the money you hold**: ${formatMoney(ib.most)} for spending (${formatMoney(ib.spent)} already spent and ${formatMoney(ib.safe)} safe to spend) and ${formatMoney(ib.billsBudget)} for bills and subscriptions.`,
           toCome > 0 ? `If the ${formatMoney(toCome)} a usual month still brings comes in, spending could go up to ${formatMoney(ib.most + toCome)}. That money is not here yet, so it is not counted above.` : "",
@@ -11061,7 +11135,7 @@ export function AskPanel({
         note,
         costsWords(costs, {
           // The month its spending is read from: "a usual month" is one month in every answer.
-          income: usual ? usual.income : incomeStillToCome(reportRows, y, m, 0),
+          income: usual ? usual.income : incomeToCome(reportRows, reference.wallets, y, m, asOf).usual,
           spending: usual ? usual.spending + usual.billsSubs : 0,
           held: totalWalletBalance(transactions, reference.wallets) + totalSavingsBalance(transactions, reference.savings),
         }),
@@ -16409,7 +16483,7 @@ export function AskPanel({
        * allowance to go on, and left nothing to spend. The usual month is said
        * beside it, with the words to plan from that instead.
        */
-      const usual = running && incomePlan.income === null ? incomeStillToCome(reportRows, target.year, target.month, 0) : 0;
+      const usual = running && incomePlan.income === null ? incomeToCome(reportRows, reference.wallets, target.year, target.month, asOf).usual : 0;
       const soFar =
         usual > cameIn && cameIn > 0
           ? ` Only ${formatMoney(cameIn)} has come in for ${name} so far; a usual month brings ${formatMoney(usual)}. To plan from that, say "base my budget on my ${usual / 100} income".`
@@ -16813,7 +16887,7 @@ export function AskPanel({
        * few hundred pesos on the month's second day, before any allowance.
        */
       const ib = spending !== null ? moneyThisMonth() : null;
-      const most = ib ? ib.most + incomeStillToCome(reportRows, budgetAsk.year, budgetAsk.month, ib.cameIn) : 0;
+      const most = ib ? ib.most + incomeToCome(reportRows, reference.wallets, budgetAsk.year, budgetAsk.month, asOf).toCome : 0;
       if (spending !== null && ib && spending > most + 100) {
         budgetNote = [budgetNote, `${formatMoney(spending)} is more than your money covers for spending this month, ${formatMoney(most)}. Apply sets it anyway; change it first if you want it to match.`].filter(Boolean).join(" ");
       }
@@ -18602,11 +18676,15 @@ export function AskPanel({
        * chart by day drew June by day alone, since a series over time is
        * not set beside another (9 November 2026 sweep).
        */
+      const asksTrend = !namesPeriod && !shown && /\btrends?\b/i.test(ruled) && !/\b(?:by|per|each|every)\s+\w+|\b(?:daily|weekly|monthly|yearly)\b/i.test(ruled);
       const askedNow = overTime
         ? `${ruled} balance this year`
         : versus
           ? `${asked.replace(/\b(?:by|per)\s+(?:days?|weeks?|months?|years?)\b|\b(?:daily|weekly|monthly|yearly|trend|over time)\b/gi, " ").replace(/\s+/g, " ").trim()} by item`
-          : asked;
+          : // A trend with no period is how the months have gone, never the days of one: on the 1st it drew last month by day (1 January 2027, read ahead).
+            asksTrend
+            ? `${asked} by month last 6 months`
+            : asked;
       let drawn = chartsFor(askedNow, hint, measureOf(hint) ? null : pair);
       /*
        * A long message is drawn sentence by sentence (domain/chartParts.ts):

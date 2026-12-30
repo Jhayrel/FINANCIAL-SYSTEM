@@ -615,6 +615,8 @@ export function readPlannerAsk(
       .replace(/\b(?:a\s+)?(?:new\s+)?plan\s+(?:for\s+)?/gi, " ")
       // "add a plan to buy shoes" is Shoes, not "To buy shoes" (22 December 2026 sweep).
       .replace(/^\s*to\s+(?:(?:buy|pay(?:\s+for)?|get|purchase|book|order|renew)\s+)?/i, " ")
+      // "remind me to pay water on the 5th 200" is Water, not "Water on the 5th" (1 January 2027, read ahead).
+      .replace(/\b(?:on|by|before|until|every|due|sa)\s+(?:the\s+)?\d{1,2}(?:st|nd|rd|th)\b(?:\s+of\s+(?:the|this|next|every|each)\s+month)?/gi, " ")
       .replace(/(?:₱|php\s*)?\d[\d,]*(?:\.\d{1,2})?\s*k?\b/gi, " ")
       .replace(new RegExp(String.raw`\b(?:on|by|for|in|until|before|this|next)?\s*${MONTH_RE}\.?(?:\s+\d{1,2}(?:st|nd|rd|th)?)?(?:,?\s+20\d{2})?\b`, "gi"), " ")
       .replace(/\b(?:by|on|for|in|due|before)?\s*(?:next\s+(?:month|week|year)|this\s+(?:month|year)|end of (?:the |this )?month|tomorrow|(?:the\s+day\s+before\s+)?yesterday|kahapon|last\s+week|in\s+\w+\s+(?:days?|weeks?|months?)|in\s+20\d{2})\b/gi, " ")

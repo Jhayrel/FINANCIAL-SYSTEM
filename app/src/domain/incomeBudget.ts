@@ -36,6 +36,7 @@ import { wholeRows } from "./covers";
 import { formatMedium, localDay } from "./dates";
 import { formatMoney, parseAmount, type Centavos } from "./money";
 import { incomeOf } from "./totals";
+import { usualIncome } from "./usualIncome";
 import type { BudgetYear, IsoDate, ReferenceLists, Transaction } from "./types";
 
 export interface IncomeBudget {
@@ -576,8 +577,8 @@ export function answerMoveIn(text: string, monthIndex: number): "raise" | "fit" 
 
 
 /**
- * Income still to come this month, going by the usual month: the middle of
- * what the last three whole months brought into the spending wallets, less
+ * Income still to come this month, going by the usual month: what
+ * a usual month brings into the spending wallets (`usualIncome.ts`), less
  * what has come in so far. On November 1 nothing had come yet, and the chat
  * said the most the budget could be was PHP 0.00 and offered to lower it to
  * that (owner's data, 1 November 2026). The money held now is still the
@@ -590,12 +591,7 @@ export function incomeToCome(transactions: readonly Transaction[], wallets: read
     const prefix = `${y}-${String(m).padStart(2, "0")}`;
     return wholeRows(transactions).filter((t) => t.date.startsWith(prefix) && (!to || t.date <= to) && into.has(t.toWallet)).reduce((sum, t) => sum + incomeOf(t), 0);
   };
-  const months = [1, 2, 3].map((back) => {
-    const k = year * 12 + (month - 1) - back;
-    return inMonth(Math.floor(k / 12), (k % 12) + 1);
-  });
-  const sorted = [...months].sort((a, b) => a - b);
-  const usual = sorted[1] ?? 0;
+  const usual = usualIncome(wholeRows(transactions), year, month, asOf, wallets) ?? 0;
   const soFar = inMonth(year, month, asOf);
   return { usual, soFar, toCome: Math.max(0, usual - soFar) };
 }
@@ -603,11 +599,17 @@ export function incomeToCome(transactions: readonly Transaction[], wallets: read
 /** The budget against the money, said with the income still to come beside it when there is some. */
 export function overWords(over: Centavos, most: Centavos, come: { readonly usual: Centavos; readonly soFar: Centavos; readonly toCome: Centavos } | null): string {
   if (over <= 0) return "";
-  if (!come || come.toCome <= 0) return `The spending budget is already ${formatMoney(over)} more than your money can cover. Lower it to ${formatMoney(most)} to make it workable.`;
+  /*
+   * Nothing free to spend yet, on the first days of a month: a budget of
+   * PHP 0.00 is no budget, and it was offered as one (1 January 2027, read
+   * ahead). It waits for money instead.
+   */
+  const none = most <= 0;
+  if (!come || come.toCome <= 0) return none ? `The spending budget is ${formatMoney(over)} more than your money can cover: nothing you hold is free to spend yet. It can stay as it is until money comes in, then be set to what came.` : `The spending budget is already ${formatMoney(over)} more than your money can cover. Lower it to ${formatMoney(most)} to make it workable.`;
   const usualWords = `Your usual month brings about ${formatMoney(come.usual)} into your wallets, and ${formatMoney(come.soFar)} of it has come in so far`;
   return over <= come.toCome
-    ? `The spending budget is ${formatMoney(over)} more than the money you hold now can cover. ${usualWords}: if the rest comes as usual, the budget holds, so there is no need to lower it yet. If it will not come, lower it to ${formatMoney(most)}.`
-    : `The spending budget is ${formatMoney(over)} more than the money you hold now can cover. ${usualWords}, and even if the rest comes as usual it is ${formatMoney(over - come.toCome)} short: lower it to about ${formatMoney(most + come.toCome)}, or to ${formatMoney(most)} going by the money held now.`;
+    ? `The spending budget is ${formatMoney(over)} more than the money you hold now can cover. ${usualWords}: if the rest comes as usual, the budget holds, so there is no need to lower it yet. If it will not come, ${none ? "nothing you hold is free to spend this month" : `lower it to ${formatMoney(most)}`}.`
+    : `The spending budget is ${formatMoney(over)} more than the money you hold now can cover. ${usualWords}, and even if the rest comes as usual it is ${formatMoney(over - come.toCome)} short: lower it to about ${formatMoney(most + come.toCome)}${none ? ". Nothing you hold now is free to spend yet" : `, or to ${formatMoney(most)} going by the money held now`}.`;
 }
 
 /**
@@ -624,29 +626,10 @@ export function overWords(over: Centavos, most: Centavos, come: { readonly usual
  * as proposed. The note says which, and every figure can still be changed
  * on the card before Apply.
  */
-/**
- * The income a month usually brings that has not come in yet: the middle of
- * the six months before it, less what has arrived so far. A month just begun
- * has its money still to come. "make ma budghet this month" on 1 December
- * was held to the money in hand, all of it set aside for a credit line due on
- * the 6th, and the card said ₱0.00 for spending (owner, 30 November 2026).
- */
-export function incomeStillToCome(transactions: readonly Transaction[], year: number, month: number, cameIn: Centavos): Centavos {
-  const totals: number[] = [];
-  for (let back = 1; back <= 6; back += 1) {
-    const i = year * 12 + (month - 1) - back;
-    const key = `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}`;
-    totals.push(transactions.filter((t) => t.date.startsWith(key)).reduce((sum, t) => sum + incomeOf(t), 0));
-  }
-  totals.sort((a, b) => a - b);
-  const usual = Math.round(((totals[2] ?? 0) + (totals[3] ?? 0)) / 2);
-  return Math.max(0, usual - cameIn);
-}
-
 export function holdToMoney(
   ask: BudgetAsk,
   ib: Pick<IncomeBudget, "most" | "spent" | "safe" | "plans" | "billsBudget">,
-  /** Income the month usually brings that has not come in yet (`incomeStillToCome`). */
+  /** Income the month usually brings that has not come in yet (`incomeToCome`): a month just begun has its money still to come. */
   toCome: Centavos = 0,
 ): { readonly ask: BudgetAsk; readonly note: string } {
   if (ask.kind !== "tracks" || ask.by) return { ask, note: "" };

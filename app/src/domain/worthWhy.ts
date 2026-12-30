@@ -101,6 +101,8 @@ export interface WorthFacts {
   readonly reportRows: readonly Transaction[];
   readonly reference: ReferenceLists;
   readonly debts: readonly Debt[];
+  /** Accounts put away and empty now, which held money then (`worthThen.ts`). */
+  readonly closed?: readonly string[];
 }
 
 interface Part {
@@ -125,7 +127,7 @@ export function worthChange(ask: WorthWhy, f: WorthFacts): { readonly before: Ce
   if (ask.of === "worth") {
     const at = (rows: readonly Transaction[], day: IsoDate): Centavos => {
       const of = (list: readonly string[]): Centavos => list.reduce((s, a) => s + walletBalance(rows, a), 0);
-      return netWorth(of(f.reference.wallets), of(f.reference.savings), positionsOf(f.debts, rows, day)).total;
+      return netWorth(of(f.reference.wallets), of([...f.reference.savings, ...(f.closed ?? [])]), positionsOf(f.debts, rows, day)).total;
     };
     const before = at(earlier, addDays(ask.from, -1));
     const after = at(until, ask.to);
@@ -134,8 +136,9 @@ export function worthChange(ask: WorthWhy, f: WorthFacts): { readonly before: Ce
     const spent = sumOf(reported, costOf);
     // Paid on these days for others, or on others for these: the report shares it out, the wallet does not.
     const shared = sumOf(inside, incomeOf) - came - (sumOf(inside, costOf) - spent);
-    const opening = sumOf(inside, (t) => (t.type === "Revenue" && t.category === "Opening" ? t.total : 0));
-    const unfiled = sumOf(inside, (t) => (t.type === "Spending" && costOf(t) === 0 ? t.total : 0));
+    // A year's accounts are closed and opened again by Opening rows, out and in.
+    const opening = sumOf(inside, (t) => (t.category !== "Opening" ? 0 : t.type === "Revenue" ? t.total : t.type === "Spending" ? -t.total : 0));
+    const unfiled = sumOf(inside, (t) => (t.type === "Spending" && t.category !== "Opening" && costOf(t) === 0 ? t.total : 0));
     const rest = after - before - (came - spent + shared + opening - unfiled);
     const parts: Part[] = [
       { what: "Came in", amount: came },

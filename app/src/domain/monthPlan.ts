@@ -82,6 +82,7 @@ import { formatMoney as money, type Centavos } from "./money";
 import { costByKind } from "./kinds";
 import { allocatedIn, lineFor, linesIn, monthAllocations, type MonthAllocations } from "./monthAllocation";
 import { incomeToCome } from "./incomeBudget";
+import { median } from "./usualIncome";
 import { monthTotals, totalsFor } from "./totals";
 import type { Budgets, IsoDate, ReferenceLists, Transaction } from "./types";
 
@@ -929,11 +930,18 @@ export function monthBrief(input: {
     const spentToday = Math.max(0, today.spending + today.fees - (allocations?.coveredToday ?? 0) - plansCovered);
     const day = dayFigures(amount, spentToday, windowDays);
 
+    /*
+     * "About now" is for a kind that is due about now. One not bought for
+     * more than twice its usual gap is not on its way, and on 1 January
+     * (read ahead) every line said "about now", several at an average one
+     * large buy had set. Its price is the middle of its recent entries.
+     */
     const habits = learnPatterns(transactions, asOf)
-      .filter((p) => p.isRecurring)
+      .filter((p) => p.isRecurring && p.daysSinceLast <= Math.max(3, Math.round(p.averageGapDays * 2)))
       .map((p) => {
         const next = addDays(p.lastDate, Math.max(1, Math.round(p.averageGapDays)));
-        return { name: p.name, amount: p.averageAmount, nextOn: next < asOf ? asOf : next };
+        const recent = transactions.filter((t) => t.type === "Spending" && t.item === p.name && t.date <= asOf && t.date >= addDays(asOf, -90)).map((t) => t.total);
+        return { name: p.name, amount: recent.length >= 3 ? median(recent) : p.averageAmount, nextOn: next < asOf ? asOf : next };
       })
       .filter((h) => h.nextOn <= end)
       .sort((a, b) => a.nextOn.localeCompare(b.nextOn) || b.amount - a.amount)

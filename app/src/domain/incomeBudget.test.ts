@@ -185,7 +185,7 @@ describe("income still to come at the start of a month", () => {
   const pay = (date: string, amount: number, wallet = "Cash") => row({ date, type: "Revenue", category: "Revenue", item: "Salary", fromWallet: "", toWallet: wallet, amount, total: amount });
   const history = [pay("2026-08-05", 800000), pay("2026-09-05", 1000000), pay("2026-10-05", 900000), pay("2026-10-20", 5000, "Savings")];
 
-  it("is the middle of the last three months into the spending wallets, less what came so far", () => {
+  it("is what a usual month brings into the spending wallets, less what came so far", () => {
     expect(incomeToCome(history, ["Cash", "Maya"], 2026, 11, "2026-11-01")).toEqual({ usual: 900000, soFar: 0, toCome: 900000 });
     expect(incomeToCome([...history, pay("2026-11-05", 1000000)], ["Cash", "Maya"], 2026, 11, "2026-11-06")).toEqual({ usual: 900000, soFar: 1000000, toCome: 0 });
   });
@@ -193,11 +193,15 @@ describe("income still to come at the start of a month", () => {
   it("does not tell them to lower the budget when the usual income covers it, and still names the floor", () => {
     const words = overWords(300000, 0, { usual: 900000, soFar: 0, toCome: 900000 });
     expect(words).toContain("if the rest comes as usual, the budget holds, so there is no need to lower it yet");
-    expect(words).toContain("If it will not come, lower it to ₱0.00.");
+    expect(words).toContain("If it will not come, nothing you hold is free to spend this month.");
+    expect(words).not.toContain("₱0.00.");
   });
 
   it("says how short it still is when even the usual income would not cover it", () => {
     expect(overWords(1200000, 100000, { usual: 900000, soFar: 0, toCome: 900000 })).toContain("it is ₱3,000.00 short: lower it to about ₱10,000.00, or to ₱1,000.00 going by the money held now");
-    expect(overWords(300000, 0, null)).toBe("The spending budget is already ₱3,000.00 more than your money can cover. Lower it to ₱0.00 to make it workable.");
+    expect(overWords(300000, 100000, null)).toBe("The spending budget is already ₱3,000.00 more than your money can cover. Lower it to ₱1,000.00 to make it workable.");
+    // A budget of nothing is never offered: it waits for money (1 January 2027, read ahead).
+    expect(overWords(300000, 0, null)).not.toContain("Lower it");
+    expect(overWords(1200000, 0, { usual: 900000, soFar: 0, toCome: 900000 })).toContain("lower it to about ₱9,000.00. Nothing you hold now is free to spend yet.");
   });
 });

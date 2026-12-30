@@ -49,13 +49,8 @@ import type { BudgetAssessment, Budgets, IsoDate, Necessity, Transaction } from 
 import { notTheMonth } from "./budgetAsk";
 import { withoutNotComing } from "./notComing";
 import { withoutPlannedSpend } from "./plannedSpend";
+import { ENOUGH, median, monthsRead as monthsToRead } from "./usualIncome";
 
-/** Months read, at most, before the one being planned. */
-const WINDOW = 6;
-/** Months with entries needed before the figure means anything. */
-const ENOUGH = 3;
-/** How far back to reach for them. */
-const REACH = 12;
 /** Each line rounds up to this, in centavos. */
 export const BUDGET_STEP = 5_000;
 const STEP = BUDGET_STEP;
@@ -144,19 +139,8 @@ const up = (c: Centavos): Centavos => (c <= 0 ? 0 : Math.ceil(c / STEP) * STEP);
 /** Rounded down, for a ceiling that must not be passed. */
 const down = (c: Centavos): Centavos => (c <= 0 ? 0 : Math.floor(c / STEP) * STEP);
 
-/** The middle value, the lower of the two middles averaged, in whole centavos. */
-export function median(values: readonly Centavos[]): Centavos {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1 ? (sorted[mid] ?? 0) : Math.round(((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2);
-}
+export { median };
 
-const key = (year: number, month: number): string => `${year}-${String(month).padStart(2, "0")}`;
-const back = (year: number, month: number, n: number): { year: number; month: number } => {
-  const index = year * 12 + (month - 1) - n;
-  return { year: Math.floor(index / 12), month: (index % 12) + 1 };
-};
 const same = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 export interface AdviceInput {
@@ -209,20 +193,8 @@ export function budgetAdvice(input: AdviceInput): BudgetAdvice {
     if (list) list.push(t);
     else byMonth.set(k, [t]);
   }
-  const read: string[] = [];
   const anchor = input.readBefore ?? { year, month };
-  const thisMonth = asOf.slice(0, 7);
-  const thisMonthCounts = Number(asOf.slice(8, 10)) * 4 >= daysInMonth(Number(asOf.slice(0, 4)), Number(asOf.slice(5, 7))) * 3;
-  for (let n = 1; n <= REACH && read.length < WINDOW; n += 1) {
-    const m = back(anchor.year, anchor.month, n);
-    const k = key(m.year, m.month);
-    // A month still to come has nothing to say about a normal one.
-    if (k > thisMonth) continue;
-    if (k === thisMonth && !thisMonthCounts) continue;
-    if ((byMonth.get(k) ?? []).length > 0) read.push(k);
-    if (n >= WINDOW && read.length >= ENOUGH) break;
-  }
-  read.reverse();
+  const read = monthsToRead(new Set(byMonth.keys()), anchor.year, anchor.month, asOf);
   const inRead = (k: string): readonly Transaction[] => byMonth.get(k) ?? [];
 
   // ── 2. Each item's usual month ─────────────────────────────────────────────

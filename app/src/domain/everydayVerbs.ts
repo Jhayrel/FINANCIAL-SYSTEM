@@ -106,6 +106,13 @@ export function everydayVerbs(text: string, accounts: readonly string[] = [], is
   const between = saidAsTransfer(t, accounts);
   if (between) return between;
 
+  /*
+   * "Returned the shoes and got 800 back in cash" was PHP 800.00 of new
+   * spending: a thing taken back to the shop is money in (30 December 2026
+   * sweep).
+   */
+  if (swap(new RegExp(String.raw`^\s*(?:i\s+)?(?:just\s+)?returned\s+((?:the|my|an?|some)\s+[a-z][a-z' -]{1,40}?)\s*(?:,|and|then|so)?\s+(?:i\s+)?(?:got|received|was\s+given|they\s+gave(?:\s+me)?)\s+(?:back\s+)?(?:my\s+)?(${FIGURE})(?:\s*(?:pesos?|php))?(?:\s+back)?`, "i"), "received refund $2 for $1")) return out;
+
   /* ── Rides ─────────────────────────────────────────────────────────────
    * Took, got, hailed, rode, booked, caught: a jeep, a grab, the bus. There
    * is no way to take a jeep that is not riding it. */

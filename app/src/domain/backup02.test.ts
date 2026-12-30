@@ -15,7 +15,7 @@ import { inLedgerOrNot } from "./checkPicture";
 import { effectMeaning } from "./debtWords";
 import { spreadForTheDifference } from "./differenceFollowUp";
 import { emptyDraft, type Draft } from "./entry";
-import { holdToMoney, incomeStillToCome } from "./incomeBudget";
+import { holdToMoney, incomeToCome } from "./incomeBudget";
 import { readInvestigateAsk } from "./investigateAsk";
 import { cashedOut } from "./payback";
 import { readProposals, type Proposal } from "./proposal";
@@ -243,9 +243,10 @@ describe("a budget early in the month counts the income still to come", () => {
 
   it("the usual month's income, less what already came in", () => {
     // The middle of the six months before December: (600000 + 700000) / 2.
-    expect(incomeStillToCome(ledger, 2026, 12, 0)).toBe(650000);
-    expect(incomeStillToCome(ledger, 2026, 12, 200000)).toBe(450000);
-    expect(incomeStillToCome(ledger, 2026, 12, 900000)).toBe(0);
+    expect(incomeToCome(ledger, ["Cash"], 2026, 12, "2026-12-01").toCome).toBe(650000);
+    const came = (amount: number) => [...ledger, row({ date: "2026-12-02", type: "Revenue", category: "Revenue", item: "Allowance", toWallet: "Cash", amount, total: amount, status: "Received" })];
+    expect(incomeToCome(came(200000), ["Cash"], 2026, 12, "2026-12-03").toCome).toBe(450000);
+    expect(incomeToCome(came(900000), ["Cash"], 2026, 12, "2026-12-03").toCome).toBe(0);
   });
 
   it("a budget within the money in hand and the income to come is not brought down", () => {

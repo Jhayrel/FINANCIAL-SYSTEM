@@ -33,6 +33,7 @@
 
 import { billStatuses } from "./bills";
 import { assessMonth, budgetForMonth, dailyPacing } from "./budget";
+import { budgetAdvice } from "./budgetAdvice";
 import {
   daysBetween,
   daysInMonth,
@@ -44,6 +45,7 @@ import {
 } from "./dates";
 import type { Centavos } from "./money";
 import { monthTotals } from "./totals";
+import { usualIncome as usualIncomeOf } from "./usualIncome";
 import { spendingTrackByKind } from "./kinds";
 import type { Debt } from "./debt";
 import type {
@@ -200,7 +202,7 @@ export function categoryLines(
   transactions: readonly Transaction[],
   year: number,
   month: number,
-  lookback = 3,
+  lookback = 6,
   limits: ReadonlyMap<string, Centavos> = new Map(),
   debts: readonly Debt[] = [],
 ): CategoryLine[] {
@@ -255,7 +257,7 @@ export function kindLine(
   debts: readonly Debt[] = [],
 ): CategoryLine | null {
   // A limit lists a kind before anything is spent on it; one that has none is given none back.
-  const line = categoryLines(transactions, year, month, 3, new Map([...limits, [kind, limits.get(kind) ?? 0]]), debts).find((l) => l.name === kind);
+  const line = categoryLines(transactions, year, month, 6, new Map([...limits, [kind, limits.get(kind) ?? 0]]), debts).find((l) => l.name === kind);
   return line ? { ...line, limit: limits.get(kind) ?? null } : null;
 }
 
@@ -602,7 +604,7 @@ export interface PlanSuggestions {
   readonly bills: MonthBills;
   /** The spending track as rule 3.6 counts it, for the month before. */
   readonly spendingLastMonth: Centavos | null;
-  /** The middle of the same over the months before that had any money moving. */
+  /** What a usual month spends, each kind at its own usual month and one-offs left out: the chat's own figure (`budgetAdvice.ts`). */
   readonly spendingUsual: Centavos | null;
   /**
    * What spending can be while bills and spending together stay at four
@@ -612,7 +614,6 @@ export interface PlanSuggestions {
   readonly spendingKeepFifth: Centavos | null;
 }
 
-const LOOKBACK = 3;
 const toNearestHundred = (c: Centavos): Centavos => Math.round(c / 10000) * 10000;
 
 /**
@@ -631,20 +632,21 @@ export function planSuggestions(
   month: number,
   asOf: IsoDate,
 ): PlanSuggestions {
-  const before: { spending: Centavos; revenue: Centavos }[] = [];
   let lastMonth: Centavos | null = null;
 
-  for (let back = 1; back <= LOOKBACK; back++) {
-    const index = year * 12 + (month - 1) - back;
-    const totals = monthTotals(transactions, Math.floor(index / 12), (index % 12) + 1);
-    // A month before the ledger began is not a month of earning nothing.
-    if (totals.total === 0 && totals.revenue === 0) continue;
-    const spending = assessMonth(totals, { spending: 0, billsSubs: 0 }).spending.spent;
-    if (back === 1) lastMonth = spending;
-    before.push({ spending, revenue: totals.revenue });
-  }
+  const index = year * 12 + (month - 1) - 1;
+  const was = monthTotals(transactions, Math.floor(index / 12), (index % 12) + 1);
+  // A month before the ledger began is not a month of spending nothing.
+  if (was.total !== 0 || was.revenue !== 0) lastMonth = assessMonth(was, { spending: 0, billsSubs: 0 }).spending.spent;
 
-  const usualIncome = middle(before.map((b) => b.revenue));
+  /*
+   * The usual month is the one the chat budgets from (`usualIncome.ts`,
+   * `budgetAdvice.ts`). "Usual" here was the middle of three months with
+   * every one-off left in, thousands above the usual month the chat had just
+   * recommended for the same month (1 January 2027, read ahead).
+   */
+  const usualIncome = usualIncomeOf(transactions, year, month, asOf);
+  const usual = budgetAdvice({ transactions, year, month, asOf, spendingTypes: reference.spendingTypes });
   const incomeSoFar =
     phaseOf(year, month, asOf) === "future" ? 0 : monthTotals(transactions, year, month).revenue;
   const fromMonth = incomeSoFar > 0 && incomeSoFar >= (usualIncome ?? 0);
@@ -660,7 +662,7 @@ export function planSuggestions(
     expectedFrom: fromMonth ? "month" : "usual",
     bills,
     spendingLastMonth: lastMonth,
-    spendingUsual: middle(before.map((b) => b.spending)),
+    spendingUsual: usual.read.length === 0 ? null : usual.spending,
     spendingKeepFifth:
       usualIncome === null
         ? null
