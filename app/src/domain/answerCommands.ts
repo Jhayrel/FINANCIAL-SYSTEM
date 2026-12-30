@@ -12,6 +12,10 @@
  * card is pressed too, so the owner stays in control.
  */
 
+import { MONTH_NAMES } from "./dates";
+import { parseAmount, type Centavos } from "./money";
+import type { IsoDate } from "./types";
+
 /** A command the chat carries out as a card: a verb that changes something, and the thing it changes. */
 const VERB = /^(?:allocate|change|make|set|limit|cap|plan|move|skip|remove|extend|stop|copy|put back|lower|raise|increase|decrease|mark)\b/i;
 // "set January spending to 6000 and bills to 1500" is the budget, without the word (28 December 2026).
@@ -65,6 +69,24 @@ export function suggestedCommands(answer: string): string[] {
    */
   const raises = raisesBudget(answer);
   return found.filter((c) => !(raises && /^(?:lower|decrease|reduce|cut)\b/i.test(c))).slice(0, 2);
+}
+
+/**
+ * A limit that could still hold. "Limit Drinks to 2000" on the 30th, with
+ * nearly twice that already spent on it, sets a limit that is broken before
+ * it starts: the owner's note under one was "FIX SUGGESTIONS" (29 December
+ * 2026). It becomes the next month's, where it can be kept. One with room
+ * left stays as it is.
+ */
+export function limitThatHolds(command: string, spent: (kind: string) => Centavos | null, asOf: IsoDate): string {
+  const m = /^(limit|cap)\s+(?:my\s+)?(.+?)\s+(?:to|at)\s+(?:₱|php\s*)?(\d[\d,]*(?:\.\d{1,2})?)(?:\s+(?:a|per|each|every|this)\s+month)?$/i.exec(command.trim());
+  if (!m?.[2] || !m[3]) return command;
+  const limit = parseAmount(m[3]);
+  const already = spent(m[2]);
+  if (limit === null || already === null || already < limit) return command;
+  const month = Number(asOf.slice(5, 7));
+  const year = Number(asOf.slice(0, 4));
+  return `limit ${m[2]} to ${m[3]} in ${MONTH_NAMES[month % 12]} ${month === 12 ? year + 1 : year}`;
 }
 
 /** An answer that proposes a budget above the one it says is set now. */

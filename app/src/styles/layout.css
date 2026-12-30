@@ -7924,6 +7924,10 @@ button.fms-point {
   display: none;
 }
 
+.fms-richtable.fms-richtable--stacked .fms-richtable-cell {
+  min-width: 0;
+}
+
 .fms-richtable.fms-richtable--stacked td[data-label]::before {
   content: attr(data-label);
   flex: 0 1 auto;

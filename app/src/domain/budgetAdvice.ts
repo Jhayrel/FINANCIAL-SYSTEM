@@ -47,6 +47,7 @@ import { forecastYear } from "./forecast";
 import type { Debt } from "./debt";
 import type { BudgetAssessment, Budgets, IsoDate, Necessity, Transaction } from "./types";
 import { notTheMonth } from "./budgetAsk";
+import { withoutNotComing } from "./notComing";
 import { withoutPlannedSpend } from "./plannedSpend";
 
 /** Months read, at most, before the one being planned. */
@@ -684,8 +685,8 @@ export function asksBudgetAdvice(said: string): boolean {
  * "my allowance is 8k", "I'll get 12,000 next month", "sahod ko 15000".
  */
 export function expectedIncomeIn(said: string): Centavos | null {
-  // A sum that is going out ("9k in tuition pending") is never what comes in (26 October 2026).
-  const text = withoutPlannedSpend(said).toLowerCase().replace(/(\d+(?:\.\d+)?)\s*k\b/g, (_m, n: string) => String(Math.round(Number(n) * 1000)));
+  // A sum that is going out ("9k in tuition pending") is never what comes in (26 October 2026), nor is one they say will not come (30 December 2026).
+  const text = withoutPlannedSpend(withoutNotComing(said)).toLowerCase().replace(/(\d+(?:\.\d+)?)\s*k\b/g, (_m, n: string) => String(Math.round(Number(n) * 1000)));
   const NUM = String.raw`(?:₱|php\s*)?(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)`;
   const INCOME = String.raw`(?:allowance|income|salary|sahod|kita|pay(?:check)?|budget money|money coming in|revenue)`;
   const patterns = [

@@ -13,7 +13,7 @@
 import { MONTH_NAMES, addDays, dayInWords, daysBetween, formatMedium } from "./dates";
 import { inWhen, stretchIn, thisMonth, type Stretch } from "./figureAsk";
 import { formatMoney, type Centavos } from "./money";
-import type { RegularPay } from "./regularPay";
+import type { RegularPay, SaidGone } from "./regularPay";
 import { costOf, incomeOf } from "./totals";
 import type { IsoDate, Transaction } from "./types";
 
@@ -87,6 +87,8 @@ export interface MoneyNowFacts {
   /** The rows the reports read. */
   readonly rows: readonly Transaction[];
   readonly pay: RegularPay | null;
+  /** Pay they said will not come: the reason there is none, when there usually is. */
+  readonly off?: { readonly pay: RegularPay; readonly gone: SaidGone } | null | undefined;
   readonly wallets: Centavos;
   readonly held: Centavos;
   readonly dueBefore: (day: IsoDate) => readonly { readonly name: string; readonly amount: Centavos; readonly on: IsoDate }[];
@@ -124,8 +126,18 @@ export function moneyNowAnswer(ask: MoneyNowAsk, f: MoneyNowFacts): string {
 
   if (ask.kind === "nextIncome") {
     const came = incomeIn(rows, addDays(asOf, -92), asOf).filter((t) => t.type === "Revenue" && t.category !== "Opening");
-    const others = byItem(came.filter((t) => t.item.trim() !== pay?.item), incomeOf).slice(0, 3);
+    const others = byItem(came.filter((t) => t.item.trim() !== (pay ?? f.off?.pay)?.item), incomeOf).slice(0, 3);
     const rest = others.length > 0 ? `Also in the last three months, on no fixed day: ${others.map((o) => `${o.name} ${money(o.amount)}, ${times(o.count)}`).join("; ")}.` : "";
+    if (!pay && f.off) {
+      const { pay: usual, gone } = f.off;
+      return [
+        `**None that is sure.** ${usual.item} usually comes about ${dayInWords(usual.next)}, ${money(usual.amount)}, but you said the ${gone.what} is not coming in ${MONTH_NAMES[gone.month.month - 1]!}.`,
+        rest,
+        "If that has changed, say it, like \u201cthe salary is coming on January 5\u201d.",
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+    }
     if (!pay) return [`**No pay comes on a regular day**, so no date can be given: nothing came in three months in a row, about the same amount, about a month apart.`, rest].filter(Boolean).join("\n\n");
     const n = daysBetween(asOf, pay.next);
     return [
@@ -214,6 +226,7 @@ export function moneyNowAnswer(ask: MoneyNowAsk, f: MoneyNowFacts): string {
   }
 
   if (ask.kind === "perDay") {
+    if (!pay && f.off) return `**No day to stretch it to:** you said the ${f.off.gone.what} is not coming in ${MONTH_NAMES[f.off.gone.month.month - 1]!}. Say a day instead, like \u201chow much can I spend a day until ${dayInWords(addDays(asOf, 14))}\u201d.`;
     if (!pay) return "**No pay comes on a regular day**, so there is no day to stretch the money to. Say one instead, like \u201chow much can I spend a day until January 15\u201d.";
     const n = Math.max(1, daysBetween(asOf, pay.next));
     const due = f.dueBefore(addDays(pay.next, -1));

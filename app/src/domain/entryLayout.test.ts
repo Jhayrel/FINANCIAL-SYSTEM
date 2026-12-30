@@ -1,7 +1,7 @@
 /** Every shape in which an answer names entries, drawn as rows (28 December 2026). Invented data. */
 import { describe, expect, it } from "vitest";
 
-import { entryLinesApart, layEntries, type EntryFinder, type LaidList } from "./entryLayout";
+import { entryLinesApart, layEntries, type EntryFinder, type LaidList, onDaySaid } from "./entryLayout";
 import { searchLedger } from "./ledgerSearch";
 import { databaseFor, periodOf, plainEntryWords, readPlainEntryAsk, workPlainEntryAsk } from "./plainEntryAsk";
 import { readableDates, readRich } from "./richText";
@@ -114,4 +114,14 @@ describe("questions about entries, asked in passing", () => {
   });
   it("opens the Database on what was named", () => expect([databaseFor("open the database for food this month"), databaseFor("open the database"), databaseFor("go to database and show me gas")]).toEqual(["food this month", null, "gas"]));
   it.each(["did I pay everything this month", "should I buy gas", "did I borrow money from Ana and pay her", "why is my budget so high", "buy gas 50", "did I spend more than last month", "how much did I spend on food", "what did I buy yesterday"])("is something else: %s", (q) => expect(answer(q)).toBeNull());
+});
+
+describe("a day said without its year", () => {
+  const rows = [row(1, "2026-01-20", "Netflix", 239), row(2, "2026-12-20", "Netflix", 239)];
+  it("is the newest one, unless that day is still to come", () => {
+    expect(onDaySaid(rows, "12-20", "2026-12-30" as IsoDate).map((t) => t.recordNumber)).toEqual([2]);
+    expect(onDaySaid(rows, "01-20", "2026-12-30" as IsoDate)).toEqual([]);
+    expect(onDaySaid(rows, "2026-01-20", "2026-12-30" as IsoDate).map((t) => t.recordNumber)).toEqual([1]);
+    expect(onDaySaid(rows, "01-20", "2026-06-30" as IsoDate).map((t) => t.recordNumber)).toEqual([1]);
+  });
 });

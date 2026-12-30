@@ -40,4 +40,13 @@ describe("money that comes round every month", () => {
     const januaryEnd = [income("2026-11-30", 900_000), income("2026-12-31", 900_000), income("2027-01-31", 900_000)];
     expect(regularPay(januaryEnd, "2027-02-10")?.next).toBe("2027-02-28");
   });
+
+  it("is not waited for in the month they said it will not come", () => {
+    const gone = { what: "salary", month: { year: 2026, month: 9 } };
+    expect(regularPay(PAY, "2026-08-23", gone)).toBeNull();
+    expect(regularPay(PAY, "2026-08-23", { ...gone, month: { year: 2026, month: 10 } })?.item).toBe("Side Work");
+    const allowance = ["2026-06-10", "2026-07-10", "2026-08-10"].map((d) => income(d, 300_000, "Allowance"));
+    expect(regularPay([...PAY, ...allowance], "2026-08-23", gone)?.item).toBe("Allowance");
+    expect(regularPay([...PAY, ...allowance], "2026-08-23", { ...gone, what: "baon" })?.item).toBe("Side Work");
+  });
 });

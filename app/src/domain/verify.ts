@@ -294,7 +294,7 @@ export function verifyReading(
    */
   if (sentence !== "" && draft.amount !== null && draft.amount > 0) {
     const biggest = figuresIn(sentence, reference)[0];
-    if (biggest !== undefined && biggest > draft.amount && biggest !== draft.fee) {
+    if (biggest !== undefined && biggest > draft.amount && biggest !== draft.fee && biggest !== draft.amount + (draft.fee ?? 0)) {
       findings.push({
         check: "figure",
         says: `You wrote ${pesos(biggest)} and this was read as ${pesos(

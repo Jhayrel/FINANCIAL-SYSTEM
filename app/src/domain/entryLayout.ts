@@ -11,12 +11,12 @@
  * and day belong to one entry only.
  */
 
-import { MONTH_NAMES } from "./dates";
+import { daysBetween, MONTH_NAMES } from "./dates";
 import { entryOnLine, partsOfLine, refParts } from "./entryRefs";
 import { figureCell } from "./answerPicture";
 import { formatMoney, type Centavos } from "./money";
 import type { Block, Segment } from "./richText";
-import type { Transaction } from "./types";
+import type { IsoDate, Transaction } from "./types";
 import { centavosIn } from "./verify";
 
 export interface EntryFinder {
@@ -64,6 +64,21 @@ function daysIn(text: string): string[] {
     const day = `${String(month).padStart(2, "0")}-${String(Number(m[5])).padStart(2, "0")}`;
     return m[6] ? `${m[6]}-${day}` : day;
   });
+}
+/**
+ * The rows on a day said without its year. "January 20" said on 30 December
+ * is the one coming, so a bill due then was drawn as the entry that paid it
+ * last January (30 December 2026): with the day under two months ahead, a row
+ * from nearly a year back is not what is meant.
+ */
+export function onDaySaid(rows: readonly Transaction[], day: string, asOf: IsoDate): readonly Transaction[] {
+  if (day.length > 5) return rows.filter((t) => t.date === day);
+  const found = rows.filter((t) => t.date.endsWith(`-${day}`));
+  const newest = found.reduce((y, t) => (t.date.slice(0, 4) > y ? t.date.slice(0, 4) : y), "");
+  const year = Number(asOf.slice(0, 4));
+  const next = `${asOf.slice(5) < day ? year : year + 1}-${day}`;
+  if (newest && `${newest}-${day}` < asOf && daysBetween(asOf, next) <= 60) return [];
+  return found.filter((t) => t.date.startsWith(newest));
 }
 const amountsIn = (text: string): Centavos[] => [...text.matchAll(AMOUNTS)].flatMap((m) => centavosIn(m[1] ?? "") ?? []);
 const has = (text: string, name: string): boolean => name.trim().length > 1 && text.toLowerCase().includes(name.trim().toLowerCase());

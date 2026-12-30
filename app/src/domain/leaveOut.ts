@@ -55,7 +55,7 @@ export function readLeftOut(said: string, reference: ReferenceLists): LeftOut | 
   }
   if (but.length === 0 || (around && tail.trim())) return null;
   const rest = around ? `${said.slice(0, m.index)} ${said.slice(m.index + m[0].length)}` : `${said.slice(0, m.index)} ${tail}`;
-  return { rest: rest.replace(/\s+/g, " ").replace(/\s+([?.!,])/g, "$1").trim(), but: [...new Set(but)] };
+  return { rest: rest.replace(/\s+/g, " ").replace(/\s+([?!,]|\.(?!\d))/g, "$1").trim(), but: [...new Set(but)] };
 }
 
 /** Whether an entry is one of the kinds left out. */

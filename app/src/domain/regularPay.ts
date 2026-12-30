@@ -43,7 +43,25 @@ const aMonthAfter = (d: IsoDate): IsoDate => {
   return `${ny}-${String(nm).padStart(2, "0")}-${String(Math.min(Number(d.slice(8, 10)), daysInMonth(ny!, nm!))).padStart(2, "0")}`;
 };
 
-export function regularPay(transactions: readonly Transaction[], asOf: IsoDate): RegularPay | null {
+/** Money they said will not come, and the month it was to come in (`notComing.ts`). */
+export interface SaidGone {
+  readonly what: string;
+  readonly month: { readonly year: number; readonly month: number };
+}
+
+const SAME_THING: readonly RegExp[] = [/\b(?:salary|sahod|sweldo|suweldo|wages?|pay(?:check|day)?)\b/i, /\b(?:allowance|baon|stipend)\b/i, /\b(?:remittance|padala)\b/i, /\b(?:bonus|commission)\b/i];
+
+/**
+ * Whether this source is the one they said will not come: by its own name, or
+ * the pay when they said "salary" and the source goes by the employer's name.
+ */
+const isGone = (item: string, on: IsoDate, gone: SaidGone, sources: readonly string[]): boolean => {
+  if (Number(on.slice(0, 4)) !== gone.month.year || Number(on.slice(5, 7)) !== gone.month.month) return false;
+  const named = (name: string): boolean => name.trim().toLowerCase() === gone.what.trim().toLowerCase() || SAME_THING.some((r) => r.test(name) && r.test(gone.what));
+  return sources.some(named) ? named(item) : !SAME_THING.some((r) => r.test(item));
+};
+
+export function regularPay(transactions: readonly Transaction[], asOf: IsoDate, gone: SaidGone | null = null): RegularPay | null {
   const since = addDays(asOf, -110);
   const came = transactions
     .filter((t) => t.type === "Revenue" && t.category !== "Opening" && t.date >= since && t.date <= asOf && t.total >= LEAST && !/\binterest\b/i.test(t.item))
@@ -63,6 +81,7 @@ export function regularPay(transactions: readonly Transaction[], asOf: IsoDate):
     const second = before(last);
     const first = second ? before(second) : null;
     if (!second || !first) continue;
+    if (gone && isGone(last.item, usual < asOf ? asOf : usual, gone, came.map((t) => t.item))) continue;
     if (best && best.amount >= last.total) continue;
     best = { item: last.item.trim(), amount: last.total, dates: [first.date, second.date, last.date], next: usual < asOf ? asOf : usual, late: usual < asOf };
   }

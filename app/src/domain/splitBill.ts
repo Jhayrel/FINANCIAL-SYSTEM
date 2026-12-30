@@ -39,7 +39,7 @@ const NOT_ME = /\b(?:kkb|each\s+(?:of\s+us\s+)?paid|paid\s+(?:their|our|his|her)
 const NOT_A_NAME = /^(?:me|i|us|we|ako|kami|myself|them|him|her|it|the|a|an|my|cash|friends?|others?|everyone|people|today|yesterday|later|half|and|at|equally|evenly|ways?|three|two|four|five|because|so|but|using|via|from|on|in|for|with)$/i;
 
 const plain = (v: number): string => (v % 100 === 0 ? String(v / 100) : `${Math.floor(v / 100)}.${String(v % 100).padStart(2, "0")}`);
-const tidy = (s: string): string => s.replace(/\s+/g, " ").replace(/\s+([,.])/g, "$1").replace(/^[\s,;.]+|[\s,;.]+$/g, "").trim();
+const tidy = (s: string): string => s.replace(/\s+/g, " ").replace(/\s+(,|\.(?!\d))/g, "$1").replace(/^[\s,;.]+|[\s,;.]+$/g, "").trim();
 
 function peopleIn(list: string): string[] {
   const out = list

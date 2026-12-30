@@ -18,7 +18,7 @@ import { formatMoney, parseAmount, type Centavos } from "./money";
 import { lastMonths } from "./monthlyRoom";
 import type { SafeToSpend } from "./monthPlan";
 import { saidAs } from "./nameSaid";
-import { regularPay } from "./regularPay";
+import { regularPay, type SaidGone } from "./regularPay";
 import { setAsideFor } from "./setAside";
 import { costOf, incomeOf } from "./totals";
 import type { IsoDate, ReferenceLists, Transaction } from "./types";
@@ -48,6 +48,8 @@ export interface PlainData {
   readonly budget: Centavos | null;
   /** Bills and subscriptions no longer paid, by name. */
   readonly stopped?: readonly { readonly name: string; readonly since: string }[] | undefined;
+  /** Pay they said will not come. */
+  readonly gone?: SaidGone | null | undefined;
 }
 
 export interface PlainAnswer {
@@ -272,7 +274,7 @@ function spendAllAnswer(d: PlainData): PlainAnswer {
   const saved = heldIn(d.reference.savings, d);
   const pace = usually(d).day;
   const due = dueAhead(d);
-  const pay = regularPay(d.transactions, d.asOf);
+  const pay = regularPay(d.transactions, d.asOf, d.gone ?? null);
   const wait = pay ? daysBetween(d.asOf, pay.next) : daysBetween(d.asOf, due.until);
   const live = pace * wait;
   return {
@@ -281,7 +283,9 @@ function spendAllAnswer(d: PlainData): PlainAnswer {
       due.named.length > 0 ? `Still to pay by ${formatMedium(due.until)}, ${formatMoney(due.total)}:\n${due.named.slice(0, 8).map((n) => `- ${n}`).join("\n")}` : `Nothing is due by ${formatMedium(due.until)}.`,
       pay
         ? `The next regular income is ${pay.item}, about ${formatMoney(pay.amount)}, around ${formatMedium(pay.next)}: ${days(wait)} to get through${pace > 0 ? `, ${formatMoney(live)} at your usual pace` : ""}.`
-        : "No regular income shows in your entries, so nothing certain comes after it.",
+        : d.gone
+          ? `You said the ${d.gone.what} is not coming in ${MONTH_NAMES[d.gone.month.month - 1]!}, so nothing certain comes after it.`
+          : "No regular income shows in your entries, so nothing certain comes after it.",
       due.total > 0 ? `So at the least, leave the ${formatMoney(due.total)} that falls due.` : "",
     ]
       .filter(Boolean)
@@ -297,7 +301,7 @@ function spendAllAnswer(d: PlainData): PlainAnswer {
  */
 function untilPay(pot: Centavos, others: Centavos, d: PlainData): string {
   const s = d.safe;
-  const pay = regularPay(d.transactions, d.asOf);
+  const pay = regularPay(d.transactions, d.asOf, d.gone ?? null);
   if (!s || !pay || pay.late) return "";
   const before = s.reservedBills + s.reservedDebt + s.reservedPlans + (s.reservedAllocations ?? 0) + s.ahead.filter((a) => a.dueOn <= pay.next).reduce((x, a) => x + a.amount, 0);
   const after = s.ahead.filter((a) => a.dueOn > pay.next).reduce((x, a) => x + a.amount, 0);

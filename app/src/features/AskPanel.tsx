@@ -211,7 +211,7 @@ import { categoryLimits, monthBills } from "../domain/budgetView";
 import { checkDraft, draftToTransactions, debtWalletDirection, emptyDraft, itemsFor, withDebtEffect } from "../domain/entry";
 import { allPaidScope, correctsWhatWasSaid, detectIntent, entriesInside, isAdvice, isBudgetCommand, isEssay, isPastedText, isPlan, isQuestion, meantInstead, notMeantIn, plainlyDone, sayInstead, saysItHappened, saysItWasAQuestion, saysItWasAStatement, wantsThoseEntries, type Intent } from "../domain/intent";
 import { isOpenBill, lastsWords, monthBrief, spendable } from "../domain/monthPlan";
-import { expectedSaid, expectedState } from "../domain/expected";
+import { asksWhatIsComing, comingWords, expectedSaid, expectedState, onlySaysComing } from "../domain/expected";
 import { savedAtMs } from "../domain/alerts";
 import { localDay, timeInWords, daysBetween } from "../domain/dates";
 import { asksRecall, recallFrom, recallWords } from "../domain/chatRecall";
@@ -279,7 +279,7 @@ import { mistakesChartAsk, mistakesIn, mistakesWords, mistakesWorked, readMistak
 import { budgetBreakdownWords, budgetBreakdownWorked, readBudgetBreakdown } from "../domain/budgetBreakdown";
 import { notPaidIn, notPaidWords, paidAlready, paidDraftFor, paperDueDay, pastDueWords, planToPay, saysItWasPaid, type NotPaid } from "../domain/notPaid";
 import { classifyPaper, PAPER_KINDS, PAPER_WORDS, UNPAID, type PaperKind } from "../domain/paperKind";
-import { maskNumbers, nearestTaught, paperEvent, papersFrom, printedIn, taughtFromCard, trainingFrom, wantsTraining, type TaughtPaper } from "../domain/paperMemory";
+import { maskPrivate, nearestTaught, paperEvent, papersFrom, printedIn, taughtFromCard, trainingFrom, wantsTraining, type TaughtPaper } from "../domain/paperMemory";
 import { addressesEveryCard, asksToReadAgain, asksToRename, saysAllOfIt, saysOneWasMissed, POINTS_ELSEWHERE, startsNewEntry, titleFrom, walletInside, WORDED_AS_CORRECTION } from "../domain/capture";
 import { asksCatchUp, asksWhetherAdded, balancesChecked, inLedgerOrNot } from "../domain/checkPicture";
 import { kindSaidForAll } from "../domain/saidForAll";
@@ -366,7 +366,7 @@ import {
   type Intent as Routed,
 } from "../data/aiClient";
 import { checkWords, slipLines, withCheckWords, type AnswerCheck } from "../domain/answerCheck";
-import { acceptsSuggestion, budgetLineIn, completedCommand, suggestedCommands, withoutCommandLines, withoutOrderLines } from "../domain/answerCommands";
+import { acceptsSuggestion, budgetLineIn, completedCommand, limitThatHolds, suggestedCommands, withoutCommandLines, withoutOrderLines } from "../domain/answerCommands";
 import { chatStore } from "../data/chatStore";
 import { readOriginal, readPicture } from "../data/ocr";
 import { holdUpdates } from "../data/updateCheck";
@@ -527,6 +527,12 @@ import { debtNamedIn, debtTalkAnswer, readDebtTalk } from "../domain/debtTalk";
 import { ifMovedWords, readIfMoved } from "../domain/ifMoved";
 import { canMoveWords, movedAnswer, readCanMove, readMovedAsk } from "../domain/movedAsk";
 import { habitCompare, habitCompareChart, habitCompareWords, habitCompareWorked, payGoalWords, readHabitCompare, readPayGoal } from "../domain/habitCompare";
+import { forgetsSaid, forgottenNow, withoutForgotten } from "../domain/forgetSaid";
+import { leanMonth, leanWords, readLeanAsk, type LeanAsk, sourceUsual } from "../domain/leanMonth";
+import { comesAfterAll, notComingSaid } from "../domain/notComing";
+import { readNotPaid } from "../domain/billNotPaid";
+import { hardUpWords, readHardUp } from "../domain/hardUp";
+import { readYearBudget, readYearChange, yearBudget, yearBudgetWords, yearChangeIn, type YearBudget, type YearChange } from "../domain/yearBudget";
 import { asksWhatIsKept, forgetsIt, keptIn, pointsToRemember } from "../domain/rememberThat";
 import { alikeKey, answerCard, cardAnswerNote, cardQuestion, confirmsIncome, keepTheMoney, looksLikeAnswer, pendingChoices, SKIP_CARD, STOP_ASKING, whatChanged, type CardToAsk, type LineToName } from "../domain/cardQuestions";
 import { discardedWords } from "../domain/discarded";
@@ -2380,7 +2386,7 @@ export function AskPanel({
    */
   useEffect(() => {
     const said = [
-      ...savedChat.current.filter((m) => m.role === "you").map((m) => ({ text: m.text, day: localDay(m.at) })),
+      ...heldTo().filter((m) => m.role === "you").map((m) => ({ text: m.text, day: localDay(m.at) })),
       ...turns.filter((t): t is Said => t.kind === "you").map((t) => ({ text: t.text, day: asOf })),
     ];
     const states = expectedState(expectedSaid(said, asOf), transactions, asOf);
@@ -2796,6 +2802,13 @@ export function AskPanel({
   const shownHistory = useRef<Turn[] | null>(null);
   /** Every saved message, cleared or not, for what earlier sessions said (`domain/memory.ts`). */
   const savedChat = useRef<readonly ChatMessage[]>([]);
+  /** The same without what they said were only tests (`domain/forgetSaid.ts`): what the assistant goes by. */
+  const heldToOf = useRef<{ readonly of: readonly ChatMessage[]; readonly kept: readonly ChatMessage[] } | null>(null);
+  const heldTo = (): readonly ChatMessage[] => {
+    const all = savedChat.current;
+    if (heldToOf.current?.of !== all) heldToOf.current = { of: all, kept: withoutForgotten([...all].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))) };
+    return heldToOf.current.kept;
+  };
   /**
    * The conversation as another device left it, waiting for this one to be
    * free: never over an answer on its way, a question waiting for its reply,
@@ -3526,6 +3539,10 @@ export function AskPanel({
   /** What waits for a new category's name: "change my last food entry category" of "... to a new one". The next message answers it or drops it. */
   const kindWanted = useRef<{ readonly then: string; readonly name?: string; readonly at: number } | null>(null);
   /** The last budget this device recommended, so "set it" takes both parts and "the separation" shows them. */
+  /** The year last worked out, with what was taken out of it since, and the message it answered (`yearBudget.ts`). */
+  const lastYear = useRef<{ readonly of: YearBudget; readonly change: YearChange; readonly asked: string } | null>(null);
+  /** The month last worked out without money that is not coming, and the message it answered (`leanMonth.ts`). */
+  const lastLean = useRef<{ readonly ask: LeanAsk; readonly asked: string } | null>(null);
   const lastAdvice = useRef<{ advice: BudgetAdvice; text: string; asked: string; running?: RunningBudget } | null>(null);
   /**
    * A plan said with no amount ("I'm planning a trip next month"): asked
@@ -3774,7 +3791,7 @@ export function AskPanel({
     if (!text.trim()) return undefined;
     const near = nearestTaught(text, training.taught, 0.5);
     const kind = near ? near.paper.kind : classifyPaper(text, training.model).kind;
-    return { kind, text: maskNumbers(text).slice(0, 1800), teach: now.teach };
+    return { kind, text: maskPrivate(text).slice(0, 1800), teach: now.teach };
   };
 
   /** A training card taught: the example kept, nothing added (domain/paperMemory.ts). */
@@ -6292,17 +6309,20 @@ export function AskPanel({
     // "January's bill money tonight" names January to let it go, and is still about today.
     if (!talk || (aheadMonthIn(talk.opened, asOf) !== null && !leavesOut(talk.opened))) return null;
     if ([talk.opened, ...talk.since].some((t) => readDropped(t, before) === null && (readIncomeIf(t) !== null || expectedIncomeIn(t) !== null))) return null;
-    return readDecision(talk, { transactions: reportRows, reference, budgets, debts, asOf, expected: soonestComing() });
+    return readDecision(talk, { transactions: reportRows, reference, budgets, debts, asOf, expected: soonestComing(), gone: goneNow() });
   };
 
   /** Money they said is coming, not in yet and on a day still ahead: the soonest of it. */
-  const soonestComing = (): { readonly amount: number; readonly on: IsoDate } | null => {
-    const here = turns.filter(isSaid).filter((t) => t.kind === "you").map((t) => ({ text: t.text, day: asOf }));
-    const soonest = expectedState(
-      expectedSaid([...savedChat.current.filter((m) => m.role === "you").map((m) => ({ text: m.text, day: localDay(m.at) })), ...here], asOf),
+  const comingNow = (more: string | null = null): ReturnType<typeof expectedState> => {
+    const here = [...turns.filter(isSaid).map((t) => ({ role: t.kind, text: t.text })), ...(more ? [{ role: "you" as const, text: more }] : [])];
+    return expectedState(
+      expectedSaid([...heldTo().filter((m) => m.role === "you").map((m) => ({ text: m.text, day: localDay(m.at) })), ...withoutForgotten(here).filter((t) => t.role === "you").map((t) => ({ text: t.text, day: asOf }))], asOf),
       transactions,
       asOf,
-    )
+    );
+  };
+  const soonestComing = (): { readonly amount: number; readonly on: IsoDate } | null => {
+    const soonest = comingNow()
       .filter((e) => !e.arrived && e.on !== undefined && e.on > asOf)
       .sort((a, b) => a.on!.localeCompare(b.on!))[0];
     return soonest?.on ? { amount: soonest.amount, on: soonest.on } : null;
@@ -6425,14 +6445,14 @@ export function AskPanel({
      * cannot see the card" (13 October 2026), because only spoken turns went.
      */
     const history = chatHistory(
-      historyWithoutDropped(turns.flatMap((t): { role: "you" | "assistant"; text: string }[] => {
+      historyWithoutDropped(withoutForgotten(turns.flatMap((t): { role: "you" | "assistant"; text: string }[] => {
         // A failed answer says nothing about the question, so the model is not shown it.
         if (isSaid(t)) return t.retry ? [] : [{ role: t.kind, text: t.text }];
         if (isChart(t)) return [{ role: "assistant", text: `(Chart drawn: ${t.chart.title}. ${chartInWords(t.chart)})` }];
         const state = (t as { state?: string }).state;
         const words = state ? cardWords(t, state as StoredCard["state"]) : "";
         return words ? [{ role: "assistant", text: `(Card on screen, ${state}: ${words})` }] : [];
-      }), question),
+      })), question),
     );
     /*
      * A budget recommended a few messages ago stays in front of the model,
@@ -6683,7 +6703,8 @@ export function AskPanel({
         } else if (!plan.outcome.refused && plan.outcome.written.length > 0) {
           say({ kind: "budget", plan, state: "open", ask: held.ask, ...(held.note ? { note: held.note } : {}) });
           log(aiEvent("proposed", "add", { entry: plan.words, text: proposedLine.line }));
-        } else if (plan.outcome.written.length === 0 && !plan.outcome.refused) {
+        } else if (plan.outcome.written.length === 0 && !plan.outcome.refused && /\bbudget\b/i.test(question)) {
+          // Only for a question about the budget: under any other it answered something nobody asked (30 December 2026).
           say({ kind: "assistant", text: "That budget is already set: nothing to change.", from: "this device", ephemeral: true });
         }
       }
@@ -7391,7 +7412,7 @@ export function AskPanel({
     const worked = files.length === 0 && !as && !kindNamed && !pressed ? workedNow((typed ?? draft).trim()) : null;
     // "Do it", "go ahead": what was proposed, never the entry or the chart above it (domain/buttonMeant.ts).
     const ahead = goesAhead(typed ?? draft);
-    const saidSoFar = turns.filter(isSaid).filter((t) => t.kind === "you").map((t) => t.text);
+    const saidSoFar = withoutForgotten(turns.filter(isSaid).map((t) => ({ role: t.kind, text: t.text }))).filter((t) => t.role === "you").map((t) => t.text);
     // "What if I earn 40k" after "can I buy a 45k laptop if I earn 30k a month" is about the pay, never a thing bought.
     const payTalk = readPayGoal(typed ?? draft, [...saidSoFar].reverse()) !== null || readHabitCompare(typed ?? draft, [...saidSoFar].reverse()) !== null || readDayColour(typed ?? draft, [...saidSoFar].reverse(), calendarShown(), asOf) !== null;
     const entry = files.length === 0 && !as && free && !onCard && !ahead && !readActivityAsk(typed ?? draft, clockDay(new Date()), trailNames) ? aboutEntry(typed ?? draft) : null;
@@ -7495,7 +7516,9 @@ export function AskPanel({
       else if (plainly) await sendFollowUp((typed ?? draft).trim(), { text: plainly });
       else if (leaned) {
         leaning.current = (typed ?? draft).trim();
-        const inFull = workedNow(leaned, leaning.current);
+        // Their own question again, asked for a view of it: said, never the same answer twice.
+        const viewOnly = leansOn(asNow) === "opinion" && leaned === asked && ownAnswerCame();
+        const inFull = viewOnly ? () => ownView(leaning.current ?? "", leaned) : workedNow(leaned, leaning.current);
         if (inFull) readAs.current.set(leaning.current, leaned);
         await (inFull ? inFull() : sendFollowUp(leaning.current, { text: leaned }));
       }
@@ -7568,7 +7591,9 @@ export function AskPanel({
     if (!due && !owing && !flow && !budget) return null;
 
     const wallets = totalWalletBalance(transactions, reference.wallets);
-    const pay = regularPay(reportRows, asOf);
+    const goneSaid = goneNow();
+    const pay = regularPay(reportRows, asOf, goneSaid);
+    const usualPay = goneSaid && !pay ? regularPay(reportRows, asOf) : null;
     const plans = plansAsNow(settings.plans ?? [], transactions)
       .map((p) => viewOf(p, { transactions, accounts: settings.accounts, asOf }))
       .filter((v) => !["paid", "skipped", "removed"].includes(v.state) && v.left > 0);
@@ -7623,13 +7648,108 @@ export function AskPanel({
         const end = `${y}-${String(m).padStart(2, "0")}-${String(daysInMonth(y, m)).padStart(2, "0")}`;
         return { name: back === 0 ? "today" : `${MONTH_NAMES[m - 1]!.slice(0, 3)} ${y}`, amount: totalSavingsBalance(transactions.filter((t) => t.date <= (back === 0 ? asOf : end)), reference.savings) };
       });
-      const words = moneyNowAnswer(flow, { asOf, rows: reportRows, pay, wallets, held, dueBefore: (day) => dueBefore(day, true), usualDay, savings });
+      const words = moneyNowAnswer(flow, { asOf, rows: reportRows, pay, off: goneSaid && usualPay ? { pay: usualPay, gone: goneSaid } : null, wallets, held, dueBefore: (day) => dueBefore(day, true), usualDay, savings });
       const go: GoPlace = flow.kind === "didPay" || flow.kind === "sincePaid" || flow.kind === "lastPaid" ? { screen: "database", label: "the Database" } : flow.kind === "perDay" ? dashboard : { screen: "insights", label: "Insights" };
       return { words, go, where: flow.kind === "perDay" ? "dashboard" : "insights", rules: "Open with the answer in bold. Pay still to come is about when it usually comes, never a promise and never money held." };
     }
     if (!budget || !month.safe) return null;
     const words = budgetSaysAnswer(budget, { asOf, budget: month.tracks.combined, safe: month.safe });
     return { words, go: { screen: "budget", label: "Budget" }, where: "budget", rules: "Say what each figure is in plain words, with its own number." };
+  };
+
+  /*
+   * The recommended budget as a card to apply, right after the answer that
+   * recommends it, when the message asked for one to be set: "can you set a
+   * plan?" (4 October 2026). The app's own parts, as "set it" would put
+   * them; every figure can be changed on the card before Apply.
+   */
+  const offerAdvisedBudget = (advice: BudgetAdvice, months?: { readonly toMonth?: number | undefined }, why?: string): void => {
+    if (!sink.canBudget) return;
+    const spendingAt = advice.fit && !advice.fit.fits ? advice.fit.spending : advice.spending;
+    const ask: BudgetAsk = {
+      kind: "tracks",
+      year: advice.year,
+      month: advice.month,
+      spending: spendingAt,
+      billsSubs: advice.billsSubs,
+      scope: "month",
+      ...(months?.toMonth && months.toMonth > advice.month ? { toMonth: months.toMonth } : {}),
+    };
+    const plan = planBudget(ask, budgets, asOf, new Date().toISOString());
+    if (plan.outcome.refused || plan.outcome.written.length === 0) return;
+    // The same change on a card still open is that card, never a second one.
+    if (turns.some((t) => t.kind === "budget" && t.state === "open" && t.plan.words === plan.words)) return;
+    const note = why ? why : advice.fit
+      ? `From the ${formatMoney(advice.fit.income)} ${advice.fit.income === advice.typicalIncome ? "you usually receive" : "you expect"}: ${formatMoney(advice.billsSubs)} for bills and subscriptions, ${formatMoney(spendingAt)} for spending.`
+      : undefined;
+    say({ kind: "budget", plan, state: "open", ask, ...(note ? { note } : {}) });
+    log(aiEvent("proposed", "add", { entry: plan.words, text: note ?? plan.words }));
+  };
+
+  /** A limit an answer suggests, moved to next month when this month has already spent it. */
+  const limitNow = (command: string): string =>
+    limitThatHolds(
+      command,
+      (kind) => {
+        const key = asOf.slice(0, 7);
+        const rows = reportRows.filter((t) => t.type === "Spending" && t.date.startsWith(key) && t.item.trim().toLowerCase() === kind.trim().toLowerCase());
+        return rows.length > 0 ? rows.reduce((sum, t) => sum + costOf(t), 0) : null;
+      },
+      asOf,
+    );
+  /** Whether the last thing asked was answered in words: with none there is nothing to have a view of. */
+  const ownAnswerCame = (): boolean => {
+    const at = turns.reduce((last, t, i) => (t.kind === "you" ? i : last), -1);
+    return turns.slice(at + 1).some((t) => isSaid(t) && t.kind === "assistant" && !t.retry && !t.ephemeral && t.text.trim().length > 0);
+  };
+  /** What they said will not come, of a month still ahead, unless it was said since that it will (`notComing.ts`). */
+  const goneNow = (): ReturnType<typeof notComingSaid> => {
+    const here = turns.filter(isSaid).filter((t) => t.kind === "you").map((t) => ({ text: t.text, day: asOf }));
+    return notComingSaid([...heldTo().filter((m) => m.role === "you").map((m) => ({ text: m.text, day: localDay(m.at) })), ...here], asOf, (t) => expectedIncomeIn(t) !== null);
+  };
+  /** What is read to work out a month ahead, the same for every question about one. */
+  const monthGiven = (year: number, month: number) => {
+    const at = nextOf(asOf);
+    return {
+      transactions: reportRows,
+      asOf,
+      stopped: settings.stopped ?? [],
+      debts,
+      spendingTypes: reference.spendingTypes,
+      ...(year * 12 + month > at.year * 12 + at.month ? { readBefore: { year: at.year, month: at.month } } : {}),
+    };
+  };
+  /** The plans open in a month ahead, with the kind each is filed under. */
+  const plansByKind = (year: number, month: number): { name: string; amount: number; item: string }[] => {
+    const views = (settings.plans ?? []).map((p) => viewOf(p, { transactions, accounts: settings.accounts, asOf }));
+    const kindOf = new Map(views.map((v) => [v.plan.title, v.plan.item]));
+    return plannedIn(views, year, month).map((p) => ({ ...p, item: kindOf.get(p.name) ?? "" }));
+  };
+
+  /**
+   * "What do you think?" after an answer: a view of it, not the same answer
+   * and the same picture a second time (30 December 2026: "What did bad
+   * decisions lead me this month?", then "What do you think?", drew the
+   * chart twice and said the list again).
+   */
+  const ownView = async (asTyped: string, table: string): Promise<void> => {
+    // What was said since they last wrote, a card under it or not.
+    const from = turns.reduce((at, t, i) => (t.kind === "you" ? i : at), -1);
+    const last = turns.slice(from + 1).filter(isSaid).filter((t) => t.kind === "assistant" && !t.ephemeral).map((t) => t.text).join("\n\n").slice(0, 1_800);
+    const first = pressing();
+    readAs.current.set(asTyped, table);
+    setDraftState((now) => (now.trim() === asTyped ? "" : now));
+    say({ kind: "you", text: asTyped });
+    log(aiEvent("asked", "insights", { text: asTyped }));
+    const top = first[0];
+    const view = top
+      ? `**First: ${top.title.replace(/[.\s]+$/, "")}.** ${top.detail}${first.length > 1 ? `\n\nThen, in this order:\n\n${first.slice(1, 3).map((p) => `- **${p.title.replace(/[.\s]+$/, "")}.** ${p.detail}`).join("\n")}` : ""}`
+      : "**I would leave things as they are.** Nothing needs attention right now: no bill is late, no budget is passed and no wallet is short.";
+    await aiFirst(asTyped, `Your last answer, which they have read:\n${last || "(none)"}\n\nWhat needs attention now, most urgent first, worked out by the app:\n${pressingWords(first, 3)}`, {
+      short: view,
+      where: "insights",
+      rules: `They asked "${table.replace(/\s+/g, " ").slice(0, 200)}", have read your answer, and now want your own opinion of it. Open with your call in one bold sentence, as a careful friend who knows their money would say it. Then the one or two figures that decide it. Then the first thing to do, with its amount or its day, and what to leave alone. Do not list the same figures again and do not describe the chart. Use only the figures below, and never suggest a limit under what is already spent this month.`,
+    });
   };
 
   const workedNow = (note: string, asTyped = note): (() => Promise<void>) | null => {
@@ -7651,6 +7771,58 @@ export function AskPanel({
         settledHere.current = false;
       }
     };
+
+    // "The salary is coming after all": what was said not to be coming is counted on again, and it says so.
+    const wasGone = pending === null && comesAfterAll(note) && onlySaysComing(note, asOf) === null && splitEntries(note, reference).length <= 1 && !/\d{3,}/.test(note.replace(/\b20\d{2}\b/g, " ")) ? goneNow() : null;
+    if (wasGone) {
+      const usual = regularPay(reportRows, asOf);
+      const words = `**Noted: the ${wasGone.what} is coming after all.** What you said before, that it would not come in ${MONTH_NAMES[wasGone.month.month - 1]!}, is not used from here on.${usual && !usual.late ? ` ${usual.item} usually brings ${formatMoney(usual.amount)}, about ${formatMedium(usual.next)}.` : ""} It is in no balance until it arrives. If you know the amount and the day, say both, like "9000 is coming on the 5th".`;
+      return () => tell(words, undefined, "dashboard", "It is a statement, not a question: confirm it in one or two sentences and add nothing.");
+    }
+
+    // "I don't have money left, what should I do?": what is left, what it has to pay, how long it lasts and what makes room (`hardUp.ts`).
+    const hardUp = pending === null ? readHardUp(note, asOf) : null;
+    if (hardUp) {
+      const [y, m] = [Number(asOf.slice(0, 4)), Number(asOf.slice(5, 7))];
+      const gone = goneNow();
+      const pay = regularPay(reportRows, asOf, gone);
+      const said = soonestComing();
+      const comes = said && (!pay || said.on <= pay.next) ? { what: "money", ...said, said: true } : pay && !pay.late && pay.next > asOf ? { what: pay.item, amount: pay.amount, on: pay.next, said: false } : null;
+      const usual = budgetAdvice({ transactions: reportRows, year: y, month: m, asOf, stopped: settings.stopped ?? [], debts, spendingTypes: reference.spendingTypes });
+      const wanted = new Set(usual.wants ?? []);
+      const needs = usual.items.filter((l) => !wanted.has(l.name) && l.amount > 0);
+      const everyday = needs.filter((l) => /food|gas|fare|transport|grocer|rice|commute|medicine|water/i.test(l.name));
+      const lived = everyday.length > 0 ? everyday : needs;
+      const loose = reference.revenueCategories
+        .filter((s) => !/\binterest\b/i.test(s) && s !== pay?.item && !(gone && s.toLowerCase() === gone.what.toLowerCase()))
+        .map((s) => ({ what: s, ...sourceUsual(reportRows, asOf, (t) => t.type === "Revenue" && t.category !== "Opening" && t.item.trim().toLowerCase() === s.trim().toLowerCase()) }))
+        .filter((s) => s.usual > 0 && s.came * 2 > s.of && s.what !== regularPay(reportRows, asOf)?.item)
+        .sort((a, b) => b.usual - a.usual)[0];
+      const plans = plansAsNow(settings.plans ?? [], transactions)
+        .filter((p) => !p.into && !p.debtId && (p.dueKind ?? "day") === "day")
+        .map((p) => viewOf(p, { transactions, accounts: settings.accounts, asOf }))
+        .filter((v) => !["paid", "skipped", "removed"].includes(v.state) && v.left > 0)
+        .map((v) => ({ name: v.plan.title, amount: v.left, on: v.plan.due }));
+      const words = hardUpWords(
+        hardUp,
+        {
+          asOf,
+          wallets: totalWalletBalance(transactions, reference.wallets),
+          savings: totalSavingsBalance(transactions, reference.savings),
+          held: monthAllocations(reference.allocations, reportRows, asOf.slice(0, 7), asOf).lines.reduce((s, l) => s + Math.max(0, l.held), 0),
+          due: [...dueBetween({ transactions: reportRows, reference, debts, asOf }, addDays(asOf, DUE_REACH)).map((d) => ({ name: d.name, amount: d.amount, on: d.on })), ...plans].sort((a, b) => a.on.localeCompare(b.on)),
+          needsDay: Math.round(lived.reduce((s, l) => s + l.amount, 0) / daysInMonth(y, m)),
+          needs: lived.map((l) => l.name),
+          wants: usual.items.filter((l) => wanted.has(l.name) && l.amount > 0).sort((a, b) => b.amount - a.amount),
+          comes,
+          gone: gone?.what ?? null,
+          loose: loose ? { what: loose.what, usual: loose.usual, came: loose.came, of: loose.of } : null,
+          owedToYou: positionsOf(debts.filter((d) => !d.archived), transactions, asOf).filter((p) => p.debt.kind === "receivable" && p.outstanding > 0).map((p) => ({ name: p.debt.name, amount: p.outstanding })),
+        },
+        formatMoney,
+      );
+      return () => tell(words, { screen: "dashboard", label: "the Dashboard" }, "dashboard", "They are worried about money: be calm and practical, no lecture. Money that only usually comes is never counted as money held.");
+    }
 
     // Part of it was someone else's: their own spending, and the rest held as owed to them.
     const shared = !isQuestion(note) || /\b(?:record|add|log|save)\b/i.test(note) ? billShared(note) : null;
@@ -7677,6 +7849,124 @@ export function AskPanel({
         await offer({ draft: own.draft, confidence: "high", sourceRef: "your share, read on this device", said: shared.mine, adjustments: own.because }, shared.mine, false, true, own.settled);
         log(aiEvent("answered", "add", { text, model: "this device" }));
       };
+    }
+
+    /*
+     * A month worked out without money they said is not coming, and a whole
+     * year's budget with what comes only in some months (`leanMonth.ts`,
+     * `yearBudget.ts`): each from the ledger, with a card to apply.
+     */
+    // The month worked out just before, while nothing was said since: "what if my allowance is 8000" is of it.
+    const leanBefore = lastLean.current && [...turns].reverse().find((t): t is Said => isSaid(t) && t.kind === "you")?.text === lastLean.current.asked ? lastLean.current.ask : null;
+    if (pending === null) {
+      const lean = readLeanAsk(note, asOf, reference.revenueCategories, isWhatIf(note) ? null : goneNow(), leanBefore);
+      if (lean) {
+        const { year, month } = lean.month;
+        const up = nextOf(asOf);
+        const now = monthBrief({ transactions: reportRows, reference, budgets, debts, year: Number(asOf.slice(0, 4)), month: Number(asOf.slice(5, 7)), asOf }).safe;
+        const carry = up.year === year && up.month === month && now ? Math.max(0, now.free + now.reservedAhead) : 0;
+        const worked = leanMonth(lean, { ...monthGiven(year, month), planned: plansByKind(year, month) }, carry, reference.revenueCategories);
+        const words = leanWords(worked, budgetForMonth(budgets, year, month), formatMoney);
+        const offers = sink.canBudget && worked.short === 0;
+        return async () => {
+          lastAdvice.current = { advice: worked.advice, text: words, asked: asTyped };
+          lastLean.current = { ask: lean, asked: asTyped };
+          incomeAnswered.current = null;
+          await tell(words, { screen: "budget", label: "Budget" }, "budget", `The ${lean.missing.what} is not coming, so never count it, and never use another figure for what they will receive than the one in the table. Say what decides the month in your own words, then keep both tables.${offers ? " A card with these figures comes under your answer to apply: say so in one short sentence, never that it is applied." : ""}`);
+          if (offers) offerAdvisedBudget(worked.advice, undefined, `Without the ${lean.missing.what}: ${formatMoney(worked.carry)} left over and ${formatMoney(worked.rely.usual)} coming in, less the debt due and the bills.`);
+        };
+      }
+      // "How about without the school fees", under a year just worked out: the same year with that kind out, or back in.
+      const yearSaid = lastYear.current && [...turns].reverse().find((t): t is Said => isSaid(t) && t.kind === "you")?.text === lastYear.current.asked ? lastYear.current : null;
+      const change = yearSaid ? readYearChange(note, yearSaid.of, yearSaid.change, (words) => {
+        const plan = (settings.plans ?? []).find((p) => p.title.trim().length > 2 && words.toLowerCase().includes(p.title.trim().toLowerCase()));
+        return plan?.item ?? itemNamed(words, kinds) ?? null;
+      }) : null;
+      const already = change && yearSaid ? yearSaid.of.leftOut.find((k) => change.out.some((n) => n.toLowerCase() === k.name.toLowerCase())) : undefined;
+      if (already && change && yearSaid && change.back.length === yearSaid.change.back.length) {
+        const words = `**${already.name} is already out of it.** The ${formatMoney(already.extra)} it took past a usual month was left out, so ${yearSaid.of.year} stays at ${formatMoney(yearSaid.of.total)}. Say "include ${already.name.toLowerCase()}" to count it.`;
+        return async () => {
+          await tell(words, { screen: "budget", label: "Budget" }, "budget", "Nothing changes: say that first.");
+          lastYear.current = { ...yearSaid, asked: asTyped };
+        };
+      }
+      const wholeYear = change && yearSaid ? yearSaid.of.year : isWhatIf(note) ? null : readYearBudget(note, asOf);
+      if (wholeYear !== null) {
+        const set = change ?? yearChangeIn(note, kinds);
+        const y = yearBudget(wholeYear, monthGiven(wholeYear, 1), (m) => plansByKind(wholeYear, m).filter((p) => !set.out.some((n) => n.toLowerCase() === p.item.toLowerCase())), set);
+        if (y.base.read.length > 0) {
+          const gone = goneNow();
+          const words = yearBudgetWords(y, formatMoney, gone?.month?.year === wholeYear ? { what: gone.what, month: MONTH_NAMES[gone.month.month - 1] ?? "" } : null);
+          return async () => {
+            lastAdvice.current = { advice: y.base, text: words, asked: asTyped };
+            lastYear.current = { of: y, change: set, asked: asTyped };
+            incomeAnswered.current = null;
+            await tell(words, { screen: "budget", label: "Budget" }, "budget", `Keep the table of months whole. Say which months are heavy and why, and what they can take out by saying it.${sink.canBudget ? " A card that sets the usual month on every month of the year comes under your answer to apply: say so in one short sentence, and that a month with tuition or a trip needs its own amount on top." : ""}`);
+            // The month they said has no salary keeps the budget it has: it is worked out on its own.
+            offerAdvisedBudget(gone?.month?.year === wholeYear && gone.month.month === y.base.month && y.base.month < 12 ? { ...y.base, month: y.base.month + 1 } : y.base, { toMonth: 12 });
+          };
+        }
+      }
+    }
+
+    // Money only said to be coming is kept in mind, never offered as an entry of today; and "what am I expecting" is that, never the wallets (`expected.ts`).
+    // "I overpaid my card by 100": part of the payment already saved, never spending of its own.
+    const over = pending === null ? /^\s*(?:i\s+)?(?:accidentally\s+|think\s+i\s+)?over-?\s?paid\b(?!.*\?)[^\n]{0,60}?\bby\s+(?:₱\s*|php\s*)?(\d[\d,]*(?:\.\d{1,2})?)\s*(?:pesos?)?[\s.!]*$/i.exec(note) : null;
+    const extra = over ? (parseAmount(over[1] ?? "") ?? 0) : 0;
+    if (over && extra > 0) {
+      const owing = positionsOf(debts, transactions, asOf).filter((p) => p.debt.kind === "payable" && p.debt.form !== "pass-through");
+      const named = owing.find((p) => note.toLowerCase().includes(p.debt.name.toLowerCase()));
+      // "Overpaid the food by 20" is about a purchase, and its entry is the one to edit.
+      const ofDebt = named !== undefined || /\b(?:card|credit|loan|debt|lender|bank|payment|instal+ment|utang|due)\b/i.test(note);
+      const on = named ?? (owing.filter((p) => !p.debt.archived).length === 1 ? owing.find((p) => !p.debt.archived) : undefined);
+      const paid = [...transactions].filter((t) => t.debtEffect === "repay" && t.debtId !== undefined && (on ? t.debtId === on.debt.id : owing.some((p) => p.debt.id === t.debtId)) && t.date >= addDays(asOf, -45)).sort((a, b) => b.date.localeCompare(a.date) || b.recordNumber - a.recordNumber)[0];
+      const plain = (c: number): string => (c / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const words = [
+        `**The extra ${formatMoney(extra)} is part of the payment, not spending of its own.** The lender holds it against what you owe next.`,
+        paid
+          ? `The last payment saved is #${String(paid.recordNumber).padStart(4, "0")}, ${formatMoney(paid.total)} on ${formatMedium(paid.date)}. If that is what you really sent, nothing is missing. If it leaves the ${formatMoney(extra)} out, say "change #${paid.recordNumber} to ${plain(paid.amount + extra)}" and its card comes up.`
+          : `No payment on ${on ? `the ${on.debt.name}` : "a debt"} is saved in the last 45 days. Add it with the whole amount you sent, the extra included, like "paid 1,100 to ${on?.debt.name ?? "my card"}".`,
+        on ? `Owed on the ${on.debt.name} now: ${formatMoney(on.outstanding)}.` : "",
+      ].filter(Boolean).join("\n\n");
+      if (ofDebt) return () => tell(words, { screen: "debt", label: "Debt" }, "debt", "Never offer an entry for the extra by itself, and keep the entry number as it is written.");
+    }
+
+    // "I expect 5000 on January 5 and my water bill is 800": the first is noted, and the rest is read as it always was. It made a card of money received last January.
+    if (pending === null && !isWhatIf(note) && !/\?/.test(note)) {
+      const pieces = splitEntries(note, reference);
+      const coming = pieces.length >= 2 ? pieces.filter((p) => onlySaysComing(p, asOf) !== null) : [];
+      const others = pieces.filter((p) => !coming.includes(p));
+      if (coming.length > 0 && others.length > 0) {
+        const said = coming.map((p) => onlySaysComing(p, asOf)!);
+        const words = said.map((e) => comingWords([], [], formatMoney, e)).join("\n\n");
+        return async () => {
+          setDraftState((now) => (now.trim() === asTyped ? "" : now));
+          say({ kind: "you", text: asTyped });
+          log(aiEvent("asked", "add", { text: asTyped }));
+          say({ kind: "assistant", text: words, from: "this device" });
+          log(aiEvent("answered", "add", { text: words, model: "this device" }));
+          quietYou.current = true;
+          await sendNow(others.join("\n"));
+        };
+      }
+    }
+    // "The wifi will not be paid this month": what that means for it, never a payment of it.
+    const unpaid = pending === null && !/\?/.test(note) ? readNotPaid(note, [...reference.bills, ...reference.subscriptions]) : null;
+    if (unpaid) {
+      const month = asOf.slice(0, 7);
+      const row = [...reportRows].filter((t) => t.type === "Spending" && t.item === unpaid && t.date.startsWith(month)).sort((a, b) => b.date.localeCompare(a.date))[0];
+      const due = dueBetween({ transactions: reportRows, reference, debts, asOf }, addDays(asOf, 45)).find((d) => d.name === unpaid);
+      const words = row
+        ? `**${unpaid} is already paid this month:** #${String(row.recordNumber).padStart(4, "0")}, ${formatMoney(row.total)} on ${formatMedium(row.date)}.${due ? ` The next one is due ${formatMedium(due.on)}, ${formatMoney(due.amount)}.` : ""} If that entry is wrong, say "delete #${row.recordNumber}".`
+        : `**Nothing is entered for ${unpaid}.** ${due ? `It stays in what is still to pay: ${formatMoney(due.amount)}, due ${formatMedium(due.on)}, and the money for it stays held back.` : "It is not among what is due now."} If you are ending it, say "stop ${unpaid}" and it is no longer expected.`;
+      return () => tell(words, { screen: "dashboard", label: "the Dashboard" }, "dashboard", "It is a statement: never offer an entry for it, and say what it means in one or two sentences.");
+    }
+
+    const told = pending === null && !isWhatIf(note) ? onlySaysComing(note, asOf) : null;
+    if (told || (pending === null && asksWhatIsComing(note))) {
+      const owed = positionsOf(debts, transactions, asOf).filter((p) => p.debt.kind === "receivable" && p.outstanding > 0).map((p) => ({ name: p.debt.name, amount: p.outstanding }));
+      const words = comingWords(comingNow(told ? note : null), owed, formatMoney, told);
+      return () => tell(words, { screen: "dashboard", label: "the Dashboard" }, "dashboard", told ? "It is a statement, not a question: say it is noted in one or two sentences, with one useful thing about the month it falls in. Never say it was received or added." : "Keep the table. Never count any of it as money they have.");
     }
 
     const imagined = readWithoutKind(note, asOf, kinds);
@@ -7945,8 +8235,9 @@ export function AskPanel({
       if (t.kind === "you") {
         // "Why is #0045 so high?", answered without repeating its number: that entry is still the one spoken of.
         if (back === 0 && rows.length === 0 && !subject && isSaid(t)) {
-          const spoke = entriesTold(t.text, transactions);
-          if (spoke.length === 1 && /#\s*\d/.test(t.text)) {
+          const numbered = readAboutEntry(t.text);
+          const spoke = numbered?.kind === "explain" && numbered.records.length === 1 ? transactions.filter((x) => x.recordNumber === numbered.records[0]) : /#\s*\d/.test(t.text) ? entriesTold(t.text, transactions) : [];
+          if (spoke.length === 1) {
             rows = spoke;
             fresh = true;
             named = true;
@@ -8304,7 +8595,7 @@ export function AskPanel({
   const saidLately = (): string[] => {
     const from = addDays(asOf, -45);
     const here = turns.filter(isSaid).filter((t) => t.kind === "you").map((t) => t.text);
-    const kept = savedChat.current.filter((m) => m.role === "you" && m.at.slice(0, 10) >= from && !here.includes(m.text)).map((m) => m.text);
+    const kept = heldTo().filter((m) => m.role === "you" && m.at.slice(0, 10) >= from && !here.includes(m.text)).map((m) => m.text);
     return [...kept, ...here];
   };
   /** A month laid out on these incomes (`monthMoney.ts`). */
@@ -9369,6 +9660,8 @@ export function AskPanel({
     if (read?.kind === "rewrite") return read;
     if (read) {
       const rows = read.records.flatMap((n) => transactions.filter((t) => t.recordNumber === n));
+      // One the checks do find something on is answered by them, with what to do about it (`reviewAsk.ts`).
+      if (read.checked && rows.some((t) => reviewRowAnswer({ recordNumber: t.recordNumber, keep: false }, transactions, { wallets: [...reference.wallets, ...reference.savings], asOf }).flagged)) return null;
       return { kind: "explain", rows, question: read.question, missing: read.records.filter((n) => !rows.some((t) => t.recordNumber === n)) };
     }
     if (!asksAboutThat(said)) return null;
@@ -9511,7 +9804,7 @@ export function AskPanel({
       .slice(0, 5)
       .map((t) => {
         const checked = reviewRowAnswer({ recordNumber: t.recordNumber, keep: false }, transactions, lists);
-        return entryFacts(t, transactions, { plans: settings.plans ?? [], flagged: checked.flagged ? checked.words : "" });
+        return entryFacts(t, transactions, { debts, plans: settings.plans ?? [], flagged: checked.flagged ? checked.words : "" });
       })
       .join("\n\n");
     const one = rows.length === 1 ? rows[0] : undefined;
@@ -9814,6 +10107,27 @@ export function AskPanel({
      * "Thanks, please remember that": what "that" was, found and said back,
      * so it is clear what is kept (`rememberThat.ts`).
      */
+    if (files.length === 0 && !as && forgetsSaid(note) !== null) {
+      const onScreen = turns.filter(isSaid).map((t) => ({ role: t.kind, text: t.text }));
+      const seen = new Set(savedChat.current.map((m) => m.text.trim()));
+      const before = [
+        ...[...savedChat.current].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)).filter((m) => m.text.trim() !== note).map((m) => ({ role: m.role, text: m.text, at: m.at as string | undefined })),
+        ...onScreen.filter((t) => !seen.has(t.text.trim())).map((t) => ({ ...t, at: new Date().toISOString() as string | undefined })),
+      ];
+      const gone = forgottenNow(before, note);
+      const left = gone.length;
+      const words =
+        left > 0
+          ? `**Forgotten: ${left === 1 ? "that message" : `the last ${left} messages you sent`}, and what I answered to ${left === 1 ? "it" : "them"}.**${left <= 3 ? `\n\n${gone.map((g) => (g.trim() ? g : "a photo")).map((g) => `- "${g.replace(/\s+/g, " ").slice(0, 90)}${g.length > 90 ? " ..." : ""}"`).join("\n")}\n\n` : " "}Nothing said in ${left === 1 ? "it" : "them"}, like money you expected, is used from here on. Your entries, budgets and plans stay as they are: if one was made from a test, say which and I will show its card to undo it.`
+          : "There is nothing before it to forget. Your entries, budgets and plans stay as they are.";
+      setDraft("");
+      if (typed === undefined) setDraftState("");
+      say({ kind: "you", text: note });
+      log(aiEvent("asked", "insights", { text: note }));
+      say({ kind: "assistant", text: words, from: "this device" });
+      log(aiEvent("answered", "insights", { text: words, model: "this device" }));
+      return;
+    }
     if (files.length === 0 && !as && (pointsToRemember(note) || forgetsIt(note) || asksWhatIsKept(note))) {
       const onScreen = turns.filter(isSaid).map((t) => ({ role: t.kind, text: t.text }));
       const before = keptIn(savedChat.current, onScreen);
@@ -10098,7 +10412,7 @@ export function AskPanel({
      */
     const payAsked = files.length === 0 && !as && !essay ? readBudgetPay(note) : null;
     if (payAsked !== null) {
-      const saidThen = [...theirsBefore, ...[...savedChat.current].reverse().filter((m) => m.role === "you").map((m) => m.text)];
+      const saidThen = [...theirsBefore, ...[...heldTo()].reverse().filter((m) => m.role === "you").map((m) => m.text)];
       const listed = saidThen.map((t) => readIncomeSplit(t)).find((p) => p !== null && p.income === payAsked && p.parts.length >= 2) ?? null;
       const ahead = Number(asOf.slice(5, 7)) === 12 ? { year: Number(asOf.slice(0, 4)) + 1, month: 1 } : { year: Number(asOf.slice(0, 4)), month: Number(asOf.slice(5, 7)) + 1 };
       const usual = forecastFor(ahead.year, ahead.month);
@@ -10304,7 +10618,7 @@ export function AskPanel({
     if (!as && files.length === 0 && !pending && acceptsSuggestion(note)) {
       const lastTurn = turns[turns.length - 1];
       const suggested = lastTurn && isSaid(lastTurn) && lastTurn.kind === "assistant" && !/^this device/i.test(lastTurn.from ?? "") ? lastTurn : null;
-      const offered = suggested ? suggestedCommands(suggested.text) : [];
+      const offered = suggested ? suggestedCommands(suggested.text).map(limitNow) : [];
       if (suggested && offered.length > 0) {
         const pressed = pressedCommands.current.get(suggested) ?? new Set<string>();
         const left = offered.filter((c) => !pressed.has(c));
@@ -10520,7 +10834,7 @@ export function AskPanel({
       if (asked) {
         const [y, m] = [Number(asOf.slice(0, 4)), Number(asOf.slice(5, 7))];
         const brief = monthBrief({ transactions: reportRows, reference, budgets, debts, year: y, month: m, asOf });
-        const told = plainAnswer(asked, { rows: reportRows, transactions, reference, debts, asOf, stopped: settings.stopped ?? [], safe: brief.safe ?? null, budget: brief.safe?.budgetLeft === null || brief.safe === null || brief.safe === undefined ? null : brief.safe.budgetLeft + monthTotals(reportRows, y, m).total });
+        const told = plainAnswer(asked, { rows: reportRows, transactions, reference, debts, asOf, gone: goneNow(), stopped: settings.stopped ?? [], safe: brief.safe ?? null, budget: brief.safe?.budgetLeft === null || brief.safe === null || brief.safe === undefined ? null : brief.safe.budgetLeft + monthTotals(reportRows, y, m).total });
         return {
           words: told.words,
           about: told.about,
@@ -10544,7 +10858,7 @@ export function AskPanel({
       const byMonth = readSavedMonths(ruled, asOf);
       if (byMonth) return { words: savedMonthsWords(byMonth, { rows: reportRows, transactions, wallets: reference.wallets, savings: reference.savings, asOf }), about: "what they moved into savings, month by month", go: { screen: "insights", label: "Insights" }, where: "insights" };
       const habit = readHabitFact(ruled, reference, asOf);
-      if (habit) return { words: habitFactWords(habit, { rows: reportRows, transactions, asOf, debts }), about: "what they usually do, looked back on", go: { screen: "insights", label: "Insights" }, where: "insights" };
+      if (habit) return { words: habitFactWords(habit, { rows: reportRows, transactions, asOf, debts, gone: goneNow() }), about: "what they usually do, looked back on", go: { screen: "insights", label: "Insights" }, where: "insights" };
       if (asksUsualMonth(ruled, null, reference, asOf)) return { words: usualMonthWords(transactions, asOf, formatMoney), about: "what a usual month of theirs is made of", go: { screen: "insights", label: "Insights" }, where: "insights" };
       const room = { rows: reportRows, savings: reference.savings, wallets: reference.wallets, asOf };
       const saving = readSavingIf(ruled);
@@ -15307,33 +15621,6 @@ export function AskPanel({
       }
     };
 
-    /*
-     * The recommended budget as a card to apply, right after the answer that
-     * recommends it, when the message asked for one to be set: "can you set a
-     * plan?" (4 October 2026). The app's own parts, as "set it" would put
-     * them; every figure can be changed on the card before Apply.
-     */
-    const offerAdvisedBudget = (advice: BudgetAdvice, months?: { readonly toMonth?: number | undefined }): void => {
-      if (!sink.canBudget) return;
-      const spendingAt = advice.fit && !advice.fit.fits ? advice.fit.spending : advice.spending;
-      const ask: BudgetAsk = {
-        kind: "tracks",
-        year: advice.year,
-        month: advice.month,
-        spending: spendingAt,
-        billsSubs: advice.billsSubs,
-        scope: "month",
-        ...(months?.toMonth && months.toMonth > advice.month ? { toMonth: months.toMonth } : {}),
-      };
-      const plan = planBudget(ask, budgets, asOf, new Date().toISOString());
-      if (plan.outcome.refused || plan.outcome.written.length === 0) return;
-      const note = advice.fit
-        ? `From the ${formatMoney(advice.fit.income)} ${advice.fit.income === advice.typicalIncome ? "you usually receive" : "you expect"}: ${formatMoney(advice.billsSubs)} for bills and subscriptions, ${formatMoney(spendingAt)} for spending.`
-        : undefined;
-      say({ kind: "budget", plan, state: "open", ask, ...(note ? { note } : {}) });
-      log(aiEvent("proposed", "add", { entry: plan.words, text: note ?? plan.words }));
-    };
-
     /**
      * Questions the app can work figures out for, always answered by the model.
      *
@@ -15444,7 +15731,7 @@ export function AskPanel({
           if (income > 0) {
             const keep = onIncome.keep ? ("percent" in onIncome.keep ? Math.floor((income * onIncome.keep.percent) / 100) : onIncome.keep.amount) : null;
             const advice = budgetAdvice({ ...given, income, keep });
-            const words = fromIncomeWords({ advice, said: onIncome.income !== null, running: over ? now : null, pay: regularPay(transactions, asOf), money: formatMoney });
+            const words = fromIncomeWords({ advice, said: onIncome.income !== null, running: over ? now : null, pay: regularPay(transactions, asOf, goneNow()), money: formatMoney });
             lastAdvice.current = { advice, text: words, asked: note };
             incomeAnswered.current = null;
             setDraft("");
@@ -20874,6 +21161,7 @@ export function AskPanel({
               {turn.kind === "assistant" ? (
                 <>
                   <AnswerWords
+                    holds={limitNow}
                     onGo={sink.go}
                     named={!cardBeside(i)}
                     charts={chartsOf(i)}
@@ -21602,11 +21890,13 @@ const NONE_PRESSED: ReadonlySet<string> = new Set();
 const NO_FIGURES: readonly number[] = [];
 const NO_CHARTS: readonly Chart[] = [];
 
-function AnswerWords({ text, from, held, busy, done, onCommand, onGo, named, charts, chartFirst, names, loose, doubted }: { readonly charts: readonly Chart[]; /** Its first chart was on screen before its words: it stays where it is, at the top. */ readonly chartFirst: boolean; readonly names: BarNames; readonly loose: readonly number[]; readonly doubted: boolean; readonly text: string; readonly from: string | undefined; readonly held: boolean; readonly busy: boolean; readonly done: ReadonlySet<string>; readonly onCommand: (command: string) => void; /** Opens the screen a point of the answer is about. */ readonly onGo?: ((place: GoPlace) => void) | undefined; /** The entries it names get rows: no card with them stands beside it. */ readonly named: boolean }) {
+function AnswerWords({ holds, text, from, held, busy, done, onCommand, onGo, named, charts, chartFirst, names, loose, doubted }: { /** A suggested command as it can still be kept. */ readonly holds: (command: string) => string; readonly charts: readonly Chart[]; /** Its first chart was on screen before its words: it stays where it is, at the top. */ readonly chartFirst: boolean; readonly names: BarNames; readonly loose: readonly number[]; readonly doubted: boolean; readonly text: string; readonly from: string | undefined; readonly held: boolean; readonly busy: boolean; readonly done: ReadonlySet<string>; readonly onCommand: (command: string) => void; /** Opens the screen a point of the answer is about. */ readonly onGo?: ((place: GoPlace) => void) | undefined; /** The entries it names get rows: no card with them stands beside it. */ readonly named: boolean }) {
   const top = chartFirst ? charts[0] : undefined;
-  const commands = from && !/^this device/i.test(from) ? suggestedCommands(text) : [];
+  const written = from && !/^this device/i.test(from) ? suggestedCommands(text) : [];
+  // The line is taken out as it was written; the button holds what can still be kept (`limitThatHolds`).
+  const commands = written.map(holds);
   // No words yet: they are being written, or checked. The rest of the charts come with them, each under its own part.
-  const words = held && !text ? null : <Rich text={withoutOrderLines(commands.length > 0 ? withoutCommandLines(text, commands) : text)} picture={{ names, loose, doubted, charts, top, draw: (c) => <ChartView chart={c} within />, go: onGo, named: named && !held }} />;
+  const words = held && !text ? null : <Rich text={withoutOrderLines(written.length > 0 ? withoutCommandLines(text, written) : text)} picture={{ names, loose, doubted, charts, top, draw: (c) => <ChartView chart={c} within />, go: onGo, named: named && !held }} />;
   return (
     <>
       {top && <ChartView chart={top} within />}

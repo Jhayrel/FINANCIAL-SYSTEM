@@ -963,6 +963,11 @@ export function factAsked(question: string, t: Transaction, asOf: IsoDate): stri
     const account = t.type === "Revenue" ? t.toWallet : t.fromWallet || t.toWallet;
     return account ? `**${t.type === "Revenue" ? "Into" : "From"} ${account}.**` : "**No account is on it.**";
   }
+  // "How much of it is my spending?": what counts as spent, never the whole amount that moved.
+  if (/\bhow\s+much\s+of\s+(?:it|that|this)\b/i.test(q) && /\b(?:my|mine|spen\w*|cost|expense|really|actually)\b/i.test(q)) {
+    const cost = costOf(t);
+    return `**${formatMoney(cost)}**${cost === t.total ? ", all of it" : ` of the ${formatMoney(t.total)}`} counts as your spending.${cost > 0 && cost === t.fee && cost < t.total ? " It is the fee." : ""}`;
+  }
   if (/\b(?:how\s+much|magkano|what\s+(?:was|is)\s+the\s+(?:amount|price|cost|total))\b/i.test(q)) return `**${formatMoney(t.total)}**${t.fee > 0 ? `, ${formatMoney(t.fee)} of it the fee` : ""}.`;
   if (/\b(?:what\s+(?:was|is|did)\b[^?]*\bfor|what\s+did\s+i\s+(?:buy|get)|what\s+(?:kind|category)|which\s+(?:kind|category)|para\s+saan|what\s+(?:was|is)\s+(?:it|that))$/i.test(q) || /\b(?:what|which)\s+(?:kind|category)\b/i.test(q)) {
     const said = t.description.trim();

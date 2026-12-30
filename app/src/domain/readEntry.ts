@@ -49,7 +49,7 @@ import { inferFromHistory, itemFromHistory } from "./infer";
 import { centavosInWords } from "./numberWords";
 import { readMoney } from "./proposal";
 import { formatMoney, MAX_MONEY, parseAmount, withoutDays } from "./money";
-import { amountsWritten, chargedOnTheMove } from "./shorthand";
+import { amountsWritten, chargedOnTheMove, feeBeside } from "./shorthand";
 import { spentAfter } from "./spentIt";
 import { withoutModelNumbers } from "./modelNumbers";
 import { dayFromWords, dayOfMonth, monthDayIn, MONTH_OF, withoutDayWords } from "./dayWords";
@@ -921,7 +921,7 @@ export function readEntry(
   asOf: IsoDate,
 ): ReadEntry {
   // "A hundred and twenty pesos" is 120 before anything is read out of it (`shorthand.ts`).
-  const message = amountsWritten(said);
+  const message = feeBeside(amountsWritten(said));
   // "But don't use the category Gas, use Repairs": the one refused is never the one named.
   const instead = kindInstead(message, reference);
   if (instead && !instead.name) {
@@ -1962,7 +1962,7 @@ export function splitEntries(said: string, lists?: SplitLists): string[] {
   const named = (words: string): string => (accounts.length > 0 ? walletIn(words, accounts) : "");
   // A day or an account over a list, one to a line, is said for every line under it (`entryShared.ts`).
   // "And spent it all on groceries": said again with its figure (`spentIt.ts`).
-  const text = underHeadings(spentAfter(sharesApart(amountsWritten(said)), named, cashWallet(lists?.wallets ?? [])), named);
+  const text = underHeadings(spentAfter(sharesApart(feeBeside(amountsWritten(said))), named, cashWallet(lists?.wallets ?? [])), named);
   const wayOf = (part: string): string => {
     const flow = flowOf(everydayVerbs(part, accounts));
     if (flow) return flow;

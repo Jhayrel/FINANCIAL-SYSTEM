@@ -28,7 +28,7 @@ import { everydayPrices } from "./dayFit";
 import { mealPrice, readEatOutAsk } from "./eatOutAsk";
 import { figuresIn, withoutYears, type Centavos } from "./money";
 import { monthBrief, onDayWords } from "./monthPlan";
-import { regularPay, type RegularPay } from "./regularPay";
+import { regularPay, type RegularPay, type SaidGone } from "./regularPay";
 import { leansOn, readDropped } from "./topic";
 import { totalWalletBalance, walletBalance } from "./balances";
 import type { Budgets, IsoDate, ReferenceLists, Transaction } from "./types";
@@ -205,6 +205,8 @@ export interface DecisionInput {
   readonly asOf: IsoDate;
   /** Money they said is coming, with its day (`expected.ts`), when it is sooner than what usually comes. */
   readonly expected?: { readonly amount: Centavos; readonly on: IsoDate } | null | undefined;
+  /** Pay they said will not come: it is never one of the days waited for. */
+  readonly gone?: SaidGone | null | undefined;
 }
 
 export interface AmountRead {
@@ -334,7 +336,7 @@ export function readDecision(talk: DecisionTalk, input: DecisionInput): Decision
   const heldThisMonth = safe.reservedBills + safe.reservedDebt + safe.reservedPlans + (safe.reservedAllocations ?? 0);
   const ahead = safe.ahead.map((a) => ({ name: a.name, amount: a.amount, on: a.dueOn }));
   const aheadTotal = safe.reservedAhead;
-  const usualPay = regularPay(transactions, asOf);
+  const usualPay = regularPay(transactions, asOf, input.gone ?? null);
   const pay = usualPay && !usualPay.late ? usualPay : null;
   const expected = input.expected && input.expected.on > asOf && input.expected.on <= addDays(asOf, 45) ? input.expected : null;
   const comes = [pay?.next, expected?.on].filter((d): d is IsoDate => !!d && d > asOf).sort()[0] ?? null;

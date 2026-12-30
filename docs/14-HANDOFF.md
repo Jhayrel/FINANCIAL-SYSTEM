@@ -6845,6 +6845,63 @@ What a second reader should know: these files turn words into other words or
 into figures. None of them saves anything, and each leaves a message alone when
 it is not sure.
 
+### 30 December 2026, night: money that is not coming, a whole year's budget, and messages that were tests
+
+From the owner's newest backup and the chat in it. Each of these was a real
+exchange that went wrong, replayed until it did not.
+
+- **Money said not to be coming** (`notComing.ts`). "I don't expect a salary in
+  January" was kept as money that is coming, because the reader looked for
+  "expect" beside a sum. It is now kept as the opposite, for as long as its
+  month is ahead, and the next budget asked for goes by it.
+- **A month without it** (`leanMonth.ts`): what is left over, what the source
+  they rely on brings in its middle month, less debt due, bills and plans, kind
+  by kind with the wants cut first, and how far the budget already set is from
+  that. "What if my allowance is 8000" right under it works it out again.
+  When the month is short even before day to day spending, it says so and
+  offers no card.
+- **A whole year's budget** (`yearBudget.ts`). It answered January alone and
+  said the school fees had been left out. A usual month is a middle month, so a cost
+  that comes a few times a year is in none of them. Each kind's last twelve
+  months are read, needs are put in the months they came, wants are named and
+  left out, and "without the school fees" or "include the trip" changes it.
+- **"The last 10 questions were tests, forget those"** (`forgetSaid.ts`). They
+  and their answers are left out of everything the assistant goes by: what is
+  expected, what is remembered, the conversation it is sent. The messages stay
+  in the record, and entries, budgets and plans are not touched.
+- **"What do you think?"** repeated the same chart and answer. It now asks for
+  a view of what was said, with what needs attention first beside it.
+- **One entry**: "check entry 1000", "look at it", "so I only spent 15 pesos?"
+  and "how much of it is my spending?" are about that entry, and one paid on
+  someone's behalf says whose money it was and that the fee is the only
+  spending in it (`entryAbout.ts`).
+- **Money only said to be coming is not an entry.** "I expect 5,000 on January
+  5" made a card of money received, dated last January. It is noted, listed
+  under "what money is coming in?", and matched when it arrives
+  (`expected.ts`). A sale to be paid next week is the same.
+- **A bill said not to be paid** offered its payment. It is answered with where
+  the bill stands (`billNotPaid.ts`; `notPaid.ts` is about pictures of bills).
+- **"I don't have money left, what should I do?"** (`hardUp.ts`) was read as a
+  purchase, next month's budget or a yearly forecast, by its wording. It is one
+  answer now: what is left, how long it lasts on the needs, what falls due, and
+  what makes room, in order.
+- **Pay said not to be coming is not waited for** (`regularPay.ts`, `gone`).
+  The pattern of past pay went on saying it "usually comes about the 2nd".
+  "The salary is coming after all" undoes it (`comesAfterAll`).
+- **A day said without its year** that is under two months ahead is that day,
+  not last year's: a bill due in January was drawn as last January's entry
+  (`entryLayout.ts`, `onDaySaid`).
+- **A fee said after its amount** ("load 50 and the fee is .75 so the total is
+  50.75") is that purchase's fee, and ".75" is seventy five centavos (`shorthand.ts`).
+- **A limit an answer suggests** under what is already spent this month becomes
+  next month's (`answerCommands.ts`, `limitThatHolds`).
+- **Private words on a picture** (`paperMemory.ts`, `maskPrivate`): a one-time
+  PIN, an e-mail address and the name on an account are masked before the
+  reading of a receipt is kept. Rows written before this cannot be changed,
+  because the assistant's record is append only.
+- **Wide tables in the chat**, once stacked for a narrow box, put the peso sign
+  in the middle of the line, away from its figure. The figure is one piece now.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

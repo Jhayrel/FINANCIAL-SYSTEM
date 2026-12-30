@@ -67,6 +67,9 @@ describe("money in and kept, said", () => {
     const said = say("when is my next income");
     expect(said).toMatch(/^\*\*About Saturday, January 2, in 5 days: ₱5,000\.00 from Acme\.\*\*/);
     expect(said).toContain("Allowance ₱1,000.00, once");
+    const usual = { item: "Side Work", amount: 900_000, dates: ["2026-06-02", "2026-07-02", "2026-08-02"], next: "2026-09-02", late: false } as const;
+    const off = { pay: usual, gone: { what: "salary", month: { year: 2026, month: 9 } } };
+    expect(say("when is my next income", { pay: null, off })).toMatch(/^\*\*None that is sure\.\*\* Side Work usually comes about .*but you said the salary is not coming in September\./);
     expect(say("when is my next income", { pay: null })).toMatch(/^\*\*No pay comes on a regular day\*\*/);
   });
   it("who pays most, and whether someone paid yet", () => {

@@ -56,9 +56,29 @@ export const PAPER_FIELD = "paper";
 
 const MAX_TEXT = 1800;
 
-/** Account, reference and card numbers masked: they teach nothing and they are private. */
+/** Account, reference and card numbers masked: they teach nothing and they are private. Within one line, and never from the centavos of an amount: "250.00" over a number lost its end. */
 export function maskNumbers(text: string): string {
-  return text.replace(/\d[\d\s-]{6,}\d/g, (run) => (run.replace(/\D/g, "").length >= 7 ? "#######" : run));
+  return text.replace(/(?<![\d.,])\d[\d \t-]{6,}\d/g, (run) => (run.replace(/\D/g, "").length >= 7 ? "#######" : run));
+}
+
+const PLACE = "[private]";
+/**
+ * What a picture may show that has nothing to do with the money on it: a
+ * one-time PIN in a message at the top of a screenshot, an e-mail address,
+ * the name on the account. It was kept in the assistant's record with the
+ * rest of the reading (found in the owner's backup, 30 December 2026), and
+ * none of it teaches anything.
+ */
+export function maskPrivate(text: string): string {
+  const CODE = String.raw`(?:one[\s-]*time\s*(?:pin|password|passcode|code)?|otp|m?pin|passcode|password|verification\s+code|security\s+code|auth(?:entication|orization)?\s+code|cvv|cvc)`;
+  return maskNumbers(text)
+    .replace(/[\w.+-]+\s?@\s?[\w-]+(?:\s?\.\s?[a-z]{2,}){1,3}/gi, PLACE)
+    // The code after its name ("Your OTP is 123456"), with whatever a reader put between them, and before it ("123456 is your one-time PIN").
+    .replace(new RegExp(String.raw`(\b${CODE}\b[^\d\n]{0,40}(?:\n[^\d\n]{0,40})?)\d(?:[ \t-]?\d){3,7}\b`, "gi"), `$1${PLACE}`)
+    .replace(new RegExp(String.raw`(?<![\d.,])\d(?:[ \t-]?\d){3,7}\b(?=[ \t]+(?:is|as)\s+(?:your|the)\s+(?:[\w-]+\s+){0,3}?${CODE}\b)`, "gi"), PLACE)
+    .replace(/((?:account|card)\s*(?:holder'?s?|name)|registered\s+name|sender(?:'?s)?\s+name|name\s+of\s+(?:sender|account\s+holder))(\s*[:\-]?\s*\n?\s*)([^\n\d]{2,40})/gi, (_all, label: string, gap: string) => `${label}${gap}${PLACE}`)
+    // "Hi Ana," and "Dear Ana Cruz," greet the owner of the phone.
+    .replace(/\b([Hh]i|[Hh]ello|[Dd]ear|HI|HELLO|DEAR)\s+[A-Z][\w.'-]*(?:\s+[A-Z][\w.'-]*){0,3}(?=\s*[,!.])/g, `$1 ${PLACE}`);
 }
 
 const clean = (v: string): string => v.replace(/[;=|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
@@ -77,7 +97,7 @@ export function paperEvent(paper: Omit<TaughtPaper, "at">): AiEvent {
     `person=${clean(paper.person)}`,
     `about=${clean(paper.description)}`,
   ].join(";");
-  return aiEvent("accepted", "add", { field: PAPER_FIELD, text: maskNumbers(paper.text).slice(0, MAX_TEXT), entry: entry.slice(0, 300) });
+  return aiEvent("accepted", "add", { field: PAPER_FIELD, text: maskPrivate(paper.text).slice(0, MAX_TEXT), entry: entry.slice(0, 300) });
 }
 
 /** The examples among the assistant's events, oldest first. */

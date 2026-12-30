@@ -18,7 +18,9 @@ import { goesByBalance } from "./affordAsk";
 import { isWhatIf } from "./chatMeant";
 import { expectedIncomeIn, savingsGoalIn } from "./budgetAdvice";
 import { formatMoney } from "./money";
-import { localDay } from "./dates";
+import { localDay, MONTH_NAMES } from "./dates";
+import { withoutForgotten } from "./forgetSaid";
+import { notComingSaid, type NotComingSaid } from "./notComing";
 import { keptIn, pointsToRemember } from "./rememberThat";
 import { expectedLines, expectedSaid, expectedState } from "./expected";
 import type { Transaction } from "./types";
@@ -41,8 +43,7 @@ export function earlierSessions(
   room = 3_500,
 ): string {
   const shown = new Set(onScreen.map((t) => t.trim()));
-  const said = [...all]
-    .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
+  const said = withoutForgotten([...all].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)))
     .filter((m) => m.text.trim() !== "" && !m.text.trim().startsWith("//") && !BOOKKEEPING.test(m.text.trim()));
   // What is on screen is the newest part of the saved thread: stop where it begins.
   let end = said.length;
@@ -137,6 +138,11 @@ const firstSentence = (text: string): string => {
 };
 const money = (c: number): string => formatMoney(c).replace(/^₱/, "PHP ");
 
+/** Money they said will not come, so nothing worked out for its month counts it. */
+export function notComingLine(n: NotComingSaid): string {
+  return `They said on ${n.saidOn} that their ${n.what}${n.amount ? ` of ${money(n.amount)}` : ""} is NOT coming in ${MONTH_NAMES[n.month.month - 1]} ${n.month.year} ("${short(n.text, 140)}"). Never count it for that month, and never call it expected.`;
+}
+
 /**
  * What the model is never allowed to forget, pinned above the conversation.
  *
@@ -163,7 +169,8 @@ const money = (c: number): string => formatMoney(c).replace(/^₱/, "PHP ");
  * and a developer note ("//...") is never one.
  */
 export function keepInMind(saved: readonly ChatMessage[], onScreen: readonly Spoken[], asOf?: string, transactions?: readonly Transaction[]): string {
-  const theirs = [...saved]
+  // What they said was only a test is not theirs to be held to (`forgetSaid.ts`).
+  const theirs = withoutForgotten([...saved].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)))
     .filter((m) => m.role === "you" && m.text.trim() !== "" && !m.text.trim().startsWith("//"))
     .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
   // What is on screen and not saved yet counts too, as said today.
@@ -184,6 +191,8 @@ export function keepInMind(saved: readonly ChatMessage[], onScreen: readonly Spo
     transactions && asOf
       ? expectedState(expectedSaid(said.map((m) => ({ text: m.text, day: m.day === "today" ? asOf : m.day })), asOf), transactions, asOf)
       : [];
+  const gone = asOf ? notComingSaid(said.map((m) => ({ text: m.text, day: m.day === "today" ? asOf : m.day })), asOf, (t) => expectedIncomeIn(t) !== null) : null;
+  if (gone) facts.push(notComingLine(gone));
   facts.push(...expectedLines(coming, money));
   const income = coming.length > 0 ? undefined : said.find((m) => expectedIncomeIn(m.text) !== null);
   if (income) facts.push(`They expect about ${money(expectedIncomeIn(income.text) ?? 0)} coming in (${income.day}: "${short(income.text, 110)}").`);

@@ -31,6 +31,7 @@ import { notEditable } from "../domain/entry";
 import { besideOthers, planPaidWith, savedWith } from "../domain/entryStory";
 import type { BinContext, BinItem, BinState } from "../domain/binItems";
 import { localDay } from "../domain/dates";
+import { onDaySaid } from "../domain/entryLayout";
 import { binQuestion, entryNumber, flowSign, rowTitle, toneOf, walletPath } from "../domain/entryWords";
 import { checkIntegrity } from "../domain/integrity";
 import { formatMoney } from "../domain/money";
@@ -362,12 +363,8 @@ export function EntryPeekProvider({
     };
   }, [transactions]);
   const on = useCallback(
-    (total: number, day: string): readonly Transaction[] => {
-      const all = byTotal(total).filter((t) => t.date.endsWith(day));
-      const newest = all.reduce((y, t) => (t.date > y ? t.date : y), "");
-      return all.filter((t) => t.date === newest).sort((a, b) => a.recordNumber - b.recordNumber);
-    },
-    [byTotal],
+    (total: number, day: string): readonly Transaction[] => [...onDaySaid(byTotal(total), day, asOf)].sort((a, b) => a.recordNumber - b.recordNumber),
+    [byTotal, asOf],
   );
 
   const open = useCallback((id: string) => setOpenId(id), []);

@@ -148,7 +148,7 @@ const tidy = (text: string): string =>
     .map((line) =>
       line
         .replace(/\s{2,}/g, " ")
-        .replace(/\s+([,.;:!?])/g, "$1")
+        .replace(/\s+([,;:!?]|\.(?!\d))/g, "$1")
         .replace(/\(\s*\)/g, "")
         .replace(/(?:,|\band)\s*([.!?]|$)/gi, "$1")
         .replace(/^[\s,;:]+/, "")

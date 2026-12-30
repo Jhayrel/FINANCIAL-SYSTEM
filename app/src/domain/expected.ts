@@ -14,13 +14,17 @@
  * the day it was said to two weeks after the day it was expected.
  */
 import { expectedIncomeIn } from "./budgetAdvice";
-import type { Centavos } from "./money";
+import { daysInMonth, formatMedium, MONTH_NAMES } from "./dates";
+import { parseAmount, type Centavos } from "./money";
+import { aheadMonthIn } from "./plannedSpend";
 import type { IsoDate, Transaction } from "./types";
 
 export interface Expected {
   readonly amount: Centavos;
   /** The day it was said to come; absent when no day was said. */
   readonly on?: IsoDate | undefined;
+  /** The month it was said to come in, when a month was all that was said: "in January". */
+  readonly month?: { readonly year: number; readonly month: number } | undefined;
   /** The day it was said. */
   readonly saidOn: IsoDate;
   readonly text: string;
@@ -58,6 +62,14 @@ export function dayIn(text: string, saidOn: IsoDate): IsoDate | undefined {
     }
     return Number.isNaN(Date.parse(`${day}T00:00:00Z`)) ? undefined : day;
   }
+  // "On the 15th": the next one. "13th month pay" is no day.
+  const nth = /\b(?:on\s+)?(?:the|sa|every)\s+(\d{1,2})(?:st|nd|rd|th)\b(?!\s*month)/.exec(t);
+  if (nth && Number(nth[1]) >= 1 && Number(nth[1]) <= 28) {
+    const day = `${saidOn.slice(0, 8)}${nth[1]!.padStart(2, "0")}`;
+    if (day >= saidOn) return day;
+    const at = Number(saidOn.slice(0, 4)) * 12 + Number(saidOn.slice(5, 7));
+    return `${Math.floor(at / 12)}-${String((at % 12) + 1).padStart(2, "0")}-${nth[1]!.padStart(2, "0")}`;
+  }
   const wd = /\b(?:on\s+|this\s+|next\s+|sa\s+)?(sun|mon|tue|wed|thu|fri|sat)(?:day|nesday|sday|rsday|urday)?\b/.exec(t);
   if (wd?.[1]) {
     const want = WEEKDAYS.indexOf(wd[1]);
@@ -67,6 +79,11 @@ export function dayIn(text: string, saidOn: IsoDate): IsoDate | undefined {
   }
   return undefined;
 }
+
+const PAYS_ME = /^(?!\s*(?:if|what|kung|when|will|should|can|does|do)\b)[^?]*\b(?:will|gonna|is\s+going\s+to|'?ll)\s+(?:pay|give|send|return|refund)\s+me\s+(?:back\s+)?(?:the\s+|my\s+|about\s+|around\s+)?(?:₱\s*|php\s*)?(\d[\d,]*(?:\.\d{1,2})?)\b(?!\s*(?:%|percent|times|days|weeks))[^?]*$/i;
+/** "Sold my charger to Ben for 500, he will pay next week": nothing has come in, and it is coming. */
+const SOLD_LATER = /\bsold\b[^?\n]*?\b(?:for|at)\s+(?:₱\s*|php\s*)?(\d[\d,]*(?:\.\d{1,2})?)\b[^?\n]*\b(?:(?:he|she|they|ben|[a-z]+)\s*(?:will|'ll|gonna|is\s+going\s+to|are\s+going\s+to)\s+(?:only\s+)?pay|pays?\s+(?:me\s+)?(?:later|next|on|by|tomorrow)|to\s+be\s+paid|payment\s+(?:is\s+)?(?:next|on|later|tomorrow))\b/i;
+const endOf = (m: { readonly year: number; readonly month: number }): IsoDate => `${m.year}-${String(m.month).padStart(2, "0")}-${String(daysInMonth(m.year, m.month)).padStart(2, "0")}`;
 
 /**
  * Each sum the owner said is coming, newest first, one per amount: the
@@ -78,10 +95,14 @@ export function expectedSaid(said: readonly { readonly text: string; readonly da
   const newest = [...said].sort((a, b) => b.day.localeCompare(a.day));
   for (const m of newest) {
     if (apart(m.day, asOf) > 45) continue;
-    if (!/\b(?:expect\w*|will\s+(?:receive|get|have)|i'?ll\s+(?:receive|get|have)|getting|coming|arriv\w*|incoming|darating|matatanggap|makukuha)\b/i.test(m.text)) continue;
-    const amount = expectedIncomeIn(m.text);
-    if (amount === null || out.has(amount)) continue;
-    out.set(amount, { amount, on: dayIn(m.text, m.day), saidOn: m.day, text: m.text });
+    // "Ben will pay me 500 on Friday" is money coming as much as a salary is.
+    const paysMe = PAYS_ME.exec(m.text) ?? SOLD_LATER.exec(m.text);
+    if (!paysMe && !/\b(?:expect\w*|will\s+(?:receive|get|have)|i'?ll\s+(?:receive|get|have)|getting|coming|arriv\w*|incoming|darating|matatanggap|makukuha)\b/i.test(m.text)) continue;
+    const amount = expectedIncomeIn(m.text) ?? (paysMe ? parseAmount(paysMe[1] ?? "") : null);
+    if (amount === null || amount <= 0 || out.has(amount)) continue;
+    const on = dayIn(m.text, m.day);
+    const month = on ? null : aheadMonthIn(m.text, m.day);
+    out.set(amount, { amount, on, ...(month ? { month } : {}), saidOn: m.day, text: m.text });
   }
   return [...out.values()];
 }
@@ -90,8 +111,9 @@ export function expectedSaid(said: readonly { readonly text: string; readonly da
 export function expectedState(expected: readonly Expected[], transactions: readonly Transaction[], asOf: IsoDate): ExpectedState[] {
   const used = new Set<string>();
   return expected.map((e) => {
-    const until = shift(e.on ?? e.saidOn, 14);
-    const target = e.on ?? e.saidOn;
+    const by = e.on ?? (e.month ? endOf(e.month) : undefined);
+    const until = shift(by ?? e.saidOn, 14);
+    const target = by ?? e.saidOn;
     const fits = transactions
       .filter((t) => t.type === "Revenue" && t.category !== "Opening" && !used.has(t.id))
       .filter((t) => t.date >= shift(e.saidOn, -1) && t.date <= until)
@@ -99,7 +121,7 @@ export function expectedState(expected: readonly Expected[], transactions: reado
       .sort((a, b) => Math.abs(apart(target, a.date)) - Math.abs(apart(target, b.date)) || Math.abs(a.total - e.amount) - Math.abs(b.total - e.amount));
     const arrived = fits[0];
     if (arrived) used.add(arrived.id);
-    const late = !arrived && e.on && e.on < asOf ? apart(e.on, asOf) : 0;
+    const late = !arrived && by && by < asOf ? apart(by, asOf) : 0;
     return { ...e, ...(arrived ? { arrived } : {}), late };
   });
 }
@@ -107,7 +129,7 @@ export function expectedState(expected: readonly Expected[], transactions: reado
 /** One line each, for the model's pinned memory. */
 export function expectedLines(states: readonly ExpectedState[], money: (c: Centavos) => string): string[] {
   return states.map((s) => {
-    const said = `They said on ${s.saidOn} that ${money(s.amount)} is coming${s.on ? ` on ${s.on}` : ""} ("${s.text.replace(/\s+/g, " ").slice(0, 100)}")`;
+    const said = `They said on ${s.saidOn} that ${money(s.amount)} is coming${s.on ? ` on ${s.on}` : s.month ? ` in ${MONTH_NAMES[s.month.month - 1]} ${s.month.year}` : ""} ("${s.text.replace(/\s+/g, " ").slice(0, 100)}")`;
     if (s.arrived) {
       return `${said}. It has arrived: #${String(s.arrived.recordNumber).padStart(4, "0")}, ${money(s.arrived.total)} into ${s.arrived.toWallet || "a wallet"} on ${s.arrived.date}, and it is already in the wallets and in every figure. When it comes up, say so ("the ${money(s.amount)} you mentioned on ${s.saidOn} came in on ${s.arrived.date}") and never count it again.`;
     }
@@ -122,4 +144,42 @@ export function expectedLines(states: readonly ExpectedState[], money: (c: Centa
  */
 export function metBy(row: Transaction, states: readonly ExpectedState[]): ExpectedState | null {
   return states.find((s) => s.arrived?.id === row.id) ?? null;
+}
+
+const ASKS_COMING =
+  /\b(?:how\s+much|what|which|magkano|ano(?:ng)?|list|show|any|is\s+there|do\s+i\s+have)\b[^.?!]{0,40}\b(?:(?:am\s+i|i'?m|i\s+am|do\s+i)\s+(?:still\s+)?(?:expect\w*|waiting\s+(?:for|on))|(?:is|are|still|money|income)\s+(?:still\s+)?(?:coming|to\s+come|incoming|darating)(?:\s+in)?|expected\s+(?:money|income)|darating|inaasahan)\b/i;
+
+/** "How much money am I expecting?": what they said is coming, never what the wallets hold. A question of spending, a budget or a kind has readers of its own. */
+export function asksWhatIsComing(text: string): boolean {
+  const t = text.trim();
+  return !/^\/\//.test(t) && t.length <= 120 && ASKS_COMING.test(t) && !/\b(?:bills?|subscriptions?|due|spend\w*|spent|budgets?|plans?|debts?|owe|entries|if|year|january|february|march|april|june|july|august|september|october|november|december)\b/i.test(t);
+}
+
+/** Whether a message only says that money is coming: no question, nothing bought, nothing to work out. */
+export function onlySaysComing(text: string, asOf: IsoDate): Expected | null {
+  const t = text.trim();
+  if (/[?\n]/.test(t) || /^\/\//.test(t) || t.split(/\s+/).length > 18) return null;
+  if (!SOLD_LATER.test(t) && /\b(?:budget|plan|spend\w*|spent|buy\w*|bought|paid|save|saving|calculat\w*|if|kung|should|can\s+i|add|log|record|enter|remind\w*|got|received|limit|allocate|help|how|what|owe[sd]?|borrow\w*|sold)\b/i.test(t)) return null;
+  // A second figure is a second thing said ("... and my water bill is 800"): read whole, so neither is lost.
+  const figures = t.replace(/\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:,?\s+20\d{2})?\b|\b\d{1,2}(?:st|nd|rd|th)\b|\b20\d{2}\b/gi, " ").match(/\d[\d,]*(?:\.\d+)?/g) ?? [];
+  if (figures.length > 1) return null;
+  const said = expectedSaid([{ text: t, day: asOf }], asOf)[0];
+  return said && said.on !== asOf && (said.on !== undefined || said.month !== undefined || /\b(?:expect\w*|soon|coming)\b/i.test(t)) ? said : null;
+}
+
+const whenSaid = (e: Expected): string => (e.on ? formatMedium(e.on) : e.month ? `${MONTH_NAMES[e.month.month - 1]} ${e.month.year}` : "no day said");
+
+/** What is still to come, with what others owe them beside it. */
+export function comingWords(states: readonly ExpectedState[], owed: readonly { readonly name: string; readonly amount: Centavos }[], money: (c: Centavos) => string, just: Expected | null = null): string {
+  const open = states.filter((s) => !s.arrived);
+  const parts: string[] = [];
+  if (just) parts.push(`**Noted: ${money(just.amount)} is coming${just.on ? ` on ${formatMedium(just.on)}` : just.month ? ` in ${whenSaid(just)}` : ""}.** It is not an entry yet, and it is in no balance and no budget until it arrives. Add it that day and I will match it to this.`);
+  const total = open.reduce((sum, s) => sum + s.amount, 0);
+  if (!just) parts.push(open.length === 0 ? "**You have not told me of any money still to come.** Say it with its day, like \"5000 allowance is coming on Friday\", and I will keep it in mind." : `**${money(total)} is still to come, in ${open.length === 1 ? "one sum" : `${open.length} sums`} you told me about.** None of it is in your wallets yet.`);
+  if (open.length > (just ? 1 : 0)) {
+    parts.push(["| Coming | When | Said on |", "| ---: | --- | --- |", ...open.map((s) => `| ${money(s.amount)} | ${whenSaid(s)}${s.late > 0 ? `, ${s.late} ${s.late === 1 ? "day" : "days"} late` : ""} | ${formatMedium(s.saidOn)} |`)].join("\n"));
+  }
+  if (!just && owed.length > 0) parts.push(`Owed to you besides: ${owed.map((o) => `${o.name} ${money(o.amount)}`).join(", ")}.`);
+  if (open.some((s) => s.late > 0)) parts.push("If a late one has come, add it as an entry and it leaves this list.");
+  return parts.join("\n\n");
 }

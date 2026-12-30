@@ -13,6 +13,7 @@
 
 import type { ChatMessage } from "./chat";
 import { localDay } from "./dates";
+import { withoutForgotten } from "./forgetSaid";
 
 const POLITE = String.raw`(?:(?:thanks?|thank\s+you|ty|ok(?:ay)?|great|nice|good|perfect|cool|yes|sure|salamat|sige|please|pls|plz|po|can\s+you|could\s+you|so|and|always|just|now|then)[\s,.!]+)*`;
 
@@ -54,7 +55,7 @@ const isNote = (t: string): boolean => /^\s*\/\//.test(t);
 export function keptIn(saved: readonly ChatMessage[], onScreen: readonly { readonly role: "you" | "assistant"; readonly text: string }[]): Kept[] {
   const seen = new Set(saved.map((m) => m.text.trim()));
   const lines: Line[] = [
-    ...[...saved].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)).map((m) => ({ role: m.role, text: m.text, day: localDay(m.at) })),
+    ...withoutForgotten([...saved].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))).map((m) => ({ role: m.role, text: m.text, day: localDay(m.at) })),
     ...onScreen.filter((t) => !seen.has(t.text.trim())).map((t) => ({ role: t.role, text: t.text, day: "today" })),
   ].filter((l) => l.text.trim() !== "" && !isNote(l.text));
 

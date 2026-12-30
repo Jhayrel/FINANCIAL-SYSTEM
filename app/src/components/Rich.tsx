@@ -311,7 +311,12 @@ function RichTable({ head, rows, size }: { head: readonly (readonly Segment[])[]
             <tr key={i}>
               {r.map((c, k) => (
                 <td key={k} data-label={k === 0 ? undefined : plain(head[k] ?? [])} className={figures[k] ? `fms-richtable-figure${figureCell(c) ? " fms-proposalmoney" : ""}` : undefined}>
-                  <CellWords spans={c} />
+                  {/* One piece, so a stacked row puts its name at the left and the whole figure at the right: the peso sign stood alone in the middle of the line. */}
+                  {c.length > 0 && (
+                    <span className="fms-richtable-cell">
+                      <CellWords spans={c} />
+                    </span>
+                  )}
                 </td>
               ))}
             </tr>

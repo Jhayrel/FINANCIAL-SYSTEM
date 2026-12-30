@@ -15,7 +15,7 @@ import { formatMoney, type Centavos } from "./money";
 import { saidAs } from "./nameSaid";
 import { billNamed } from "./billsAsk";
 import { stretchIn } from "./figureAsk";
-import { regularPay } from "./regularPay";
+import { regularPay, type SaidGone } from "./regularPay";
 import { costOf } from "./totals";
 import type { IsoDate, ReferenceLists, Transaction } from "./types";
 import { worthWhyQuestion } from "./worthWhy";
@@ -103,7 +103,7 @@ const record = (t: Transaction): string => `#${String(t.recordNumber).padStart(4
 const list = (names: readonly string[]): string => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]!}`);
 const weekend = (d: IsoDate): boolean => dayOfWeek(d) === 0 || dayOfWeek(d) === 6;
 
-function paydayWords(rows: readonly Transaction[], asOf: IsoDate): string {
+function paydayWords(rows: readonly Transaction[], asOf: IsoDate, gone: SaidGone | null): string {
   const pay = regularPay(rows, asOf);
   if (!pay) {
     const last = rows.filter((t) => t.type === "Revenue" && t.date <= asOf).sort((a, b) => b.date.localeCompare(a.date) || b.recordNumber - a.recordNumber)[0];
@@ -111,7 +111,8 @@ function paydayWords(rows: readonly Transaction[], asOf: IsoDate): string {
   }
   const last = pay.dates[pay.dates.length - 1]!;
   const days = daysBetween(asOf, pay.next);
-  const next = pay.late ? ` Its usual day has just passed and it is not in yet.` : ` The next is about ${dayName(pay.next)}${days <= 0 ? ", which is today" : `, in ${days === 1 ? "1 day" : `${days} days`}`}.`;
+  const off = gone && regularPay(rows, asOf, gone)?.item !== pay.item;
+  const next = off ? ` You said the ${gone.what} is not coming in ${MONTH_NAMES[gone.month.month - 1]!}, so it is not counted on then.` : pay.late ? ` Its usual day has just passed and it is not in yet.` : ` The next is about ${dayName(pay.next)}${days <= 0 ? ", which is today" : `, in ${days === 1 ? "1 day" : `${days} days`}`}.`;
   return `**${pay.item} usually comes around the ${ordinal(Number(last.slice(8)))}.** It came on ${list(pay.dates.map(dayName))}, ${formatMoney(pay.amount)} the last time.${next}`;
 }
 
@@ -213,12 +214,12 @@ function billWords(item: string, rows: readonly Transaction[], asOf: IsoDate): s
 }
 
 /** `rows` are the reports' rows for spending, `transactions` the ledger's own entries. */
-export function habitFactWords(fact: HabitFact, input: { readonly rows: readonly Transaction[]; readonly transactions: readonly Transaction[]; readonly asOf: IsoDate; readonly debts?: readonly Debt[] }): string {
+export function habitFactWords(fact: HabitFact, input: { readonly rows: readonly Transaction[]; readonly transactions: readonly Transaction[]; readonly asOf: IsoDate; readonly debts?: readonly Debt[]; readonly gone?: SaidGone | null }): string {
   if (fact.kind === "came") return cameWords(fact, input.transactions, input.asOf);
   if (fact.kind === "paidBack") return paidBackWords(input.transactions, input.debts ?? [], input.asOf);
   if (fact.kind === "lastFew") return lastFewWords(fact.n, input.transactions, input.asOf);
   if (fact.kind === "bill") return billWords(fact.item, input.transactions, input.asOf);
-  if (fact.kind === "payday") return paydayWords(input.transactions, input.asOf);
+  if (fact.kind === "payday") return paydayWords(input.transactions, input.asOf, input.gone ?? null);
   if (fact.kind === "weekends") return weekendWords(fact.what, input.rows, input.asOf);
   return accountWords(fact.name, input.transactions, input.asOf);
 }

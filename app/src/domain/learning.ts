@@ -34,7 +34,7 @@ import { saidUnder } from "./saidUnder";
 import { aiEvent, type AiEvent, type AiWhere } from "./aiLog";
 import type { Draft } from "./entry";
 import type { ReferenceLists } from "./types";
-import { amountsWritten, chargedOnTheMove } from "./shorthand";
+import { amountsWritten, chargedOnTheMove, feeBeside } from "./shorthand";
 
 /** Words that say how it was said rather than what it was. */
 const FILLER = new Set([
@@ -146,7 +146,7 @@ function withSmallWords(key: string, said: string, reference: ReferenceLists): s
  */
 export function describedAs(asSaid: string, reference: ReferenceLists): string {
   // The amount in words is an amount, not what it was for: "thousand account and the fifteen" stood as a description (24 December 2026 replay).
-  const written = amountsWritten(withoutForgot(asSaid));
+  const written = feeBeside(amountsWritten(withoutForgot(asSaid)));
   const charged = chargedOnTheMove(written);
   const said = charged ? written.replace(charged.clause, " ") : written;
   // "Mark home internet as paid" and "idagdag mo": how it was told, not what it was (22 December 2026 sweep).

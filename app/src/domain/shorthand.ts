@@ -1,3 +1,4 @@
+import { parseAmount } from "./money";
 import { moneyInFigures } from "./numberWords";
 
 /**
@@ -29,6 +30,8 @@ function whole(digits: string, zeros: number): string {
 
 export function amountsWritten(said: string): string {
   const short = said
+    // "The fee is .75": seventy five centavos. It was read as PHP 75.00, and the note under it said so (30 December 2026).
+    .replace(/(^|[\s(₱])\.(\d{1,2})(?=$|[\s,;)!?]|\.(?!\d))/g, "$10.$2")
     .replace(/(?<![\w.,#])(₱\s*|php\s*)?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(million|mil(?=\s*(?:pesos?|php)\b)|thousand|thou|libo)\b/gi, (_all, peso: string | undefined, n: string, word: string) =>
       `${peso ?? ""}${whole(n, /^mil/i.test(word) ? 6 : 3)}`)
     .replace(/(?<![\w.,#])(₱\s*|php\s*)?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s?([km])\b(?![-'])/gi, (all: string, peso: string | undefined, n: string, letter: string, at: number, from: string) => {
@@ -43,6 +46,29 @@ export function amountsWritten(said: string): string {
     });
   // And the ones written out: "a hundred and twenty pesos" (`numberWords.ts`).
   return moneyInFigures(short);
+}
+
+const OWN_FEE = String.raw`(?:(?:service|transaction|transfer|transferring|convenience|sending|withdrawal|bank|processing)\s+)?(?:fee|charge)`;
+const FEE_AFTER = new RegExp(
+  String.raw`(\d[\d,]*(?:\.\d{1,2})?(?![\d.])[^\d\n;+]{0,70}?)((?:\s*[,.]\s*|\s+)(?:(?:and|with|plus|but|tapos)\s+)?(?:(?:the|its|a|an|my|may)\s+)?)(?:${OWN_FEE}\s*(?:is|was|of|:|=)\s*(?:only\s+|just\s+)?(?:₱\s*|php\s*)?(\d[\d,]*(?:\.\d{1,2})?)(?:\s*(?:pesos?|php)\b)?|there\s+(?:is|was)\s+(?:an?\s+)?(?:₱\s*|php\s*)?(\d[\d,]*(?:\.\d{1,2})?)\s*(?:pesos?\s+|php\s+)?(?:fee|charge))(?=$|[\s,;.!)])`,
+  "gi",
+);
+
+const ADDED_UP = /(\d[\d,]*(?:\.\d{1,2})?)([^\d\n;]{0,70}?)\+ (\d[\d,]*(?:\.\d{1,2})?) fee[\s,.]+(?:(?:so|and|kaya|for\s+a|making)\s+)*(?:(?:the|a|its|my)\s+)?total(?:\s+(?:is|was|of|ay))?\s*[:=]?\s*(?:₱\s*|php\s*)?(\d[\d,]*(?:\.\d{1,2})?)(?:\s*pesos?)?(?!\.?\d)/gi;
+
+/**
+ * "Buy load 50 and the fee is 0.75 so the total is 50.75": the fee is part of
+ * the 50, written after it. It was cut at "and" into a purchase of its own
+ * with no kind (30 December 2026). Said the way every reader knows it: "buy
+ * load 50 + 0.75 fee". A school fee or a parking fee is a price, not this.
+ */
+export function feeBeside(text: string): string {
+  if (/#\s*\d|^\s*(?:change|edit|make|set|update|fix|correct)\b/i.test(text)) return text;
+  const said = text.replace(FEE_AFTER, (all: string, before: string, joined: string, a: string | undefined, b: string | undefined) =>
+    // "The entrance fee is 50" and "parking fee 50" name what was paid for: the fee has to follow the amount, or be said apart from it.
+    !/[a-z,.]/i.test(joined) && /[a-z]\s*$/i.test(before) && b === undefined ? all : `${before.replace(/\s+(?:and|with|plus|but|tapos)$/i, "")} + ${a ?? b} fee`);
+  // "... so the total is 50.75" only adds the two up: said when it does, and left for the reader of totals when it does not.
+  return said.replace(ADDED_UP, (all: string, amount: string, between: string, fee: string, total: string) => ((parseAmount(amount) ?? 0) + (parseAmount(fee) ?? 0) === parseAmount(total) ? `${amount}${between}+ ${fee} fee` : all));
 }
 
 const CHARGED = String.raw`(?:[\s,;]*(?:and|but|plus|with)\s+)?(?:(?:the|my|your)\s+)?(?:(?:bank|atm|machine|app|they|it|he|she|teller|[a-z][\w-]*)\s+)?(?:has\s+|have\s+|had\s+)?(?:also\s+)?charged\s+(?:me\s+|us\s+)?(?:an?\s+(?:extra|additional)\s+|another\s+|extra\s+|only\s+)?(?:₱|php\s*)?(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)\s*(?:pesos?\b)?(?:\s+(?:extra|more))?(?:\s+(?:for|on|to)\s+(?:(?:the|that|this|my|each)\s+)?(?:withdraw(?:al|ing)?|transfer(?:ring)?|send(?:ing)?|transaction|cash[\s-]?(?:out|in)|it|that|this)\b(?:\s+it\b)?)?`;
