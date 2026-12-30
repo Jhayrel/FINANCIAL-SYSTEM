@@ -40,9 +40,49 @@ function loanAsHappened(said: string): string {
   return m[2]!.toLowerCase() === "from" ? `I borrowed ${amount} from ${m[3]!.trim()}${rest}` : `I lent ${m[3]!.trim()} ${amount}${rest}`;
 }
 
-export function asHappened(told: string): string {
-  if (!/\d/.test(told) || /\?\s*$/.test(told)) return told;
-  const said = loanAsHappened(told);
+/** "ATM withdrawal 2000 from Wallet A fee 18, then gave mom 500": the noun is the act. Read as nothing, its figure went to what came after it (30 December 2026). */
+const WITHDRAWAL = /(^\s*|[.,;\n]\s*|\b(?:and|then|tapos|also)\s+)(?:an?\s+)?(?:(?:atm|cash|bank|over\s+the\s+counter)\s+)?withdrawal\s+(?:of\s+)?(?=(?:₱|php\s*)?\d)/gi;
+/**
+ * "Nagpadala si mama ng 2000 sa Wallet A", "binigyan ako ni Dan ng 500": the
+ * one after "si", "ni" is who gave, so it came in. Both were asked which of
+ * the owner's accounts it went out of. "Nagpadala ako kay mama" is the
+ * owner's own and is left as it is.
+ */
+const GAVE_ME = /\b(?:nag-?\s?(?:padala|bigay|send|transfer|abot)|pinadalhan\s+ako|binigyan\s+ako|inabutan\s+ako)\s+(?:sa\s+akin\s+)?(?:si|ni|sina|nina)\s+([a-z][a-z'-]*(?:\s+(?!ng\b|nang\b|sa\b|php\b)[a-z][a-z'-]*)?)\s+(?:sa\s+akin\s+)?(?:ng\s+|nang\s+)?((?:₱|php\s*)?\d[\d,]*(?:\.\d{1,2})?k?(?:\s*pesos?)?)(?:\s+sa\s+akin)?/gi;
+
+/** "Nag withdraw ako", "nag bayad ako": the Tagalog verb typed apart. The "nag" was kept as what the money was for. */
+const NAG = /\bnag[\s-]+(?=(?:withdraw|deposit|transfer|send|pay|load|cash\s*in|cash\s*out|order|grocery|bayad|padala|hulog)\b)/gi;
+
+/** "... and still have 350", "i have 200 left": what is over after the entry. It became a card of its own, spending money still in hand. */
+const STILL_HAVE = /^(.*\d.*?)[\s,;.]+(?:(?:and|so|but|then|kaya)\s+)?(?:i\s+)?(?:(?:still|now)\s+(?:only\s+)?(?:have|got|hold)\s+(?:only\s+)?(?:₱|php\s*)?\d[\d,]*(?:\.\d{1,2})?(?:\s*pesos?)?(?:\s+(?:left|remaining|over|more|natira|pa))?|(?:only\s+)?have\s+(?:only\s+)?(?:₱|php\s*)?\d[\d,]*(?:\.\d{1,2})?(?:\s*pesos?)?\s+(?:left|remaining|natira|pa))[\s.!]*$/i;
+
+/**
+ * "Borrowed 500 from Carl, then paid 300 back": who it went back to is in the
+ * part before. Alone, "paid 300 back" was a ₱300.00 purchase called "back".
+ */
+export function withWhoBefore(parts: readonly string[]): string[] {
+  const from = /\b(?:borrowed|loaned|hiniram)\b.*?\bfrom\s+(?:my\s+)?([a-z][a-z'-]*)|\b([a-z][a-z'-]*)\s+(?:lent|loaned)\s+me\b/i;
+  const back = /^((?:then\s+|and\s+|later\s+)?(?:i\s+)?(?:already\s+|just\s+)?)(paid|gave|returned|sent)\s+((?:₱|php\s*)?\d[\d,]*(?:\.\d{1,2})?(?:\s*pesos?)?)\s+back\b/i;
+  // The other way: "lent Dan 500, he paid back 200".
+  const gave = /\b(?:lent|loaned|pinahiram(?:\s+ko)?(?:\s+si)?)\s+(?:my\s+)?(?!me\b)([a-z][a-z'-]*)\s/i;
+  const returned = /^((?:then|and|later|but)\s+)?(?:he|she|they)\s+(?:already\s+|just\s+|then\s+)?(?:paid|gave|returned|sent)\s+(?:me\s+)?(?:back\s+)?(?:me\s+)?((?:₱|php\s*)?\d[\d,]*(?:\.\d{1,2})?(?:\s*pesos?)?)(?:\s+back)?\b/i;
+  let who = "";
+  let owes = "";
+  return parts.map((part) => {
+    const lent = from.exec(part);
+    if (lent) who = lent[1] ?? lent[2] ?? "";
+    else owes = gave.exec(part)?.[1] ?? owes;
+    if (owes && returned.test(part)) return part.replace(returned, (_, _lead: string, much: string) => `${owes} paid me back ${much}`);
+    return who && back.test(part) ? part.replace(back, (_, lead: string, _verb: string, much: string) => `${lead}paid my debt to ${who} ${much}`) : part;
+  });
+}
+
+export const withoutLeftOver = (told: string): string => STILL_HAVE.exec(told)?.[1] ?? told;
+
+export function asHappened(asTold: string): string {
+  if (!/\d/.test(asTold) || /\?\s*$/.test(asTold)) return asTold;
+  const told = withoutLeftOver(asTold);
+  const said = loanAsHappened(told.replace(GAVE_ME, (_, who: string, much: string) => `${who} gave me ${much}`)).replace(WITHDRAWAL, "$1withdrew ").replace(NAG, (all, at: number, whole: string) => (/^(?:bayad|padala|hulog)/i.test(whole.slice(at + all.length)) ? "nag" : ""));
   return said.replace(DID, (all, lead: string, who: string, adverb: string | undefined, verb: string, at: number) => {
     const words = who.trim().split(/\s+/);
     if (NOBODY.test(words[0]!) || NOBODY.test(words[words.length - 1]!) || words.some((w) => TO_COME.test(w))) return all;

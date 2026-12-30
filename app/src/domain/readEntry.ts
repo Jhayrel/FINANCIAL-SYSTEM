@@ -1816,7 +1816,7 @@ const startsWithFigure = (part: string): boolean => /^(?:₱|php\s*)?\d/i.test(p
 
 /** A verb of paying, buying, eating, moving or taking money, with its subject: "I paid", "i withdraw". */
 const VERB_PHRASE =
-  /\b(?:(?:i|we|my\s+\w+)\s+)?(?:also\s+|then\s+|just\s+)?(?:paid|pay|payed|bought|buy|spent|spend|purchased|ordered|loaded|topped up|ate|eat|drank|sent|send|gave|give|withdrew|withdraw|withdrawn|transferred|transfer|received|got|earned|borrowed|lent|deposited|nagbayad|bumili|binili|kumain|nagpadala|nag-withdraw|nagwithdraw)\b/i;
+  /\b(?:(?:i|we|my\s+\w+)\s+)?(?:also\s+|then\s+|just\s+)?(?:paid|pay|payed|bought|buy|spent|spend|purchased|ordered|loaded|topped up|ate|eat|drank|sent|send|gave|give|withdrew|withdraw|withdrawn|transferred|transfer|received|got|earned|borrowed|lent|deposited|saved|set\s+aside|nagbayad|bumili|binili|kumain|nagpadala|nag-withdraw|nagwithdraw)\b/i;
 
 /** The verb a clause opens with, to lend to a clause after it that has none. */
 function verbPhrase(part: string): string {
@@ -1852,7 +1852,8 @@ function splitOnAnd(part: string): string[] {
     const before = out[out.length - 1] ?? "";
     const opensAsEntry =
       VERB_PHRASE.test(piece.split(/\s+/).slice(0, 3).join(" ")) ||
-      /^\s*(?:[a-z][a-z'-]*\s+){1,3}(?:₱|php\s*)?\d/i.test(piece) ||
+      // "A pair of shoes 1200", "2 bottles of water 40": how it is counted is not more words about it.
+      /^\s*(?:(?:an?|the|some|my|\d{1,2})\s+)?(?:(?:pairs?|packs?|box(?:es)?|bottles?|cups?|kilos?|kg|bags?|sets?|pieces?|pcs|plates?|bowls?|cans?|sacks?|trays?|dozens?|slices?|order)\s+(?:of|ng)\s+)?(?:[a-z][a-z'-]*\s+){1,3}(?:₱|php\s*)?\d/i.test(piece) ||
       /^\s*(?:₱|php\s*)?\d/i.test(piece);
     // A shop's number is not a figure: "I bought food 711, 100 pesos" is one purchase at 7-Eleven, not a ₱0.00 card and a ₱100.00 one (25 October 2026).
     const money = (s: string): boolean => namesMoney(withoutShopNumbers(s, part));
@@ -2233,7 +2234,10 @@ function followed(reads: ReadEntry[], lines: readonly string[], accounts: readon
   for (let i = 1; i < reads.length; i += 1) {
     const r = reads[i]!;
     const line = lines[i] ?? "";
-    if (r.readsAsDebt || (r.draft.amount ?? 0) <= 0 || walletIn(line, accounts) !== "") continue;
+    // "Got 5000 in Wallet A, saved 1000 to Savings": the one it names is where it went, so where it came from is still the part before's to say.
+    const named = walletIn(line, accounts);
+    const whereTo = r.draft.flow === "Transfer" && r.draft.fromWallet.trim() === "" && named === r.draft.toWallet;
+    if (r.readsAsDebt || (r.draft.amount ?? 0) <= 0 || (named !== "" && !whereTo)) continue;
     const before = reads[i - 1]!.draft;
     if (BACK_AGAIN.test(line) && before.flow === "Transfer" && before.fromWallet.trim() !== "" && before.toWallet.trim() !== "") {
       reads[i] = {

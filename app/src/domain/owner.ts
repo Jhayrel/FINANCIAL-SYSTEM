@@ -236,3 +236,18 @@ export function ownerAnswer(o: OwnerDetails | undefined, field: OwnerField | "ab
   };
   return `No ${label} is saved yet. Tell me, like ${example[field]}, or fill it in under You in Settings, Data.`;
 }
+
+/** Two copies of the owner's details: what is filled in here wins. */
+export function mergeOwner(here: OwnerDetails | undefined, file: OwnerDetails | undefined): OwnerDetails {
+  const a = here ?? NO_OWNER;
+  const b = file ?? NO_OWNER;
+  return {
+    name: a.name || b.name,
+    callMe: a.callMe || b.callMe,
+    email: a.email || b.email,
+    phone: a.phone || b.phone,
+    address: a.address || b.address,
+    about: a.about || b.about,
+    shareContact: isBlankOwner(a) ? b.shareContact : a.shareContact,
+  };
+}

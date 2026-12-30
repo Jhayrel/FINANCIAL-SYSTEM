@@ -265,13 +265,15 @@ function clauseOf(said: string, ctx: TellContext): Clause | null {
   const account = accountIn(used, ctx);
   const day = account ? null : dayIn(used, ctx);
   if (account || day) {
-    const over = (account ?? day)!.rest.replace(/\b(?:from|in|into|on|with|using|via|by|to|for|as|paid|and|out\s+of|account|wallet|my)\b/g, " ").replace(/\s+/g, " ").trim();
-    const what: What = account ? { is: "wallet", name: account.name } : { is: "day", date: day!.date };
-    if (over === "" || PRONOUN.test(over)) return { who: over === "" ? null : [{ by: "before" }], what: [what], plain: denied };
+    // "Both Wallet B yesterday": the account and the day, never cards called "yesterday". The day was dropped, and the account with it.
+    const also = account ? dayIn(account.rest, ctx) : null;
+    const over = (also ?? account ?? day)!.rest.replace(/\b(?:from|in|into|on|with|using|via|by|to|for|as|paid|and|out\s+of|account|wallet|my)\b/g, " ").replace(/\s+/g, " ").trim();
+    const what: What[] = [...(account ? [{ is: "wallet", name: account.name } as const] : []), ...(also ?? day ? [{ is: "day", date: (also ?? day)!.date } as const] : [])];
+    if (over === "" || PRONOUN.test(over)) return { who: over === "" ? null : [{ by: "before" }], what, plain: denied };
     if (COPULA.test(` ${over} `)) return null;
     const who = whoOf(over, ctx);
     // A day with loose words round it is a sentence about something else.
-    return who && (account || who.every((w) => w.by !== "words")) ? { who, what: [what], plain: true } : null;
+    return who && ((account && !also) || who.every((w) => w.by !== "words")) ? { who, what, plain: true } : null;
   }
 
   // "All Pets", "the rest Pets", "Pets not gas".

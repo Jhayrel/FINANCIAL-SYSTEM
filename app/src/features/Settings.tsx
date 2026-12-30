@@ -56,6 +56,7 @@ import type { Alert as Finding } from "../domain/alerts";
 import { describeClose, destinationWords, goalInterest, planGoalClose } from "../domain/goalClose";
 import { closePlansNote, goalParentNote, moveTargets, planGoalMove, type PlansChoice } from "../domain/goalMove";
 import { planStartClean, validateBackup, type Backup, type BackupFile, type BackupOutcome, type RestoreMode, type Validation } from "../domain/backup";
+import { mergedWords, planMerge } from "../domain/mergeBackup";
 import { formatBytes, measureStorage } from "../domain/storage";
 import { ledgerMark, readyStanding, staleWords } from "../domain/backupReady";
 import { expireReadyBackup, saveReadyBackup, startBackup, useBackupJob } from "../data/backupJob";
@@ -4910,6 +4911,14 @@ function DataSection({
         : null,
     [picked, transactions, deleted, budgets, settings],
   );
+  /** What merging would do, from the same plan the merge follows. */
+  const mergePlan = useMemo(
+    () =>
+      picked?.ok && picked.backup
+        ? planMerge(picked.backup.data, { transactions, deleted: deleted.map((t) => ({ ...t, deletedAt: (t as { deletedAt?: string }).deletedAt ?? "" })), budgets: budgets as Budgets, settings }, ledgerSource !== "live")
+        : null,
+    [picked, transactions, deleted, budgets, settings, ledgerSource],
+  );
   const [showSetAside, setShowSetAside] = useState(false);
 
   const startClean = async (): Promise<void> => {
@@ -4935,7 +4944,7 @@ function DataSection({
       body:
         mode === "replace"
           ? `Your current ${transactions.length.toLocaleString()} transactions are swapped for the ${b.data.transactions.length.toLocaleString()} in the file. Export a backup first if you have not already.`
-          : `Rows already here are kept. Only rows the file has and you do not are added, matched on date, amount and description rather than on id, so restoring the same file twice adds nothing the second time.`,
+          : `${mergePlan ? mergedWords(mergePlan) : ""} Nothing here is changed or removed. Accounts, kinds, plans and budgets the file has and you do not are added too.`.trim(),
       confirmLabel: mode === "replace" ? "Replace everything" : "Merge",
       tone: mode === "replace" ? "danger" : "normal",
     });
@@ -5252,6 +5261,36 @@ function DataSection({
                     </tr>
                   </tbody>
                 </table>
+                {/* What a merge would do, counted, above the button that does it. */}
+                {mergePlan && (
+                  <table className="fms-table">
+                    <thead>
+                      <tr>
+                        <th>What a merge does</th>
+                        <th className="fms-th-right fms-shrink">Entries</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {([
+                        ["Added from the file", mergePlan.rows.length, true],
+                        ["Already here", mergePlan.same, true],
+                        ["Of those, changed here since: yours kept", mergePlan.changed, false],
+                        ["In your Bin: stay there", mergePlan.inBin, false],
+                      ] as const)
+                        .filter(([, count, always]) => always || count > 0)
+                        .map(([label, count]) => (
+                          <tr key={label}>
+                            <td className="fms-cell-flex">
+                              <span className="t-body">{label}</span>
+                            </td>
+                            <td className="fms-td-right">
+                              <span className="t-num-s" style={{ color: count === 0 ? "var(--ink-3)" : "var(--ink)" }}>{count === 0 ? "none" : count.toLocaleString()}</span>
+                            </td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                )}
                 <div style={{ display: "flex", gap: "var(--space-2)", flexWrap: "wrap" }}>
                   <Button variant="primary" onClick={() => void apply("merge")}>
                     Merge into what I have
@@ -5261,8 +5300,8 @@ function DataSection({
                   </Button>
                 </div>
                 <p className="t-caption" style={{ margin: 0, color: "var(--ink-3)" }}>
-                  Merge adds only what is missing and is safe to run twice. Replace swaps the lot,
-                  so download a backup first.
+                  A merge changes and removes nothing you have. Replace swaps the lot, so download a
+                  backup first.
                 </p>
 
                 {cleanPlan && (

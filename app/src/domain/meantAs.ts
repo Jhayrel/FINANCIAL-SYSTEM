@@ -10,11 +10,83 @@
  * the chat. Only whole questions are read: one word never decides it.
  */
 
+import { figuresAt } from "./entryRuns";
+import { workedEntry } from "./entrySums";
+import { withoutLeftOver } from "./saidNow";
+
 const esc = (w: string): string => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-export function meantAs(note: string, kinds: readonly string[], asOf = ""): string | null {
+const FIG = String.raw`((?:₱|php\s*)?\d[\d,]*(?:\.\d{1,2})?\s*k?)(?:\s*pesos?)?`;
+const COMING_DAY = String.raw`(?:(?:on|this|next|by|in|sa|every)\s+\S.*|tomorrow|bukas|later|soon|tonight|mamaya)`;
+/** Not an entry with a price: what is planned, limited or owed has its own place to be changed. */
+const NOT_AN_ENTRY = /\b(?:budget|limit|allocation|ceiling|cap|goal|target|plan|balance|due|deadline|loan|debt|credit|wallet|account|total|date|day|name|title)\b/i;
+
+/** Change from a payment, said after it: what was paid, what for, and what came back. It asked what kind of income the change was. */
+export function changeBack(said: string): { readonly paid: string; readonly what: string; readonly back: string } | null {
+  const text = said.trim().replace(/\s+/g, " ").replace(/[.!\s]+$/, "");
+  const after = new RegExp(String.raw`^(?:i\s+)?(?:got|received|was\s+given|they\s+gave\s+me)\s+${FIG}\s*(?:(?:in|as|of)\s+)?(?:change|sukli)?\s*(?:back\s+)?(?:from|out\s+of|on)\s+(?:the|my)\s+${FIG}\s*(?:that\s+)?(?:i\s+)?(?:paid|gave|used|spent)\s+(?:for|on|sa)\s+(?:the\s+|my\s+)?([a-z][a-z ]{1,30})$`, "i").exec(text);
+  if (after) return { paid: after[2]!.trim(), what: after[3]!.trim(), back: after[1]!.trim() };
+  const inOrder = new RegExp(String.raw`^(?:i\s+)?(?:paid|gave)\s+${FIG}\s+(?:for|sa)\s+(?:the\s+|my\s+)?([a-z][a-z ]{1,30}?)\s*,?\s+(?:(?:and|then|but)\s+)?(?:i\s+)?(?:got|received|they\s+gave\s+me)\s+${FIG}\s+back$`, "i").exec(text);
+  return inOrder ? { paid: inOrder[1]!.trim(), what: inOrder[2]!.trim(), back: inOrder[3]!.trim() } : null;
+}
+
+/**
+ * Something told rather than asked, in a form no reader knew (30 December
+ * 2026): "I will be paid 3000 on Friday" asked which account it came out
+ * of, "my salary 5000 will arrive on Friday" made a card dated the Friday
+ * before, and "the lunch I added yesterday should be 95 not 85" added a
+ * second lunch.
+ */
+function toldAs(text: string, accounts: readonly string[]): string | null {
+  const day = new RegExp(String.raw`^(?:i|we)\s*(?:will|'ll|(?:am|'m|are|'re)\s+(?:going\s+to|gonna)|gonna)\s+(?:be|get)\s+paid\s+${FIG}\s*(${COMING_DAY})?$`, "i").exec(text);
+  if (day) return `i will receive ${day[1]!.trim()}${day[2] ? ` ${day[2]}` : ""}`;
+  const comes = new RegExp(String.raw`^(?:(?:my|the)\s+)([a-z][a-z ]{1,24}?)\s+(?:of\s+)?${FIG}\s+(?:will\s+(?:arrive|come(?:\s+in)?|be\s+(?:here|in|sent|released|given))|is\s+(?:coming|arriving|due\s+to\s+arrive)|comes(?:\s+in)?|arrives|darating)\s+(${COMING_DAY})$`, "i").exec(text);
+  if (comes && !NOT_AN_ENTRY.test(comes[1]!)) return `i will receive my ${comes[1]!.trim()} ${comes[2]!.trim()} ${comes[3]}`;
+
+  // Part of what is owed, given back: "Dan gave me 400 of the 1000 he owes me", "I gave Dan 400 of the 1000 I owe him".
+  const theirs = new RegExp(String.raw`^((?:my\s+)?[a-z][a-z'-]*(?:\s+[a-z][a-z'-]*)?)\s+(?:just\s+|already\s+)?(?:gave|paid|sent|handed|returned|gcashed)\s+(?:me\s+)?(?:back\s+)?${FIG}\s+(?:out\s+)?(?:of|from)\s+(?:the|his|her|their|my)\s+${FIG}\s+(?:that\s+)?(?:(?:he|she|they)\s+(?:still\s+)?(?:owes?|owed|borrowed)(?:\s+(?:to\s+|from\s+)?me)?|(?:debt|utang|loan))(\s+.*)?$`, "i").exec(text);
+  if (theirs && !/^(?:i|we|it|he|she|they)\b/i.test(theirs[1]!)) return `${theirs[1]!.trim()} paid me back ${theirs[2]!.trim()}${theirs[4] ? ` ${theirs[4].trim()}` : ""}`;
+  const mine = new RegExp(String.raw`^i\s+(?:just\s+|already\s+)?(?:gave|paid|sent|handed|returned|gcashed)\s+((?:my\s+)?[a-z][a-z'-]*)\s+(?:back\s+)?${FIG}\s+(?:out\s+)?(?:of|from)\s+(?:the|my)\s+${FIG}\s+(?:that\s+)?i\s+(?:still\s+)?(?:owe|owed|borrowed)(?:\s+(?:to\s+|from\s+)?(?:him|her|them))?(\s+.*)?$`, "i").exec(text);
+  if (mine) return `i paid ${mine[1]!.trim()} back ${mine[2]!.trim()}${mine[4] ? ` ${mine[4].trim()}` : ""}`;
+
+  // "Food 120, no wait make it 150 cash": one new entry with its last figure. It offered to change a food entry of 120 from months before.
+  const last = new RegExp(String.raw`^(?!(?:please\s+|pls\s+)?(?:change|edit|update|fix|set|make|correct|delete|remove|move)\b)([^#]*?[a-z][^#]*?)[\s,.;]+(?:no\s+wait|wait\s+no|wait|i\s+mean|sorry|oops|scratch\s+that|actually|ay)[\s,.]+(?:no[\s,.]+)?(?:make\s+(?:it|that)|change\s+(?:it|that)\s+to|(?:it|that)(?:'s|\s+(?:was|is|should\s+be)))\s+${FIG}(?:\s+.*)?$`, "i").exec(text);
+  if (last && figuresAt(last[1]!).length === 1) {
+    const one = workedEntry(text);
+    if (one.notes.length > 0 && figuresAt(one.text).length === 1) return one.text;
+  }
+
+  // Change that came back: "got 200 change back from the 500 I paid for lunch".
+  const back = changeBack(text);
+  if (back) return `paid ${back.paid} for ${back.what}, got ${back.back} change`;
+
+  // What it holds, against what the app says it does.
+  const app = String.raw`(?:the\s+|your\s+|this\s+)?(?:app|system|ledger|website|site|record|here|you)(?:\s+(?:here|still|only))*`;
+  const holds = new RegExp(String.raw`^(?:my\s+|the\s+)?(.+?)(?:\s+(?:balance|account|wallet|app))*\s+(?:is|says|has|shows)\s+(?:only\s+|really\s+|actually\s+)?${FIG}\s*,?\s*(?:but|while|and|yet)\s+(?:in\s+|on\s+)?${app}\s*,?\s*(?:it\s+)?(?:says?|shows?|has|is|thinks?|recorded)\s+(?:it\s+is\s+|it\s+has\s+)?${FIG}$`, "i").exec(text);
+  const other = holds ? null : new RegExp(String.raw`^(?:in\s+|on\s+)?${app}\s*,?\s*(?:it\s+)?(?:says?|shows?|has|thinks?)\s+${FIG}\s*,?\s*(?:but|while|and|yet)\s+(?:my\s+|the\s+)?(.+?)(?:\s+(?:balance|account|wallet))*\s+(?:is|says|has|shows)\s+(?:only\s+|really\s+|actually\s+)?${FIG}$`, "i").exec(text);
+  const named = (holds?.[1] ?? other?.[2] ?? "").trim().toLowerCase();
+  const account = named ? accounts.find((a) => a.toLowerCase() === named) : undefined;
+  if (account) return `${account} says ${(holds?.[2] ?? other?.[3] ?? "").trim()}`;
+
+  // A saved entry put right with no verb. A price "not" another, or one said to be added, is an entry; "the budget should be 500" is not.
+  const right = new RegExp(String.raw`^(?:the|my|that|yung|ung)\s+(.+?)\s+(?:(?:that\s+)?i\s+(?:just\s+|have\s+)?(added|entered|recorded|logged|saved|put(?:\s+in)?|typed)\s+)?((?:last\s+\w+|yesterday|today|earlier|kanina|kahapon|(?:on|from|this)\s+\S+(?:\s+\d{1,2})?)\s+)?(?:should\s+(?:be|have\s+been)|must\s+be|was\s+(?:really|actually|supposed\s+to\s+be)|dapat)\s+(?:only\s+)?${FIG}(?:\s*,?\s*(?:and\s+)?(?:not|instead\s+of|rather\s+than|hindi)\s+${FIG})?$`, "i").exec(text);
+  if (right && (right[2] || right[5]) && !NOT_AN_ENTRY.test(right[1]!) && !/[#\d]/.test(right[1]!)) return `change the ${right[1]!.trim()}${right[5] ? ` ${right[5].trim()}` : ""}${right[3] ? ` ${right[3].trim()}` : ""} to ${right[4]!.trim()}`;
+
+  // "Sorry wrong amount, it was 120": the one just talked about.
+  const wrong = new RegExp(String.raw`^(?:(?:sorry|oops|wait|no|ay|hala)[\s,.!]*)*(?:(?:that'?s|that\s+(?:is|was)|i\s+(?:put|typed|entered)|mali|it'?s)\s+)?(?:the\s+|a\s+|an\s+|ang\s+)?(?:wrong|incorrect|mali(?:\s+(?:ang|yung))?)\s*(?:amount|price|figure|number|total)?[\s,.:;]+(?:(?:it|that)(?:'s|\s+(?:was|is|should\s+be|should\s+have\s+been))|should\s+be|dapat)\s+(?:only\s+|really\s+|actually\s+)?${FIG}$`, "i").exec(text);
+  if (wrong) return `it should be ${wrong[1]!.trim()}`;
+
+  // "Bought rice 250 and still have 100": what is still in hand is no part of the entry.
+  const bare = withoutLeftOver(text);
+  if (bare !== text) return bare;
+  return null;
+}
+
+export function meantAs(note: string, kinds: readonly string[], asOf = "", accounts: readonly string[] = []): string | null {
   const text = note.trim().replace(/\u2019/g, "'").replace(/\s+/g, " ").replace(/[?.!\s]+$/, "").replace(/^(?:so|and|ok(?:ay)?|hey|please|pls)\s*,?\s+/i, "");
   if (!text || text.length > 110) return null;
+  const told = /\?\s*$/.test(note) ? null : toldAs(text, accounts);
+  if (told) return told;
 
   /*
    * "How much did I spend this weekend", asked on a weekday: the one that

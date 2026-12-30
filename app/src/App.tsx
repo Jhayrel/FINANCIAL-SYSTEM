@@ -62,8 +62,8 @@ import { applyDebtMigration, planDebtMigration } from "./domain/debtMigration";
 import { applyOpeningMigration, planOpeningMigration } from "./domain/year";
 import { misdatedOpenings, OBSOLETE_REVENUE_CATEGORY } from "./domain/opening";
 import { cleanedSettings } from "./domain/settingsCleanup";
-import { linesRenamed, renameDebtRows, underNamesNow, whoOf } from "./domain/connected";
-import { asAmountAndFees, netWorth, owedChange, parentOf, partOf, positionsOf, renameDebtAccount, withDebt, withFeesPaid, type Debt, type DebtEffect } from "./domain/debt";
+import { linesRenamed, renameDebtRows, reopenedBy, underNamesNow, whoOf } from "./domain/connected";
+import { asAmountAndFees, netWorth, outstandingOf, owedChange, parentOf, partOf, positionsOf, renameDebtAccount, withDebt, withFeesPaid, type Debt, type DebtEffect } from "./domain/debt";
 import { keepSame, keepValue } from "./domain/keepRows";
 import { financeAlerts, type Alert as Finding } from "./domain/alerts";
 import { isBehalf, landingMonth, landingOf, type Landing } from "./domain/landing";
@@ -105,6 +105,7 @@ import {
   type BackupOutcome,
   type RestoreMode,
 } from "./domain/backup";
+import { mergedWords } from "./domain/mergeBackup";
 import { BROWSER_QUOTA, FIRESTORE_QUOTA } from "./domain/storage";
 import { getPreference, setPreference } from "./theme";
 import {
@@ -152,6 +153,7 @@ import {
   budgetChanged,
   created as createdEvent,
   restored as restoredEvent,
+  backupRestored,
   settingsChanged,
   planChanged,
   allocationChanged,
@@ -1395,8 +1397,35 @@ export default function App() {
     });
   };
 
+  /** Lines a change to their entries opened since the page did: put back when that change is undone. */
+  const openedHere = useRef(new Set<string>());
+
+  /**
+   * An archived line a change to its entries leaves with money on it is open
+   * again (`reopenedBy`), and the notice says so. Binning the payment that
+   * settled a loan left the loan owed and on no screen but the bell.
+   */
+  const keepOpen = (after: readonly Transaction[], by: Provenance): string => {
+    const open = reopenedBy(settings.credits, transactions, after);
+    // The change that opened one, taken back: settled as before, so archived as before. An Undo that left the line open was half of one.
+    const shut = settings.credits.filter((d) => !d.archived && openedHere.current.has(d.id) && outstandingOf(after, d.id) === 0);
+    if (open.length === 0 && shut.length === 0) return "";
+    const ids = new Map([...open.map((d) => [d.id, false] as const), ...shut.map((d) => [d.id, true] as const)]);
+    for (const [id, archived] of ids) {
+      if (archived) openedHere.current.delete(id);
+      else openedHere.current.add(id);
+    }
+    changeSettingsFrom("by a change to its entries", (s) => ({ ...s, credits: s.credits.map((d) => (ids.has(d.id) ? { ...d, archived: ids.get(d.id) === true } : d)) }), by);
+    const said = (lines: readonly Debt[], one: string, many: string): string => {
+      const names = [...new Set(lines.map((d) => d.name.trim()))];
+      return names.length === 0 ? "" : ` ${names.join(" and ")} ${names.length === 1 ? one : many}.`;
+    };
+    return `${said(open, "is open again, with money still on it", "are open again, with money still on them")}${said(shut, "is settled and archived again", "are settled and archived again")}`;
+  };
+
   const handleUpdate = (given: Transaction[], by: Provenance = BY_OWNER, said?: string): void => {
     const rows = given.map((r) => underNamesNow(r, settings.accounts));
+    const opened = keepOpen([...transactions.map((t) => rows.find((r) => r.id === t.id) ?? t), ...rows.filter((r) => !transactions.some((t) => t.id === r.id))], by);
     // Read before the state changes, so the event carries what it replaced.
     const previous = new Map(transactions.map((t) => [t.id, t]));
     record(
@@ -1472,7 +1501,7 @@ export default function App() {
           : "";
     const undoable = rows.every((r) => previous.has(r.id));
     flash(
-      said ?? `Edited #${String(first?.recordNumber ?? 0).padStart(4, "0")}${touched.length > 1 ? ` and ${touched.length - 1} more` : ""}${changed ? `: ${changed}` : ""}.`,
+      `${said ?? `Edited #${String(first?.recordNumber ?? 0).padStart(4, "0")}${touched.length > 1 ? ` and ${touched.length - 1} more` : ""}${changed ? `: ${changed}` : ""}.`}${opened}`,
       undoable ? { label: "Undo", run: () => handleUpdate(rows.map((r) => previous.get(r.id) ?? r), by, said ? "Undone: back as it was." : undefined) } : undefined,
     );
     /*
@@ -1612,8 +1641,9 @@ export default function App() {
     setDeleted((prev) => [{ ...row, deletedAt: at }, ...prev]);
     push((l) => l.bin(id, at));
     record(binnedEvent(row, by, settings.credits));
+    const opened = keepOpen(transactions.filter((t) => t.id !== id), by);
     // Undo, for the tap that was meant for the row beside it.
-    flash(`Moved record #${String(row.recordNumber).padStart(4, "0")} to the bin.`, {
+    flash(`Moved record #${String(row.recordNumber).padStart(4, "0")} to the bin.${opened}`, {
       label: "Undo",
       run: () => latest.current.restore([`entry:${id}`], BY_OWNER, false),
     });
@@ -1651,6 +1681,7 @@ export default function App() {
       await l.binMany(rows.map((t) => t.id), at);
     });
     record(...rows.map((t) => binnedEvent(t, by, settings.credits)));
+    const opened = keepOpen(transactions.filter((t) => !gone.has(t.id)), by);
     /*
      * Undo here too. A payment and its interest went through this path with
      * no Undo on the notice, unlike every other row, and so did a selection
@@ -1659,8 +1690,8 @@ export default function App() {
      */
     flash(
       rows.length === 1
-        ? `Moved record #${String(rows[0]?.recordNumber ?? 0).padStart(4, "0")} to the bin.`
-        : `Moved ${rows.length} records to the bin.`,
+        ? `Moved record #${String(rows[0]?.recordNumber ?? 0).padStart(4, "0")} to the bin.${opened}`
+        : `Moved ${rows.length} records to the bin.${opened}`,
       { label: "Undo", run: () => latest.current.restore(rows.map((t) => `entry:${t.id}`), BY_OWNER, false) },
     );
   };
@@ -1679,6 +1710,7 @@ export default function App() {
   const handleRestoreItems = (keys: readonly string[], by: Provenance = BY_OWNER, undo = true): Restored => {
     const done = restoreItems(keys, binState, binCtx, new Date().toISOString());
     if (done.back.length === 0) return done;
+    let opened = "";
     if (done.entries.length > 0) {
       const ids = done.entries.map((t) => t.id);
       const back = new Set(ids);
@@ -1686,6 +1718,10 @@ export default function App() {
       setDeleted((prev) => prev.filter((t) => !back.has(t.id)));
       setTransactions((prev) => insertChronologically(prev.filter((t) => !back.has(t.id)), rows, { renumber: renumbers }));
       push((l) => l.restoreMany(ids));
+      // A row still under an old name in the database is written under the one it came back with.
+      const renamed = rows.filter((r) => done.entries.some((t) => t.id === r.id && (t.fromWallet !== r.fromWallet || t.toWallet !== r.toWallet)));
+      if (renamed.length > 0) push((l) => l.saveMany(renamed), renamed.length, { rows: renamed });
+      opened = keepOpen([...transactions, ...rows], by);
       record(...rows.map((t) => restoredEvent(t, by, settings.credits)));
     }
     if (done.plans.length > 0 || done.allocations.length > 0) {
@@ -1709,7 +1745,7 @@ export default function App() {
       );
     }
     for (const b of done.budgets) handleBudgetYear(b.year, b.now, b.written.map((w) => revisionSummary(b.year, w.month, w.revision)), by);
-    flash(restoredWords(done), undo ? { label: "Undo", run: () => latest.current.binAgain(done, by) } : undefined);
+    flash(`${restoredWords(done)}${opened}`, undo ? { label: "Undo", run: () => latest.current.binAgain(done, by) } : undefined);
     return done;
   };
 
@@ -2232,7 +2268,10 @@ export default function App() {
       return;
     }
     const before = systemState();
-    const result = restore(backup, before, mode);
+    // The database keeps its record numbers: the trail and the chat name entries by them.
+    const result = restore(backup, before, mode, { renumber: renumbers });
+    const madeOn = backup.createdAt ? ` of ${formatMedium(backup.createdAt.slice(0, 10))}` : "";
+    record(backupRestored(result.merge ? `Merged the backup${madeOn}: ${mergedWords(result.merge)}` : `Replaced everything with the backup${madeOn}: ${result.added.toLocaleString()} entries`));
     setTransactions([...result.transactions]);
     setDeleted([...result.deleted]);
     setBudgets(result.budgets);
@@ -2285,8 +2324,16 @@ export default function App() {
       }, 0, { rows: result.transactions, binned: result.deleted });
       return;
     }
-    push((l, progress) => l.saveMany(result.transactions, progress), result.transactions.length, { rows: result.transactions });
-    flash(`Merged. ${result.added.toLocaleString()} added, ${result.kept.toLocaleString()} kept.`);
+    /*
+     * Only what the file added, and its Bin rows as binned. All of the ledger
+     * was written again, and the Bin not at all, so rows binned in the file
+     * were on screen until the next load and then gone (30 December 2026).
+     */
+    const added = result.merge;
+    if (!added) return;
+    const { rows, binned } = added;
+    if (rows.length + binned.length > 0) push(async (l, progress) => void (await l.startClean(rows, binned, [], new Date().toISOString(), progress)), rows.length + binned.length, { rows, binned });
+    flash(rows.length + binned.length > 0 ? `Merged. ${mergedWords(added)}` : `Nothing to add. ${mergedWords(added)}`);
   };
 
   /**

@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { lastCount, listAnswer, pickedRows, readListAsk, readPick, readWholeSet, recordNumbersIn, rowsIn, saysNewest, sumsOf } from "./ledgerList";
 import { readRecordsShown } from "./ledgerSearch";
+import { readSizeAsk, sizeEntry } from "./sizeAsk";
 import type { ReferenceLists, Transaction } from "./types";
 
 const lists: ReferenceLists = {
@@ -32,6 +33,23 @@ const list = (said: string): string => {
   return ask ? listAnswer(ask, rows).words : "not read";
 };
 const numbers = (said: string): number[] => [...list(said).matchAll(/^- #(\d{4})/gm)].map((m) => Number(m[1]));
+
+describe("one entry named by its size, to be changed", () => {
+  it.each([
+    ["delete my biggest expense this month", "delete", 6],
+    ["show my biggest expense this month and delete it", "delete", 6],
+    ["show me my cheapest purchase this month, then edit it", "edit", 3],
+    ["remove the largest transaction in august", "delete", 5],
+    ["edit my biggest expense last month", "edit", 2],
+  ])("%s", (said, act, number) => {
+    const ask = readSizeAsk(said);
+    expect([ask?.act, ask ? sizeEntry(ask, rows, lists, asOf)?.recordNumber : null]).toEqual([act, number]);
+  });
+
+  it("is a question without a word that changes it", () => {
+    for (const said of ["show my biggest expense this month", "what is my biggest expense", "delete my biggest food entries", "cut my biggest expense"]) expect([said, readSizeAsk(said)]).toEqual([said, null]);
+  });
+});
 
 describe("entries listed as asked", () => {
   it.each([

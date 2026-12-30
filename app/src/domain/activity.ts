@@ -320,6 +320,11 @@ export function dataTaken(action: "data.backup" | "data.export" | "data.upload",
   return build(action, by, summary);
 }
 
+/** A backup file put back: merged into what is here, or in place of it. */
+export function backupRestored(what: string, by: Provenance = BY_OWNER): ActivityEvent {
+  return build("backup.restore", by, what.slice(0, 300));
+}
+
 export function settingsChanged(what: string, by: Provenance = BY_OWNER): ActivityEvent {
   return build("settings.update", by, what);
 }

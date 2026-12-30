@@ -30,6 +30,10 @@ describe("a reply about the cards on screen", () => {
     expect(read("lahat wallet b po")).toBe("- | Wallet B | Wallet B | Wallet B | Wallet B");
   });
 
+  it("reads the account and the day said together", () => {
+    for (const said of ["both wallet b yesterday", "all wallet b yesterday", "both yesterday wallet b"]) expect([said, tellsCards(said, ctx)?.[0]?.what.map((w) => w.is).sort()]).toEqual([said, ["day", "wallet"]]);
+  });
+
   it("leaves out what is excepted", () => {
     expect(read("all wallet b except the first")).toBe("- | - | Wallet B | Wallet B | Wallet B");
     expect(read("all wallet b except for the 90 and the diesel")).toBe("- | - | Wallet B | - | Wallet B");

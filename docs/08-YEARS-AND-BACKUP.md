@@ -103,8 +103,13 @@ run would run them again over already converted rows.
 1. **Validate before touching anything.** Nothing is written until the file
    passes end to end. A restore that fails halfway is worse than one that
    refuses to start.
-2. **Merge must not duplicate.** Identity is content, not id, then everything
-   is renumbered. Running the same file twice leaves you where you were.
+2. **Merge must not duplicate.** The same id is the same entry, whatever was
+   edited since: the version in the app is kept, and one in the Bin stays in
+   the Bin. Only a row with no id in common is matched by its content, one for
+   one. A merge adds what is missing and changes nothing else: numbers already
+   given in the database never move. Running the same file twice leaves you
+   where you were. What it would add is shown before it is pressed
+   (`domain/mergeBackup.ts`).
 3. **Replace is reversible.** Snapshot first, and that snapshot restores.
 
 Refusals, all tested: not a backup, newer version, truncated against the

@@ -334,12 +334,16 @@ const THEIRS = /\b(?:her|his|their|them|him|niya|nila|nya)\b|\bthe\s+(?:office|c
 const A_SHARE = /\b(?:share|part|half|ambag|contribution|debt|utang|loan|payment|balance|order|fare)\b/i;
 const FOR_PLACE = re(String.raw`\s*\bfor\s+(?:her|him|them|(?:my\s+|the\s+)?(?:${NAME}))\s*$`);
 
+/** What a boss or a client hands money over for: theirs with no "their" in it. "To buy lunch" may be their gift, so that is not one. */
+const EMPLOYER = /^(?:boss|manager|supervisor|client|teacher|employer|amo|adviser|captain)\b/i;
+const WORK_THING = /\b(?:office|supplies|materials|papers?|ink|toner|equipment|tools|parts|stocks?|uniforms?|permits?)\b/i;
+
 function errandIn(came: string, who: string, accounts: readonly string[]): string | null {
   for (const m of came.matchAll(ERRAND)) {
     const said = withoutAccounts(m[1] ?? "", accounts).trim();
     if (!said || A_SHARE.test(said) || figuresIn(said).length > 0) continue;
     const group = re(`^(?:${GROUP})$`).test(who);
-    if (!THEIRS.test(said) && !(group && /\bour\b/i.test(said))) continue;
+    if (!THEIRS.test(said) && !(group && /\bour\b/i.test(said)) && !(EMPLOYER.test(who) && WORK_THING.test(said) && !/\bmy\b/i.test(said))) continue;
     const what = said.replace(FOR_PLACE, "").replace(/^(?:her|his|their|our|the|some|a|an)\s+/i, "").replace(/\s+/g, " ").trim();
     if (what && !/^(?:her|him|them|me)$/i.test(what)) return what;
   }
@@ -351,7 +355,9 @@ const BUYS = /\b(?:bought|buy|ordered|order|got|spent)\b/i;
 const SHOPPING = /\b(?:grocer\w*|market|palengke|ulam|food|needs|things|stuff|supplies|medicines?|gamot|materials|project|event|party|outing|pasalubong|gifts?|snacks|ingredients)\b/i;
 
 /** "To buy groceries for her, I bought 850 from cash": held, then paid for them. */
-function errandStory(ctx: Ctx, over: Over | null): { readonly moves: Move[]; readonly errand: string } | null {
+function errandStory(given: Ctx, over: Over | null): { readonly moves: Move[]; readonly errand: string } | null {
+  // "It cost 850", "I only spent 850": what the errand came to, however it is said.
+  const ctx: Ctx = { ...given, text: given.text.replace(/\b(?:(?:it|that|this|they|everything|all\s+of\s+it)\s+(?:only\s+|all\s+)?(?:cost|costs|came\s+to|came\s+out\s+(?:to|at)?|was|were)|i\s+(?:only\s+|just\s+)?spent)\s+(?:only\s+|just\s+)?(?=(?:₱|php\s*)?\d)/i, "i paid ").replace(/[\s,;.]+(?:(?:and|so|but|then)\s+)?(?:i\s+)?(?:still|now)\s+have\s+(?:only\s+)?(?:₱|php\s*)?\d[\d,]*(?:\.\d{1,2})?(?:\s*pesos?)?(?:\s+(?:left|remaining|over|more|pa))?/i, "") };
   const came = sentToMe(ctx.text, accountPattern(ctx.accounts));
   if (!came) return null;
   const { came: inText, did } = halves(ctx.text, came.at);
@@ -412,18 +418,20 @@ function advancedStory(ctx: Ctx): { readonly moves: Move[]; readonly feeTheirs: 
   const asked = re(String.raw`\b(${NAME})\s+${BEFORE_VERB}(?:asked|told|wants?|wanted|requested)\s+me\s+to\b`).exec(ctx.text);
   const did = after.slice(0, Math.min(back?.index ?? after.length, later && later.index > act.index! ? later.index - act.index! : after.length));
   const named = person(back?.[1], false) ?? (later ? person(later[1]?.replace(/\s+(?:will|would|is)$/i, ""), false) : null);
-  const who = (asked ? person(asked[1]) : null) ?? named;
-  if (!who) return null;
   const clean = withoutAccounts(did, ctx.accounts);
+  // "I bought load for Ana 100, she already paid me": the only one named is who "she" is.
+  const forWhom = [...new Set([...clean.matchAll(re(String.raw`\b(?:for|para\s+(?:kay|sa))\s+(?:my\s+)?(${NAME})|\b(${NAME})['\u2019]s\s+\w+`, "gi"))].map((m) => person(m[1] ?? m[2])).filter((p): p is string => p !== null))];
+  const who = (asked ? person(asked[1]) : null) ?? named ?? (back && forWhom.length === 1 ? forWhom[0]! : null);
+  if (!who) return null;
   // For them, said: asked by them, "for my mom", "my mom's bill", or they were to send it first.
   const theirs = [...clean.matchAll(re(String.raw`\b(?:for|para\s+(?:kay|sa)|on\s+behalf\s+of)\s+(?:my\s+)?(${NAME})|\b(${NAME})['\u2019]s\s+\w+`, "gi"))].some((m) => {
     const p = person(m[1] ?? m[2], false);
     return p !== null && namesPerson(p, who);
   });
-  if (!asked && !theirs && !(later && later.index < act.index!)) return null;
+  if (!asked && !theirs && !(back && forWhom[0] === who) && !(later && later.index < act.index!)) return null;
   const others = `${asked ? ctx.text.slice(asked.index + asked[0].length - 3, act.index) : ""} ${clean} ${later && later.index < act.index! ? withoutAccounts(ctx.text.slice(later.index, act.index), ctx.accounts) : ""}`;
   const to = [...others.matchAll(re(String.raw`\b(?:to|for|kay|gave|give|send|sent)\s+(?=(?:my\s+)?(${NAME}))`, "gi"))].map((m) => person(m[1], false)).find((p): p is string => p !== null && !namesPerson(p, who));
-  const what = to ? "" : (/\bpa(?:y|id)\s+(?:for\s+)?(?:my\s+)?(?:\w+['\u2019]s|her|his|their)\s+([a-z][a-z\s]{2,30}?)(?=\s*(?:[,.;]|\b(?:from|using|with|and|for|in)\b|$))/i.exec(others)?.[1]?.trim() ?? "");
+  const what = to ? "" : (/\bpa(?:y|id)\s+(?:for\s+)?(?:my\s+)?(?:\w+['\u2019]s|her|his|their)\s+([a-z][a-z\s]{2,30}?)(?=\s*(?:[,.;]|\b(?:from|using|with|and|for|in)\b|$))/i.exec(others)?.[1]?.trim() ?? /\b(?:bought|ordered|got|loaded)\s+(?:some\s+|an?\s+)?([a-z][a-z\s]{2,30}?)\s+for\b/i.exec(others)?.[1]?.trim() ?? "");
   if (!to && !what) return null;
   const { fee, rest } = feeIn(did);
   const amount = amountIn(rest) ?? amountIn(ctx.text.slice(0, act.index));

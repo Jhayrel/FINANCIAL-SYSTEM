@@ -85,7 +85,8 @@ import {
   saidWhatFor,
   type Blank,
 } from "../domain/capture";
-import { didNotHappen, partComesBack, readSharedPayment, workedEntry } from "../domain/entrySums";
+import { didNotHappen, partComesBack, workedEntry } from "../domain/entrySums";
+import { billShared } from "../domain/splitBill";
 import { budgetFitWords, readBudgetFits, workBudgetFit } from "../domain/budgetFits";
 import { dayWalkWords, nthDay, readDayWalk, usualIncomeOf, type WalkStep } from "../domain/dayWalk";
 import { goalUnderWords, readGoalUnder } from "../domain/goalUnder";
@@ -95,7 +96,9 @@ import { DUE_REACH, dueAnswer, missedAnswer, readDueAsk, type DueLine } from "..
 import { debtNowAnswer, readDebtNow } from "../domain/debtNowAsk";
 import { moneyNowAnswer, readMoneyNow } from "../domain/moneyNowAsk";
 import { budgetSaysAnswer, readBudgetSays } from "../domain/budgetSays";
-import { meantAs } from "../domain/meantAs";
+import { changeBack, meantAs } from "../domain/meantAs";
+import { readSaveRate, saveRateWords } from "../domain/saveRate";
+import { readSizeAsk, sizeEntry } from "../domain/sizeAsk";
 import { regularPay } from "../domain/regularPay";
 import { readRecordLook, recordLookWords } from "../domain/recordLook";
 import { asksAttention, attentionCount, pressingNow, pressingWords } from "../domain/attention";
@@ -244,7 +247,7 @@ import { accountsIn } from "../domain/betweenAccounts";
 import { billBesideEntry, billsAhead, billsExcept, billsListed, billsPaidIn, billsTalk, type BillsPaid, type KnownBill } from "../domain/billsTalk";
 import { asksForGoals, goalsWords } from "../domain/accounts";
 import { debtClosing, debtConnections, debtNameTaken, underNamesNow } from "../domain/connected";
-import { goalAnswer, readGoalAsk } from "../domain/goalAsk";
+import { goalAnswer, keptPace, readGoalAsk } from "../domain/goalAsk";
 import { readWeekAsk, weekAnswer } from "../domain/weekAsk";
 import { asksLastTime, itemNamed, lastTimeAnswer, readLastTimeAsk } from "../domain/lastTimeAsk";
 import { addKindCard, amendKindAdd, underNewKind, kindAddedWords, addsIt, kindNameIn, readAddKindAsk, readMoveToUnknown, readNamelessKind, type AddKindCard } from "../domain/kindAdd";
@@ -307,7 +310,7 @@ import {
 import { buildSheet, sheetMode, type StatementSheet } from "../domain/statementSheet";
 import { STATEMENT_LABEL } from "../domain/statements";
 import { asStatement, customExamples } from "../domain/customAsk";
-import { asHappened } from "../domain/saidNow";
+import { asHappened, withoutLeftOver, withWhoBefore } from "../domain/saidNow";
 import { plainlyAnEntry, tellsMoneyMoved } from "../domain/toldMoney";
 import { readPick as readCustomPick, type CustomPick } from "../domain/customStatement";
 import { figureTone } from "./sheetTones";
@@ -410,7 +413,7 @@ import { asksOfPicture, pictureInWords, seenLine, seenWorked } from "../domain/p
 import { clearPick, currentPick, notePick } from "../chartPick";
 import { asksAboutPick, pickAnswer, pickText } from "../domain/chartPick";
 import { aboutTheScreen, screenText } from "../domain/screenContext";
-import { figuresIn, parseAmount } from "../domain/money";
+import { figuresIn, formatAmount, parseAmount } from "../domain/money";
 import { notEditable, transactionToDraft } from "../domain/entry";
 import { notArrivedWords, placeSentMoney } from "../domain/destination";
 import { carryWords, dayFigures, nextMonthStart, safeOverDays, yesterdayOf } from "../domain/monthPlan";
@@ -3590,7 +3593,7 @@ export function AskPanel({
     return null;
   };
   /** The entries in a message, without a sentence that only names their kind ("Just make it random", `entryAside.ts`). */
-  const entriesIn = (note: string): string[] => splitEntries(withoutAside(note, reference.spendingTypes.map((t) => t.name)).rest, reference);
+  const entriesIn = (note: string): string[] => withWhoBefore(splitEntries(withoutLeftOver(withoutAside(note, reference.spendingTypes.map((t) => t.name)).rest), reference));
   /** A reading filed under the kind the owner said they all were, saying so. */
   const fileAsSaid = <R extends { draft: Draft; because: readonly string[] }>(read: R, item: string | null, aside = false): R => {
     const filed = withSaidItem(read, item);
@@ -7650,19 +7653,27 @@ export function AskPanel({
     };
 
     // Part of it was someone else's: their own spending, and the rest held as owed to them.
-    const shared = !isQuestion(note) || /\b(?:record|add|log|save)\b/i.test(note) ? readSharedPayment(note) : null;
+    const shared = !isQuestion(note) || /\b(?:record|add|log|save)\b/i.test(note) ? billShared(note) : null;
     if (shared && !isWhatIf(note)) {
       return async () => {
         setDraftState((now) => (now.trim() === asTyped ? "" : now));
         say({ kind: "you", text: asTyped });
         log(aiEvent("asked", "add", { text: note }));
         const own = readEntry(shared.mine, transactions, reference, asOf);
-        const theirs = readEntry(shared.theirs, transactions, reference, asOf);
         const from = own.draft.fromWallet;
-        const text = `**${formatMoney(shared.kept)} of it is your own money**${shared.fee > 0 ? `: ${formatMoney(shared.kept - shared.fee)} is your part and ${formatMoney(shared.fee)} is the fee` : ""}. The other ${formatMoney(shared.back)} was for ${shared.who}, so it is owed to you and is not spending. In all, ${formatMoney(shared.kept + shared.back)} left ${from || "your wallet"}.\n\nThat is two entries. Check both cards, then add them.`;
+        const back = shared.shares.reduce((s, x) => s + x.back, 0);
+        const people = shared.shares.map((s) => s.who.replace(/^my\s+/i, "your ").replace(/^[a-z]/, (l) => (/^your /i.test(s.who) || /^my\s/i.test(s.who) ? l : l.toUpperCase())));
+        const named = people.length > 1 ? `${people.slice(0, -1).join(", ")} and ${people[people.length - 1]}` : people[0];
+        const alike = shared.shares.every((s) => s.back === shared.shares[0]?.back);
+        const toThem = shared.shares.length === 1 ? `The other ${formatMoney(back)} was for ${named}, so it is` : alike ? `The other ${formatMoney(back)} was for ${named}, ${formatMoney(shared.shares[0]!.back)} each, so it is` : `The rest was for ${shared.shares.map((s, i) => `${people[i]} (${formatMoney(s.back)})`).join(" and ")}, so it is`;
+        const text = `**${formatMoney(shared.kept)} of it is your own money**${shared.fee > 0 ? `: ${formatMoney(shared.kept - shared.fee)} is your part and ${formatMoney(shared.fee)} is the fee` : shared.ways ? `, one part of ${shared.ways}` : ""}. ${toThem} owed to you and is not spending. In all, ${formatMoney(shared.kept + back)} left ${from || "your wallet"}.\n\nThat is ${shared.shares.length === 1 ? "two entries. Check both cards" : `${shared.shares.length + 1} entries. Check every card`}, then add them.`;
         say({ kind: "assistant", text, from: "this device" });
-        const card = debtCard(theirs.draft, shared.theirs);
-        say({ ...card.turn, draft: { ...card.turn.draft, fromWallet: card.turn.draft.fromWallet || from } });
+        for (const s of shared.shares) {
+          const card = debtCard(readEntry(s.said, transactions, reference, asOf).draft, s.said);
+          // Named, and on no line yet: added with the card, as "paid for Ana's lunch" does. "My friend" may be any friend, so that one is asked.
+          const isNew = !card.turn.draft.debtId && !card.turn.newPerson && !roleIn(/^my\s/i.test(s.who) ? s.who : `my ${s.who}`);
+          say({ ...card.turn, ...(isNew ? { newPerson: s.who.replace(/^my\s+/i, "").replace(/\b[a-z]/g, (l) => l.toUpperCase()) } : {}), draft: { ...card.turn.draft, fromWallet: card.turn.draft.fromWallet || from } });
+        }
         await offer({ draft: own.draft, confidence: "high", sourceRef: "your share, read on this device", said: shared.mine, adjustments: own.because }, shared.mine, false, true, own.settled);
         log(aiEvent("answered", "add", { text, model: "this device" }));
       };
@@ -7677,11 +7688,49 @@ export function AskPanel({
     const few = attentionCount(note, listed !== undefined && asksAttention(listed));
     if (few !== null) return () => tell(pressingWords(pressing(), few), undefined, "insights", "Keep the numbered list as it is, each name in bold with its figures after it.");
 
+    /*
+     * Change that came back from something already saved: that entry is what
+     * was wrong, by the change. Not saved yet, it is one entry of what it cost.
+     */
+    const change = pending === null ? changeBack(note) : null;
+    const paid = change ? parseAmount(change.paid) : null;
+    const came = change ? parseAmount(change.back) : null;
+    if (change && paid && came && came < paid) {
+      const words = change.what.toLowerCase().split(" ").filter((w) => w.length > 2);
+      const [saved, other] = transactions.filter((t) => t.type === "Spending" && t.amount === paid && t.date <= asOf && t.date >= addDays(asOf, -7) && words.some((w) => `${t.item} ${t.description}`.toLowerCase().includes(w)));
+      if (saved && !other) {
+        const named = `change #${saved.recordNumber} to ${formatAmount(paid - came)}`;
+        readAs.current.set(asTyped, named);
+        return () => sendFollowUp(asTyped, { text: named });
+      }
+    }
+
     // The same question in other words (`meantAs.ts`): asked in its plain form, under their own words.
-    const plainForm = pending === null ? meantAs(note, kinds, asOf) : null;
+    const plainForm = pending === null ? meantAs(note, kinds, asOf, [...reference.wallets, ...reference.savings]) : null;
     if (plainForm && plainForm !== note) {
       readAs.current.set(asTyped, plainForm);
       return workedNow(plainForm, asTyped) ?? (() => sendFollowUp(asTyped, { text: plainForm }));
+    }
+
+    // "Delete my biggest expense this month": the one entry it is, then as if they had named its number (`sizeAsk.ts`).
+    const bySize = pending === null ? readSizeAsk(note) : null;
+    const sized = bySize ? sizeEntry(bySize, transactions, reference, asOf) : null;
+    if (bySize && sized) {
+      const named = `${bySize.act} #${sized.recordNumber}`;
+      readAs.current.set(asTyped, named);
+      return () => sendFollowUp(asTyped, { text: named });
+    }
+
+    // "If I save 100 a day, when will I have 10,000", and "how much a day to save 10,000 by June": worked out, never a picture of the months.
+    const rate = pending === null ? readSaveRate(note) : null;
+    const dated = rate || pending !== null || !/\b(?:how\s+much|magkano)\b.*\b(?:a|per|each|every)\s+(?:day|week|month)\b|\b(?:how\s+much|magkano)\b.*\b(?:daily|weekly|monthly)\b/i.test(note) ? null : readGoalAsk(note, asOf);
+    if (rate || dated?.by) {
+      const goalInput = { transactions: reportRows, reference, budgets, debts, asOf };
+      const pace = keptPace(goalInput);
+      const savings = Math.max(0, totalWalletBalance(transactions, reference.savings));
+      const safeToday = monthBrief({ ...goalInput, year: Number(asOf.slice(0, 4)), month: Number(asOf.slice(5, 7)) }).safe?.perDay ?? null;
+      const words = rate ? saveRateWords(rate, { savings, ...pace, safeToday, asOf }, formatMoney) : goalAnswer(dated!, goalInput, formatMoney);
+      return () => tell(words, { screen: "insights", label: "Insights" }, "insights", "Keep every day, date and figure exactly as given, and the table when there is one.");
     }
 
     // Due by a day, debts to pay, money in and money kept, the budget explained: each from its own figures.
@@ -9366,7 +9415,11 @@ export function AskPanel({
     };
     // Asked what was removed, before any trail was kept: what the bin says of it, never "nothing yet".
     const fromBin = bin !== null && loaded && events.length === 0;
-    const list = fromBin ? bin : activityAnswer(ask, events, loaded, offer);
+    // "What did I do on December 24": nothing on the trail that day, and the entries dated it are still what they did.
+    const dated = !fromBin && loaded && chosen.length === 0 && ask.file === null && ask.kinds.length === 0 && !ask.words && ask.from && ask.from === ask.to ? transactions.filter((t) => t.date === ask.from) : [];
+    const list = fromBin
+      ? bin
+      : `${activityAnswer(ask, events, loaded, offer)}${dated.length > 0 ? `\n\n**${dated.length === 1 ? "One entry is" : `${dated.length} entries are`} dated that day:**\n${dated.slice(0, 15).map(entryLine).join("\n")}${dated.length > 15 ? `\n\nAnd ${dated.length - 15} more, on the Database screen.` : ""}` : ""}`;
     if (loaded && chosen.length > 0 && wantsTrailRead(note)) {
       setBusy(true);
       try {
@@ -20327,7 +20380,8 @@ export function AskPanel({
                             <span className="t-micro fms-batchrow-n">{placeOf.get(i)}</span>
                             <span className="t-micro fms-batchrow-date">{shortDay(d.date)}</span>
                             <span className="t-caption fms-batchrow-what">
-                              {d.description || d.item || kind}
+                              {/* Whose it is: a shared bill was "dinner", "dinner" and "dinner". */}
+                              {[isDebt(t) ? (debts.find((x) => x.id === d.debtId)?.name ?? t.newPerson ?? "") : "", d.description || d.item || (isDebt(t) ? "" : kind)].filter((w, n, all) => w && all.findIndex((o) => o.toLowerCase() === w.toLowerCase()) === n).join(", ") || kind}
                               {match && <span className="fms-batchrow-match"> = #{String(match.row.recordNumber).padStart(4, "0")}</span>}
                             </span>
                             <span className={`fms-proposalkind fms-proposalkind--${tone} fms-batchrow-kind`}>{d.behalf ? (d.debtEffect === "writeoff" ? (d.behalf === "held" ? "Kept" : "Let go") : d.debtEffect ? BEHALF_SHORT[d.debtEffect] : undefined) ?? "On behalf" : kind === "Transfer" && d.status === "Withdrawn" ? "Withdrawal" : kind}</span>

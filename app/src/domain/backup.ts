@@ -25,8 +25,9 @@
  *      been checked end to end. A restore that fails halfway is worse than one
  *      that refuses to start.
  *
- *   2. MERGE MUST NOT DUPLICATE. Identity is content, not id, then everything
- *      is renumbered. Restoring the same file twice leaves you where you were.
+ *   2. MERGE MUST NOT DUPLICATE. The same id is the same entry, however it was
+ *      changed here since; then the same words are (`mergeBackup.ts`).
+ *      Restoring the same file twice leaves you where you were.
  *
  *   3. REPLACE IS REVERSIBLE. The caller takes a snapshot first and can hand it
  *      straight back to `restore` to undo.
@@ -38,11 +39,10 @@
  * three quarters of someone's financial history and calling it done.
  */
 
-import type { Account } from "./accounts";
-import type { Debt } from "./debt";
+import { identity, planMerge, type MergePlan } from "./mergeBackup";
 import type { AppSettings, ThemePreference } from "./settings";
 import { normaliseSettings, SETTINGS_VERSION } from "./settings";
-import { isBlankOwner, NO_OWNER, type OwnerDetails } from "./owner";
+import { isBlankOwner, NO_OWNER } from "./owner";
 import type { Budgets, DeletedTransaction, Transaction } from "./types";
 
 /**
@@ -401,6 +401,8 @@ export interface RestoreResult extends BackupData {
   readonly added: number;
   readonly kept: number;
   readonly replaced: number;
+  /** For a merge: what is new, and what was here already. */
+  readonly merge?: MergePlan;
 }
 
 export interface RestoreCurrent extends BackupData {}
@@ -412,15 +414,15 @@ export interface RestoreCurrent extends BackupData {}
  * the migration record: the point is to reproduce that system, not to keep half
  * of this one.
  *
- * `merge` keeps what you have and adds only rows that are not already there.
- * Identity is content, not id. A row exported, edited elsewhere and re-imported
- * still carries its old id, and the same purchase typed on two devices has two
- * different ids. Only content gives the right answer for both.
+ * `merge` keeps what you have and adds only rows that are not already there:
+ * by id first, then by what the row says (`mergeBackup.ts`).
  */
 export function restore(
   backup: Backup,
   current: RestoreCurrent,
   mode: RestoreMode,
+  /** `renumber: false` for a ledger that keeps its record numbers (the database). */
+  options: { readonly renumber?: boolean } = {},
 ): RestoreResult {
   const b = backup.data;
 
@@ -453,21 +455,12 @@ export function restore(
     };
   }
 
-  const seen = new Set(current.transactions.map(identity));
-  const incoming = b.transactions.filter((t) => !seen.has(identity(t)));
-
-  const merged = [...current.transactions, ...incoming].sort((a, b2) =>
-    a.date === b2.date ? a.recordNumber - b2.recordNumber : a.date < b2.date ? -1 : 1,
-  );
-
+  const m = planMerge(b, current, options.renumber ?? true);
   return {
-    // Renumbered so the record column stays sequential. This is
-    // `RenumberDatabaseAfterMerge` in the VBA, and skipping it leaves gaps and
-    // duplicates in the one column the owner reads by eye.
-    transactions: merged.map((t, i) => ({ ...t, recordNumber: i + 1 })),
-    deleted: mergeBin(current.deleted, b.deleted),
-    budgets: { ...b.budgets, ...current.budgets },
-    settings: mergeSettings(current.settings, b.settings),
+    transactions: m.transactions,
+    deleted: m.deleted,
+    budgets: m.budgets,
+    settings: m.settings,
     // A merge keeps this device's theme: it is a preference, not data.
     preferences: current.preferences,
     // Either side having run a migration means it has run.
@@ -475,14 +468,12 @@ export function restore(
       debt: current.migrations.debt || b.migrations.debt,
       opening: current.migrations.opening || b.migrations.opening,
     },
-    added: incoming.length,
+    added: m.rows.length,
     kept: current.transactions.length,
     replaced: 0,
+    merge: m,
   };
 }
-
-const identity = (t: Transaction): string =>
-  [t.date, t.type, t.total, t.fromWallet, t.toWallet, t.item, t.description.trim()].join(" ");
 
 // ── Starting clean ─────────────────────────────────────────────────────────
 
@@ -676,61 +667,5 @@ export function planStartClean(backup: Backup, current: RestoreCurrent): CleanPl
     discard,
     archivedAccounts,
     archivedDebts,
-  };
-}
-
-function mergeBin(
-  current: readonly DeletedTransaction[],
-  incoming: readonly DeletedTransaction[],
-): DeletedTransaction[] {
-  const seen = new Set(current.map(identity));
-  return [...current, ...incoming.filter((t) => !seen.has(identity(t)))];
-}
-
-/** Union of both lists, this device's scalar choices winning. */
-function mergeSettings(current: AppSettings, incoming: AppSettings): AppSettings {
-  const byName = <T extends { name: string }>(a: readonly T[], b: readonly T[]): T[] => {
-    const out = [...a];
-    const have = new Set(a.map((x) => x.name.toLowerCase()));
-    for (const x of b) if (!have.has(x.name.toLowerCase())) out.push(x);
-    return out;
-  };
-
-  const strings = (a: readonly string[], b: readonly string[]): string[] => {
-    const out = [...a];
-    const have = new Set(a.map((x) => x.toLowerCase()));
-    for (const x of b) if (!have.has(x.toLowerCase())) out.push(x);
-    return out;
-  };
-
-  return {
-    ...current,
-    accounts: byName<Account>([...current.accounts], [...incoming.accounts]),
-    credits: byName<Debt>([...current.credits], [...incoming.credits]),
-    bills: strings(current.bills, incoming.bills),
-    subscriptions: strings(current.subscriptions, incoming.subscriptions),
-    revenueCategories: strings(current.revenueCategories, incoming.revenueCategories),
-    spendingTypes: byName([...current.spendingTypes], [...incoming.spendingTypes]),
-    stopped: byName([...(current.stopped ?? [])], [...(incoming.stopped ?? [])]),
-    // Plans by id: the file's plans this device does not have are added, its own kept as they are.
-    plans: [...(current.plans ?? []), ...(incoming.plans ?? []).filter((p) => !(current.plans ?? []).some((c) => c.id === p.id))],
-    // Allocations the same way, by id (docs/17-ALLOCATIONS.md, A3).
-    allocations: [...(current.allocations ?? []), ...(incoming.allocations ?? []).filter((a) => !(current.allocations ?? []).some((c) => c.id === a.id))],
-    // The owner's details here win; a part left empty here is taken from the file.
-    owner: mergeOwner(current.owner, incoming.owner),
-  };
-}
-
-function mergeOwner(here: OwnerDetails | undefined, file: OwnerDetails | undefined): OwnerDetails {
-  const a = here ?? NO_OWNER;
-  const b = file ?? NO_OWNER;
-  return {
-    name: a.name || b.name,
-    callMe: a.callMe || b.callMe,
-    email: a.email || b.email,
-    phone: a.phone || b.phone,
-    address: a.address || b.address,
-    about: a.about || b.about,
-    shareContact: isBlankOwner(a) ? b.shareContact : a.shareContact,
   };
 }

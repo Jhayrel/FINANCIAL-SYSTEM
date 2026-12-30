@@ -94,31 +94,33 @@ export function readGoalAsk(text: string, asOf: IsoDate): GoalAsk | null {
   return { target, by, purpose: /^(?:the\s+)?(?:next|end)\b/i.test(purpose) ? "" : purpose };
 }
 
-export function goalAnswer(
-  ask: GoalAsk,
-  input: {
-    readonly transactions: readonly Transaction[];
-    readonly reference: ReferenceLists;
-    readonly budgets: Budgets;
-    readonly debts: readonly Debt[];
-    readonly asOf: IsoDate;
-  },
-  money: (c: Centavos) => string,
-): string {
-  const { asOf } = input;
-  const y = Number(asOf.slice(0, 4));
-  const m = Number(asOf.slice(5, 7));
+interface GoalInput {
+  readonly transactions: readonly Transaction[];
+  readonly reference: ReferenceLists;
+  readonly budgets: Budgets;
+  readonly debts: readonly Debt[];
+  readonly asOf: IsoDate;
+}
 
-  // What the last three whole months kept: came in less went out, as the Dashboard counts it.
+/** What the last three whole months kept a month: came in less went out, as the Dashboard counts it. */
+export function keptPace(input: GoalInput): { readonly kept: Centavos; readonly span: string } {
+  const y = Number(input.asOf.slice(0, 4));
+  const m = Number(input.asOf.slice(5, 7));
   const months = [1, 2, 3].map((back) => {
     const at = y * 12 + (m - 1) - back;
     const yy = Math.floor(at / 12);
     const mm = (at % 12) + 1;
-    const b = monthBrief({ ...input, year: yy, month: mm });
-    return { name: `${MONTH_NAMES[mm - 1] ?? ""} ${yy}`, kept: b.kept, cameIn: b.cameIn, wentOut: b.wentOut };
+    return { name: `${MONTH_NAMES[mm - 1] ?? ""} ${yy}`, kept: monthBrief({ ...input, year: yy, month: mm }).kept };
   });
-  const kept = Math.floor(months.reduce((s, x) => s + x.kept, 0) / months.length);
-  const span = `${months[2]?.name ?? ""} to ${months[0]?.name ?? ""}`;
+  return { kept: Math.floor(months.reduce((s, x) => s + x.kept, 0) / months.length), span: `${months[2]?.name ?? ""} to ${months[0]?.name ?? ""}` };
+}
+
+export function goalAnswer(ask: GoalAsk, input: GoalInput, money: (c: Centavos) => string): string {
+  const { asOf } = input;
+  const y = Number(asOf.slice(0, 4));
+  const m = Number(asOf.slice(5, 7));
+
+  const { kept, span } = keptPace(input);
   const pace = kept > 0 ? `Your last three months (${span}) kept ${money(kept)} a month on average, what came in less what went out.` : `Your last three months (${span}) spent ${money(-kept)} a month more than came in, on average.`;
   const now = monthBrief({ ...input, year: y, month: m }).safe;
   const what = `${money(ask.target)}${ask.purpose ? ` for ${ask.purpose}` : ""}`;

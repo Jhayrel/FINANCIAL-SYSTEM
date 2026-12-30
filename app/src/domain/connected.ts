@@ -142,6 +142,15 @@ export const archivedStillOwing = (credits: readonly Debt[], transactions: reado
     .map((debt) => ({ debt, left: outstandingOf(transactions, debt.id) }))
     .filter((x) => x.left !== 0);
 
+/**
+ * Archived lines a change to their entries leaves with money on them: a
+ * payment moved to the bin, a loan brought back from it, an amount edited. A
+ * line is archived only once nothing is left on it, so one with money on it
+ * again is open again, as it is when a new entry is saved to it.
+ */
+export const reopenedBy = (credits: readonly Debt[], before: readonly Transaction[], after: readonly Transaction[]): Debt[] =>
+  credits.filter((d) => d.archived && outstandingOf(before, d.id) === 0 && outstandingOf(after, d.id) !== 0);
+
 // ── Renaming ───────────────────────────────────────────────────────────────
 
 type Names = Pick<AppSettings, "accounts" | "credits" | "bills" | "subscriptions" | "revenueCategories" | "spendingTypes">;

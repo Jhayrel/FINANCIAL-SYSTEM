@@ -6806,6 +6806,45 @@ lender turned up:
 **The chat box on a phone**: the + and the camera stand as a pair. Each still
 has a 44px tap area; only the empty room between the glyphs went.
 
+### 30 December 2026, later: old backups, settled lines that open again, and shared bills
+
+**Merging an old backup** (`domain/mergeBackup.ts`). Entries were matched by
+their content only, so one edited or renamed since the file was made came back
+as a second entry, one in the Bin came back to life, and every record was
+numbered again. Now the id decides first, then the content. Settings, Data shows
+what a merge adds, what is already here, what was changed here since and what
+stays in the Bin, above the buttons. A restore or a merge is on the activity
+trail (`backup.restore`).
+
+**A settled line that is no longer settled.** Archive a debt, then bin or edit
+the payment that settled it: money was owed on a line no screen showed.
+`reopenedBy` (`domain/connected.ts`) finds it after any write, and the app opens
+the line again and says so. Undo of that change archives it again.
+
+**In the chat**, all worked out here and handed to the model like the rest:
+
+- `domain/splitBill.ts`: "split 600 dinner with Ana and Carl, I paid", "60 of it
+  is Dan's", "Ana and Ben owe me 200 each". One card for each person and one for
+  the owner's own share. Only their own share is spending. The batch list names
+  the person on each row.
+- `domain/meantAs.ts`: a message that says the same thing another way is read
+  in the plain way: pay still to come, a balance the app has wrong, "sorry wrong
+  amount, it was 120", "food 120 no wait make it 150", "the 95 should be 85",
+  change handed back.
+- `domain/saveRate.ts` and `domain/goalAsk.ts`: "if I save 100 a day when will I
+  have 10,000", "how much a day to save 5,000 by June".
+- `domain/sizeAsk.ts`: "delete my biggest expense this month" opens that entry's
+  own card. Nothing is removed until it is pressed.
+- `domain/saidNow.ts`: "and still have 100" is not an entry, "paid 300 back"
+  goes to whoever lent it in the part before, "nagpadala si mama ng 2000" is
+  money in.
+- A transfer that names only where it went takes the account of the part before
+  it, and "both Wallet B yesterday" gives every card the account and the day.
+
+What a second reader should know: these files turn words into other words or
+into figures. None of them saves anything, and each leaves a message alone when
+it is not sure.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner
