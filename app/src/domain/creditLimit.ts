@@ -11,11 +11,15 @@
  *     have none (a loan's `creditLimit` is its principal, see `debtForms.ts`).
  *   - The limit is a dated list. Raising it adds a step from the day the
  *     lender raised it, so an old borrowing is judged by the limit it had.
- *   - Lenders count different things against it. Rule D3 counts everything
- *     owed, fees included, and that stays the default. The owner's own
- *     ledger shows Maya counting only what was borrowed: on 20 September it
- *     lent ₱2,000.00 more with ₱2,151.03 already owed on a ₱4,000.00 limit,
- *     which the fees would have made impossible. So each line says which.
+ *   - Lenders count different things against it. The default is only what
+ *     was borrowed and not paid back, the owner's instruction of 30 December
+ *     2026 with their lender's app beside this one: "This isn't how the
+ *     credit work ... the fees and the actual loanable amount should be in
+ *     detailed like separate". The fees are owed, and they take no room. A
+ *     lender that counts them too, as most credit cards do, is said on the
+ *     line. Until then rule D3 counted everything owed, and the setting was
+ *     saved as `owed` by a form that had it filled in already, so `owed` is
+ *     nobody's answer and reads as the default; the choice is `fees`.
  *
  * Nothing here is stored except the steps and that choice. What is used,
  * what is left and whether the limit is reached are worked out from the
@@ -36,15 +40,18 @@ export interface LimitStep {
 /**
  * What the lender counts against the limit.
  *
- * `owed`: everything owed, fees and charges included (rule D3, the default).
- * `borrowed`: only what was borrowed and not yet paid back. Payments clear
- * the fees first, as lenders apply them.
+ * `borrowed`: only what was borrowed and not yet paid back (the default).
+ * Payments clear the fees first, as lenders apply them.
+ * `fees`: the interest and fees still owed count too.
  */
-export type LimitCounts = "borrowed" | "owed";
+export type LimitCounts = "borrowed" | "fees";
+
+/** What a line counts. `owed`, from before 30 December 2026, was the form's own filling, so it is the default. */
+export const countsOf = (debt: Pick<Debt, "limitCounts">): LimitCounts => (debt.limitCounts === "fees" ? "fees" : "borrowed");
 
 export const LIMIT_COUNTS_LABEL: Record<LimitCounts, string> = {
-  owed: "Everything owed, fees too",
-  borrowed: "Only what was borrowed",
+  borrowed: "Only what you borrowed",
+  fees: "Interest and fees too",
 };
 
 /** A share of the limit used from which it is called close. */
@@ -80,7 +87,8 @@ export function limitOn(debt: Debt, date: IsoDate): Centavos | null {
 
 /** What is used against the limit after each of a line's rows, oldest first. */
 export function usedAfterEach(debt: Debt, rows: readonly Transaction[]): Map<string, Centavos> {
-  const counts = debt.limitCounts ?? "owed";
+  const counts = countsOf(debt);
+  // Below zero when more was paid than was owed: the extra covers what comes next.
   let borrowed = 0;
   let fees = 0;
   const out = new Map<string, Centavos>();
@@ -92,22 +100,25 @@ export function usedAfterEach(debt: Debt, rows: readonly Transaction[]): Map<str
       case "draw":
         borrowed += t.amount;
         break;
-      case "charge":
-        fees += t.amount;
+      case "charge": {
+        const covered = Math.min(Math.max(0, -borrowed), t.amount);
+        borrowed += covered;
+        fees += t.amount - covered;
         break;
+      }
       case "repay":
       case "writeoff": {
         // Fees first, then what was borrowed: the order lenders apply a payment in.
         const toFees = Math.min(fees, t.amount);
         fees -= toFees;
-        borrowed = Math.max(0, borrowed - (t.amount - toFees));
+        borrowed -= t.amount - toFees;
         break;
       }
       default:
         // Interest paid from a wallet never touches what is owed, nor the limit.
         break;
     }
-    out.set(t.id, counts === "borrowed" ? borrowed : borrowed + fees);
+    out.set(t.id, Math.max(0, counts === "borrowed" ? borrowed : borrowed + fees));
   }
   return out;
 }
@@ -132,7 +143,7 @@ export interface LimitCountsHint {
 }
 
 export function limitCountsHint(debt: Debt, rows: readonly Transaction[], asOf: IsoDate): LimitCountsHint | null {
-  if ((debt.limitCounts ?? "owed") !== "owed") return null;
+  if (countsOf(debt) !== "fees") return null;
   let borrowed = 0;
   let fees = 0;
   let found: { date: IsoDate; amount: Centavos; limit: Centavos } | null = null;
@@ -159,7 +170,7 @@ export function limitCountsHint(debt: Debt, rows: readonly Transaction[], asOf: 
 
 /** "The lender let you borrow ... while the fees still owed took it past the limit": the evidence, what it means, and where to change it. */
 export function limitHintWords(hint: LimitCountsHint, lender: string, name: string): string {
-  return `${lender} let you borrow ${formatMoney(hint.amount)} on ${formatMedium(hint.date)}, while the fees still owed took it past the ${formatMoney(hint.limit)} limit as this app counts it, so ${lender} most likely counts only what was borrowed: ${formatMoney(hint.byBorrowed.used)} of ${formatMoney(hint.byBorrowed.limit)} now. If so, set What counts against it to ${LIMIT_COUNTS_LABEL.borrowed} under ${name}'s Details on the Debt screen.`;
+  return `${lender} let you borrow ${formatMoney(hint.amount)} on ${formatMedium(hint.date)}, while the fees still owed took it past the ${formatMoney(hint.limit)} limit as this app counts it, so ${lender} most likely counts only what was borrowed: ${formatMoney(hint.byBorrowed.used)} of ${formatMoney(hint.byBorrowed.limit)} now. If so, set What counts as used to ${LIMIT_COUNTS_LABEL.borrowed} under ${name}'s Details on the Debt screen.`;
 }
 
 /** What is used against the limit on a day. */
@@ -210,7 +221,7 @@ export function creditRoom(debt: Debt, rows: readonly Transaction[], asOf: IsoDa
     over: Math.max(0, used - limit),
     share: used / limit,
     state: roomStateOf(used, limit),
-    counts: debt.limitCounts ?? "owed",
+    counts: countsOf(debt),
     lastChange: last && before ? { from: last.from, amount: last.amount, before: before.amount } : undefined,
   };
 }

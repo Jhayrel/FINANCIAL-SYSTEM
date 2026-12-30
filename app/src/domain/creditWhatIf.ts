@@ -17,7 +17,7 @@
  * never the repayment), as spec rule 5.6.2 has it since 17 September 2026.
  */
 import { dueIfBorrowedOn, positionsOf, type Debt } from "./debt";
-import { limitOn } from "./creditLimit";
+import { countsOf, limitOn, takesLimit, usedOn } from "./creditLimit";
 import { daysInMonth, formatMedium } from "./dates";
 import { formatMoney, type Centavos } from "./money";
 import type { IsoDate, Transaction } from "./types";
@@ -56,7 +56,7 @@ function daySaid(text: string, asOf: IsoDate): IsoDate {
 }
 
 /** The amount said, never a day: the amount in "[amount] ... on November 20", never the 20. */
-function amountSaid(text: string): Centavos | null {
+export function amountSaid(text: string): Centavos | null {
   for (const m of text.matchAll(/(?:₱|php\s*)?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?\b(?!\s*(?:st|nd|rd|th)\b)/gi)) {
     const before = text.slice(Math.max(0, (m.index ?? 0) - 12), m.index ?? 0).toLowerCase();
     if (new RegExp(`${MONTH_RE}\\.?\\s*$`).test(before)) continue;
@@ -72,7 +72,7 @@ function amountSaid(text: string): Centavos | null {
 /** Putting an amount on a credit line, supposed: the line, the amount, the day. */
 export function readCreditWhatIf(text: string, debts: readonly Debt[], asOf: IsoDate): CreditWhatIf | null {
   if (!SUPPOSE.test(text) || !ON_CREDIT.test(text)) return null;
-  const lines = debts.filter((d) => !d.archived && d.kind === "payable" && d.form !== "pass-through" && d.billingDay !== undefined);
+  const lines = debts.filter((d) => !d.archived && d.kind === "payable" && d.form !== "pass-through" && (d.billingDay !== undefined || takesLimit(d)));
   const names = (d: Debt, said: string): boolean =>
     [d.name, d.counterparty].map((w) => w.trim()).filter((w) => w.length >= 4).some((w) => new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(said) && (w !== d.counterparty.trim() || /\bcredit\b/i.test(said)));
   const debt = [...lines].sort((a, b) => b.name.length - a.name.length).find((d) => names(d, text)) ?? null;
@@ -95,6 +95,8 @@ export interface CreditOutcome {
   readonly ask: CreditWhatIf;
   readonly owedNow: Centavos;
   readonly limit: Centavos | null;
+  /** Left under the limit after it, by what the lender counts (`creditLimit.ts`); below zero past it. */
+  readonly leftAfter: Centavos | null;
   /** The line's last draw and the charge it was given, the rate this one is estimated at. */
   readonly lastPair: { readonly on: IsoDate; readonly draw: Centavos; readonly charge: Centavos } | null;
   readonly charge: Centavos;
@@ -117,14 +119,15 @@ export function creditWhatIf(ask: CreditWhatIf, transactions: readonly Transacti
     }
   }
   const charge = lastPair ? Math.round((ask.amount * lastPair.charge) / lastPair.draw) : 0;
-  return { ask, owedNow, limit, lastPair, charge, repay: ask.amount + charge, due: dueIfBorrowedOn(debt, ask.on) };
+  const leftAfter = limit === null ? null : limit - usedOn(debt, transactions, asOf) - ask.amount - (countsOf(debt) === "fees" ? charge : 0);
+  return { ask, owedNow, limit, leftAfter, lastPair, charge, repay: ask.amount + charge, due: dueIfBorrowedOn(debt, ask.on) };
 }
 
 const MONTH_NAMES = MONTHS.map((m) => m.charAt(0).toUpperCase() + m.slice(1));
 const monthName = (d: IsoDate): string => `${MONTH_NAMES[Number(d.slice(5, 7)) - 1] ?? ""} ${d.slice(0, 4)}`;
 
 export function creditWhatIfWords(o: CreditOutcome): string {
-  const { ask, owedNow, limit, lastPair, charge, repay, due } = o;
+  const { ask, owedNow, limit, leftAfter, lastPair, charge, repay, due } = o;
   const name = ask.debt.name;
   const percent = lastPair ? `${((lastPair.charge * 10000) / lastPair.draw / 100).toFixed(2)}%` : "";
   const head = due
@@ -133,10 +136,10 @@ export function creditWhatIfWords(o: CreditOutcome): string {
   const lines = [
     head,
     owedNow > 0 ? `- You owe ${name} ${formatMoney(owedNow)} already, and that is in the same bill.` : `- You owe ${name} nothing now.`,
-    limit !== null
-      ? owedNow + repay <= limit
-        ? `- Its limit is ${formatMoney(limit)}, so ${formatMoney(limit - owedNow - repay)} of it stays free after this.`
-        : `- Its limit is ${formatMoney(limit)}: this would go ${formatMoney(owedNow + repay - limit)} over it, so the lender may refuse it.`
+    limit !== null && leftAfter !== null
+      ? leftAfter >= 0
+        ? `- Its limit is ${formatMoney(limit)}, so ${formatMoney(leftAfter)} is left to borrow after this${countsOf(ask.debt) === "fees" ? ", its fees counted" : "; the fees are owed on top and take no room"}.`
+        : `- Its limit is ${formatMoney(limit)}: this would go ${formatMoney(-leftAfter)} over it, so the lender may refuse it.`
       : "",
     lastPair
       ? `- The charge: your last draw, ${formatMoney(lastPair.draw)} on ${formatMedium(lastPair.on)}, was charged ${formatMoney(lastPair.charge)} (${percent}), so ${formatMoney(ask.amount)} would be charged about ${formatMoney(charge)}. The lender sets the real figure.`

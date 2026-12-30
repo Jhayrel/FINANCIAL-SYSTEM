@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { readSettingsAsk, readSettingsReply } from "./settingsAsk";
+import type { Debt } from "./debt";
+import { readLineAsk, readSettingsAsk, readSettingsReply } from "./settingsAsk";
 
 const lists = { kinds: ["Food", "Transport", "Self Care", "Home Internet", "Fun", "Salary"], accounts: ["Cash", "Wallet A", "Savings Bank"] };
 const read = (s: string, entryOpen = false): string | null => {
@@ -97,5 +98,36 @@ describe("a category said that is on no list (23 December 2026)", () => {
     for (const s of ["edit the category name", "rename the category name", "rename the category"]) expect([s, readSettingsAsk(s, lists)?.unknown]).toEqual([s, undefined]);
     // What it is to become names no category of theirs, and with an entry open it is that entry's.
     for (const s of ["change its category to a new one", "change the category to snacks"]) expect([s, readSettingsAsk(s, { ...lists, entryOpen: true })]).toEqual([s, null]);
+  });
+});
+
+describe("a debt line or a person named to change", () => {
+  const line = (id: string, name: string, more: object = {}): Debt => ({ id, name, kind: "payable", counterparty: "Acme", counterpartyType: "institution", form: "credit-line", openedDate: "2026-01-01", interestType: "none", interestRate: 0, wallet: "Wallet A", archived: false, ...more }) as Debt;
+  const credits = [line("pay", "Pay Later"), line("dan", "Dan", { counterparty: "Dan", counterpartyType: "person", form: "pass-through" }), line("old", "Bank Loan", { archived: true })];
+  const read = (t: string, open = false) => {
+    const r = readLineAsk(t, credits, open, ["Wallet A", "Wallet B"]);
+    return r && [r.act, r.debt.id, r.to];
+  };
+
+  it("reads what is done to which line", () => {
+    expect(read("archive my pay later")).toEqual(["archive", "pay", ""]);
+    expect(read("can you close the Pay Later please")).toEqual(["archive", "pay", ""]);
+    expect(read("rename dan to ben cruz")).toEqual(["rename", "dan", "Ben cruz"]);
+    expect(read("change Dan's name to Ben")).toEqual(["rename", "dan", "Ben"]);
+    expect(read("change the name of pay later to Store Card")).toEqual(["rename", "pay", "Store Card"]);
+    expect(read("how do I archive my pay later?")).toEqual(["archive", "pay", ""]);
+    expect(read("reopen my bank loan")).toEqual(["reopen", "old", ""]);
+    expect(read("remove Dan")).toEqual(["remove", "dan", ""]);
+    expect(read("undo the archive of my bank loan")).toEqual(["reopen", "old", ""]);
+    expect(read("restore my bank loan")).toEqual(["reopen", "old", ""]);
+    expect(read("move my pay later to wallet b")).toEqual(["account", "pay", "Wallet B"]);
+  });
+
+  it("leaves entries, questions and money to their own readers", () => {
+    for (const t of ["delete dan's 500", "remove the pay later payment", "delete Dan entries", "close the gap with Dan", "I paid pay later", "what is left on pay later", "restore pay later", "move dan to wallet b", "move the pay later payment to wallet b", "rename acme to Main", "remove pay later payment"]) {
+      expect([t, read(t)]).toEqual([t, null]);
+    }
+    // An entry just talked about: "remove Dan" may be about that one.
+    expect(read("remove Dan", true)).toBeNull();
   });
 });

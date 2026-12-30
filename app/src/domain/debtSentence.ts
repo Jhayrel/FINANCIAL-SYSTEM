@@ -129,7 +129,7 @@ const THEY_PAID_ME = new RegExp(String.raw`${OTHER}(?:paid|payed|settled|remitte
  * told by its lender ("Bank Loan paid 480").
  */
 export function whoPaid(text: string): string | null {
-  const m = new RegExp(String.raw`^\s*(?:then\s+|and\s+|also\s+)?(?:my\s+)?([a-z][a-z'-]*)\s+(?:just\s+|already\s+|also\s+|has\s+)?(?:paid|payed|repaid)\s+(?:₱|php\s*)?\d(?![^.]*\b(?:for|to|kay)\b)`, "i").exec(text);
+  const m = new RegExp(String.raw`^\s*(?:then\s+|and\s+|also\s+)?(?:my\s+)?([a-z][a-z'-]*)\s+(?:just\s+|already\s+|also\s+|has\s+)?(?:paid|payed|repaid)\s+(?:back\s+|(?:his|her|their)\s+(?:debt|loan|utang|balance|share)\s+(?:of\s+)?)?(?:₱|php\s*)?\d(?![^.]*\b(?:for|to|kay)\b)`, "i").exec(text);
   return m && new RegExp(`${OTHER}(?:paid|payed|repaid)\\b`, "i").test(text) ? m[1]! : null;
 }
 /** "Ana paid for my lunch 120": theirs to cover, so nothing left a wallet and it is owed to them. It was read as paying Ana (24 December 2026). */

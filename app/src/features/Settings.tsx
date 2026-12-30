@@ -24,17 +24,29 @@ import { Icon } from "../components/Icon";
 import { LoadingRows } from "../components/LoadingScreen";
 import { AmountInput, DraftTextInput, Field, Select, Switch, TextInput } from "../components/forms";
 import { useConfirm, type ConfirmRequest } from "../components/Confirm";
-import { covers, lineName, type AllocationLine } from "../domain/monthAllocation";
+import {
+  accountClosing,
+  accountConnections,
+  accountNameTaken,
+  debtClosing,
+  debtConnections,
+  debtNameTaken,
+  freeId,
+  goalsOpenInside,
+  renameDebt,
+  type ConnectedTo,
+  type Connection,
+  formChangeSays,
+} from "../domain/connected";
+import { ConnectedBody, NameField } from "./Connected";
 import { whenOf, type Plan } from "../domain/planner";
 import { FREE_READS, FREE_WRITES, resetsAt, usageLevel } from "../data/usage";
 import { useUsage } from "./useUsage";
 import {
-  canArchive,
   goalProgress,
   KIND_HINT,
   KIND_LABEL,
   makeAccountId,
-  renameImpact,
   validateAccount,
   type Account,
   type AccountKind,
@@ -101,7 +113,7 @@ import { setPreference as setThemePreference } from "../theme";
 import { canUndo, loadUndo, saveUndo, undoRecord, undoWords, type KindChange, type KindUndo, type UndoResult } from "../domain/kindUndo";
 import { dropLimitKind, renameLimitKind } from "../domain/budgetView";
 import { checkAdd, checkMoveTo, checkRename, entriesWord, impactLines, isRecurringList, kindImpact, KIND_LIST_WORD, moveEntriesWords, entryTargets as kindEntryTargets, entriesCategory, limitsAfterEntries, type EntryTarget, type EntriesMove, LIST_CATEGORY, LIST_TITLE, moveTargets as kindMoveTargets, moveToLists, moveWords, namesOn, onlyTargetWords, removeFromList, removeWords, renameInLists, rowsBetween, rowsNamed, unlistedKinds, type AddCheck, type KindImpact, type KindList, type MoveCategory, type MoveList, type MoveToCheck, type RenameCheck, type Unlisted } from "../domain/kindRename";
-import type { Budgets, ReferenceLists, SpendingType, Transaction } from "../domain/types";
+import type { Budgets, DebtEffect, ReferenceLists, SpendingType, Transaction } from "../domain/types";
 import { billStatuses, STOPPED_AFTER_DAYS, type BillStatus } from "../domain/bills";
 import { behalfFor } from "../domain/behalfFor";
 
@@ -141,6 +153,9 @@ export function Settings({
   onChange,
   onRenameAccount,
   onRenameItem,
+  onRenameDebt,
+  onRecordDebt,
+  onSettleDebt,
   onMoveKind,
   onMoveEntries,
   onUndoKind,
@@ -173,6 +188,12 @@ export function Settings({
   onChange: (next: AppSettings) => void;
   onRenameAccount: (from: string, to: string) => void;
   onRenameItem: (from: string, to: string) => void;
+  /** A debt line or a person renamed: the entries that carry the old name follow (App's `handleRenameDebt`). */
+  onRenameDebt?: ((debt: Debt, to: string) => void) | undefined;
+  /** A payment on a debt line, filled in on Add and never saved: what an archive waits for. */
+  onRecordDebt?: ((debt: Debt, effect: DebtEffect, amount: Centavos | null) => void) | undefined;
+  /** What is left on a line cleared in one step, asked first (App's `settleAsked`). */
+  onSettleDebt?: ((debt: Debt) => void) | undefined;
   /** A kind moved between Bills, Subscriptions and Spending types: its rows follow (App's `handleMoveKind`). */
   onMoveKind?: ((name: string, from: MoveCategory, to: MoveCategory) => void) | undefined;
   /** A kind's entries moved into another kind, on any list (App's `handleMoveEntries`). */
@@ -227,6 +248,20 @@ export function Settings({
     [settings.accounts],
   );
 
+  /** What a rename or an archive reaches, for the question before it (`domain/connected.ts`). */
+  const connected = useMemo<ConnectedTo>(
+    () => ({
+      live: transactions,
+      binned: deleted,
+      accounts: settings.accounts,
+      credits: settings.credits,
+      plans: settings.plans ?? [],
+      allocations: settings.allocations ?? [],
+      asOf: asOf ?? today(),
+    }),
+    [transactions, deleted, settings.accounts, settings.credits, settings.plans, settings.allocations, asOf],
+  );
+
   const counts: Record<Tab, number> = {
     accounts: settings.accounts.filter((a) => a.kind !== "goal" && !a.archived).length,
     goals: goals.filter((g) => !g.archived).length,
@@ -279,9 +314,8 @@ export function Settings({
         {tab === "accounts" && (
           <AccountsSection
             accounts={settings.accounts}
-            plans={settings.plans ?? []}
-            allocations={settings.allocations ?? []}
-            asOf={asOf}
+            settings={settings}
+            connected={connected}
             transactions={transactions}
             onChange={(accounts) => patch({ accounts })}
             onRename={onRenameAccount}
@@ -292,6 +326,9 @@ export function Settings({
         {tab === "goals" && (
           <GoalsSection
             goals={goals}
+            settings={settings}
+            connected={connected}
+            onRename={onRenameAccount}
             plans={settings.plans ?? []}
             accounts={settings.accounts}
             transactions={transactions}
@@ -305,8 +342,13 @@ export function Settings({
           <CreditLines
             credits={settings.credits}
             accounts={settings.accounts}
+            settings={settings}
+            connected={connected}
             transactions={transactions}
             onChange={(credits) => patch({ credits })}
+            onRename={onRenameDebt}
+            onRecord={onRecordDebt}
+            onSettle={onSettleDebt}
           />
         )}
 
@@ -884,21 +926,17 @@ function DatabaseUse() {
 
 function AccountsSection({
   accounts,
-  plans = [],
-  allocations = [],
-  asOf,
+  settings,
+  connected,
   transactions,
   onChange,
   onRename,
   onAddTransactions,
 }: {
   accounts: readonly Account[];
-  /** The Planner's plans: closing an account names the open ones that use it. */
-  plans?: readonly Plan[];
-  /** Allocations paid from an account: closing it names the ones still holding money. */
-  allocations?: readonly AllocationLine[];
-  /** The app's today: the month whose allocations count. */
-  asOf?: string | undefined;
+  settings: AppSettings;
+  /** What names an account: listed before it is renamed or closed. */
+  connected: ConnectedTo;
   transactions: readonly Transaction[];
   onChange: (accounts: Account[]) => void;
   onRename: (from: string, to: string) => void;
@@ -919,10 +957,11 @@ function AccountsSection({
 
   const add = (): void => {
     const name = adding.trim();
-    const account: Account = { id: makeAccountId(name), name, kind, archived: false };
-    const issues = validateAccount(account, accounts, transactions);
-    if (issues.length > 0) {
-      setError(issues[0]!.message);
+    // An id of its own: an account renamed keeps the id it was made with.
+    const account: Account = { id: freeId(makeAccountId(name), accounts), name, kind, archived: false };
+    const problem = accountNameTaken(name, null, settings) ?? validateAccount(account, accounts, transactions)[0]?.message;
+    if (problem) {
+      setError(problem);
       return;
     }
     onChange([...accounts, account]);
@@ -980,9 +1019,8 @@ function AccountsSection({
                         key={`${a.id}-${accounts.indexOf(a)}`}
                         account={a}
                         accounts={accounts}
-                        plans={plans}
-                        allocations={allocations}
-                        asOf={asOf}
+                        settings={settings}
+                        connected={connected}
                         transactions={transactions}
                         confirm={confirm}
                         onUpdate={(part) => onChange(accounts.map((x) => (x === a ? { ...x, ...part } : x)))}
@@ -1090,12 +1128,19 @@ function AccountsSection({
   );
 }
 
+/** The question before a rename: every figure stays, and what takes the new name. */
+const renameWords = (rows: readonly Connection[]): React.ReactNode => (
+  <ConnectedBody
+    words={rows.length > 0 ? "Amounts, dates and balances stay as they are. These take the new name:" : "Nothing uses it yet, so only the name changes."}
+    rows={rows}
+  />
+);
+
 function AccountRow({
   account,
   accounts,
-  plans = [],
-  allocations = [],
-  asOf,
+  settings,
+  connected,
   transactions,
   confirm,
   onUpdate,
@@ -1105,9 +1150,8 @@ function AccountRow({
 }: {
   account: Account;
   accounts: readonly Account[];
-  plans?: readonly Plan[];
-  allocations?: readonly AllocationLine[];
-  asOf?: string | undefined;
+  settings: AppSettings;
+  connected: ConnectedTo;
   transactions: readonly Transaction[];
   confirm: (req: ConfirmRequest) => Promise<boolean>;
   onUpdate: (part: Partial<Account>) => void;
@@ -1185,7 +1229,6 @@ function AccountRow({
   };
 
   const balance = walletBalance(transactions, account.name);
-  const impact = renameImpact(transactions, account.name);
 
   /**
    * The same name on another active row: one account listed twice.
@@ -1216,24 +1259,22 @@ function AccountRow({
     }
 
     // Not onto another account's name: the two would then share one balance.
-    const clash = accounts.find((x) => x !== account && x.name.trim().toLowerCase() === next.toLowerCase());
-    if (clash) {
-      setBlocked(`"${clash.name}" is already an account${clash.archived ? ", an inactive one" : ""}. Pick another name.`);
+    const problem = accountNameTaken(next, account, settings);
+    if (problem) {
+      setBlocked(problem);
       return;
     }
 
     const ok = await confirm({
-      title: `Rename to “${next}”?`,
-      body:
-        impact > 0
-          ? `${impact} historical row${impact === 1 ? "" : "s"} will be rewritten to the new name, so the balance follows it. Nothing else changes.`
-          : "No historical rows mention this account yet, so only the name changes.",
+      title: `Rename ${account.name} to ${next}?`,
+      body: renameWords(accountConnections(account, connected)),
       confirmLabel: "Rename",
     });
     if (!ok) return;
 
     onRename(account.name, next);
-    onUpdate({ name: next, id: makeAccountId(next) });
+    // Its id stays: the goals inside it and the plans saving in it point at that, not at the name.
+    onUpdate({ name: next });
     setEditing(false);
   };
 
@@ -1241,32 +1282,51 @@ function AccountRow({
     const found = KINDS.find((k) => KIND_LABEL[k] === label);
     if (!found || found === "goal" || found === account.kind) return;
 
+    // Only a savings or reserve account keeps goals inside it.
+    const inside = goalsOpenInside(account, accounts);
+    if (found === "spending" && inside.length > 0) {
+      setBlocked(`${inside.map((g) => g.name).join(" and ")} ${inside.length === 1 ? "is kept" : "are kept"} inside ${account.name}, and a goal sits in savings or a reserve. Move ${inside.length === 1 ? "it" : "them"} on Goals first.`);
+      return;
+    }
+    if (account.kind === "spending" && !accounts.some((a) => a !== account && a.kind === "spending" && !a.archived)) {
+      setBlocked(`${account.name} is the only account you spend from. Add another one first, or nothing would be left to spend.`);
+      return;
+    }
+
     // A stray scroll over a dropdown used to silently move a wallet out of
     // Spending, which quietly changes what the dashboard counts.
+    const counts = `₱${formatAmount(balance)}`;
+    const usable =
+      balance === 0 || (account.kind !== "spending" && found !== "spending")
+        ? ""
+        : found === "spending"
+          ? ` Its ${counts} joins what you can spend now.`
+          : ` Its ${counts} leaves what you can spend now.`;
     const ok = await confirm({
       title: `Move ${account.name} to ${KIND_LABEL[found]}?`,
-      body: `${KIND_HINT[found]}. Its balance of ₱${formatAmount(balance)} and its whole history stay exactly as they are. Only where it appears changes.`,
+      body: `${KIND_HINT[found]}.${usable} Its balance and its history stay as they are.`,
       confirmLabel: `Move to ${KIND_LABEL[found]}`,
     });
     if (ok) onUpdate({ kind: found });
   };
 
   const deactivate = async (): Promise<void> => {
-    const check = canArchive(account, transactions);
+    const check = accountClosing(account, accounts, transactions);
     if (!check.ok) {
       setBlocked(`${check.reason} ${check.fix}`);
       return;
     }
 
-    // Open plans that move money into it, or pay or move from it (P11): said, since they would point at an account closed.
-    const same = (w: string | undefined): boolean => (w ?? "").trim().toLowerCase() === account.name.trim().toLowerCase();
-    const using = plans.filter((p) => p.status === "open" && (same(p.into) || same(p.wallet)));
-    // Allocations paid from it this month or later: their withdraw hint would name an account closed.
-    const ym = (asOf ?? today()).slice(0, 7);
-    const paidFrom = [...new Set(allocations.filter((l) => !l.removedOn && same(l.wallet) && (l.month >= ym || covers(l, ym))).map(lineName))];
+    // What still names it: each would point at an account closed, so each is said, and edited to another first or after.
+    const uses = accountConnections(account, connected).filter((c) => c.what !== "Entries");
     const ok = await confirm({
       title: `Deactivate ${account.name}?`,
-      body: `It disappears from every wallet picker, so you cannot file new transactions against it. History and net worth are untouched, and you can reactivate it whenever you like.${using.length > 0 ? ` ${using.map((p) => `"${p.title}"`).join(" and ")} on the Planner ${using.length === 1 ? "uses" : "use"} it: edit ${using.length === 1 ? "it" : "them"} to pick another account, or the move cannot be recorded.` : ""}${paidFrom.length > 0 ? ` The ${paidFrom.join(" and ")} ${paidFrom.length === 1 ? "allocation is" : "allocations are"} paid from it: edit ${paidFrom.length === 1 ? "it" : "them"} on Budget to pick another account.` : ""}`,
+      body: (
+        <ConnectedBody
+          words={`It leaves every list you pick an account from. Its history stays, and you can reactivate it any time.${uses.length > 0 ? " These still use it, so pick another account for them:" : ""}`}
+          rows={uses}
+        />
+      ),
       confirmLabel: "Deactivate",
       tone: "danger",
     });
@@ -1417,6 +1477,9 @@ function AccountRow({
 
 function GoalsSection({
   goals,
+  settings,
+  connected,
+  onRename,
   plans,
   accounts,
   transactions,
@@ -1425,6 +1488,10 @@ function GoalsSection({
   onAddTransactions,
 }: {
   goals: readonly Account[];
+  settings: AppSettings;
+  connected: ConnectedTo;
+  /** A goal renamed: its entries follow, as an account's do. */
+  onRename: (from: string, to: string) => void;
   plans: readonly Plan[];
   accounts: readonly Account[];
   transactions: readonly Transaction[];
@@ -1453,8 +1520,13 @@ function GoalsSection({
     const stem = parent ? parent.name.replace(/\s*\(.*\)$/, "") : "";
     const fullName = parent ? `${stem} (${name.trim()})` : name.trim();
 
+    const taken = accountNameTaken(fullName, null, settings);
+    if (name.trim() && taken) {
+      setError(taken);
+      return;
+    }
     const goal: Account = {
-      id: makeAccountId(fullName),
+      id: freeId(makeAccountId(fullName), accounts),
       name: fullName,
       kind: "goal",
       parentId,
@@ -1502,6 +1574,9 @@ function GoalsSection({
               <GoalRow
                 key={g.id}
                 goal={g}
+                settings={settings}
+                connected={connected}
+                onRename={onRename}
                 plans={plans.filter((p) => p.goalId === g.id && p.status !== "removed")}
                 allPlans={plans}
                 accounts={accounts}
@@ -1623,6 +1698,9 @@ const GOAL_STATUS_TONE = {
 
 function GoalRow({
   goal,
+  settings,
+  connected,
+  onRename,
   plans,
   allPlans,
   accounts,
@@ -1632,6 +1710,9 @@ function GoalRow({
   onAddTransactions,
 }: {
   goal: Account;
+  settings: AppSettings;
+  connected: ConnectedTo;
+  onRename: (from: string, to: string) => void;
   /** The Planner's plans saving in it: which plan a goal is for, said on it (27 October 2026). */
   plans: readonly Plan[];
   /** Every plan, for moving the ones saving here with the money. */
@@ -1737,6 +1818,23 @@ function GoalRow({
     onUpdate({ archived: true });
     setReconciling(false);
     setClosing(false);
+  };
+
+  // Opened from the chat on this goal, with a new name waiting when one was said.
+  const focus = useContext(SettingsFocus);
+  const called = focus?.what === "account" && focus.name === goal.name;
+  useEffect(() => {
+    if (called) showRow(goal.name);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus]);
+
+  /** Renamed as an account is: its entries, and the plans saving in it, take the new name. */
+  const rename = async (to: string): Promise<boolean> => {
+    const ok = await confirm({ title: `Rename ${goal.name} to ${to}?`, body: renameWords(accountConnections(goal, connected)), confirmLabel: "Rename" });
+    if (!ok) return false;
+    onRename(goal.name, to);
+    onUpdate({ name: to });
+    return true;
   };
 
   /** Interest the bank paid into it while it runs: one row, the goal stays open. */
@@ -1894,6 +1992,9 @@ function GoalRow({
         </div>
       )}
 
+      <div style={{ marginTop: "var(--space-3)" }}>
+        <NameField name={goal.name} start={called && focus?.act === "rename" ? focus.to : undefined} problem={(to) => accountNameTaken(to, goal, settings)} onRename={rename} />
+      </div>
       <div style={{ display: "flex", gap: "var(--space-2)", marginTop: "var(--space-3)", flexWrap: "wrap", alignItems: "center" }}>
         <span style={{ width: 150 }}>
           <input
@@ -2531,7 +2632,7 @@ const SettingsFocus = createContext<SettingsEdit | undefined>(undefined);
 /** Brings a row into view and marks it, so the eye lands on it. */
 function showRow(name: string): void {
   requestAnimationFrame(() => {
-    const row = [...document.querySelectorAll<HTMLElement>("tr[data-name]")].find((el) => el.dataset.name === name);
+    const row = [...document.querySelectorAll<HTMLElement>("[data-name]")].find((el) => el.dataset.name === name);
     if (!row) return;
     row.scrollIntoView({ block: "center" });
     row.classList.add("fms-row--found");
@@ -3520,9 +3621,22 @@ const DIRECTION_LABEL: Record<DebtKind, string> = {
 function CreditLines({
   credits,
   accounts,
+  settings,
+  connected,
   transactions,
   onChange,
+  onRename,
+  onRecord,
+  onSettle,
 }: {
+  settings: AppSettings;
+  connected: ConnectedTo;
+  /** The entries that carry the old name follow a rename (App's `handleRenameDebt`). */
+  onRename?: ((debt: Debt, to: string) => void) | undefined;
+  /** A payment on it, filled in on Add: what an archive waits for. */
+  onRecord?: ((debt: Debt, effect: DebtEffect, amount: Centavos | null) => void) | undefined;
+  /** What is left cleared in one step. */
+  onSettle?: ((debt: Debt) => void) | undefined;
   credits: readonly Debt[];
   accounts: readonly Account[];
   transactions: readonly Transaction[];
@@ -3545,12 +3659,13 @@ function CreditLines({
       setError(banks.length === 0 ? "Add an account first: a credit line lives against one." : null);
       return;
     }
-    const id = makeDebtId(trimmed);
-    if (credits.some((c) => c.id === id)) {
-      setError("Something with that name already exists.");
+    const taken = debtNameTaken(trimmed, null, settings);
+    if (taken) {
+      setError(taken);
       return;
     }
-
+    // An id of its own: a line renamed keeps the id it was made with.
+    const id = freeId(makeDebtId(trimmed), credits);
     const d = defaultsFor(form);
     onChange([
       ...credits,
@@ -3560,7 +3675,8 @@ function CreditLines({
         kind,
         form,
         counterpartyType: d.counterpartyType,
-        counterparty: bank,
+        // A person is who it is with. A lender is its own name too, unless it is the account's bank: a card from another bank paid through one wallet is not that wallet's.
+        counterparty: d.counterpartyType !== "person" && trimmed.toLowerCase().includes(bank.trim().toLowerCase()) ? bank : trimmed,
         openedDate: today(),
         wallet: bank,
         interestType: d.interestType,
@@ -3577,16 +3693,33 @@ function CreditLines({
     onChange(credits.map((c) => (c.id === id ? { ...c, ...part } : c)));
   // Archive and Reopen asked nothing (8 December 2026 review).
   const archive = async (c: Debt, archived: boolean): Promise<boolean> => {
+    // Not with money still on it: it would leave the Debt screen and its due dates while still owed.
+    if (archived && !debtClosing(c, transactions).ok) return false;
+    const plans = archived ? debtConnections(c, connected).filter((x) => x.what === "Plans") : [];
     const ok = await confirm({
       title: archived ? `Archive ${c.name}?` : `Reopen ${c.name}?`,
-      body: archived
-        ? "It leaves the Debt screen and the entry form. Its history stays, and Reopen brings it back."
-        : "It comes back on the Debt screen and in the entry form.",
+      body: archived ? (
+        <ConnectedBody
+          words={`It leaves the Debt screen and the entry form. Its history stays, and Reopen brings it back.${plans.length > 0 ? " A plan still pays it:" : ""}`}
+          rows={plans}
+        />
+      ) : (
+        "It comes back on the Debt screen and in the entry form."
+      ),
       confirmLabel: archived ? "Archive it" : "Reopen it",
       tone: "normal",
     });
     if (ok) update(c.id, { archived });
     return ok;
+  };
+
+  /** A line or a person renamed: the entries first, then every line that is theirs. */
+  const rename = async (c: Debt, to: string): Promise<boolean> => {
+    const ok = await confirm({ title: `Rename ${c.name} to ${to}?`, body: renameWords(debtConnections(c, connected)), confirmLabel: "Rename" });
+    if (!ok) return false;
+    onRename?.(c, to);
+    onChange(renameDebt(credits, c, to));
+    return true;
   };
 
   /** A day of the month set or cleared, with the cleared field left out (Firestore refuses `undefined`). */
@@ -3641,11 +3774,13 @@ function CreditLines({
     if (ok) update(c.id, part);
   };
 
+  // The bin counted: an entry put back would be filed against a line no longer there.
   const filedOn = (c: Debt): number => transactions.filter((t) => t.debtId === c.id).length;
+  const holdsOn = (c: Debt): number => filedOn(c) + connected.binned.filter((t) => t.debtId === c.id).length + connected.plans.filter((p) => p.status === "open" && p.debtId === c.id).length;
 
   const remove = async (c: Debt): Promise<void> => {
     // Only offered when nothing is filed against it (`CreditRow`); checked again here all the same.
-    if (filedOn(c) > 0) return;
+    if (holdsOn(c) > 0) return;
     const ok = await confirm({
       title: `Remove \u201c${c.name}\u201d?`,
       body: "Nothing is filed against it, so nothing is lost. It disappears from the Debt screen and from the entry form.",
@@ -3660,6 +3795,28 @@ function CreditLines({
 
   const [openId, setOpenId] = useState<string | null>(null);
   const [foldOpen, setFoldOpen] = useState<Record<string, boolean>>({});
+  // Opened from the chat on one line (`SettingsFocus`): its row, open, with a new name waiting when one was said.
+  const focus = useContext(SettingsFocus);
+  const focused = focus?.what === "debt" ? credits.find((c) => c.name === focus.name) : undefined;
+  useEffect(() => {
+    if (focus?.act === "add" && focus.what === "debt") {
+      // "Open a new card with Acme": its name in the box that adds one.
+      setName(focus.name);
+      setKind("payable");
+      setForm("credit-line");
+      requestAnimationFrame(() => {
+        const box = document.getElementById("debt-add-name");
+        box?.scrollIntoView({ block: "center" });
+        box?.focus({ preventScroll: true });
+      });
+      return;
+    }
+    if (!focused) return;
+    setOpenId(focused.id);
+    if (focused.archived) setFoldOpen((f) => ({ ...f, [focused.kind === "payable" ? "owed" : "owing"]: true }));
+    showRow(focused.name);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus]);
 
   const owed = credits.filter((c) => c.kind === "payable");
   const owing = credits.filter((c) => c.kind === "receivable");
@@ -3669,6 +3826,8 @@ function CreditLines({
     const shape = c.form ?? "credit-line";
     const outstanding = position?.outstanding ?? 0;
     const used = filedOn(c);
+    const held = holdsOn(c);
+    const closing = debtClosing(c, transactions);
     /*
      * Paid back, so what is left to do with it is put it away: a loan to or
      * from a person, money on someone's behalf, a bank loan repaid. Never a
@@ -3681,10 +3840,10 @@ function CreditLines({
       ? [c.billingDay ? `bill closes the ${choiceOfDay(c.billingDay)}` : "", dueWords(c)].filter(Boolean)
       : [];
     // The figure is on the right already; the line says only what it adds: a limit's room, a loan's months.
-    const said = position ? headline(position, today(), formatMoney) : "";
+    const said = position ? headline(position, today(), formatMoney, creditRoom(c, transactions, today())?.used) : "";
     const status = [
       DEBT_FORM_LABEL[shape],
-      c.archived ? "archived" : settled ? "settled" : said.endsWith(" outstanding") ? "" : said,
+      c.archived ? (outstanding !== 0 ? "archived, not settled" : "archived") : settled ? "settled" : said.endsWith(" outstanding") ? "" : said,
       ...days,
     ]
       .filter(Boolean)
@@ -3692,7 +3851,7 @@ function CreditLines({
     const open = openId === c.id;
     const bodyId = `credit-${c.id}`;
     return (
-      <li key={c.id} className={c.archived ? "fms-creditrow fms-creditrow--archived" : "fms-creditrow"}>
+      <li key={c.id} data-name={c.name} className={c.archived ? "fms-creditrow fms-creditrow--archived" : "fms-creditrow"}>
         <div className="fms-creditrow-line">
           <button
             type="button"
@@ -3724,6 +3883,7 @@ function CreditLines({
 
         {open && (
           <div id={bodyId} className="fms-creditrow-body">
+            <NameField name={c.name} start={focused?.id === c.id && focus?.act === "rename" ? focus.to : undefined} problem={(to) => debtNameTaken(to, c, settings)} onRename={(to) => rename(c, to)} />
             <div className="fms-creditrow-fields">
               <Field label="Form" help={debtExplanation(c.kind, shape)}>
                 <Select
@@ -3735,8 +3895,8 @@ function CreditLines({
                     void confirmUpdate(
                       c,
                       { form: found, ...defaultsFor(found) },
-                      `Treat ${c.name} as a ${DEBT_FORM_LABEL[found].toLowerCase()}?`,
-                      debtExplanation(c.kind, found),
+                      `Change ${c.name} to ${DEBT_FORM_LABEL[found]}?`,
+                      [debtExplanation(c.kind, found), formChangeSays(c, found, transactions)].filter(Boolean).join(" "),
                       "Change it",
                     );
                   }}
@@ -3748,7 +3908,8 @@ function CreditLines({
                   value={c.wallet}
                   ariaLabel={`Account for ${c.name}`}
                   onChange={(bank) => {
-                    if (bank !== c.wallet) update(c.id, { wallet: bank, counterparty: bank });
+                    // The account the money moves through. Who the lender or the person is stays.
+                    if (bank !== c.wallet) update(c.id, { wallet: bank });
                   }}
                   options={banks.includes(c.wallet) ? banks : [c.wallet, ...banks]}
                 />
@@ -3789,16 +3950,35 @@ function CreditLines({
 
             <div className="fms-creditrow-foot">
               <span className="t-caption fms-creditrow-note">
-                {used === 0
-                  ? "Nothing is filed against it yet."
-                  : `${used} ${used === 1 ? "entry is" : "entries are"} filed against it, so it is archived rather than removed.`}
+                {!c.archived && !closing.ok
+                  ? `${closing.reason} It can be archived once that is done. ${closing.fix}`
+                  : used > 0
+                    ? `${used} ${used === 1 ? "entry is" : "entries are"} filed against it, so it is archived rather than removed.`
+                    : held > 0
+                      ? "An entry in the bin or a plan still names it, so it is archived rather than removed."
+                      : "Nothing is filed against it yet."}
               </span>
               <span className="fms-creditrow-actions">
-                {used === 0 && (
+                {held === 0 && (
                   <Button size="sm" variant="ghost" tone="danger" onClick={() => void remove(c)}>
                     Remove
                   </Button>
                 )}
+                {!c.archived && !closing.ok ? (
+                  closing.balance < 0 ? (
+                    onSettle && (
+                      <Button size="sm" variant="secondary" onClick={() => onSettle(c)}>
+                        Clear it
+                      </Button>
+                    )
+                  ) : (
+                    onRecord && (
+                      <Button size="sm" variant="secondary" onClick={() => onRecord(c, c.kind === "payable" ? "repay" : "collect", closing.balance)}>
+                        {c.form === "pass-through" && c.kind === "payable" ? "Record it given" : c.kind === "payable" ? "Record a payment" : "Record it paid back"}
+                      </Button>
+                    )
+                  )
+                ) : (
                 <Button
                   size="sm"
                   variant="secondary"
@@ -3810,6 +3990,7 @@ function CreditLines({
                 >
                   {c.archived ? "Reopen" : "Archive"}
                 </Button>
+                )}
               </span>
             </div>
           </div>
@@ -3863,9 +4044,10 @@ function CreditLines({
         <div className="fms-addrow" style={{ borderTop: 0, marginTop: 0, paddingTop: 0 }}>
           <span className="fms-grow">
             <TextInput
+              id="debt-add-name"
               value={name}
               onChange={(v) => { setName(v); setError(null); }}
-              placeholder="Maya Credit, a bank loan, money lent to a friend, Mama"
+              placeholder="A credit card, a bank loan, money lent to a friend"
             />
           </span>
           <span style={{ width: 175 }}>

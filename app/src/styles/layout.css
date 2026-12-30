@@ -2953,6 +2953,46 @@
   }
 }
 
+/* A name and the buttons that change it, on one line where they fit. */
+.fms-namefield {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.fms-namefield > :first-child {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+/* What a rename or an archive reaches, in the question before it. */
+.fms-connected {
+  display: grid;
+  margin: var(--space-3) 0 0;
+}
+
+.fms-connected > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-4);
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--hairline);
+}
+
+.fms-connected dt {
+  flex: none;
+  color: var(--ink-3);
+}
+
+.fms-connected dd {
+  min-width: 0;
+  margin: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
 .fms-creditrow-note {
   margin: 0;
   color: var(--ink-3);
@@ -10681,6 +10721,48 @@ section + section > .fms-notify-part {
   min-height: 32px;
 }
 
+/* What a figure is made of: the part on the left, its amount on the right, a hairline between. */
+.fms-debtparts {
+  display: grid;
+  margin: var(--space-1) 0;
+}
+
+.fms-debtparts > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-3);
+  padding: 6px 0;
+}
+
+.fms-debtparts > div + div {
+  border-top: 1px solid var(--hairline);
+}
+
+.fms-debtparts dt {
+  color: var(--ink-2);
+}
+
+.fms-debtparts dd {
+  margin: 0;
+}
+
+/* Right under the facts, whose own line closes them. */
+.fms-debtfacts + .fms-settle {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.fms-duequick {
+  width: 100%;
+  max-width: 420px;
+}
+
+/* As tall as the choice beside it. */
+.fms-duequick > .fms-btn {
+  min-height: 44px;
+}
+
 .fms-debthero-owed,
 .fms-debthero-side {
   display: grid;
@@ -12852,8 +12934,15 @@ section + section > .fms-notify-part {
    Usual tag, headings and a search box. A debt effect is a slim row of
    choices. The form header says where a save goes. */
 
+/* The name first: a long figure beside it ("₱100.00 owed, ₱900.00 left to borrow") gives way, not the name. */
+.fms-select-value:has(+ .fms-select-detail) {
+  min-width: min(30%, 7em);
+}
+
 .fms-select-detail {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
   margin-left: var(--space-2);
   /* Clear of the arrow: on a phone's narrower padding "₱18,300.00" ran into it. */
   margin-right: var(--space-2);
@@ -13639,6 +13728,34 @@ section + section > .fms-notify-part {
 @media (max-width: 639px), (max-width: 1023px) and (pointer: coarse) {
   .fms-askcamera {
     display: grid;
+  }
+
+  /*
+   * The + and the camera read as a pair (owner, 30 December 2026: "oddly too
+   * wide space"): two 44px boxes side by side left 36px between the glyphs.
+   * The glyphs now stand 17px apart. The tap area stays 44px: each reaches
+   * into the room beside it, the + to the box's edge and the camera to the words.
+   */
+  .fms-asktools > .fms-attach {
+    position: relative;
+    width: 40px;
+  }
+
+  .fms-asktools > .fms-attach::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 0 calc(-1 * var(--space-1));
+  }
+
+  .fms-asktools > .fms-askcamera {
+    min-width: 40px;
+    justify-items: start;
+    margin-left: calc(-1 * var(--space-1));
+    padding: 0 0 0 2px;
+  }
+
+  .fms-asktools > .fms-askcamera::before {
+    inset: 0 calc(-1 * var(--space-1)) 0 0;
   }
 
   /* 16px, or a phone zooms the page when the box is touched, and 44px to hit (rule D10). */

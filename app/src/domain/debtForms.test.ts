@@ -246,7 +246,7 @@ describe("an old row with no form", () => {
   it("is treated as a credit line, which is what they all were", () => {
     const legacy: Debt = { ...base, creditLimit: 5_000_00 };
     const text = headline(positionOf(legacy, [move("draw", 1_000_00, 1)], TODAY), TODAY, formatMoney);
-    expect(text).toContain("left to draw");
+    expect(text).toContain("left to borrow");
   });
 });
 

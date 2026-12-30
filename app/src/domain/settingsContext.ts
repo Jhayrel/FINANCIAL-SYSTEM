@@ -8,6 +8,7 @@
  * and only the newest budget change.
  */
 
+import { countsOf, takesLimit } from "./creditLimit";
 import { formatMedium, MONTH_NAMES, localDay } from "./dates";
 import { formatMoney, type Centavos } from "./money";
 import type { AppSettings } from "./settings";
@@ -36,8 +37,8 @@ export function settingsWords(s: AppSettings): string[] {
         .map((d) => {
           const parts = [
             d.form === "pass-through" ? `on behalf, ${d.kind === "payable" ? "held for" : "paid for"} ${d.counterparty || d.name}` : `${d.kind === "payable" ? "borrowed from" : "lent to"} ${d.counterparty || d.name}`,
-            d.creditLimit ? `limit ${formatMoney(d.creditLimit)}` : "",
-            d.dueDay ? `due day ${d.dueDay}` : "",
+            d.creditLimit ? `limit ${formatMoney(d.creditLimit)}${takesLimit(d) ? (countsOf(d) === "fees" ? ", interest and fees count against it" : ", only what was borrowed counts against it") : ""}` : "",
+            d.dueAfterDays ? `due ${d.dueAfterDays} days after its bill closes` : d.dueDay ? `due day ${d.dueDay}` : "",
             d.billingDay ? `billing day ${d.billingDay}` : "",
             d.interestType !== "none" && d.interestRate > 0 ? `interest ${d.interestRate}% (${d.interestType})` : "",
             d.wallet ? `through ${d.wallet}` : "",

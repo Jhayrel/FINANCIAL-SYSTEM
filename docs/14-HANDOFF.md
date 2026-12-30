@@ -6742,6 +6742,70 @@ release read it, and the cause underneath was still there for other sentences.
 - The Item column on a PC names the person on a row saved with no item. Two
   cards added together no longer both say the same record number.
 
+### 30 December 2026: what a credit line has left, and what a name is tied to
+
+**A credit line.** The owner put their lender's app beside the Debt card: the
+card took the fees out of what could still be borrowed, the lender does not.
+`domain/creditLimit.ts` now counts only what was borrowed (spec 5.6.6 D3), and
+because every screen, the bell and the chat read `creditRoom`, all of them
+moved together. A line may say its lender counts interest and fees too. The
+old stored value `"owed"` was the form's own preselection, never a choice, so
+it is read as the default. The card shows the parts of what is owed and of the
+limit, and the due date is set right where the notice about it stands. Nothing
+is written for one bank: every line has its own limit, rule and dates.
+
+**Names and archiving** (`domain/connected.ts`, `features/Connected.tsx`).
+Rows name accounts by name and debts by id, so a rename has to reach every
+place a name is kept. Before anything is changed the dialog lists what is
+connected: entries (the bin counted), plans, allocations, goals inside, lines
+paid from it. What was wrong and is fixed:
+
+- A debt could be archived with money still on it, and then nothing reminded
+  anyone. It now says what is left and opens the entry that settles it. One
+  archived that way before is a finding in the bell, with "Open it again".
+- A debt line, a person and a goal could not be renamed at all.
+- Renaming an account gave it a new id, and goals inside it lost it.
+  `mendLinks` puts back the ones already lost, on load.
+- Changing the account of a debt wrote the bank's name over the person's.
+- An open card, a draft, an Undo and a saved statement kept the old name.
+- Deactivating an account did not say what still used it, and Remove did not
+  look in the bin or at open plans.
+- Changing a line to or from On behalf changes how money written off counts
+  (5.6.1). The dialog now says how much and which way (`formChangeSays`).
+
+**In the chat**, "archive my Pay Later" and "rename Dan to Ben" are read by
+`readLineAsk` (`domain/settingsAsk.ts`). Nothing is changed from the chat: it
+says what stands in the way or what the name reaches, and opens that row. The
+longer name wins, or renaming a credit line would have offered the account
+whose name it starts with.
+
+**Every use of a line, run through** (owner: "run every scenario of those and
+how can they be used"). `creditLife.test.ts` lives 400 invented lines, 24 steps
+each (borrow, fee, pay, part pay, pay past what is owed, waive, limit up or
+down, rename), and holds every reader to one set of figures. What a second
+lender turned up:
+
+- `domain/lineTalk.ts` answers what is about to be done with a line: which one
+  to use, whether a sum fits, what a part paid leaves, what not paying means,
+  one line paid with another (two entries, one button), two lines made one, a
+  new line opened. The device works it out, the model words it. A penalty, a
+  rate or a smallest payment is the lender's to give and is never guessed.
+- A new card's limit was read as the month's budget, and "undo the archive of"
+  a loan offered to bin its entries. Both now go to the line on Settings.
+- "Is my Pay Later limit reached?" is about the line, and "how much more can I
+  borrow?" adds every line up.
+- "Add a new loan from Ana 2000" is borrowed from Ana (`asHappened`), never
+  filed on the only loan there is. "Dan paid 2000", when Dan owes it, is money
+  coming back. What Dan paid for something is asked, not guessed.
+- A term loan is due on the due day set for it, and its last payment is
+  whatever is left, so no centavo stays owed for good.
+- More paid than was owed covers the next fee, then the next borrowing.
+- The model was told a bill was "due by the next billing day" even when the
+  line is due some days after it closes. It now reads the line's own setting.
+
+**The chat box on a phone**: the + and the camera stand as a pair. Each still
+has a 44px tap area; only the empty room between the glyphs went.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

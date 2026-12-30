@@ -1517,7 +1517,7 @@ export function PlanForm(props: {
           <Alert status="info">No loan or credit line is in Settings yet. Add one in Settings, Credit and loans, then plan its payment here.</Alert>
         )}
         <Field label="What is it for" htmlFor="plan-title" error={tried && !title.trim() ? "Say what it is for." : undefined}>
-          <TextInput id="plan-title" value={title} onChange={setTitle} placeholder={saving ? "Deposit to savings, money for a trip" : paying ? "Pay Maya Credit, loan payment" : "Tuition, new phone, a trip"} maxLength={80} />
+          <TextInput id="plan-title" value={title} onChange={setTitle} placeholder={saving ? "Deposit to savings, money for a trip" : paying ? "Pay the credit card, a loan payment" : "Tuition, new phone, a trip"} maxLength={80} />
         </Field>
         <Field
           label={saving ? "How much to move" : paying ? "How much to pay" : "How much"}

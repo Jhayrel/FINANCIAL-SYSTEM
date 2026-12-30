@@ -809,7 +809,9 @@ export function copyLines(
 
 /** A kind or a wallet renamed in Settings: the lines on it follow (A7). */
 export function renameAllocations(lines: readonly AllocationLine[] | undefined, field: "kind" | "wallet", from: string, to: string): AllocationLine[] {
-  return (lines ?? []).map((l) => (field === "kind" ? (l.kind === from ? { ...l, kind: to } : l) : l.wallet === from ? { ...l, wallet: to } : l));
+  // Whatever its case, as the entries, the limits and the plans are matched.
+  const same = (v: string): boolean => v.trim().toLowerCase() === from.trim().toLowerCase();
+  return (lines ?? []).map((l) => (field === "kind" ? (same(l.kind) ? { ...l, kind: to } : l) : same(l.wallet) ? { ...l, wallet: to } : l));
 }
 
 /** Whatever came back from storage, as lines: anything malformed is left out rather than crashing a screen. */

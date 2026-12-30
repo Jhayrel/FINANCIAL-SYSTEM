@@ -14,6 +14,7 @@
  * thing: which sections to save, as JSON, for two devices.)
  */
 import type { Account } from "./accounts";
+import { countsOf, LIMIT_COUNTS_LABEL } from "./creditLimit";
 import { formatMedium } from "./dates";
 import type { Debt } from "./debt";
 import { formatMoney } from "./money";
@@ -104,6 +105,8 @@ function debtChanges(before: readonly Debt[], after: readonly Debt[]): SettingsC
     const said: string[] = [];
     if (b.name !== d.name) said.push(`renamed from ${quote(b.name)}`);
     if ((b.creditLimit ?? 0) !== (d.creditLimit ?? 0)) said.push(`limit ${money(b.creditLimit)} to ${money(d.creditLimit)}`);
+    if (countsOf(b) !== countsOf(d)) said.push(`what counts against its limit to "${LIMIT_COUNTS_LABEL[countsOf(d)]}"`);
+    if ((b.dueAfterDays ?? 0) !== (d.dueAfterDays ?? 0)) said.push(d.dueAfterDays ? `due ${d.dueAfterDays} days after its bill closes` : "no longer due by days after its bill closes");
     if ((b.dueDay ?? 0) !== (d.dueDay ?? 0)) said.push(`due day ${b.dueDay ?? "none"} to ${d.dueDay ?? "none"}`);
     if ((b.billingDay ?? 0) !== (d.billingDay ?? 0)) said.push(`billing day ${b.billingDay ?? "none"} to ${d.billingDay ?? "none"}`);
     if ((b.dueDate ?? "") !== (d.dueDate ?? "")) said.push(`due date ${b.dueDate ? formatMedium(b.dueDate) : "none"} to ${d.dueDate ? formatMedium(d.dueDate) : "none"}`);

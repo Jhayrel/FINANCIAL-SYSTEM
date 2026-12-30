@@ -196,6 +196,7 @@ import { asksForRemoved, binFollowUp, binHolds, binKindsIn, binListWords, type B
 import { allOf, binKindOf, countParts, countWords, nameOf, restoredWords, rowFactsOf, standingOf, type BinKind, type BinRowFacts, type Restored } from "../domain/binItems";
 import { asksSubscriptionStops, asksWhichToStop, whichToStopWords, subscriptionStops, subscriptionStopWords, subscriptionsNamed } from "../domain/subscriptionStops";
 import { creditWhatIf, creditWhatIfWords, readCreditWhatIf } from "../domain/creditWhatIf";
+import { lineTalkAnswer, newLineWords, readLineTalk } from "../domain/lineTalk";
 import { plansNamedAll, readScheduleAsk, schedulePlans, scheduleWords } from "../domain/plansSchedule";
 import { certainEntry } from "../domain/entryCertain";
 import { planWhatIfWords } from "../domain/planWhatIf";
@@ -242,6 +243,7 @@ import { billsAnswer, readBillsAsk } from "../domain/billsAsk";
 import { accountsIn } from "../domain/betweenAccounts";
 import { billBesideEntry, billsAhead, billsExcept, billsListed, billsPaidIn, billsTalk, type BillsPaid, type KnownBill } from "../domain/billsTalk";
 import { asksForGoals, goalsWords } from "../domain/accounts";
+import { debtClosing, debtConnections, debtNameTaken, underNamesNow } from "../domain/connected";
 import { goalAnswer, readGoalAsk } from "../domain/goalAsk";
 import { readWeekAsk, weekAnswer } from "../domain/weekAsk";
 import { asksLastTime, itemNamed, lastTimeAnswer, readLastTimeAsk } from "../domain/lastTimeAsk";
@@ -382,7 +384,7 @@ import type { BarNames } from "../domain/answerPicture";
 import { asksAboutThat, entryFacts, readAboutEntry } from "../domain/entryAbout";
 import { entriesTold, entryOnLine, openingOf } from "../domain/entryRefs";
 import { entryNumber } from "../domain/entryWords";
-import { readSettingsAsk, readSettingsReply, type SettingsAsk } from "../domain/settingsAsk";
+import { readLineAsk, readSettingsAsk, readSettingsReply, type LineAsk, type SettingsAsk } from "../domain/settingsAsk";
 import { KIND_LIST_WORD, checkRename, kindImpact, listWords } from "../domain/kindRename";
 import { renamedNames, withNewNames } from "../domain/oldNames";
 import { amendRename, asksAnotherList, kindRenamedWords, listHolding, renameKindCard, renameOf, saysTheName, wantsOldName, type RenameKind, type RenameKindCard } from "../domain/kindRenameCard";
@@ -7986,8 +7988,10 @@ export function AskPanel({
   const settingsReply = (ask: SettingsAsk): { readonly words: string; readonly go?: GoPlace; readonly question?: { readonly name: string; readonly what: "kind" | "account" }; readonly card?: RenameKindCard } => {
     const { act, name, what, to } = ask;
     const accounts = what === "account";
-    const tab = accounts ? ("accounts" as const) : ("categories" as const);
-    const go: GoPlace = { screen: "settings", tab, label: `Settings, ${accounts ? "Accounts" : "Categories"}` };
+    // A goal has its own tab: sent to Accounts, there was no row of its name to open.
+    const goal = accounts && settings.accounts.some((a) => a.kind === "goal" && a.name === name);
+    const tab = goal ? ("goals" as const) : accounts ? ("accounts" as const) : ("categories" as const);
+    const go: GoPlace = { screen: "settings", tab, label: `Settings, ${goal ? "Goals" : accounts ? "Accounts" : "Categories"}` };
     const noun = accounts ? "account" : "category";
     if (!name) {
       const names = accounts ? [...reference.wallets, ...reference.savings] : reference.spendingTypes.map((k) => k.name);
@@ -8028,6 +8032,33 @@ export function AskPanel({
       }
     }
     return { words: `**${name}** becomes **${to}**. ${uses}${rows > 0 ? " Each takes the new name, the ones in the bin too. Amounts and dates stay, so no balance moves." : ""} Press the button, then Save there: nothing changes before that.`, go: at("rename", `Rename to ${to}`) };
+  };
+
+  /**
+   * "Archive my Pay Later", "rename Dan to Ben": what stands in the way or
+   * what it reaches, and that line open on Settings, where it is asked first.
+   */
+  const lineReply = ({ act, debt, to }: LineAsk): { readonly words: string; readonly go?: GoPlace } => {
+    const name = debt.name;
+    const go: GoPlace = { screen: "settings", tab: "credit", label: `${name} in Settings`, edit: { act: act === "rename" ? "rename" : "show", what: "debt", name, to } };
+    const reach = debtConnections(debt, { live: transactions, binned: deleted, accounts: settings.accounts, credits: settings.credits, plans: settings.plans ?? [], allocations: settings.allocations ?? [], asOf });
+    const reached = reach.map((r) => `${r.what}: ${r.says}`).join(". ");
+    if (act === "rename") {
+      if (!to) return { words: `**${name}** is renamed on its own row in Settings.${reached ? ` ${reached}.` : ""} Amounts, dates and what is owed stay as they are.`, go };
+      const taken = debtNameTaken(to, debt, settings);
+      if (taken) return { words: taken, go };
+      return { words: `**${name}** becomes **${to}**.${reached ? ` These take the new name. ${reached}.` : ""} What is owed stays as it is. The new name is in the box there: press Rename to finish.`, go: { ...go, label: `Rename to ${to}` } };
+    }
+    if (act === "account") {
+      if (to === debt.wallet) return { words: `**${name}** uses ${to} already.`, go };
+      return { words: `The account **${name}** uses is changed on its own row: pick ${to} under Account there. New entries go through ${to}, and the ones already recorded keep theirs, so no balance moves.`, go };
+    }
+    if (act === "reopen") return debt.archived ? { words: `**${name}** is archived. Reopen it on its own row and it is back on the Debt screen and in the entry form.`, go } : { words: `**${name}** is open already.`, go: { screen: "debt", label: "Debt" } };
+    if (debt.archived) return { words: `**${name}** is archived already. Its history is kept.`, go };
+    const closing = debtClosing(debt, transactions);
+    if (!closing.ok) return { words: `**${name}** cannot be ${act === "remove" ? "removed" : "archived"} yet. ${closing.reason} ${closing.fix}`, go };
+    if (act === "remove" && reach.length === 0) return { words: `Nothing is filed against **${name}**, so it can be removed on its own row.`, go };
+    return { words: `Nothing is left on **${name}**, so it can be archived on its own row${act === "remove" ? ", which keeps its entries" : ""}. ${reached ? `${reached}. ` : ""}It leaves the Debt screen and the entry form, and Reopen brings it back.`, go };
   };
 
   /** What `settingsReply` came to: a card to approve, or words and the row on Settings it is done on. */
@@ -8079,6 +8110,24 @@ export function AskPanel({
     }
     setTurns((prev) => prev.map(next));
   };
+
+  /*
+   * An entry card still open when an account is renamed, here or on another
+   * device, names the account as it is called now (`domain/connected.ts`).
+   */
+  useEffect(() => {
+    const put = (t: Turn): Turn => {
+      if (!isOffer(t) || t.state !== "open") return t;
+      const draft = underNamesNow(t.proposal.draft, settings.accounts);
+      const live = t.live ? underNamesNow(t.live, settings.accounts) : undefined;
+      return draft === t.proposal.draft && live === t.live ? t : { ...t, proposal: { ...t.proposal, draft }, ...(live ? { live } : {}) };
+    };
+    const changed = turns.map(put).filter((t, i) => t !== turns[i]);
+    if (changed.length === 0) return;
+    for (const t of changed) if (isOffer(t)) recordCard(t);
+    setTurns((prev) => prev.map(put));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings.accounts, turns.length]);
 
   /** What of the open card was asked for ("What should the fee be?"), by the message it was asked under: only the next one answers it. */
   const wanted = useRef<{ readonly card: string; readonly field: EditField; readonly after: string } | null>(null);
@@ -10498,6 +10547,23 @@ export function AskPanel({
       });
       return;
     }
+    // A line about to be used: which one, whether it fits, a part paid, one paid with another (`lineTalk.ts`).
+    const lineTalked = files.length === 0 && !as && free && !isEssay(note) && !plainlyDone(note) && !isQuestionList(note) ? readLineTalk(ruled, debts) : null;
+    if (lineTalked && lineTalked.kind !== "open") {
+      const told = lineTalkAnswer(lineTalked, { debts, transactions, asOf, wallets: movedLists.wallets.reduce((sum, a) => sum + walletBalance(transactions, a), 0) });
+      setDraft("");
+      emptyBox();
+      if (pending) setPending(null);
+      say({ kind: "you", text: note });
+      log(aiEvent("asked", "debt", { text: note }));
+      await aiFirst(note, told.words, {
+        where: "debt",
+        go: { screen: "debt", label: "Debt" },
+        says: told.makes,
+        rules: `This message is about using one of their credit lines. The app worked out the answer below from the Debt screen's own figures. Today is ${formatMedium(asOf)}. Give the answer first, in one or two sentences, then the table exactly as it is when there is one, then the reason. Use these figures only: never add up, never state a rate, a penalty or a smallest payment, and never name a line or a feature of a bank that is not here. Buttons under your answer record it: never write an Entry line.`,
+      });
+      return;
+    }
     // One debt beyond what is owed on it: late or not, cleared now or not, how long still, what was borrowed (`debtTalk.ts`).
     const debtTalked = files.length === 0 && !as && free && !isEssay(note) && !plainlyDone(note) && !isQuestionList(note) && (decisionFor(note)?.talk.since.length ?? 0) === 0 ? readDebtTalk(ruled, debts, asOf) : null;
     if (debtTalked) {
@@ -11363,6 +11429,30 @@ export function AskPanel({
     namingAsk.current = null;
     const nameReply = files.length === 0 && !as && askedName ? readSettingsReply(note, askedName, listsNow) : null;
     const settingsAsk = nameReply ?? (files.length === 0 && !as && free && !essay ? readSettingsAsk(lead, listsNow) : null);
+    // The longer name said is the one meant: "rename my Pay Later Card" is the line, not an account called Pay Later.
+    const lineSaid = !nameReply && files.length === 0 && !as && free && !essay ? readLineAsk(lead, settings.credits, itsRecord !== null, listsNow.accounts) : null;
+    const lineAsk = lineSaid && (!settingsAsk || settingsAsk === "drop" || settingsAsk.name.length < lineSaid.debt.name.length) ? lineSaid : null;
+    if (lineAsk) {
+      setDraft("");
+      emptyBox();
+      say({ kind: "you", text: note });
+      log(aiEvent("asked", "settings", { text: note }));
+      const told = lineReply(lineAsk);
+      say({ kind: "assistant", text: told.words, from: "this device", ...(told.go ? { go: told.go } : {}) });
+      log(aiEvent("answered", "settings", { text: told.words, model: "this device" }));
+      return;
+    }
+    const newLine = !settingsAsk && files.length === 0 && !as && free && !essay ? readLineTalk(lead, settings.credits) : null;
+    if (newLine?.kind === "open") {
+      setDraft("");
+      emptyBox();
+      say({ kind: "you", text: note });
+      const words = newLineWords(newLine.name, newLine.limit);
+      const taken = newLine.name ? debtNameTaken(newLine.name, null, settings) : null;
+      say({ kind: "assistant", text: taken ?? words, from: "this device", go: { screen: "settings", tab: "credit", label: newLine.name && !taken ? `Settings to add ${newLine.name}` : "Settings, Credit and loans", ...(taken ? {} : { edit: { act: "add", what: "debt", name: newLine.name, to: "" } }) } });
+      log(aiEvent("answered", "settings", { text: taken ?? words, model: "this device" }));
+      return;
+    }
     if (settingsAsk) {
       setDraft("");
       emptyBox();
@@ -12426,7 +12516,7 @@ export function AskPanel({
      * They are added up by the statement's own rules (domain/feesAsk.ts), and
      * the button opens that statement (23 December 2026 sweep).
      */
-    const feesAsked = files.length === 0 && !as && free && !isEssay(note) && !plainlyDone(note) ? readFeesAsk(ruled, { transactions, reference, debts }, asOf) : null;
+    const feesAsked = files.length === 0 && !as && free && !isEssay(note) && !plainlyDone(note) && readDebtDetailAsk(lead, debts, asOf)?.detail !== "counts" ? readFeesAsk(ruled, { transactions, reference, debts }, asOf) : null;
     if (feesAsked) {
       const found = feesAnswer(feesAsked, { transactions, reference, debts });
       setDraft("");

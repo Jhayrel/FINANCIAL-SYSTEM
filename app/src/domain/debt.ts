@@ -101,8 +101,8 @@ export interface Debt {
    * See `domain/creditLimit.ts`.
    */
   readonly limits?: readonly LimitStep[] | undefined;
-  /** What the lender counts against the limit. Absent: everything owed (rule D3). */
-  readonly limitCounts?: LimitCounts | undefined;
+  /** What the lender counts against the limit (`countsOf`). Absent, or the `owed` of older lines: only what was borrowed. */
+  readonly limitCounts?: LimitCounts | "owed" | undefined;
   /**
    * What kind of arrangement it is. See `domain/debtForms.ts`. Absent on rows
    * written before the distinction existed, which are all credit lines.
@@ -1335,7 +1335,8 @@ export function debtDue(
   const form = debt.form ?? "credit-line";
   if (form === "term-loan") {
     const schedule = loanSchedule(position, asOf);
-    if (schedule?.nextDue) return withDate(schedule.nextDue, "schedule", schedule.monthlyPayment);
+    // The last one is whatever is left: an equal share rounded down would leave a centavo owed for good.
+    if (schedule?.nextDue) return withDate(schedule.nextDue, "schedule", schedule.remaining === 1 ? position.outstanding : schedule.monthlyPayment);
   }
 
   // A payment made for this balance, rather than for one already cleared.

@@ -34,7 +34,7 @@
  * keeps working unchanged. `form` is added beside it.
  */
 
-import { addMonths, daysBetween } from "./dates";
+import { addMonths, daysBetween, daysInMonth } from "./dates";
 import type { Centavos } from "./money";
 import type { Debt, DebtPosition } from "./debt";
 import type { IsoDate } from "./types";
@@ -149,11 +149,12 @@ export interface CreditLineState {
   readonly maxedOut: boolean;
 }
 
-export function creditLineState(position: DebtPosition): CreditLineState | null {
+/** `counted` is what the lender counts as used (`creditRoom`), which leaves the fees out on most lines. */
+export function creditLineState(position: DebtPosition, counted: Centavos = position.outstanding): CreditLineState | null {
   const limit = position.debt.creditLimit;
   if (limit === undefined || limit <= 0) return null;
 
-  const used = Math.max(0, position.outstanding);
+  const used = Math.max(0, counted);
   const available = Math.max(0, limit - used);
 
   return {
@@ -209,7 +210,10 @@ export function loanSchedule(
     return { principal, monthlyPayment, termMonths: term, paid, remaining: 0, finished: true };
   }
 
-  const nextDue = addMonths(debt.openedDate, paid + 1);
+  // The day the lender takes it, when one is set: it was read as the day of the month the loan began (30 December 2026).
+  const month = addMonths(debt.openedDate, paid + 1);
+  const day = debt.dueDay && debt.dueDay >= 1 && debt.dueDay <= 31 ? debt.dueDay : 0;
+  const nextDue = day === 0 ? month : `${month.slice(0, 8)}${String(Math.min(day, daysInMonth(Number(month.slice(0, 4)), Number(month.slice(5, 7))))).padStart(2, "0")}`;
   return {
     principal,
     monthlyPayment,
@@ -232,13 +236,15 @@ export function headline(
   position: DebtPosition,
   today: IsoDate,
   money: (c: Centavos) => string,
+  /** What the lender counts as used of a credit line's limit. */
+  counted?: Centavos,
 ): string {
   const form = position.debt.form ?? "credit-line";
 
   if (form === "credit-line") {
-    const state = creditLineState(position);
+    const state = creditLineState(position, counted);
     if (!state) return `${money(position.outstanding)} outstanding`;
-    return `${money(state.used)} used of ${money(state.limit)}, ${money(state.available)} left to draw`;
+    return `${money(state.used)} used of ${money(state.limit)}, ${money(state.available)} left to borrow`;
   }
 
   if (form === "term-loan") {

@@ -84,7 +84,7 @@ describe("a statement month: borrow, pay, borrow again, pay again", () => {
     const room = creditRoom(card, seen, "2026-11-15");
     expect(room?.used).toBe(150_000);
     expect(room?.available).toBe(1_050_000);
-    const owedCounts = creditRoom({ ...card, limitCounts: "owed" }, seen, "2026-11-15");
+    const owedCounts = creditRoom({ ...card, limitCounts: "fees" }, seen, "2026-11-15");
     expect(owedCounts?.used).toBe(161_235);
   });
 

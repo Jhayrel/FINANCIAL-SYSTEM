@@ -17,17 +17,18 @@
 import { formatMedium } from "./dates";
 import { dateSaid } from "./readEntry";
 import { ordinalDay } from "./debtWords";
-import { creditRoom, limitCountsHint, limitHintWords, limitSteps, roomWords, takesLimit, withLimit } from "./creditLimit";
+import { isQuestion } from "./intent";
+import { countsOf, creditRoom, LIMIT_COUNTS_LABEL, limitCountsHint, limitHintWords, limitOn, limitSteps, roomWords, takesLimit, withLimit } from "./creditLimit";
 import type { Debt } from "./debt";
 import { formatMoney, parseAmount, type Centavos } from "./money";
 import type { IsoDate, Transaction } from "./types";
 
-export type DebtDetail = "limit" | "dueDay" | "dueAfter" | "billingDay" | "rate";
+export type DebtDetail = "counts" | "limit" | "dueDay" | "dueAfter" | "billingDay" | "rate";
 
 export interface DebtDetailAsk {
   readonly debtId: string;
   readonly detail: DebtDetail;
-  /** Centavos for a limit, a day of the month for the two days, basis points for a rate. */
+  /** Centavos for a limit, a day of the month for the two days, basis points for a rate; for what counts against a limit, 1 when the fees do. */
   readonly value: number;
   /**
    * The day a new limit counts from, when one is said ("raised to 8000 on
@@ -82,6 +83,15 @@ function sumAt(text: string): { readonly value: Centavos; readonly said: string 
  */
 export function readDebtDetailAsk(text: string, debts: readonly Debt[], asOf?: IsoDate): DebtDetailAsk | null {
   const t = text.trim();
+  /*
+   * "Fees don't count against my Pay Later limit", "my card's limit includes
+   * the interest": what the lender counts, said and never asked.
+   */
+  if (!isQuestion(t) && t.split(/\s+/).length <= 22 && /\blimit\b/i.test(t) && /\b(?:fees?|interest|charges?)\b/i.test(t) && /\b(?:count(?:s|ed)?|include[sd]?|kasama|kasali)\b/i.test(t)) {
+    const line = debtNamed(t, debts) ?? (debts.filter((d) => !d.archived && takesLimit(d)).length === 1 ? (debts.find((d) => !d.archived && takesLimit(d)) ?? null) : null);
+    const no = /\b(?:do(?:es)?\s*n[o']?t|do(?:es)?\s+not|isn'?t|aren'?t|not|never|without|hindi|di)\b/i.test(t) || /\bonly\b[^.]*\bborrow/i.test(t);
+    if (line) return { debtId: line.id, detail: "counts", value: no ? 0 : 1 };
+  }
   if (!/\d/.test(t) || t.split(/\s+/).length > 22) return null;
   // Money that moved is an entry: "paid my maya credit 500", "borrowed 1000".
   if (/\b(?:paid|pay|borrow\w*|lent|lend|repaid|sent|spent|bought|received|got)\b/i.test(t) && !/\b(?:pay\s+by|payment\s+(?:is\s+)?due|due)\b/i.test(t)) return null;
@@ -150,6 +160,21 @@ export function debtDetailChange(ask: DebtDetailAsk, debts: readonly Debt[], asO
       refused: `${debt.name}'s interest rate is set with the line itself, in Settings, under Credit and loans, which stays yours to change. It is ${debt.interestRate > 0 ? `${(debt.interestRate / 100).toFixed(2).replace(/\.?0+$/, "")}% now` : "not set now"}. Interest you actually pay is entered as it happens, inside a payment, and that I can do here.`,
     };
   }
+  if (ask.detail === "counts") {
+    if (!takesLimit(debt) || !limitOn(debt, asOf)) return { refused: `${debt.name} has no credit limit set, so nothing counts against one yet. Set its limit first.` };
+    const fees = ask.value === 1;
+    if ((countsOf(debt) === "fees") === fees) return { refused: `${debt.name} already counts ${fees ? "its interest and fees" : "only what you borrowed"} against its limit.` };
+    return {
+      debt,
+      next: { ...debt, limitCounts: fees ? "fees" : "borrowed" },
+      label: "What counts against the limit",
+      now: LIMIT_COUNTS_LABEL[countsOf(debt)],
+      then: LIMIT_COUNTS_LABEL[fees ? "fees" : "borrowed"],
+      words: fees
+        ? `${debt.name}'s interest and fees will take room under its limit, so less is left to borrow while they are owed.`
+        : `Only what you borrowed will count against ${debt.name}'s limit. The interest and fees stay in what you owe.`,
+    };
+  }
   if (ask.detail === "limit") {
     if (!takesLimit(debt)) return { refused: `${debt.name} is not a lender's credit line, so it has no limit to set.` };
     const steps = limitSteps(debt);
@@ -160,7 +185,7 @@ export function debtDetailChange(ask: DebtDetailAsk, debts: readonly Debt[], asO
     if (steps.length > 0 && ask.from && steps[0] && ask.from < steps[0].from) return { refused: `${debt.name}'s first limit counts from ${formatMedium(steps[0].from)}, so a change cannot be dated ${formatMedium(ask.from)}, before it. Edit the first limit's day in Details on the Debt screen.` };
     const from = steps.length > 0 ? ask.from ?? asOf : debt.openedDate || asOf;
     const changed = withLimit(debt, ask.value, from);
-    const next = changed.creditLimit ? { ...changed, limitCounts: debt.limitCounts ?? "owed" } : changed;
+    const next = changed.creditLimit ? { ...changed, limitCounts: countsOf(debt) } : changed;
     return {
       debt,
       next,
@@ -220,11 +245,14 @@ export function debtDetailChange(ask: DebtDetailAsk, debts: readonly Debt[], asO
 export function creditRoomAnswer(text: string, debts: readonly Debt[], rows: readonly Transaction[], asOf: IsoDate, kinds: readonly string[] = []): string | null {
   const t = text.trim();
   if (/\d/.test(t)) return null;
-  const asks =
-    (/\blimit\b/i.test(t) && /\b(?:left|remaining|room|available|how much|used|what(?:'s| is))\b/i.test(t)) ||
-    /\bhow much (?:can|could) i (?:still )?borrow\b|\b(?:available|remaining) credit\b|\bcredit (?:left|available|remaining)\b/i.test(t);
-  if (!asks) return null;
   const named = debtNamed(t, debts);
+  // Whether a line is full: "is my Pay Later limit reached?", "am I near the limit of it?", "did I max out my Pay Later?".
+  const full = named !== null && ((/\b(?:limit|cap)\b/i.test(t) && (isQuestion(t) || /\b(?:reached|over|past|near|close|hit)\b/i.test(t))) || /\bmax(?:ed)?\b/i.test(t));
+  const asks =
+    full ||
+    (/\blimit\b/i.test(t) && /\b(?:left|remaining|room|available|how much|used|what(?:'s| is))\b/i.test(t)) ||
+    /\bhow much (?:more )?(?:can|could) i (?:still )?borrow\b|\b(?:available|remaining) credit\b|\bcredit (?:(?:do|can) i (?:still )?(?:have |use )?)?(?:left|available|remaining)\b|\bleft to borrow\b/i.test(t);
+  if (!asks) return null;
   /*
    * A limit on a kind of spending is the Budget's, not a credit line's: "how
    * much is left of my food limit?" was answered about Maya Credit, the only
@@ -248,12 +276,14 @@ export function creditRoomAnswer(text: string, debts: readonly Debt[], rows: rea
       const room = creditRoom(d, rows, asOf);
       return `- ${d.name}: ${room ? roomWords(room) : "no limit set"}`;
     });
-    return ["Each credit line today:", ...each].join("\n");
+    const rooms = lines.map((d) => creditRoom(d, rows, asOf)).filter((r) => r !== null);
+    const left = rooms.reduce((sum, r) => sum + r.available, 0);
+    return [rooms.length > 0 ? `**${formatMoney(left)} left to borrow in all**, on ${rooms.length === 1 ? "1 credit line" : `${rooms.length} credit lines`} with a limit:` : "Each credit line today:", ...each].join("\n");
   }
   if (!takesLimit(debt)) return null;
   const room = creditRoom(debt, rows, asOf);
   if (!room) return `${debt.name} has no limit set. Say "set my ${debt.name} limit to 15000", or set it on the Debt screen.`;
-  const counts = room.counts === "borrowed" ? "counting only what was borrowed" : "counting everything owed, fees too";
+  const counts = room.counts === "borrowed" ? "counting only what was borrowed: interest and fees are owed and take no room" : "counting the interest and fees too";
   // Past it only by fees, after the lender let a borrowing through: the setting is said (2 December 2026).
   const hint = room.state !== "ok" ? limitCountsHint(debt, rows, asOf) : null;
   const hintWords = hint && (hint.byBorrowed.state === "ok" || hint.byBorrowed.state === "near") ? ` ${limitHintWords(hint, debt.counterparty.trim() || debt.name, debt.name)}` : "";

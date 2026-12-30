@@ -96,6 +96,19 @@ describe("a credit line's details", () => {
     expect(readDebtDetailAsk("interest rate on maya credit is 3.99%", [line])).toEqual({ debtId: "maya-credit", detail: "rate", value: 399 });
   });
 
+  it("reads and sets what the lender counts against the limit", () => {
+    expect(readDebtDetailAsk("fees don't count against my maya credit limit", [line])).toEqual({ debtId: "maya-credit", detail: "counts", value: 0 });
+    expect(readDebtDetailAsk("the interest and fees count in my maya credit limit", [line])).toEqual({ debtId: "maya-credit", detail: "counts", value: 1 });
+    expect(readDebtDetailAsk("do fees count against my maya credit limit?", [line])).toBeNull();
+    const limited = { ...line, creditLimit: 800_000 };
+    const set = debtDetailChange({ debtId: "maya-credit", detail: "counts", value: 1 }, [limited], asOf);
+    if ("refused" in set) throw new Error(set.refused);
+    expect(set.next.limitCounts).toBe("fees");
+    expect([set.now, set.then]).toEqual(["Only what you borrowed", "Interest and fees too"]);
+    expect(debtDetailChange({ debtId: "maya-credit", detail: "counts", value: 0 }, [limited], asOf)).toEqual({ refused: "Maya Credit already counts only what you borrowed against its limit." });
+    expect("refused" in debtDetailChange({ debtId: "maya-credit", detail: "counts", value: 1 }, [line], asOf)).toBe(true);
+  });
+
   it("leaves money that moved, and questions, to their own readers", () => {
     expect(readDebtDetailAsk("I paid my maya credit 500 from maya", [line])).toBeNull();
     expect(readDebtDetailAsk("when is my maya credit due?", [line])).toBeNull();
@@ -109,7 +122,7 @@ describe("a credit line's details", () => {
     // A first limit counts from the day the line opened.
     expect(limit.next.limits).toEqual([{ from: "2026-07-29", amount: 1_500_000 }]);
     expect(limit.next.creditLimit).toBe(1_500_000);
-    expect(limit.next.limitCounts).toBe("owed");
+    expect(limit.next.limitCounts).toBe("borrowed");
     expect(limit.now).toBe("not set");
 
     // A change to a limit already set counts from today, and the old one stays on its days.

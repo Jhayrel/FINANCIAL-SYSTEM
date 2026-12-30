@@ -546,7 +546,7 @@ function creditLines(d: DecisionRead, spend: Centavos, money: Money): string[] {
   if (!d.credit) return [];
   const owed = d.owesThem.map((o) => `${o.name} still owes you ${money(o.amount)}: ask for that first.`);
   if (d.credit.length === 0) return owed.length > 0 || d.borrowing ? owed : ["On credit: no credit line is on your Debt screen, and a loan for this is paid back out of next month's money."];
-  return [...owed, ...d.credit.map((c) => `On ${c.name}: ${c.owed > 0 ? `it already owes ${money(c.owed)}` : "it owes nothing now"}${c.room !== null ? `, with ${money(c.room)} of room` : ""}. ${spend > 0 ? money(spend) : "Whatever you put"} on it is paid back out of next month's money, with its interest: only for something that cannot wait.`)];
+  return [...owed, ...d.credit.map((c) => `On ${c.name}: ${c.owed > 0 ? `it already owes ${money(c.owed)}` : "it owes nothing now"}${c.room !== null ? `, with ${money(c.room)} left to borrow${spend <= 0 ? "" : spend > c.room ? `, so ${money(spend)} does not fit: it is ${money(spend - c.room)} past that` : `, so ${money(spend)} fits and leaves ${money(c.room - spend)}`}` : ", with no limit set"}. ${spend > 0 ? money(spend) : "Whatever you put"} on it is paid back out of next month's money, with its interest: only for something that cannot wait.`)];
 }
 
 /** The plan, said once when what is spent goes past it. */

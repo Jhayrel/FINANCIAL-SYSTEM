@@ -25,8 +25,24 @@ const DID = new RegExp(
 /** What happens again and again, or only if: not something that happened. */
 const NOT_ONCE = /\b(?:if|kung|every|each|usually|always|sometimes|monthly|weekly|daily|supposed|will|would|gonna|going\s+to)\b/i;
 
-export function asHappened(said: string): string {
-  if (!/\d/.test(said) || /\?\s*$/.test(said)) return said;
+/**
+ * A loan asked to be added is the borrowing or the lending itself: "add a new
+ * loan from Ana 2000 to Wallet A" is "I borrowed 2000 from Ana to Wallet A"
+ * (30 December 2026: only the second was read).
+ */
+const ADD_LOAN = /^\s*(?:(?:please|pls|can\s+you|kindly)\s+)?(?:add|record|log|put|save)\s+(?:a\s+|an\s+|my\s+|the\s+)?(?:new\s+)?(?:loan|debt|utang|borrowing)\s+(?:of\s+)?((?:₱|php\s*)?\d[\d,]*(?:\.\d{1,2})?\s+)?(from|to)\s+([a-z][\w'-]*(?:\s+(?!to\b|from\b|in\b|into\b|via\b|for\b|on\b)[a-z][\w'-]*){0,2})\s*((?:₱|php\s*)?\d[\d,]*(?:\.\d{1,2})?)?(?=\s|$|[.,])/i;
+
+function loanAsHappened(said: string): string {
+  const m = ADD_LOAN.exec(said);
+  const amount = (m?.[1] ?? m?.[4])?.trim();
+  if (!m || !amount || (m[1] && m[4])) return said;
+  const rest = said.slice(m[0].length);
+  return m[2]!.toLowerCase() === "from" ? `I borrowed ${amount} from ${m[3]!.trim()}${rest}` : `I lent ${m[3]!.trim()} ${amount}${rest}`;
+}
+
+export function asHappened(told: string): string {
+  if (!/\d/.test(told) || /\?\s*$/.test(told)) return told;
+  const said = loanAsHappened(told);
   return said.replace(DID, (all, lead: string, who: string, adverb: string | undefined, verb: string, at: number) => {
     const words = who.trim().split(/\s+/);
     if (NOBODY.test(words[0]!) || NOBODY.test(words[words.length - 1]!) || words.some((w) => TO_COME.test(w))) return all;

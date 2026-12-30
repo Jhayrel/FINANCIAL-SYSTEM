@@ -699,6 +699,18 @@ export function stillThere(p: CustomPick, transactions: readonly Transaction[], 
 }
 
 /** A choice kept on the device or on a card, read back: only names, and only as many as it can hold. */
+/**
+ * A remembered choice after a rename: "Interest in savings" kept naming an
+ * account that no longer existed, and came up empty. Debts are kept by id,
+ * so a renamed one needs nothing.
+ */
+export function renamePick(pick: CustomPick, what: "account" | "item", from: string, to: string): CustomPick {
+  const same = (n: string): boolean => n.trim().toLowerCase() === from.trim().toLowerCase();
+  if (what === "account") return { ...pick, accounts: [...new Set(pick.accounts.map((a) => (same(a) ? to : a)))] };
+  const key = (k: string): string => (listOf(k) && same(nameIn(k)) ? `${listOf(k)}:${to}` : k);
+  return { ...pick, what: [...new Set(pick.what.map(key))], ...(pick.except ? { except: [...new Set(pick.except.map(key))] } : {}) };
+}
+
 export function readPick(raw: unknown): CustomPick | null {
   if (typeof raw !== "object" || raw === null) return null;
   const v = raw as Record<string, unknown>;

@@ -60,3 +60,25 @@ describe("someone else's money, in everyday words (23 December 2026)", () => {
     expect(words.length).toBeLessThan(160);
   });
 });
+
+describe("who a loan or a payment is with (30 December 2026)", () => {
+  const lines = [debt({ id: "bank", name: "Bank Loan", form: "term-loan", counterpartyType: "institution", counterparty: "Acme" }), debt({ id: "dan", name: "Dan", kind: "receivable", counterparty: "Dan" })];
+  const base = { ...emptyDraft("2026-12-30"), flow: "Debt" as const, amount: 200_000 };
+
+  it("puts a loan added from someone on them, never on the only loan there is", () => {
+    const fill = fillDebt({ ...base, debtEffect: "draw", toWallet: "Wallet" }, "add a new loan from Ana 2000 to wallet", lines, [], accounts, "2026-12-30");
+    expect([fill.newPerson, fill.draft.debtId]).toEqual(["Ana", undefined]);
+  });
+
+  it("reads what someone who owes pays as money coming back, with an account named or not", () => {
+    for (const said of ["dan paid 2000 in wallet", "dan paid 2000 to wallet", "dan paid 2000"]) {
+      const fill = fillDebt({ ...base, debtEffect: undefined }, said, lines, [], accounts, "2026-12-30");
+      expect([said, fill.draft.debtEffect, fill.draft.debtId]).toEqual([said, "collect", "dan"]);
+    }
+    expect(fillDebt({ ...base, debtEffect: "repay" }, "dan paid his debt 2000 wallet", lines, [], accounts, "2026-12-30").draft.debtEffect).toBe("collect");
+    // What Dan paid for something is not a payment to Dan.
+    const pizza = fillDebt({ ...base, debtEffect: "repay" }, "dan paid 2000 for the pizza", lines, [], accounts, "2026-12-30");
+    expect([pizza.newPerson, pizza.draft.debtEffect, pizza.draft.debtId]).toEqual([undefined, undefined, "dan"]);
+    expect(fillDebt({ ...base, debtEffect: undefined }, "dan paid 2000 for the pizza", lines, [], accounts, "2026-12-30").draft.debtEffect).toBeUndefined();
+  });
+});

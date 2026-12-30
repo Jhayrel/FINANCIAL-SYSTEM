@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 
 import { financeAlerts } from "./alerts";
 import {
+  countsOf,
   creditRoom,
   limitOn,
   limitSteps,
@@ -124,9 +125,27 @@ describe("a limit that grows over time", () => {
 describe("what counts against the limit", () => {
   const limited = withLimit(line, 400000, "2026-07-01");
 
-  it("counts everything owed by default, fees too (rule D3)", () => {
-    expect(usedOn(limited, ledger, "2026-09-27")).toBe(430206);
-    expect(creditRoom(limited, ledger, "2026-09-27")).toMatchObject({ state: "over", over: 30206, available: 0 });
+  const withFees: Debt = { ...limited, limitCounts: "fees" };
+
+  /*
+   * The owner, 30 December 2026, with the lender's app beside this one: what
+   * is used is what was borrowed, and the fees are owed on top of it.
+   */
+  it("counts only what was borrowed by default: the fees are owed and take no room", () => {
+    const lent = [row("2026-12-26", "draw", 200000), row("2026-12-26", "charge", 15000)];
+    const room = creditRoom(withLimit(line, 600000, "2026-07-01"), lent, "2026-12-30")!;
+    expect(room).toMatchObject({ used: 200000, available: 400000, counts: "borrowed" });
+    expect(roomWords(room)).toBe("₱4,000.00 of ₱6,000.00 left to borrow");
+  });
+
+  it("reads the setting the older form filled in by itself as the default", () => {
+    expect(countsOf({ limitCounts: "owed" })).toBe("borrowed");
+    expect(usedOn({ ...limited, limitCounts: "owed" }, ledger, "2026-09-27")).toBe(400000);
+  });
+
+  it("counts the fees too on a line whose lender does, such as a credit card", () => {
+    expect(usedOn(withFees, ledger, "2026-09-27")).toBe(430206);
+    expect(creditRoom(withFees, ledger, "2026-09-27")).toMatchObject({ state: "over", over: 30206, available: 0 });
   });
 
   it("counts only what was borrowed when the lender does", () => {
@@ -142,7 +161,7 @@ describe("what counts against the limit", () => {
     const paid = [...ledger, row("2026-09-25", "repay", 100000)];
     // ₱302.06 of the payment clears the fees, the other ₱697.94 comes off what was borrowed.
     expect(usedOn(borrowed, paid, "2026-09-27")).toBe(400000 - (100000 - 30206));
-    expect(usedOn(limited, paid, "2026-09-27")).toBe(430206 - 100000);
+    expect(usedOn(withFees, paid, "2026-09-27")).toBe(430206 - 100000);
   });
 
   it("follows what is used after every row, for the history", () => {
@@ -151,7 +170,7 @@ describe("what counts against the limit", () => {
   });
 
   it("says close before it is reached", () => {
-    const room = creditRoom(withLimit(line, 500000, "2026-07-01"), ledger, "2026-09-27")!;
+    const room = creditRoom({ ...withLimit(line, 500000, "2026-07-01"), limitCounts: "fees" }, ledger, "2026-09-27")!;
     expect(room.state).toBe("near");
     expect(roomWords(room)).toBe("₱697.94 of ₱5,000.00 left to borrow");
   });

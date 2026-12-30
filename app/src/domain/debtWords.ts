@@ -213,7 +213,7 @@ export function sameDayNote(name: string, billingDay: number | undefined, dueDay
   }
   if (!billingDay || billingDay !== dueDay) return "";
   const day = ordinalDay(billingDay);
-  return `${name}: both are the ${day}, so each bill is due the day it closes. What you borrow up to the ${day} is due on the ${day}. Check the due date on the lender's statement: if it is a number of days after the bill closes, pick that under Payment due (for example, "15 days after the bill closes"); if it is another day of the month, pick that day.`;
+  return `${name}: both are the ${day}, so each bill is due the day it closes. What you borrow up to the ${day} is due on the ${day}. Most lenders give some days to pay after that: look for the due date in their app and pick it under Payment due.`;
 }
 
 /** A day of the month as a bill says it: 1st, 2nd, 6th, 21st. */

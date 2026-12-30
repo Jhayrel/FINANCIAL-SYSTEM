@@ -56,6 +56,7 @@ import {
   owedTotals,
 } from "../domain/debt";
 import {
+  countsOf,
   creditRoom,
   LIMIT_COUNTS_LABEL,
   limitCountsHint,
@@ -64,6 +65,7 @@ import {
   limitSteps,
   takesLimit,
   usedAfterEach,
+  usedOn,
   withLimit,
   withoutStep,
   type CreditRoom,
@@ -190,6 +192,8 @@ export function DebtScreen({
     const hint = limitCountsHint(r.debt, transactions, asOf);
     return hint !== null && (hint.byBorrowed.state === "ok" || hint.byBorrowed.state === "near");
   };
+  /** Of what is owed to lenders, the interest and fees: "owe" less them is what was borrowed. */
+  const oweFees = lending.filter((d) => d.position.debt.kind === "payable").reduce((s, d) => s + owedParts(transactions, d.position.debt.id, asOf).fees, 0);
   const roomLeft = rooms.reduce((s, r) => s + r.room.available, 0);
   const roomLimit = rooms.reduce((s, r) => s + r.room.limit, 0);
   const full = rooms.filter((r) => r.room.state === "reached" || r.room.state === "over");
@@ -279,7 +283,12 @@ export function DebtScreen({
   return (
     <div className="fms-dash">
       <div className="fms-debtsum">
-        <Figure label="You owe" value={owe} tone="var(--flow-debt-text)" />
+        <Figure
+          label="You owe"
+          value={owe}
+          tone="var(--flow-debt-text)"
+          {...(oweFees > 0 ? { caption: `${formatMoney(owe - oweFees)} borrowed, ${formatMoney(oweFees)} interest and fees` } : {})}
+        />
         {rooms.length > 0 && (
           <Figure
             label="Left to borrow"
@@ -432,6 +441,22 @@ function Figure({
 }
 
 /** One fact: a label, its value, and a line saying what it is measured by. */
+/** What a figure is made of, a line each, so it reads as the lender's own app lists it. */
+function Parts({ rows }: { rows: readonly { readonly label: string; readonly value: Centavos; readonly tone?: string | undefined }[] }) {
+  return (
+    <dl className="fms-debtparts">
+      {rows.map((r) => (
+        <div key={r.label}>
+          <dt className="t-caption">{r.label}</dt>
+          <dd>
+            <Money value={r.value} size="s" tone={r.tone} />
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 function Fact({ label, children, note }: { label: string; children: React.ReactNode; note?: React.ReactNode }) {
   return (
     <div className="fms-debtfact">
@@ -590,6 +615,8 @@ function DebtCard({
   const twice = through || debt.kind !== "payable" ? [] : feesCountedTwice(transactions, debt.id);
 
   const state = debtState(due);
+  /** A lender adds interest and fees, so the two parts are always said on its line; between people only when there are any. */
+  const parted = !settled && !through && (split.fees > 0 || (owed && form !== "informal"));
 
   const owedLabel = through
     ? owed
@@ -618,7 +645,8 @@ function DebtCard({
     if (owed && pace.added30 + pace.charged30 > pace.paid30) {
       notes.push({ key: "growing", text: "More was added than paid in the last 30 days, so it is growing.", warn: true });
     }
-    if (!settled && pace.monthsToClear !== null) {
+    // Cleared within the month is what the next payment already says.
+    if (!settled && pace.monthsToClear !== null && (pace.monthsToClear > 1 || !due.nextDue)) {
       notes.push({
         key: "pace",
         text: `At ${formatMoney(pace.monthlyPayment)} a month, the rate of the last three months, it is cleared in about ${
@@ -632,15 +660,9 @@ function DebtCard({
         text: `The date is ${basisWords(due.basis)}. Set the day its bill closes or its payment is due under Details, or in Settings under Credit and loans, to make it exact.`,
       });
     }
-    // The bill, on a line with a billing day: what it holds, and when the next one closes.
-    if (!settled && due.bill) {
-      notes.push({
-        key: "bill",
-        text:
-          due.bill.billed > 0 && due.bill.last
-            ? `The bill of ${formatMedium(due.bill.last)} is ${formatMoney(due.bill.billed)}${due.nextDue ? `, due ${formatMedium(due.nextDue)}` : ""}. Anything borrowed after it goes on the bill of ${formatMedium(due.bill.next)}.`
-            : `Nothing was left owed on the last bill${due.bill.last ? ` (${formatMedium(due.bill.last)})` : ""}. What you owe now goes on the bill of ${formatMedium(due.bill.next)}${due.nextDue && due.nextDue !== due.bill.next ? `, due ${formatMedium(due.nextDue)}` : ""}.`,
-      });
+    // What is owed past the bill already closed: it goes on the next one. A bill at zero is said by "To pay".
+    if (!settled && due.bill && due.bill.billed > 0 && position.outstanding > due.bill.billed) {
+      notes.push({ key: "bill", text: `The other ${formatMoney(position.outstanding - due.bill.billed)} goes on the bill of ${formatMedium(due.bill.next)}.` });
     }
     if (!settled && !due.nextDue && form !== "informal") {
       notes.push({ key: "noday", text: "Set the day its payment is due under Details and this says when the next payment is due." });
@@ -721,8 +743,16 @@ function DebtCard({
               size="xl"
               tone={settled ? "var(--ink-3)" : owed && !through ? "var(--flow-debt-text)" : undefined}
             />
+            {parted && (
+              <Parts
+                rows={[
+                  { label: owed ? "Borrowed, not paid back" : "Lent, not paid back", value: split.borrowed },
+                  { label: "Interest and fees", value: split.fees },
+                ]}
+              />
+            )}
             <span className="t-caption" style={{ color: "var(--ink-3)" }}>
-              {makeUp}
+              {parted ? `In all: ${makeUp}` : makeUp}
             </span>
           </div>
 
@@ -733,17 +763,25 @@ function DebtCard({
               </span>
               <Money value={room.available} size="l" tone={room.available === 0 ? "var(--ink-3)" : undefined} />
               <ProgressBar value={room.used} max={room.limit} tone="var(--flow-debt)" label="of the limit used" />
-              <span className="t-caption" style={{ color: room.state === "ok" ? "var(--ink-3)" : room.state === "over" ? "var(--over)" : "var(--warn)" }}>
-                {formatMoney(Math.min(room.used, room.limit))} of the {formatMoney(room.limit)} limit used
-                {room.state === "over" ? `, ${formatMoney(room.over)} past it` : room.state === "reached" ? ", nothing left" : ""}
-              </span>
+              <Parts
+                rows={[
+                  { label: "Used", value: room.used, tone: room.state === "ok" ? undefined : room.state === "over" ? "var(--over)" : "var(--warn)" },
+                  { label: "Limit", value: room.limit },
+                  ...(room.over > 0 ? [{ label: "Past the limit", value: room.over, tone: "var(--over)" }] : []),
+                ]}
+              />
+              {(split.fees > 0 || room.counts === "fees") && (
+                <span className="t-caption" style={{ color: "var(--ink-3)" }}>
+                  {room.counts === "fees" ? "Interest and fees count as used too." : "Interest and fees are owed, but take no room."}
+                </span>
+              )}
               {room.lastChange && (
                 <span className="t-caption" style={{ color: "var(--ink-3)" }}>
                   {room.lastChange.amount > room.lastChange.before ? "Raised" : "Lowered"} from {formatMoney(room.lastChange.before)} on{" "}
                   {formatMedium(room.lastChange.from)}
                 </span>
               )}
-              <LimitQuick debt={debt} asOf={asOf} current={room.limit} onSave={onSave} />
+              <LimitQuick debt={debt} transactions={transactions} asOf={asOf} current={room.limit} onSave={onSave} />
             </div>
           ) : schedule ? (
             <div className="fms-debthero-side">
@@ -759,7 +797,7 @@ function DebtCard({
         </div>
 
         {/* A line that takes a limit and has none: one line to set it, the form only when asked for. */}
-        {!room && canLimit && <LimitQuick debt={debt} asOf={asOf} current={null} onSave={onSave} />}
+        {!room && canLimit && <LimitQuick debt={debt} transactions={transactions} asOf={asOf} current={null} onSave={onSave} />}
 
         <dl className="fms-debtfacts">
           {!through && (
@@ -780,9 +818,9 @@ function DebtCard({
                     ? "This instalment"
                     : due.bill && due.bill.billed > 0 && due.bill.last
                       ? `The bill of ${formatMedium(due.bill.last)}`
-                    : split.fees > 0
-                      ? `${formatMoney(split.borrowed)} borrowed + ${formatMoney(split.fees)} interest and fees`
-                      : "Everything owed now"
+                      : due.bill
+                        ? `On the bill of ${formatMedium(due.bill.next)}; nothing left on the last one`
+                        : "Everything owed now"
               }
             >
               <Money value={settled ? 0 : due.amountDue || position.outstanding} size="m" />
@@ -880,14 +918,7 @@ function DebtCard({
           Details, so the lender's real date can be set.
         */}
         {!settled && !through && !editing && debt.billingDay && debt.dueDay === debt.billingDay && !debt.dueAfterDays && due.nextDue && (
-          <div className="fms-settle">
-            <p className="t-caption" style={{ margin: 0, color: "var(--ink-2)" }}>
-              {`The bill closes and the payment is due on the same day, the ${ordinalDay(debt.billingDay)}, so each bill is shown as due the day it closes: ${formatMedium(due.nextDue)}. If the lender's statement gives a later due date, such as 15 days after the bill closes, set that under Payment due.`}
-            </p>
-            <Button size="sm" onClick={onEdit}>
-              Set the due date
-            </Button>
-          </div>
+          <DueQuick debt={debt} onSave={onSave} />
         )}
 
         {settlement && onSettle && (
@@ -936,7 +967,8 @@ function withoutBlanks(debt: Debt): Debt {
  * with the limit feature live, their Maya Credit still had none, the card
  * said nothing about one, and they wrote "you didnt fix the debt". A line
  * that takes a limit now asks for it where the figures are, and a line that
- * has one offers "Limit changed?" for the day the lender raises it. The
+ * has one offers "Edit limit" for the day the lender raises it and for what
+ * the lender counts as used (`countsOf`). The
  * first limit counts from the day the line opened; a change counts from the
  * day it is said to have happened. Every step stays in Details, with its
  * date, to correct.
@@ -948,11 +980,13 @@ function withoutBlanks(debt: Debt): Debt {
  */
 function LimitQuick({
   debt,
+  transactions,
   asOf,
   current,
   onSave,
 }: {
   debt: Debt;
+  transactions: readonly Transaction[];
   asOf: string;
   /** The limit now, or null when none is set. */
   current: Centavos | null;
@@ -961,11 +995,13 @@ function LimitQuick({
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState<Centavos | null>(current);
   const [from, setFrom] = useState(asOf);
+  const [counts, setCounts] = useState<LimitCounts>(countsOf(debt));
   const first = current === null;
   // A line set up without a real opening day counts its first limit from today.
   const opened = debt.openedDate && debt.openedDate >= "2000-01-01" && debt.openedDate <= asOf ? debt.openedDate : asOf;
   const since = first ? opened : from || asOf;
-  const ready = amount !== null && amount > 0 && amount !== current;
+  const moved = amount !== null && amount > 0 && amount !== current;
+  const ready = moved || (!first && amount === current && counts !== countsOf(debt));
 
   if (!open && first) {
     return (
@@ -980,21 +1016,26 @@ function LimitQuick({
   if (!open) {
     return (
       <button type="button" className="t-caption fms-linkish fms-limitquick-open" onClick={() => setOpen(true)}>
-        Limit changed?
+        Edit limit
       </button>
     );
   }
+
+  /** Each way of counting with what it leaves to borrow, so the one that matches the lender's app is picked by its figure. */
+  const leftBy = (c: LimitCounts): Centavos => Math.max(0, (amount ?? 0) - usedOn({ ...debt, limitCounts: c }, transactions, asOf));
+  const apart = (amount ?? 0) > 0 && leftBy("borrowed") !== leftBy("fees");
+  const wordsOf = (c: LimitCounts): string => (apart ? `${LIMIT_COUNTS_LABEL[c]}: ${formatMoney(leftBy(c))} left` : LIMIT_COUNTS_LABEL[c]);
 
   return (
     <div className={first ? "fms-limitquick fms-limitquick--first" : "fms-limitquick"}>
       <div className="fms-limitquick-row">
         <label className="fms-debtfield">
           <span className="t-label" style={{ color: "var(--ink-2)" }}>
-            {first ? `What ${debt.counterparty || debt.name} lets you borrow` : "New limit"}
+            {first ? `What ${debt.counterparty || debt.name} lets you borrow` : "Limit"}
           </span>
-          <AmountInput value={amount} onChange={setAmount} ariaLabel={`${first ? "Credit limit" : "New limit"} for ${debt.name}`} />
+          <AmountInput value={amount} onChange={setAmount} ariaLabel={`Credit limit for ${debt.name}`} />
         </label>
-        {!first && (
+        {!first && moved && (
           <label className="fms-debtfield">
             <span className="t-label" style={{ color: "var(--ink-2)" }}>
               Changed on
@@ -1003,6 +1044,17 @@ function LimitQuick({
           </label>
         )}
       </div>
+      <label className="fms-debtfield">
+        <span className="t-label" style={{ color: "var(--ink-2)" }}>
+          What counts as used
+        </span>
+        <Select
+          value={wordsOf(counts)}
+          onChange={(v) => setCounts(v === wordsOf("fees") ? "fees" : "borrowed")}
+          options={[wordsOf("borrowed"), wordsOf("fees")]}
+          ariaLabel={`What counts against the limit on ${debt.name}`}
+        />
+      </label>
       <div className="fms-limitquick-actions">
         <Button
           size="sm"
@@ -1010,11 +1062,11 @@ function LimitQuick({
           disabled={!ready}
           onClick={() => {
             if (!ready) return;
-            onSave(withLimit(debt, amount, since));
+            onSave({ ...(moved ? withLimit(debt, amount, since) : debt), limitCounts: counts });
             setOpen(false);
           }}
         >
-          {first ? "Set limit" : "Save new limit"}
+          {first ? "Set limit" : "Save limit"}
         </Button>
         <Button
           size="sm"
@@ -1022,17 +1074,52 @@ function LimitQuick({
           onClick={() => {
             setAmount(current);
             setFrom(asOf);
+            setCounts(countsOf(debt));
             setOpen(false);
           }}
         >
           Cancel
         </Button>
       </div>
-      {first && (
-        <span className="t-micro" style={{ color: "var(--ink-3)" }}>
-          Counted from {formatMedium(since)}{since === debt.openedDate ? ", when it opened" : ""}. When it is raised, use Limit changed? and the old limit is kept for the months it applied.
-        </span>
-      )}
+      <span className="t-micro" style={{ color: "var(--ink-3)" }}>
+        {first
+          ? `Counted from ${formatMedium(since)}${since === debt.openedDate ? ", when it opened" : ""}. Pick what matches the available credit in your lender's app.`
+          : `Pick what matches the available credit in your lender's app.${moved ? " The old limit is kept for the days before the change." : ""}`}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * When the payment is due, set where the wrong date is seen.
+ *
+ * A bill closing and falling due on the same day is the form's first answer
+ * and few lenders' terms: "Due date is 15 days after your billing cutoff
+ * date" (owner's screen, 30 December 2026), while the card said due the day
+ * the bill closes. Every lender's rule is one of these choices.
+ */
+/** The days after a bill closes first: what is asked for here is nearly always one of them. */
+const DAYS_AFTER_FIRST = [...dueChoices(true).filter((c) => !BILL_DAY_CHOICES.includes(c)), ...BILL_DAY_CHOICES];
+
+function DueQuick({ debt, onSave }: { debt: Debt; onSave: (next: Debt) => void }) {
+  const now = dueChoiceOf(debt);
+  const [choice, setChoice] = useState(now);
+  return (
+    <div className="fms-settle">
+      <p className="t-caption" style={{ margin: 0, color: "var(--ink-2)" }}>
+        {`The bill closes and the payment is due on the same day, the ${ordinalDay(debt.billingDay ?? 1)}. Most lenders give some days to pay after the bill closes: look for the due date in their app and pick it here.`}
+      </p>
+      <div className="fms-limitquick-row fms-duequick">
+        <label className="fms-debtfield">
+          <span className="t-label" style={{ color: "var(--ink-2)" }}>
+            {PAYMENT_DUE}
+          </span>
+          <Select value={choice} onChange={setChoice} options={DAYS_AFTER_FIRST} ariaLabel={`When the payment is due for ${debt.name}`} />
+        </label>
+        <Button size="sm" disabled={choice === now} onClick={() => onSave(withoutBlanks({ ...debt, dueDay: undefined, dueAfterDays: undefined, ...dueOfChoice(choice) }))}>
+          Save due date
+        </Button>
+      </div>
     </div>
   );
 }
@@ -1071,7 +1158,7 @@ function DebtDetails({
   const last = steps.length > 0 ? steps[steps.length - 1]!.amount : null;
   const [limit, setLimit] = useState<Centavos | null>(limited ? last : (debt.creditLimit ?? null));
   const [since, setSince] = useState<string>(steps.length > 0 ? asOf : debt.openedDate || asOf);
-  const [counts, setCounts] = useState<LimitCounts>(debt.limitCounts ?? "owed");
+  const [counts, setCounts] = useState<LimitCounts>(countsOf(debt));
   const [term, setTerm] = useState(debt.termMonths ? String(debt.termMonths) : NO_TERM);
   const changing = limited && (limit ?? 0) > 0 && limit !== last;
 
@@ -1145,12 +1232,12 @@ function DebtDetails({
             {(limit ?? 0) > 0 && (
               <label className="fms-debtfield">
                 <span className="t-label" style={{ color: "var(--ink-2)" }}>
-                  What counts against it
+                  What counts as used
                 </span>
                 <Select
                   value={LIMIT_COUNTS_LABEL[counts]}
-                  onChange={(v) => setCounts(v === LIMIT_COUNTS_LABEL.borrowed ? "borrowed" : "owed")}
-                  options={[LIMIT_COUNTS_LABEL.owed, LIMIT_COUNTS_LABEL.borrowed]}
+                  onChange={(v) => setCounts(v === LIMIT_COUNTS_LABEL.fees ? "fees" : "borrowed")}
+                  options={[LIMIT_COUNTS_LABEL.borrowed, LIMIT_COUNTS_LABEL.fees]}
                   ariaLabel={`What counts against the limit on ${debt.name}`}
                 />
               </label>
@@ -1173,7 +1260,7 @@ function DebtDetails({
           )}
           <p className="t-caption fms-debtdetails-note">
             {(limit ?? 0) > 0
-              ? "A new limit applies from the day it changed, so earlier borrowing is checked against the limit at that time. Choose what your lender's app counts as used: if it let you borrow again while fees were still owed, it counts only what was borrowed."
+              ? "A new limit applies from the day it changed, so earlier borrowing is checked against the limit at that time. Pick what matches the available credit in your lender's app: many count only what you borrowed, most credit cards count interest and fees too."
               : "Leave it empty if this lender sets no limit."}
           </p>
         </div>

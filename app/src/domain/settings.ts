@@ -15,7 +15,8 @@
 import { NO_OWNER, normaliseOwner, type OwnerDetails } from "./owner";
 import type { Plan } from "./planner";
 import { normaliseAllocations, type AllocationLine } from "./monthAllocation";
-import type { Account } from "./accounts";
+import { makeAccountId, type Account } from "./accounts";
+import { mendLinks } from "./connected";
 import type { Debt } from "./debt";
 import type { Centavos } from "./money";
 import type { SpendingType, StoppedItem } from "./types";
@@ -246,15 +247,18 @@ export function normaliseSettings(raw: unknown): AppSettings {
   const provider: AiProvider =
     input.ai?.provider && input.ai.provider in AI_DEFAULT_MODEL ? input.ai.provider : base.ai.provider;
 
+  // A goal cut off from its account, or a person under a bank's name, by a change made before 29 December 2026.
+  const linked = mendLinks(Array.isArray(input.accounts) ? input.accounts : base.accounts, Array.isArray(input.credits) ? input.credits : base.credits, makeAccountId);
+
   return {
-    accounts: Array.isArray(input.accounts) ? input.accounts : base.accounts,
+    accounts: linked.accounts,
     bills: Array.isArray(input.bills) ? input.bills : base.bills,
     subscriptions: Array.isArray(input.subscriptions) ? input.subscriptions : base.subscriptions,
     revenueCategories: Array.isArray(input.revenueCategories)
       ? input.revenueCategories
       : base.revenueCategories,
     spendingTypes: Array.isArray(input.spendingTypes) ? input.spendingTypes : base.spendingTypes,
-    credits: Array.isArray(input.credits) ? input.credits : base.credits,
+    credits: linked.credits,
     stopped: Array.isArray(input.stopped)
       ? input.stopped.filter(
           (x): x is StoppedItem =>

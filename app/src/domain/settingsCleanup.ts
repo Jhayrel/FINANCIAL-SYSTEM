@@ -29,6 +29,7 @@
  * entry form offers next time.
  */
 
+import { isPersonLine } from "./connected";
 import type { Debt } from "./debt";
 import type { AppSettings } from "./settings";
 import type { SpendingType } from "./types";
@@ -61,7 +62,13 @@ const key = (s: string): string => s.trim().toLowerCase();
  */
 export function cleanSettings(settings: AppSettings): CleanupReport {
   const removals: Removal[] = [];
-  const creditNames = new Set(settings.credits.map((c: Debt) => key(c.name)));
+  /*
+   * A bank's line, never a person. A kind of income called after someone
+   * went off the list, unsaid, the next time the app opened after money was
+   * held for them (29 December 2026): their name on both is not the mistake
+   * this looks for.
+   */
+  const creditNames = new Set(settings.credits.filter((c: Debt) => !isPersonLine(c)).map((c) => key(c.name)));
 
   const cleanStrings = (list: string, values: readonly string[]): string[] => {
     const seen = new Set<string>();

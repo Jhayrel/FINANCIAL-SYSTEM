@@ -13,7 +13,7 @@
 import { walletBalance, walletDelta } from "./balances";
 import type { Debt, DebtEffect } from "./debt";
 import { debtNamedBy, effectsFor, outstandingOf, partOf, splitRepayment, withFeesPaid } from "./debt";
-import { limitOn, takesLimit, usedOn } from "./creditLimit";
+import { countsOf, limitOn, takesLimit, usedOn } from "./creditLimit";
 import { stopOf } from "./bills";
 import { daysBetween, formatMedium, getMonth, getYear, monthName, today } from "./dates";
 import { coversOn, insideCoverWords, MOST_DAYS_COVERED, savedInsideWords, savedWithin } from "./covers";
@@ -1049,15 +1049,15 @@ export function checkDraft(
 
     /*
      * Rule D3, against the limit the line had on the day, counting what its
-     * lender counts (`creditLimit.ts`). By default the fees count too: the
-     * lender adds them to what is used.
+     * lender counts (`creditLimit.ts`): only what was borrowed, and the
+     * fees too on a line whose lender counts them.
      */
     if (draft.debtEffect === "draw" && debt && takesLimit(debt)) {
       const on = draft.date || asOf;
       const limit = limitOn(debt, on);
       if (limit !== null) {
         const before = usedOn(debt, others, on);
-        const adds = amount + ((debt.limitCounts ?? "owed") === "owed" ? Math.max(0, charges ?? 0) : 0);
+        const adds = amount + (countsOf(debt) === "fees" ? Math.max(0, charges ?? 0) : 0);
         const over = before + adds - limit;
         if (over > 0) {
           warnings.push({

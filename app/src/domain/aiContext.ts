@@ -191,6 +191,7 @@ export interface AiContext {
     /** The day of the month the lender bills, and the due day, as the owner set them. */
     readonly billingDay?: number | null;
     readonly dueDay?: number | null;
+    readonly dueAfterDays?: number | null;
     /** The last bill and what is left of it, and when the next one closes. */
     readonly bill?: { readonly last: string | null; readonly billed: number; readonly next: string } | null;
   }[];
@@ -516,7 +517,7 @@ export function buildContext(input: ContextInput): AiContext {
         used: room ? pesos(room.used) : null,
         leftToBorrow: room ? pesos(room.available) : null,
         limitState: room ? { ok: "room left", near: "close to the limit", reached: "limit reached", over: "past the limit" }[room.state] : null,
-        limitCounts: room ? (room.counts === "borrowed" ? "only what was borrowed counts" : "everything owed counts, fees too") : null,
+        limitCounts: room ? (room.counts === "borrowed" ? "only what was borrowed counts, interest and fees do not" : "interest and fees count too") : null,
         // Past it only by fees, after the lender let a borrowing through: the setting is likely wrong (2 December 2026).
         ...(() => {
           const hint = room && room.state !== "ok" ? limitCountsHint(p.debt, transactions, asOf) : null;
@@ -527,6 +528,7 @@ export function buildContext(input: ContextInput): AiContext {
         borrowedInBalance: fees > 0 ? pesos(p.outstanding - fees) : null,
         billingDay: p.debt.billingDay ?? null,
         dueDay: p.debt.dueDay ?? null,
+        dueAfterDays: p.debt.dueAfterDays ?? null,
         bill: due.bill ? { last: due.bill.last ?? null, billed: pesos(due.bill.billed), next: due.bill.next } : null,
       };
     }),
@@ -970,7 +972,7 @@ export function contextToText(c: AiContext): string {
         d.nextDue == null || d.daysToDue === null
           ? ""
           : `, next payment ${d.amountDue == null ? "" : `${php(d.amountDue)} `}due ${d.nextDue} (${
-              d.daysToDue < 0 ? `${Math.abs(d.daysToDue)} days late` : d.daysToDue === 0 ? "today" : `in ${d.daysToDue} days`
+              d.daysToDue < 0 ? `${Math.abs(d.daysToDue)} days late` : d.daysToDue === 0 ? "today" : `in ${d.daysToDue} ${d.daysToDue === 1 ? "day" : "days"}`
             })`;
       const limit =
         d.limit == null
@@ -982,7 +984,7 @@ export function contextToText(c: AiContext): string {
         ? ` (${php(d.borrowedInBalance ?? 0)} borrowed and ${php(d.feesInBalance)} of interest and fees the lender already added; paying ${php(d.outstanding)} clears both, and the interest and fees are already counted, so none of it is new interest)`
         : "";
       const billing = d.billingDay
-        ? `. Billed on day ${d.billingDay} of each month${d.dueDay ? `, due on day ${d.dueDay}` : ", due by the next billing day"}${
+        ? `. Billed on day ${d.billingDay} of each month${d.dueAfterDays ? `, due ${d.dueAfterDays} days after it closes` : d.dueDay && d.dueDay !== d.billingDay ? `, due on day ${d.dueDay}` : ", due the day it closes"}${
             d.bill ? `: the bill of ${d.bill.last ?? "last month"} has ${php(d.bill.billed)} left to pay, and the next bill closes ${d.bill.next}` : ""
           }`
         : d.dueDay

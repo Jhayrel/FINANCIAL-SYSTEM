@@ -20,6 +20,7 @@
  * in the reply, and the card shows it before anything is saved.
  */
 
+import { asHappened } from "./saidNow";
 import { PAID_FOR_ME, PAID_TO_ME, payBackClauseAt, whoPaid } from "./debtSentence";
 import { namesPerson } from "./behalfFor";
 import { debtDue, makeDebtId, positionOf, type Debt, type DebtEffect } from "./debt";
@@ -219,12 +220,14 @@ export function onTheirLine(draft: Draft, kind: "receivable" | "payable"): Draft
  */
 export function fillDebt(
   draft: Draft,
-  text: string,
+  told: string,
   debts: readonly Debt[],
   transactions: readonly Transaction[],
   accounts: readonly string[],
   asOf: IsoDate,
 ): DebtFill {
+  // "Add a new loan from Ana 2000" names Ana: filed on the only loan there was (30 December 2026).
+  const text = asHappened(told);
   const notes: string[] = [];
   const live = debts.filter((d) => !d.archived);
   let next = draft;
@@ -244,9 +247,19 @@ export function fillDebt(
    * "Ana paid 100", when Ana owes them: Ana is the one paying, so it comes
    * in. By the one acting and the line there is, never by "paid" alone.
    */
-  const payer = next.debtEffect === "repay" && !next.behalf ? whoPaid(text) : null;
+  const into = accounts.filter((a) => a.trim()).map((a) => a.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+  const bare = into ? text.replace(new RegExp(String.raw`\s+(?:to|in|into|via|on)\s+(?:my\s+)?(?:${into})(?![\w])`, "gi"), "") : text;
+  const payer = (next.debtEffect === "repay" || next.debtEffect === undefined) && !next.behalf ? whoPaid(bare) : null;
   const theirLine = payer ? live.find((d) => d.kind === "receivable" && d.form !== "pass-through" && d.counterpartyType === "person" && namesPerson(payer, d.name)) : undefined;
   if (theirLine) next = { ...withDebtEffect(next, "collect"), debtId: theirLine.id };
+  /*
+   * "Dan paid 300 for the pizza", with Dan owing them: Dan acted, so it is
+   * no payment of theirs to Dan. It opened a second line of what they owe
+   * him, already paid (30 December 2026). What it was is asked.
+   */
+  const actor = !theirLine && next.debtEffect === "repay" && !next.behalf && !PAID_FOR_ME.test(text) && !PAID_TO_ME.test(text) ? /^\s*(?:my\s+)?(?!(?:i|we|ako|kami)\b)([a-z][\w'-]*)\s+(?:just\s+|already\s+|also\s+|has\s+)?(?:paid|payed)\b/i.exec(text)?.[1] : undefined;
+  const owing = actor ? live.find((d) => d.kind === "receivable" && d.form !== "pass-through" && d.counterpartyType === "person" && namesPerson(actor, d.name)) : undefined;
+  if (owing && !live.some((d) => d.kind === "payable" && d.counterpartyType === "person" && namesPerson(actor!, d.name))) next = { ...next, debtEffect: undefined, debtId: owing.id };
 
   /*
    * "Bank Loan paid me 5000", "Ben paid me 100" with Ben owing them nothing:

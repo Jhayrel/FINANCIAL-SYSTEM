@@ -61,6 +61,7 @@ import type { CategoryResult } from "../data/aiClient";
 import { predictAmount, steadyValue, type DueBill } from "../domain/predict";
 import { monthBills } from "../domain/budgetView";
 import { accountGroups } from "../domain/accounts";
+import { underNamesNow } from "../domain/connected";
 import { addDays, formatMedium, getMonth, getYear, MONTH_NAMES } from "../domain/dates";
 import { coversOn, insideCoverWords, savedInsideWords, savedWithin } from "../domain/covers";
 import { duplicateHeadline, duplicatesOf } from "../domain/duplicates";
@@ -377,6 +378,9 @@ export function AddTransaction({
     setSubmitted(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editingProp?.id, countFeeOnOpen, openAs]);
+
+  // An account renamed while this was half filled in, or in a draft kept from before: the name it has now.
+  useEffect(() => setDraft((d) => underNamesNow(d, settings.accounts)), [settings.accounts]);
 
   const set = <K extends keyof Draft>(key: K, value: Draft[K]): void =>
     setDraft((d) => ({ ...d, [key]: value }));

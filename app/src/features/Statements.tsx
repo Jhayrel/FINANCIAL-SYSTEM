@@ -45,7 +45,7 @@ import { buildPlanSheet, planSheetCsv, planSheetFilename } from "../domain/planS
 import { sheetSavedNote } from "../domain/savedNote";
 import { NO_DATE, type Plan } from "../domain/planner";
 import { canFilter, filterChoices } from "../domain/statementFilter";
-import { customContext, customRows, EVERYTHING, picksNothing, readPick, stillThere, type CustomPick } from "../domain/customStatement";
+import { customContext, customRows, EVERYTHING, picksNothing, readPick, renamePick, stillThere, type CustomPick } from "../domain/customStatement";
 import { pickFrom } from "../domain/customFrom";
 import {
   CHOOSE_MONTHS,
@@ -93,6 +93,17 @@ function readCustom(): CustomPick {
     return readPick(JSON.parse(localStorage.getItem(CUSTOM_KEY) ?? "null")) ?? EVERYTHING;
   } catch {
     return EVERYTHING;
+  }
+}
+
+/** The remembered choice under a new name, after a rename in Settings or the chat. */
+export function renameSavedStatement(what: "account" | "item", from: string, to: string): void {
+  try {
+    const raw = localStorage.getItem(CUSTOM_KEY);
+    const pick = raw ? readPick(JSON.parse(raw)) : null;
+    if (pick) localStorage.setItem(CUSTOM_KEY, JSON.stringify(renamePick(pick, what, from, to)));
+  } catch {
+    // A choice not remembered is picked again; it is never worth a broken rename.
   }
 }
 

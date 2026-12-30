@@ -1215,7 +1215,7 @@ export function buildChatContext(input: ChatContextInput): ChatContext {
       if (p.outstanding > 0 && due.nextDue && due.daysToDue !== undefined) {
         out.push(
           `Next payment ${php(due.amountDue || p.outstanding)} due ${due.nextDue}: ${
-            due.daysToDue < 0 ? `${Math.abs(due.daysToDue)} days late` : due.daysToDue === 0 ? "today" : `in ${due.daysToDue} days`
+            due.daysToDue < 0 ? `${Math.abs(due.daysToDue)} days late` : due.daysToDue === 0 ? "today" : `in ${due.daysToDue} ${due.daysToDue === 1 ? "day" : "days"}`
           }.`,
         );
       }
@@ -1231,7 +1231,7 @@ export function buildChatContext(input: ChatContextInput): ChatContext {
       if (room) {
         const steps = limitSteps(p.debt);
         out.push(
-          `Credit limit ${php(room.limit)}, counting ${room.counts === "borrowed" ? "only what was borrowed" : "everything owed, fees too"}: ${php(
+          `Credit limit ${php(room.limit)}, counting ${room.counts === "borrowed" ? "only what was borrowed, not the interest and fees" : "the interest and fees too"}: ${php(
             room.used,
           )} used, ${php(room.available)} left to borrow${room.over > 0 ? `, ${php(room.over)} past the limit` : room.state === "reached" ? ", limit reached" : room.state === "near" ? ", close to the limit" : ""}.${
             steps.length > 1 ? ` The limit over time: ${steps.map((st) => `${php(st.amount)} from ${st.from}`).join(", ")}.` : ""

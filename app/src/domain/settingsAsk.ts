@@ -14,6 +14,8 @@
  * Nothing is changed from here. The chat opens Settings on that very row with
  * the change filled in, and the dialog there says what it does and asks.
  */
+import { isPersonLine } from "./connected";
+import type { Debt } from "./debt";
 import { kindsNamed } from "./readEntry";
 
 export type SettingsAct = "rename" | "remove" | "show";
@@ -171,4 +173,63 @@ export function readSettingsReply(said: string, open: { readonly name: string; r
   // A sentence of its own is another request, not a name.
   if (/^(?:add|show|delete|remove|edit|change|open|go|list|chart|paid|bought|spent|i|we|you|can|could|please|undo|help|thanks?|hello|hi)\b/i.test(to)) return null;
   return { act: "rename", name: open.name, what: open.what, to };
+}
+
+// ── A debt line or a person ────────────────────────────────────────────────
+
+export interface LineAsk {
+  /** `account`: "move my Pay Later to Wallet B", the account a line uses. */
+  readonly act: "rename" | "archive" | "reopen" | "remove" | "account";
+  readonly debt: Debt;
+  /** The new name, when it was said. */
+  readonly to: string;
+}
+
+// The bank a line is from is never the line: "rename Acme" is an account of that name, or nothing.
+const LINE_ACTS: readonly (readonly [LineAsk["act"], string])[] = [
+  ["reopen", String.raw`re-?open|un-?archive|bring\s+back|restore|(?:undo|reverse|cancel)\s+(?:the\s+)?archiv(?:e|ing)\s+(?:of|on|for)`],
+  ["archive", String.raw`archiv(?:e|ing)|clos(?:e|ing)|deactivat(?:e|ing)|put\s+away|hide`],
+  ["remove", String.raw`remov(?:e|ing)|delet(?:e|ing)|get\s+rid\s+of`],
+  ["rename", String.raw`re-?nam(?:e|ing)|(?:chang(?:e|ing)|edit|fix|correct)\s+(?:the\s+)?name\s+of`],
+];
+
+/**
+ * "Archive my Pay Later", "rename Dan to Ben Cruz", "change Dan's name": the
+ * line itself, on Credit and loans, never an entry on it (30 December 2026).
+ * The name has to stand right after the word that acts on it, so "delete
+ * Dan's 500" and "close the gap with Dan" are not this.
+ */
+export function readLineAsk(said: string, credits: readonly Debt[], entryOpen = false, accounts: readonly string[] = []): LineAsk | null {
+  const t = said.trim().replace(/\s+/g, " ");
+  if (!t || /\n/.test(said.trim()) || /\d/.test(t) || ASKS.test(t) || t.split(" ").length > 18) return null;
+  const called = [...credits]
+    .flatMap((debt) => [debt.name, isPersonLine(debt) ? debt.counterparty : ""].filter((n) => n.trim().length > 1).map((n) => ({ debt, n: esc(n) })))
+    .sort((a, b) => b.n.length - a.n.length);
+  const lead = String.raw`(?:(?:my|the|our)\s+)?(?:(?:debt|loan|line|credit\s+line|person)\s+)?["'\u201c]?`;
+  const end = String.raw`["'\u201d]?(?=$|[\s.,!?])(?!\s+(?:${"entry|entries|payment|payments|record|records|transaction|transactions|budget|limit|plan|bill|chart|card"})\b)`;
+  const find = (act: LineAsk["act"], shape: (n: string) => string): Debt | null => {
+    const hits = called.filter(({ n }) => new RegExp(shape(n), "i").test(t)).map((h) => h.debt);
+    // An open line before an archived one of the same person, the other way round to open one again.
+    return hits.find((d) => d.archived === (act === "reopen")) ?? hits[0] ?? null;
+  };
+  const to = (): string => {
+    const m = /\b(?:to|into|as)\s+["'\u201c]?(.+)$/i.exec(t);
+    return m?.[1] ? tidyNewName(m[1]) : "";
+  };
+  for (const [act, verb] of LINE_ACTS) {
+    if (act === "remove" && entryOpen) continue;
+    const debt = find(act, (n) => String.raw`\b(?:${verb})\s+${lead}${n}${end}`);
+    // "Restore Dan" of an open line is about entries in the bin.
+    if (debt && act === "reopen" && /\brestore\b/i.test(t) && !debt.archived) return null;
+    if (debt) return { act, debt, to: act === "rename" ? to() : "" };
+  }
+  // A lender's line and one of the accounts, and nothing else: which account it uses.
+  const places = accounts.filter((a) => a.trim()).sort((a, b) => b.length - a.length).map(esc).join("|");
+  const moved = places && !entryOpen ? find("account", (n) => String.raw`^${LEAD.slice(1)}(?:mov(?:e|ing)|switch|chang(?:e|ing)|link|connect|put)\s+${lead}${n}["'\u201d]?\s+(?:to|into|under|with)\s+(?:my\s+)?(?:${places})(?:\s+(?:account|wallet))?[\s.!]*$`) : null;
+  if (moved && moved.counterpartyType === "institution") {
+    const place = accounts.filter((a) => new RegExp(String.raw`\b(?:to|into|under|with)\s+(?:my\s+)?${esc(a)}(?:\s+(?:account|wallet))?[\s.!]*$`, "i").test(t)).sort((a, b) => b.length - a.length)[0];
+    if (place) return { act: "account", debt: moved, to: place };
+  }
+  const own = find("rename", (n) => String.raw`\b(?:chang(?:e|ing)|edit|fix|correct)\s+${lead}${n}(?:'s|\u2019s|s)?\s+name\b`);
+  return own ? { act: "rename", debt: own, to: to() } : null;
 }

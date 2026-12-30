@@ -130,7 +130,7 @@ export function settleLine(debt: Debt, transactions: readonly Transaction[], ref
  * alone, or a question about what someone owes, is not this.
  */
 const CLEAR =
-  /\b(clear|settle|zero|close|keep (?:the|it|that)|keep (?:the )?(?:extra|sukli|change|remainder|rest)|let (?:it|the [\w₱. ]+) go|write (?:it )?off|forgive|forgiven|sa (?:akin|kin) na|akin na lang|kunin ko na)\b/i;
+  /\b(clear|settle|zero|close|keep (?:the|it|that)|keep (?:the )?(?:extra|sukli|change|remainder|rest)|let (?:it|the [\w₱. ]+|[\w-]+(?:'s|’s|s)? (?:debt|loan|utang|balance)) go|write (?:it )?off|forgive|forgiven|sa (?:akin|kin) na|akin na lang|kunin ko na)\b/i;
 
 export function readSettleAsk(
   text: string,

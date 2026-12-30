@@ -32,6 +32,7 @@ import { allocationAlerts, monthAllocations, monthOfDay, type AllocationLine } f
 import { allWalletBalances, walletBalance, walletDelta } from "./balances";
 import { assessMonthFor } from "./budget";
 import { overdue, STOPPED_AFTER_DAYS, upcoming, type BillStatus } from "./bills";
+import { archivedStillOwing, debtClosing, whoOf } from "./connected";
 import { basisWords, billWords, debtDue, debtNamedBy, dueIsFeeAsFee, feeFixesFor, feeFixWords, paymentsFiledAsSpending, positionsOf, type Debt } from "./debt";
 import { creditRoom, limitCountsHint, limitHintWords, roomWords } from "./creditLimit";
 import { addDays, daysBetween, daysLeftInMonth, firstOfMonth, formatMedium, getMonth, getYear, lastOfMonth, monthName } from "./dates";
@@ -117,6 +118,8 @@ export interface Alert {
    * have; nothing else changes.
    */
   readonly finishRename?: { readonly from: string; readonly to: string } | undefined;
+  /** An archived debt line or person with money still on it: the bell's button opens it again. */
+  readonly reopenDebt?: string | undefined;
 }
 
 /** A figure as the Database search reads an exact amount ("p120.00"), worked in whole centavos. */
@@ -766,7 +769,28 @@ export function financeAlerts(input: AlertInput): Alert[] {
    * days past the date its own card printed, and the list said nothing.
    * `debtDue` works the date out the way the card does.
    */
-  const live = debts.filter((d) => !d.archived);
+  /*
+   * Archived with money still on it: archived before that was checked, or a
+   * payment on it moved to the bin or edited since. It is off the Debt
+   * screen while net worth still counts it, so it is said here, and its due
+   * date with it (29 December 2026).
+   */
+  const shut = archivedStillOwing(debts, transactions);
+  for (const { debt: d } of shut) {
+    const why = debtClosing(d, transactions);
+    if (why.ok) continue;
+    out.push({
+      id: `archived-owed-${d.id}`,
+      level: "warn",
+      area: "debt",
+      title: `${whoOf(d)} is archived with money still on it`,
+      detail: `${why.reason} Archived, it is off the Debt screen while net worth still counts it. Open it again to finish it.`,
+      weight: 71,
+      reopenDebt: d.id,
+      actionLabel: "Open it again",
+    });
+  }
+  const live = debts.filter((d) => !d.archived || shut.some((x) => x.debt.id === d.id));
   /*
    * A payment with the lender's fees typed in Fee: what is left looks owed
    * and due, and was paid. Said here, where the Dashboard and the bell look,

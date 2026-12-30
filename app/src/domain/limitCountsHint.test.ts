@@ -12,7 +12,7 @@ import { creditRoom, limitCountsHint } from "./creditLimit";
 import type { Debt } from "./debt";
 import type { Transaction } from "./types";
 
-const CARD = { id: "card", name: "Store card", kind: "payable", counterparty: "Store", openedDate: "2026-01-01", interestRate: 0, interestType: "none", wallet: "Wallet A", archived: false, creditLimit: 500_000 } as unknown as Debt;
+const CARD = { id: "card", name: "Store card", kind: "payable", counterparty: "Store", openedDate: "2026-01-01", interestRate: 0, interestType: "none", wallet: "Wallet A", archived: false, creditLimit: 500_000, limitCounts: "fees" } as unknown as Debt;
 let n = 0;
 const row = (date: string, debtEffect: "draw" | "charge" | "repay", amount: number): Transaction => {
   n += 1;
@@ -40,7 +40,7 @@ describe("a limit that counts fees when the lender does not", () => {
     expect(found[0]?.level).toBe("warn");
     expect(found[0]?.title).toBe("Store card's limit may count only what was borrowed");
     expect(found[0]?.detail).toBe(
-      "Store let you borrow ₱1,900.00 on November 15, 2026, while the fees still owed took it past the ₱5,000.00 limit as this app counts it, so Store most likely counts only what was borrowed: ₱4,900.00 of ₱5,000.00 now. If so, set What counts against it to Only what was borrowed under Store card's Details on the Debt screen. ₱5,350.00 is due December 10, 2026, in 20 days.",
+      "Store let you borrow ₱1,900.00 on November 15, 2026, while the fees still owed took it past the ₱5,000.00 limit as this app counts it, so Store most likely counts only what was borrowed: ₱4,900.00 of ₱5,000.00 now. If so, set What counts as used to Only what you borrowed under Store card's Details on the Debt screen. ₱5,350.00 is due December 10, 2026, in 20 days.",
     );
   });
 

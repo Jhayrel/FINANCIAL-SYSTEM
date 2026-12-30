@@ -22,8 +22,10 @@ export type GoScreen = "dashboard" | "add" | "database" | "debt" | "insights" | 
 export type SettingsTab = "accounts" | "goals" | "credit" | "categories" | "alerts" | "ai" | "appearance" | "data";
 
 export interface SettingsEdit {
-  readonly act: "rename" | "remove" | "show";
-  readonly what: "kind" | "account";
+  /** `add`: the name waits in the box that adds one (a debt line only). */
+  readonly act: "rename" | "remove" | "show" | "add";
+  /** `debt`: a debt line or a person, on Credit and loans. */
+  readonly what: "kind" | "account" | "debt";
   readonly name: string;
   /** The new name, already in the box. */
   readonly to: string;

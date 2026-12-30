@@ -138,10 +138,13 @@ describe("fees the lender adds to what is owed", () => {
     expect(positionOf(line, ledger, "2026-07-10").charged).toBe(15000);
   });
 
-  it("counts the fees against the credit limit", () => {
+  it("counts the fees against the limit of a lender that counts them, and of no other", () => {
     const ledger = save([opening], draft({ debtEffect: "draw", toWallet: "Maya", amount: 480000 }));
-    const check = checkDraft(draft({ debtEffect: "draw", toWallet: "Maya", amount: 15000, charges: 10000 }), ledger, reference, [line]);
+    const check = checkDraft(draft({ debtEffect: "draw", toWallet: "Maya", amount: 15000, charges: 10000 }), ledger, reference, [{ ...line, limitCounts: "fees" }]);
     expect(check.warnings.map((w) => w.message).join(" ")).toContain("over the ₱5,000.00 limit");
+    // Only what was borrowed counts unless the line says otherwise (owner, 30 December 2026).
+    const other = checkDraft(draft({ debtEffect: "draw", toWallet: "Maya", amount: 15000, charges: 10000 }), ledger, reference, [line]);
+    expect(other.warnings.map((w) => w.message).join(" ")).not.toContain("limit");
   });
 
   /*

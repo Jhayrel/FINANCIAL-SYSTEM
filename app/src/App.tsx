@@ -33,7 +33,7 @@ import { DebtScreen } from "./features/DebtScreen";
 import { Insights, type InsightsAt } from "./features/Insights";
 import type { GoPlace, GoScreen, SettingsEdit } from "./domain/goAsk";
 import { Settings } from "./features/Settings";
-import { readIssued, Statements } from "./features/Statements";
+import { readIssued, renameSavedStatement, Statements } from "./features/Statements";
 import { Button, Card, EmptyState, Money, Notice } from "./components/primitives";
 import { SideBalances } from "./components/SideBalances";
 import { readShownNotes, rememberNote } from "./data/shownNotes";
@@ -62,6 +62,7 @@ import { applyDebtMigration, planDebtMigration } from "./domain/debtMigration";
 import { applyOpeningMigration, planOpeningMigration } from "./domain/year";
 import { misdatedOpenings, OBSOLETE_REVENUE_CATEGORY } from "./domain/opening";
 import { cleanedSettings } from "./domain/settingsCleanup";
+import { linesRenamed, renameDebtRows, underNamesNow, whoOf } from "./domain/connected";
 import { asAmountAndFees, netWorth, owedChange, parentOf, partOf, positionsOf, renameDebtAccount, withDebt, withFeesPaid, type Debt, type DebtEffect } from "./domain/debt";
 import { keepSame, keepValue } from "./domain/keepRows";
 import { financeAlerts, type Alert as Finding } from "./domain/alerts";
@@ -1295,7 +1296,8 @@ export default function App() {
      * database while the assistant's own rows saved. Nothing on screen said
      * so until the next reload, when the row was simply gone.
      */
-    const stamped: Transaction[] = rows.map((r) => ({ ...r, entrySource: by.actor === "ai" ? "ai" : "manual" }));
+    // Under the names the accounts have now: a card or a form left open since a rename still holds the old one (`nameNow`).
+    const stamped: Transaction[] = rows.map((r) => ({ ...underNamesNow(r, settings.accounts), entrySource: by.actor === "ai" ? "ai" : "manual" }));
     // A new entry for someone archived reopens them, from the form or the chat alike.
     const reopened = new Set(stamped.flatMap((r) => (r.debtId && settings.credits.some((d) => d.id === r.debtId && d.archived) ? [r.debtId] : [])));
     if (reopened.size > 0) changeSettingsFrom("by a new entry", (s) => ({ ...s, credits: s.credits.map((d) => (reopened.has(d.id) ? { ...d, archived: false } : d)) }), by);
@@ -1393,7 +1395,8 @@ export default function App() {
     });
   };
 
-  const handleUpdate = (rows: Transaction[], by: Provenance = BY_OWNER, said?: string): void => {
+  const handleUpdate = (given: Transaction[], by: Provenance = BY_OWNER, said?: string): void => {
+    const rows = given.map((r) => underNamesNow(r, settings.accounts));
     // Read before the state changes, so the event carries what it replaced.
     const previous = new Map(transactions.map((t) => [t.id, t]));
     record(
@@ -1679,7 +1682,7 @@ export default function App() {
     if (done.entries.length > 0) {
       const ids = done.entries.map((t) => t.id);
       const back = new Set(ids);
-      const rows = done.entries.map(({ deletedAt: _ignored, ...rest }) => rest);
+      const rows = done.entries.map(({ deletedAt: _ignored, ...rest }) => underNamesNow(rest, settings.accounts));
       setDeleted((prev) => prev.filter((t) => !back.has(t.id)));
       setTransactions((prev) => insertChronologically(prev.filter((t) => !back.has(t.id)), rows, { renumber: renumbers }));
       push((l) => l.restoreMany(ids));
@@ -1829,6 +1832,8 @@ export default function App() {
      * written over a moment later. So the rename waits and is applied to that
      * object as it arrives (the Settings `onChange` below).
      */
+    // The last custom statement on this device names it too.
+    renameSavedStatement(kind, from, to);
     if (kind === "account") {
       pendingAccountRenames.current.push([from, to]);
     } else {
@@ -1877,6 +1882,34 @@ export default function App() {
     setTransactions(live);
     setDeleted(binned);
     push((l, progress) => l.saveMany(changed, progress), changed.length, { rows: changed });
+  };
+
+  /**
+   * A debt line or a person renamed in Settings. Rows are filed by the
+   * line's id, so no balance can move: the ones that carry the old name as
+   * their item take the new one, live and in the bin. Settings changes the
+   * line itself, straight after, and Activity says it (`settingsChanges`).
+   */
+  const handleRenameDebt = (debt: Debt, to: string): void => {
+    const lines = linesRenamed(debt, settings.credits);
+    const live = renameDebtRows(transactions, lines, to);
+    const binned = renameDebtRows(deleted, lines, to);
+    const changed: Transaction[] = [
+      ...live.filter((t, i) => t !== transactions[i]),
+      ...binned.filter((t, i) => t !== deleted[i]),
+    ];
+    if (changed.length === 0) return;
+    setTransactions(live);
+    setDeleted(binned);
+    push((l, progress) => l.saveMany(changed, progress), changed.length, { rows: changed });
+  };
+
+  /** An archived line with money still on it, opened again from the bell. */
+  const reopenDebt = (id: string): void => {
+    const debt = settings.credits.find((d) => d.id === id);
+    if (!debt?.archived) return;
+    changeSettingsFrom("from the bell", (s) => ({ ...s, credits: s.credits.map((d) => (d.id === id ? { ...d, archived: false } : d)) }));
+    flash(`${whoOf(debt)} is open again, with everything recorded before.`);
   };
 
   /**
@@ -3187,7 +3220,7 @@ export default function App() {
   const openAlert = (finding: Finding): void => {
     openAlertScreen(finding);
     // Done where it was pressed, with its own message: no screen opened, so no note to carry.
-    if (finding.finishRename) return;
+    if (finding.finishRename || finding.reopenDebt) return;
     // Opened as a search of the Database: the rows shown are what it is about, so none is singled out.
     setLandOn({ id: finding.id, title: finding.title, detail: finding.detail, at: Date.now(), rows: (Boolean(finding.query) || Boolean(finding.topUp)) && !finding.id.startsWith("bills-") && !finding.id.startsWith("debt-below-zero") && !finding.id.startsWith("firestore-usage") });
   };
@@ -3221,6 +3254,10 @@ export default function App() {
     // A rename cut short: the rows left under the old name move to the account's name, as the rename would have.
     if (finding.finishRename) {
       finishRename(finding.finishRename.from, finding.finishRename.to);
+      return;
+    }
+    if (finding.reopenDebt) {
+      reopenDebt(finding.reopenDebt);
       return;
     }
     // A wallet running low: the transfer into it, filled in and never saved, since topping it up is what the notice asks.
@@ -3907,6 +3944,9 @@ export default function App() {
               }}
               onRenameAccount={(from, to) => handleRename("account", from, to)}
               onRenameItem={(from, to) => handleRename("item", from, to)}
+              onRenameDebt={handleRenameDebt}
+              onRecordDebt={(debt, effect, amount) => recordDebt(debt, effect, amount, "settings")}
+              onSettleDebt={(debt) => settlementFor(debt) && settleAsked(debt)}
               onMoveKind={handleMoveKind}
               onMoveEntries={handleMoveEntries}
               onUndoKind={handleUndoKind}
