@@ -53,10 +53,10 @@ export interface Stretch {
 export type Per = "day" | "week" | "month" | "year" | "entry";
 
 export type FigureAsk =
-  | { readonly kind: "times"; readonly of: Thing; readonly when: Stretch | null }
+  | { readonly kind: "times"; readonly of: Thing; readonly when: Stretch | null; /** "How often", a habit, and not a count in some days. */ readonly often?: true | undefined }
   | { readonly kind: "average"; readonly of: Thing; readonly per: Per; readonly when: Stretch | null; readonly income: boolean }
   | { readonly kind: "share"; readonly of: Thing; readonly when: Stretch }
-  | { readonly kind: "ofIncome"; readonly saved: boolean; readonly of: Thing; readonly when: Stretch }
+  | { readonly kind: "ofIncome"; readonly saved: boolean; readonly of: Thing; readonly when: Stretch; /** No period was said: this month, or the last full ones while nothing has come in yet. */ readonly unsaid?: true | undefined }
   | { readonly kind: "peak"; readonly unit: "day" | "week" | "month" | "year"; readonly least: boolean; readonly of: Thing; readonly when: Stretch | null; readonly income: boolean }
   /** What the least went to: "which kind did I spend the least on in august". */
   | { readonly kind: "lowest"; readonly of: Thing; readonly when: Stretch }
@@ -207,7 +207,7 @@ export function readFigureAsk(said: string, lists: FigureLists): FigureAsk | nul
   const times = /\b(?:how\s+many\s+times|how\s+often|ilang\s+beses|gaano\s+ka(?:dalas|\s*dalas))\b/i.exec(bare);
   if (times) {
     const thing = of(bare.replace(times[0], " "));
-    return thing && (!isEverything(thing) || /\b(?:spend|spent|spending|buy|bought|gumastos)\b/i.test(bare)) ? { kind: "times", of: thing, when } : null;
+    return thing && (!isEverything(thing) || /\b(?:spend|spent|spending|buy|bought|gumastos)\b/i.test(bare)) ? { kind: "times", of: thing, when, ...(!when && /often|gaano/i.test(times[0]) ? { often: true as const } : {}) } : null;
   }
 
   const bill = readBill(q, bare, when, reference, asOf);
@@ -222,7 +222,7 @@ export function readFigureAsk(said: string, lists: FigureLists): FigureAsk | nul
     const saved = /\b(?:save|saved|keep|kept|naipon|natira)\b/i.test(rest);
     const spent = /\b(?:spend|spent|used?|went|goes|go|gastos|nagastos|napunta)\b/i.test(rest);
     const thing = of(rest.replace(/\b(?:save|saved|keep|kept|naipon|natira|used?|napunta)\b/gi, " "));
-    return (saved || spent) && thing && (!saved || isEverything(thing)) ? { kind: "ofIncome", saved, of: thing, when: when ?? thisMonth(asOf) } : null;
+    return (saved || spent) && thing && (!saved || isEverything(thing)) ? { kind: "ofIncome", saved, of: thing, when: when ?? thisMonth(asOf), ...(when ? {} : { unsaid: true as const }) } : null;
   }
 
   // "What percent of my spending is transport", "how much of my spending went to food in july".
@@ -515,6 +515,27 @@ function timesAnswer(ask: Extract<FigureAsk, { kind: "times" }>, live: readonly 
   if (all === 0) return { words: `**Not once.** ${noEntry(ask.of)} is on record since your first entry on ${formatMedium(first)}.` };
   const every = isEverything(ask.of);
   const out: string[] = [];
+  if (ask.often && !every) {
+    // The days between, over the last three months: how often it is now, and not how many in a month a day old.
+    const start = addDays(asOf, -89) > first ? addDays(asOf, -89) : first;
+    const lately = rowsOf(ask.of, live, start, asOf);
+    const k = new Set(lately.map((x) => x.t.date)).size;
+    const long = daysBetween(start, asOf) + 1;
+    const last = ever.map((x) => x.t).sort((p, q) => q.date.localeCompare(p.date))[0];
+    const gone = last ? daysBetween(last.date, asOf) : 0;
+    const gap = Math.round(long / Math.max(1, k));
+    out.push(
+      k === 0
+        ? `**Not lately: not once in the last ${long} days.**`
+        : k === 1
+          ? `**Once in the last ${long} days**, ${formatMoney(sum(lately))}.`
+          : `**About ${gap <= 1 ? "every day" : `once every ${gap} days`} lately**: on ${many(k, "day")} of the last ${long}, ${formatMoney(sum(lately))} in all, ${formatMoney(Math.round(sum(lately) / Math.max(1, entriesIn(lately))))} each on average.`,
+    );
+    if (last) out.push(`The last was ${gone === 0 ? "today" : gone === 1 ? "yesterday" : `${gone} days ago`}, on ${formatMedium(last.date)}${k > 1 && gone > gap * 1.5 ? ", longer than usual" : ""}.`);
+    const since = Math.round(Math.max(1, daysBetween(first, asOf) + 1) / all);
+    out.push(`Since your first entry on ${formatMedium(first)}: ${many(all, "time")}, about ${since <= 1 ? "once a day" : `one every ${since} days`}.`);
+    return { words: out.join(" ") };
+  }
   if (n === 0) out.push(`**Not once ${inWhen(w)}.** ${noEntry(ask.of)} is dated then.`);
   else {
     const days = new Set(list.map((x) => x.t.date)).size;
@@ -750,12 +771,26 @@ function shareAnswer(ask: Extract<FigureAsk, { kind: "share" }>, live: readonly 
   return { words: out.join(" "), ...(!ask.of.word && !ask.of.wallet ? { draw: { asked: `spending by item ${/^since/.test(w.name) ? "all time" : w.name}`, by: "item" as const } } : {}) };
 }
 
+/** The last twelve full months, or as many as the ledger has: what a habit is read from when this month has hardly begun. */
+function lastFullYear(live: readonly Transaction[], asOf: IsoDate): Stretch | null {
+  const first = live.reduce((d, t) => (t.date < d ? t.date : d), "9999-12-31");
+  const to = addDays(`${asOf.slice(0, 7)}-01`, -1);
+  if (first > to) return null;
+  const back = `${Number(asOf.slice(0, 4)) - 1}-${asOf.slice(5, 7)}-01`;
+  const from = back > first ? back : first;
+  return { from, to, name: `${formatMedium(from)} to ${formatMedium(to)}` };
+}
+
 function ofIncomeAnswer(ask: Extract<FigureAsk, { kind: "ofIncome" }>, live: readonly Transaction[], asOf: IsoDate): FigureAnswer {
   const w = ask.when;
   const to = w.to > asOf ? asOf : w.to;
   const spent = sum(rowsOf(ask.of, live, w.from, to));
   const came = sum(rowsOf(NOTHING, live, w.from, to, true));
   const every = isEverything(ask.of);
+  if (came === 0 && ask.unsaid) {
+    const lately = lastFullYear(live, asOf);
+    if (lately && rowsOf(NOTHING, live, lately.from, lately.to, true).length > 0) return ofIncomeAnswer({ ...ask, when: lately, unsaid: undefined }, live, asOf);
+  }
   if (came === 0) return { words: `No income is on record ${inWhen(w)}, so there is nothing to take a share of. ${formatMoney(spent)} was spent${every ? "" : ` on ${thingWords(ask.of)}`}.` };
   const pct = Math.round((spent * 100) / came);
   const left = "Borrowed money, opening balances and moves between your own accounts are not income, so they are left out.";

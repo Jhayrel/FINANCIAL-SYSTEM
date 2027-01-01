@@ -14,6 +14,7 @@ import type { Debt } from "./debt";
 import { formatMoney, type Centavos } from "./money";
 import { saidAs } from "./nameSaid";
 import { billNamed } from "./billsAsk";
+import { namesWindow, windowOf } from "./charts";
 import { stretchIn } from "./figureAsk";
 import { regularPay, type SaidGone } from "./regularPay";
 import { costOf } from "./totals";
@@ -59,7 +60,7 @@ export type HabitFact =
   | { readonly kind: "paidBack" }
   | { readonly kind: "lastFew"; readonly n: number }
   | { readonly kind: "bill"; readonly item: string }
-  | { readonly kind: "payday" } | { readonly kind: "weekends"; readonly what: boolean } | { readonly kind: "account"; readonly name: string };
+  | { readonly kind: "payday" } | { readonly kind: "weekends"; readonly what: boolean; readonly when?: { readonly from: IsoDate; readonly to: IsoDate; readonly name: string } | undefined; readonly sum?: boolean | undefined } | { readonly kind: "account"; readonly name: string };
 
 /** A day, or a week, in the words of the question. A month has readers of its own. */
 function shortSpan(t: string, asOf: IsoDate): { readonly from: IsoDate; readonly to: IsoDate; readonly name: string } | null {
@@ -91,7 +92,12 @@ export function readHabitFact(said: string, lists: Pick<ReferenceLists, "wallets
   if (bill) return { kind: "bill", item: bill };
   if (!t || t.length > 90 || /\d/.test(t.replace(/\b\w+\s+\d\b/g, "")) || !/^(?:(?:so|and|but|ok(?:ay)?|hey)\s+)*(?:when|what|which|do|did|am|have|is|how|kailan)\b/i.test(t)) return null;
   if (/^(?:(?:so|and|but|ok(?:ay)?|hey)\s+)*(?:when|what\s+(?:day|date))(?:'s|\s+is|\s+does|\s+do|\s+will|\s+am)?\s+(?:i\s+)?(?:(?:usually|normally|always)\s+)?(?:get\s+paid|(?:my\s+)?(?:next\s+|usual\s+)?(?:pay\s*day|pay|salary|sahod|allowance)(?:\s+(?:usually\s+|normally\s+)?(?:comes?(?:\s+in)?|arrives?|due|next))?)$/i.test(t)) return { kind: "payday" };
-  if (/\bweekends?\b/i.test(t) && /\b(?:do|did|am)\s+i\b/i.test(t) && /\b(?:spend\w*|spent|buy|bought|cost|more|less)\b/i.test(t) && !/\b(?:this|last|next)\s+weekend\b/i.test(t)) return { kind: "weekends", what: /^(?:(?:so|and|but|ok(?:ay)?)\s+)*what\b/i.test(t) };
+  if (/\bweekends?\b/i.test(t) && /\b(?:do|did|am)\s+i\b/i.test(t) && /\b(?:spend\w*|spent|buy|bought|cost|more|less)\b/i.test(t) && !/\b(?:this|last|next)\s+weekend\b/i.test(t)) {
+    // "On weekends in December": those days, and how much it was first. It was answered over the last ninety (1 January 2027).
+    const w = asOf && namesWindow(t.replace(/\bweekends?\b/gi, " ")) ? windowOf(t.replace(/\b(?:on|during|over|every|the)\s+weekends?\b|\bweekends?\b/gi, " "), asOf) : null;
+    const when = asOf && w && w.from <= asOf ? { from: w.from, to: w.to > asOf ? asOf : w.to, name: w.name } : undefined;
+    return { kind: "weekends", what: /^(?:(?:so|and|but|ok(?:ay)?)\s+)*what\b/i.test(t), ...(when ? { when } : {}), ...(/^(?:(?:so|and|but|ok(?:ay)?)\s+)*how\s+much\b/i.test(t) ? { sum: true } : {}) };
+  }
   const account = named(t, [...lists.wallets, ...lists.savings]);
   if (account && /^(?:(?:so|and|but|ok(?:ay)?)\s+)*(?:do|did|have)\s+i\s+(?:(?:still|even|ever|really|actually)\s+)*(?:use|used)\b/i.test(t) && !/\bfor\b/i.test(t)) return { kind: "account", name: account };
   return null;
@@ -119,20 +125,24 @@ function paydayWords(rows: readonly Transaction[], asOf: IsoDate, gone: SaidGone
 /** The last 90 days: a weekend is a habit, not one month's. */
 const WINDOW = 90;
 
-function weekendWords(what: boolean, rows: readonly Transaction[], asOf: IsoDate): string {
+function weekendWords(fact: Extract<HabitFact, { kind: "weekends" }>, rows: readonly Transaction[], asOf: IsoDate): string {
+  const what = fact.what;
   const first = rows.reduce<IsoDate | null>((d, t) => (d === null || t.date < d ? t.date : d), null);
-  const start = addDays(asOf, -(WINDOW - 1));
+  const start = fact.when?.from ?? addDays(asOf, -(WINDOW - 1));
+  const end = fact.when?.to ?? asOf;
   const from = first !== null && first > start ? first : start;
-  const span = daysBetween(from, asOf) + 1;
-  const own = rows.filter((t) => t.type === "Spending" && t.category === "Spending" && t.date >= from && t.date <= asOf && costOf(t) > 0);
-  if (own.length === 0 || span < 14) return "There are too few days of everyday spending yet to tell weekends from weekdays.";
+  const span = daysBetween(from, end) + 1;
+  const own = rows.filter((t) => t.type === "Spending" && t.category === "Spending" && t.date >= from && t.date <= end && costOf(t) > 0);
+  if (fact.when && own.length === 0) return `No everyday spending is on record for ${fact.when.name}, on a weekend or a weekday.`;
+  if (own.length === 0 || span < (fact.when ? 7 : 14)) return "There are too few days of everyday spending yet to tell weekends from weekdays.";
   const days = Array.from({ length: span }, (_, i) => addDays(from, i));
   const off = days.filter(weekend).length;
   const sum = (some: readonly Transaction[]): Centavos => some.reduce((s, t) => s + costOf(t), 0);
   const on = own.filter((t) => weekend(t.date));
   const [each, other] = [Math.round(sum(on) / off), Math.round(sum(own.filter((t) => !weekend(t.date))) / (span - off))];
   const near = Math.abs(each - other) * 10 <= Math.max(each, other);
-  const beside = `**${formatMoney(each)} a day on weekends, against ${formatMoney(other)} on weekdays**, over the last ${span} days.`;
+  const beside = `**${formatMoney(each)} a day on weekends, against ${formatMoney(other)} on weekdays**, ${fact.when ? `in ${fact.when.name}` : `over the last ${span} days`}.`;
+  const added = `**${formatMoney(sum(on))} on weekends ${fact.when ? `in ${fact.when.name}` : `over the last ${span} days`}**, over ${off} weekend days: ${formatMoney(each)} a day, against ${formatMoney(other)} on weekdays.`;
   const by = new Map<string, Centavos>();
   for (const t of on) by.set(t.item || "No category", (by.get(t.item || "No category") ?? 0) + costOf(t));
   const top = [...by].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 5);
@@ -140,7 +150,9 @@ function weekendWords(what: boolean, rows: readonly Transaction[], asOf: IsoDate
   const skew = biggest && costOf(biggest) * 3 > sum(on) ? ` One entry is a large part of it: ${formatMoney(costOf(biggest))} on ${biggest.item} on ${dayName(biggest.date)} (${record(biggest)}).` : "";
   const lead = what
     ? `On weekends it goes mostly to **${list(top.slice(0, 3).map(([k]) => k))}**. ${beside}`
-    : `${near ? "About the same:" : each > other ? "Yes:" : "No:"} ${beside}`;
+    : fact.sum
+      ? added
+      : `${near ? "About the same:" : each > other ? "Yes:" : "No:"} ${beside}`;
   const table = top.length > 0 ? `\n\n| On weekends | Spent | Share |\n|---|---:|---:|\n${top.map(([k, c]) => `| ${k} | ${formatMoney(c)} | ${Math.round((c * 100) / sum(on))}% |`).join("\n")}` : "";
   return `${lead}${skew} Bills and subscriptions are left out, since their day is not chosen.${table}`;
 }
@@ -220,6 +232,6 @@ export function habitFactWords(fact: HabitFact, input: { readonly rows: readonly
   if (fact.kind === "lastFew") return lastFewWords(fact.n, input.transactions, input.asOf);
   if (fact.kind === "bill") return billWords(fact.item, input.transactions, input.asOf);
   if (fact.kind === "payday") return paydayWords(input.transactions, input.asOf, input.gone ?? null);
-  if (fact.kind === "weekends") return weekendWords(fact.what, input.rows, input.asOf);
+  if (fact.kind === "weekends") return weekendWords(fact, input.rows, input.asOf);
   return accountWords(fact.name, input.transactions, input.asOf);
 }

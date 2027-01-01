@@ -179,7 +179,7 @@ import { billNamed } from "../domain/billsAsk";
 import { asKinds, asksBoth, buildNecessityChart, kindsNote, necessityAsked, necessitySplit, necessityWords } from "../domain/wantsAsk";
 import { asksRunway, recentPace, runwayWords } from "../domain/runwayAsk";
 import { asksOneDay, asksWeekday, buildWeekdayChart, dearestDay, saysWindow, weekdaySplit, weekdayWords } from "../domain/weekdayAsk";
-import { inPeriod, asksBiggestDay, asksDearest, dearestWords, eitherAsked, eitherWords } from "../domain/pickAsk";
+import { inPeriod, asksBiggestDay, asksDearest, asksLeast, dearestWords, eitherAsked, eitherWords } from "../domain/pickAsk";
 import { balanceThenWords, readBalanceThen } from "../domain/balanceThen";
 import { feesAnswer, feesSpan, readFeesAsk } from "../domain/feesAsk";
 import { oweReply, readOweSaid } from "../domain/oweSaid";
@@ -396,6 +396,8 @@ import { readRowsAsk, rowsPlan } from "../domain/swapAsk";
 import { asksIfMuch, CHARTS_THEM, messageParts, type MessagePart } from "../domain/messageParts";
 import { lineAsks } from "../domain/lineAsks";
 import { comparedWords } from "../domain/entryStory";
+import { comingDayIn } from "../domain/comingDay";
+import { needByWords, dailyWords, payOrderWords, readNeedBy, readDailyAsk, readPayOrder } from "../domain/payOrder";
 import { asksSetAside, imaginedWords, setAsideFor, setAsideWords } from "../domain/setAside";
 import { isWhatIf } from "../domain/chatMeant";
 import { plainReason } from "../domain/aiReason";
@@ -496,7 +498,7 @@ import { paceAnswer, readPaceAsk } from "../domain/paceAsk";
 import { plainAnswer, readPlainQuestion } from "../domain/plainQuestion";
 import { earnAnswer, readEarnAsk } from "../domain/earnAsk";
 import { readLedgerSearch, readRecordsShown, searchLedger } from "../domain/ledgerSearch";
-import { dayFromWords, monthDayIn } from "../domain/dayWords";
+import { dayFromWords, monthDayIn, withFeastsDated } from "../domain/dayWords";
 import { entryLine, lastCount, listAnswer, newestFirst, pickedRows, readListAsk, readPick, readWholeSet, recordNumbersIn, rowsIn, saysNewest, setFilter, setWords, sumsOf } from "../domain/ledgerList";
 import { auditAnswer, forgotAnswer, readCheckAsk, twiceAnswer } from "../domain/ledgerChecks";
 import { copiesFor, readCopyAsk } from "../domain/copyEntry";
@@ -5897,7 +5899,9 @@ export function AskPanel({
      * before it had been thrown away. "add it", or what it was ("it was
      * food"), makes the card (`differenceFollowUp.ts`).
      */
-    const ledgerCouldSay = result.possible.some((c) => c.kind === "together" || c.kind === "estimate" || c.kind === "wrong-account" || c.kind === "fee-inside" || c.kind === "ahead" || c.kind === "mistyped" || c.kind === "backwards" || c.kind === "fee-missing");
+    const ledgerCouldSay = result.possible.some((c) => c.kind === "together" || c.kind === "estimate" || c.kind === "wrong-account" || c.kind === "fee-inside" || c.kind === "ahead" || c.kind === "mistyped" || c.kind === "backwards" || c.kind === "fee-missing" || c.kind === "half" || c.kind === "several" || c.kind === "duplicate");
+    /** Two or three causes of one difference, each taken by itself from here on. */
+    const apart = (list: readonly Clue[]): Clue[] => list.flatMap((c) => (c.kind === "several" ? [...c.parts] : [c]));
     const shown = (clue: Clue): boolean =>
       clue.kind === "missing" || (clue.kind === "unrecorded" && clue.direction === "in" && !clue.cash && interestItem !== "" && Math.abs(clue.explains) <= 10000);
     const clues = [...result.found, ...result.possible].filter((clue) => !(clue.kind === "unrecorded" && ledgerCouldSay));
@@ -5958,8 +5962,10 @@ export function AskPanel({
     }
     // Each reason a whole sentence, so the card says it as it is rather than "Matched on entered twice".
     const no = (t: Transaction): string => `#${String(t.recordNumber).padStart(4, "0")}`;
-    const twins = result.found.flatMap((c) =>
-      c.kind === "duplicate"
+    const twins = apart([...result.found, ...result.possible]).flatMap((c) =>
+      c.kind === "duplicate" && c.loose
+        ? [{ row: c.row, score: 70, why: [`The same amount as ${no(c.twin)}. Bin it only if they are one payment.`] }]
+        : c.kind === "duplicate"
         ? [{ row: c.row, score: 100, why: [`Looks like ${no(c.twin)} entered a second time.`] }]
         : c.kind === "inside"
           ? [{ row: c.row, score: 100, why: [`Already part of ${no(c.whole)}.`] }]
@@ -5967,7 +5973,7 @@ export function AskPanel({
     );
     if (twins.length > 0) say({ kind: "found", action: "bin", candidates: twins, done: [] });
     const seen = new Set<string>();
-    const toCheck = [...result.found, ...result.possible]
+    const toCheck = apart([...result.found, ...result.possible])
       .flatMap((c) =>
         c.kind === "amount-differs" || c.kind === "not-on-statement"
           ? [{ row: c.row, score: 90, why: [c.kind === "amount-differs" ? "The statement shows a different figure." : "Not on the statement."] }]
@@ -5981,10 +5987,12 @@ export function AskPanel({
                 }))
               : c.kind === "wrong-account"
                 ? [{ row: c.row, score: 60, why: [`Filed on ${c.other}. Check it was not this account.`] }]
+                : c.kind === "half"
+                ? [{ row: c.row, score: 78, why: [c.explains < 0 ? `Left ${c.other} with no account it went to. If it came here, set To.` : `Came into ${c.other} as income. If it came from this account, it was a transfer.`] }]
                 : c.kind === "fee-inside"
                   ? c.rows.map((row) => ({ row, score: 85, why: ["The machine's fee is inside this withdrawal's figure. Edit it: the cash in Amount and the rest in Fee."] }))
                   : c.kind === "mistyped"
-                    ? [{ row: c.row, score: 82, why: [`If it was ${formatMoney(c.amount)}, that is the whole difference.`] }]
+                    ? [{ row: c.row, score: 82, why: [`If it was ${formatMoney(c.amount)}, that is ${c.explains === result.unexplained ? "the whole difference" : "part of it"}.`] }]
                     : c.kind === "backwards"
                     ? [{ row: c.row, score: 82, why: [`Saved as money ${c.explains > 0 ? "in" : "out"}. If it ${c.explains > 0 ? "went out" : "came in"}, that is the whole difference. Edit it.`] }]
                     : c.kind === "fee-missing"
@@ -6003,7 +6011,7 @@ export function AskPanel({
      */
     // Each possibility is the whole of what is left, so applying one sets the others aside.
     const oneOf = `difference-${Date.now()}`;
-    const fixes = [...result.found, ...result.possible].flatMap((c) => {
+    const fixes = apart([...result.found, ...result.possible]).flatMap((c) => {
       const one = fixForClue(c, account);
       const group = result.possible.includes(c) ? { group: oneOf } : {};
       return one ? [{ rows: [{ before: one.before, after: one.after }], note: one.why, ...group }] : feeFixes(c, account).length > 0 ? [{ rows: feeFixes(c, account), note: "The cash in Amount and the machine's fee in Fee: the account moves the same, and Cash gets only the cash.", ...group }] : [];
@@ -7641,7 +7649,7 @@ export function AskPanel({
         const of = (...effects: string[]): number => rows.filter((t) => effects.includes(t.debtEffect ?? "")).reduce((s, t) => s + t.amount, 0);
         return { name: p.debt.name, owed: p.outstanding, due: d.nextDue ?? null, amountDue: d.amountDue, charged90: of("charge"), borrowed90: of("draw"), paid90: of("repay", "writeoff"), lastPaid: d.lastPayment ? { date: d.lastPayment.date, amount: d.lastPayment.amount } : null };
       });
-      const words = debtNowAnswer(owing, { asOf, lines: owed, wallets, othersBefore: (day) => dueBefore(day, false), usualDay, pay });
+      const words = debtNowAnswer(owing, { asOf, lines: owed, wallets, othersBefore: (day) => dueBefore(day, false), usualDay, pay, earned90: reportRows.filter((t) => t.type === "Revenue" && t.date > addDays(asOf, -90) && t.date <= asOf && [t.toWallet, t.fromWallet].some((w) => w && reference.savings.includes(w)) && /\binterest\b/i.test(`${t.item} ${t.description}`)).reduce((sum, t) => sum + incomeOf(t), 0) });
       return { words, go: { screen: "debt", label: "Debt" }, where: "debt", rules: "Open with the verdict in bold. Pay still to come is never money held: say it as an if. Never state a rate or a smallest payment the lines below do not." };
     }
     if (flow) {
@@ -7853,6 +7861,25 @@ export function AskPanel({
       );
       const go: GoPlace = review.kind === "aYear" ? { screen: "settings", label: "Settings, Categories", tab: "categories" } : review.kind === "borrowed" ? { screen: "debt", label: "Debt" } : { screen: "insights", label: "Insights" };
       return () => tell(words, go, "insights", "Keep every table whole. After it, say in one or two sentences what stands out in these figures and one thing worth doing, using only what is there.");
+    }
+
+    // "Should I pay the credit first or the school fees", "I need 2000 by january 10, how do I get it" (`payOrder.ts`).
+    if (pending === null && files.length === 0 && /\b(?:first|next|before|priorit\w*|muna|una\w*|need|day|araw)\b/i.test(note)) {
+      const [y, m] = [Number(asOf.slice(0, 4)), Number(asOf.slice(5, 7))];
+      const brief = monthBrief({ transactions: reportRows, reference, budgets, debts, year: y, month: m, asOf });
+      const needs = monthNeeds(brief);
+      const order = needs ? readPayOrder(note, needs) : null;
+      if (needs && order) return () => tell(payOrderWords(order, needs, asOf, formatMoney), { screen: "debt", label: "Debt" }, "debt", "Keep the table whole and its order. Say which goes first and why in the first sentence, using only the days and amounts there.");
+      const paced = needs ? readDailyAsk(note, needs, asOf) : null;
+      if (needs && paced) return () => tell(dailyWords(paced, needs, asOf, formatMoney), { screen: "dashboard", label: "Dashboard" }, "insights", "Keep the table whole. Say yes or no first, with the amount left or missing.");
+      const needed = needs ? readNeedBy(note, asOf) : null;
+      if (needs && needed) {
+        const gone = goneNow();
+        const pay = regularPay(reportRows, asOf, gone ?? undefined);
+        const s = brief.safe ? setAsideFor({ transactions: reportRows, asOf, stopped: settings.stopped ?? [], debts, spendingTypes: reference.spendingTypes }, brief.safe) : null;
+        const words = needByWords(needed, { needs, savings: Math.max(0, totalSavingsBalance(transactions, reference.savings)), usualDay: s?.usualDay ?? 0, pay: pay ? { item: pay.item, amount: pay.amount, on: pay.next } : null }, asOf, formatMoney);
+        return () => tell(words, { screen: "dashboard", label: "Dashboard" }, "insights", "Keep the table whole. Say first how much is missing and by when, then the ways to make it up that are listed, and no other.");
+      }
     }
 
     // "Will I have enough for the school fees": the plan in the Planner, weighed against what is held and what usually comes (`planReach.ts`).
@@ -8070,7 +8097,8 @@ export function AskPanel({
     }
 
     // The same question in other words (`meantAs.ts`): asked in its plain form, under their own words.
-    const plainForm = pending === null ? meantAs(note, kinds, asOf, [...reference.wallets, ...reference.savings]) : null;
+    const onFeast = pending === null && /^\s*(?:show|list|what|how|which|did|was|were|when|where)\b/i.test(note) && !kinds.some((k) => /christmas|xmas|pasko|new\s+year|valentine|halloween/i.test(k)) ? withFeastsDated(note, asOf) : note;
+    const plainForm = onFeast !== note ? (meantAs(onFeast, kinds, asOf, [...reference.wallets, ...reference.savings]) ?? onFeast) : pending === null ? meantAs(note, kinds, asOf, [...reference.wallets, ...reference.savings]) : null;
     if (plainForm && plainForm !== note) {
       readAs.current.set(asTyped, plainForm);
       return workedNow(plainForm, asTyped) ?? (() => sendFollowUp(asTyped, { text: plainForm }));
@@ -8734,7 +8762,7 @@ export function AskPanel({
     const plan = budgetForMonth(budgets, year, month);
     return {
       words: incomingEffectWords(
-        whereIncomingGoes(needs, amount, coming?.on ?? asOf),
+        whereIncomingGoes(needs, amount, coming?.on ?? comingDayIn(note, asOf) ?? asOf),
         {
           wallets: brief.safe.wallets,
           free: brief.safe.free,
@@ -13000,7 +13028,8 @@ export function AskPanel({
     if (files.length === 0 && !as && free && !isEssay(note) && !plainlyDone(note)) {
       const either = eitherAsked(ruled, knownItems);
       const day = !either && asksBiggestDay(ruled);
-      const dearest = !either && !day && asksDearest(ruled);
+      const least = !either && !day && asksLeast(ruled) && !asksDearest(ruled);
+      const dearest = !either && !day && (least || asksDearest(ruled));
       if (either || day || dearest) {
         const w = windowOf(ruled, asOf);
         setDraft("");
@@ -13018,7 +13047,7 @@ export function AskPanel({
           await aiFirst(note, words, { where: "insights", charts: noPicture(note) ? [] : charts, rules: "The app worked out the days below, for this message. Answer with these figures: never add figures up yourself. Never write a Plan line or an Entry line." });
           return;
         }
-        await aiFirst(note, dearestWords(reportRows, w), { where: "insights", rules: "The app found the largest entries below, for this message. Answer with them as they are. Never write a Plan line or an Entry line." });
+        await aiFirst(note, dearestWords(reportRows, w, least), { where: "insights", rules: "The app found the largest entries below, for this message. Answer with them as they are. Never write a Plan line or an Entry line." });
         return;
       }
     }

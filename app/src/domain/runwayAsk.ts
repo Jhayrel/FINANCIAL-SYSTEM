@@ -15,7 +15,9 @@ const RUNWAY =
 
 /** "How many days since my last salary" looks back: it got how long the money will last (24 December 2026). */
 const LOOKS_BACK = /\bhow\s+(?:many\s+(?:days|weeks|months)|long)\s+(?:has\s+it\s+been\s+|is\s+it\s+|ago\s+|na\s+)?(?:since|was)\b/i;
-export const asksRunway = (text: string): boolean => RUNWAY.test(text) && !LOOKS_BACK.test(text);
+/** "How many days can I survive with no income": it got next month's budget drawn up instead (1 January 2027). */
+const NOTHING_IN = /\b(?:how\s+(?:long|many\s+(?:days|weeks|months))|ilang\s+(?:araw|linggo|buwan)|gaano\s+katagal)\b[^?]{0,40}\b(?:survive|live|last|go|manage|get\s+by|tatagal|aabot|kaya)\b[^?]{0,20}\b(?:no|without|zero|walang)\s+(?:any\s+|new\s+|more\s+)?(?:income|money|salary|pay|allowance|sahod|sweldo|pera|kita)\b/i;
+export const asksRunway = (text: string): boolean => (RUNWAY.test(text) || NOTHING_IN.test(text)) && !LOOKS_BACK.test(text);
 
 /** What a day of spending has come to over the thirty days to today, bills and subscriptions apart (they are set aside on their own). */
 export function recentPace(rows: readonly Transaction[], asOf: IsoDate): Centavos {
@@ -40,11 +42,13 @@ export function runwayWords(
   const pastMonth = safe.monthDaysLeft !== undefined && safe.daysLeft > safe.monthDaysLeft;
   const endWords = pastMonth ? `the ${safe.daysLeft} days it has to last, to ${formatMedium(monthEnd)}` : `the month's end on ${formatMedium(monthEnd)}`;
   const out: string[] = [];
+  const held = pace > 0 ? Math.floor(dayToDay / pace) : 0;
+  if (pace > 0) out.push(dayToDay === 0 && safe.wallets > 0 ? `**Nothing is left for day to day once what is due is paid.** Leaving the dues unpaid, the ${formatMoney(safe.wallets)} itself lasts about ${Math.floor(safe.wallets / pace)} ${Math.floor(safe.wallets / pace) === 1 ? "day" : "days"}.` : `**About ${held} ${held === 1 ? "day" : "days"}, to ${formatMedium(addDays(asOf, Math.max(0, held - 1)))}.**`);
   out.push(`Your spending wallets hold ${formatMoney(safe.wallets)}; ${formatMoney(due)} of it is still due for bills${safe.reservedDebt > 0 ? ", debt payments" : ""}${safe.reservedPlans > 0 ? " and plans" : ""}${ahead > 0 ? `, ${formatMoney(ahead)} of it after the month ends` : ""}, which leaves ${formatMoney(dayToDay)} for day-to-day spending${(safe.reservedAllocations ?? 0) > 0 ? `, your allocations included` : ""}.`);
   if (pace <= 0) {
     out.push(`Nothing was spent day to day in the last 30 days, so there is no pace to measure it by.`);
-  } else {
-    const days = Math.floor(dayToDay / pace);
+  } else if (held > 0) {
+    const days = held;
     const until = addDays(asOf, Math.max(0, days - 1));
     out.push(
       `At your pace of the last 30 days, ${formatMoney(pace)} a day, that lasts about ${days} ${days === 1 ? "day" : "days"}, to ${formatMedium(until)}. ${

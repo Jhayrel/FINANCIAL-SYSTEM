@@ -831,7 +831,7 @@ export function judgeWords(
           ? `What is left of the spending budget is ${money(leftDay)} a day, at or above a usual ${money(usualDay)} a day, so keeping to it needs no more care than usual.`
           : `What is left of the spending budget is ${money(leftDay)} a day against a usual ${money(usualDay)} a day, so keeping to it means spending ${usualDay > 0 && leftDay * 2 < usualDay ? "far " : ""}less than usual for the rest of ${a.name}.`
         : gap >= 0
-          ? `The spending budget is ${money(gap)} above the usual month, so keeping to it needs no more care than a usual month.`
+          ? `The spending budget is ${gap === 0 ? "the same as" : `${money(gap)} above`} the usual month, so keeping to it needs no more care than a usual month.`
           : `The spending budget is ${money(-gap)} below the usual month, so keeping to it means spending less than usual.`,
     );
     const bills = tracks.billsSubs.budget - a.billsSubs;

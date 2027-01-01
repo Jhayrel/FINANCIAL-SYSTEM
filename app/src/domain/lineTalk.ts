@@ -64,7 +64,9 @@ export function readLineTalk(said: string, debts: readonly Debt[]): LineTalk | n
   const t = said.trim().replace(/\u2019/g, "'").replace(/\s+/g, " ");
   if (!t || t.length > 180 || /#\s*\d/.test(t)) return null;
   const mine = debts.filter((d) => !d.archived && d.kind === "payable" && d.form !== "pass-through" && d.form !== "informal");
-  const named = linesIn(t, mine);
+  const spelt = linesIn(t, mine);
+  // "My credit", "the loan": the one line there is, when there is one (1 January 2027).
+  const named = spelt.length === 0 && mine.length === 1 && /\b(?:my|the|ang|sa)\s+(?:credit|loan|debt|utang)\b(?!\s+(?:limit|score|room))/i.test(t) ? mine : spelt;
   const amount = amountSaid(t);
   const asked = isQuestion(t);
 

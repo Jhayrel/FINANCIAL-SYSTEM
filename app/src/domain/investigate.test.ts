@@ -393,8 +393,10 @@ describe("the finding, written out for the model", () => {
       income("2026-09-01", 5_000_000, "Salary", "Gcash"),
       spend("2026-09-05", 200_000, "Food", "grocery", "Gcash"),
       spend("2026-09-05", 200_000, "Food", "grocery", "Gcash"),
+      spend("2026-09-06", 300_000, "Bills", "rent", "Gcash"),
+      spend("2026-09-06", 300_000, "Bills", "rent", "Gcash"),
     ];
-    const over = investigate({ transactions: twice, account: "Gcash", actual: 4_620_000, asOf: "2026-09-10" });
+    const over = investigate({ transactions: twice, account: "Gcash", actual: 4_020_000, asOf: "2026-09-10" });
     expect(over.overshoot).toBe(true);
     expect(investigationForModel(over)).toContain("more than the difference");
   });

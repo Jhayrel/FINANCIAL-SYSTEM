@@ -213,6 +213,13 @@ export function messageParts(said: string, { accounts = [], open = false, kinds:
   // "Add a category called Pets and log 250 pet food cash": the entry waits for the category, so it can be filed under it.
   if (readAddKindAsk(text)?.then) return null;
   const atoms = atomsOf(text);
+  // "Wallet A shows 812.40, why": one thing said, and the reason asked for. It was answered, and "why" was then asked by itself (1 January 2027).
+  const last = atoms[atoms.length - 1];
+  if (last && atoms.length > 1 && /^\s*(?:why|how\s+come|bakit|paano)\s*[?.!]*$/i.test(last.text)) {
+    atoms.pop();
+    const before = atoms[atoms.length - 1]!;
+    atoms[atoms.length - 1] = { ...before, text: before.text + last.joint + last.text };
+  }
   if (atoms.length < 2 || atoms.length > 14) return null;
 
   /** Words that say nothing by themselves, taken along with a part: a few explain it, many are a talk of their own. */

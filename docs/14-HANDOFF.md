@@ -4202,6 +4202,8 @@ offered that one instead.
   money covers". The ceiling now adds the income a usual month still brings
   (`incomeStillToCome`: the middle of the last six months, less what came
   in already).
+  (Since replaced: one usual income for every screen, `usualIncome.ts`, 30
+  December 2026.)
 - "set it" after a recommendation made a second card identical to the one
   open above. It now points at that card. The same for a budget line card.
 - "redo my budget using what I earned" on the 2nd had only the first
@@ -4571,6 +4573,8 @@ Second pass, same day ("can you think of more?"):
   differ by savings interest, which goes into savings and is listed apart;
   the two "usual income" figures differ the same way (all income against
   what reaches the spending wallets).
+  (Since replaced: one usual income for every screen, `usualIncome.ts`, 30
+  December 2026.)
 
 Third pass, same day ("all buttons, all exports, all imports, in the long run"):
 
@@ -6951,6 +6955,62 @@ The app was run on the owner's data with the day set to 1 and 2 January 2027
 
 Tests: `deepAsks.test.ts`, with the older ones for budgets and income updated
 to the one rule.
+
+### 1 January 2027: the difference finder weighs its evidence, and what is due first
+
+The owner asked for more problems, the logic and the reasoning, the finder of
+differences, and every figure checked twice. Three passes.
+
+**1. Every figure recounted another way.** A separate script, sharing no code
+with the app, added up balances, every month and year by part and by kind,
+debts, net worth and the statement on two days. All of them match the
+screens. The one gap it showed was its own: it had left out that Revenue
+naming its wallet in From is money in (rule 3.1).
+
+**2. Mistakes planted on purpose, to see whether Find a difference names
+them.** About 1,500 single mistakes (an entry copied, a fee left out or typed
+twice, digits swapped, a zero too many, the wrong wallet, an entry turned
+round, a transfer with no To). What was wrong:
+
+- One pair that looks alike was called "found" whatever the difference was,
+  so the real cause was never shown. A pair is the answer only when it comes
+  to the difference; otherwise it is said last, as "Separately".
+- Causes had no order. `differenceLeads.ts` weighs each by what the ledger
+  says: how often that wallet pays that kind, a price seen before with one
+  digit different, a fee the account usually has, a day the account was
+  already settled by hand. Each says why in one sentence.
+- A row the owner looked at and kept (`KEPT_NOTE`) is not named again.
+- An entry saved on another account was called missing, with a button that
+  would have added it twice (`lineElsewhere`).
+- Still hard, and said as a hint and not a claim: one digit typed wrong, and
+  centavos left off. Nothing in the ledger tells those apart from a guess.
+
+**3. A balance told in any words** (`balanceSaid.ts`): "I only have 90 cash
+left", "correct my cash to 90", "Wallet A shows 812.40, why". Each pattern is
+a whole message, so a sentence that says more is never one. A limit, a goal,
+a loan and an entry are left alone.
+
+**4. What is paid first** (`monthNeeds.ts`, `payOrder.ts`). The words said
+"nearest due first" and the working went kind by kind, every bill before any
+debt. Every item now has its day, and they are paid in that order. Money
+expected on a day (`comingDay.ts` reads "on January 15", "the 10th", "in 5
+days") says what falls due **before** it comes and cannot be covered. New
+answers: what to pay first, two dues against each other, a sum needed by a
+day and what could make it up, and so much a day against what is due.
+
+**5. Answers that were beside the question on the first of a month or year**:
+how often a kind is bought (the last 90 days, not "not once" in a month one
+day old), the share of income, the month that kept the most, a year ago as
+that very day, weekends within a month, halves and quarters and one month in
+two, a kind stopped or halved, two kinds over two years, the cheapest, the
+worst week, days everyone names ("on Christmas") read as their date, days the
+money lasts with nothing coming in (it drew up a budget), and paying a debt
+or saving (weighed by what each costs and earns in 90 days). Cash withdrawn
+now counts the fees saved inside a withdrawal, so it is the statement's
+figure.
+
+Tests: `differenceLeads.test.ts`, `newYearAsks.test.ts`. Not tried: the live
+site and the real model, which the sandbox cannot reach.
 
 ## 6. What the owner has to do
 

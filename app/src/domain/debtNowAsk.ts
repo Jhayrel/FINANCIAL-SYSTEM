@@ -17,7 +17,7 @@ import { formatMoney, type Centavos } from "./money";
 import type { RegularPay } from "./regularPay";
 import type { IsoDate } from "./types";
 
-export type DebtNowKind = "after" | "when" | "enough" | "least" | "free";
+export type DebtNowKind = "after" | "when" | "enough" | "least" | "free" | "orSave";
 export interface DebtNowAsk {
   readonly kind: DebtNowKind;
   readonly debt: Debt | null;
@@ -32,6 +32,9 @@ export function readDebtNow(note: string, debts: readonly Debt[]): DebtNowAsk | 
   const debt = debtNamedIn(text, owed);
   if (!debt && !OWED.test(text) && !/\b(?:minimum|smallest)\s+(?:amount\s+)?(?:payment|due)\b/i.test(text)) return null;
   const of = (kind: DebtNowKind): DebtNowAsk => ({ kind, debt });
+  // "Is it better to pay my credit or save the money": it was weighed as something to buy (1 January 2027).
+  const save = String.raw`(?:sav(?:e|ing|ings)|keep(?:ing)?\s+(?:the|my)\s+money|ipon(?:in)?)`;
+  if (new RegExp(String.raw`\b(?:pay(?:ing)?|settle|clear)\b.*\bor\b.*\b${save}\b|\b${save}\b.*\bor\b.*\b(?:pay(?:ing)?|settle|clear)\b`, "i").test(text)) return of("orSave");
   if (/\b(?:minimum|smallest|least|lowest)\b.*\b(?:pay(?:ment)?|amount|due)\b/i.test(text)) return of("least");
   if (/\bdebt[- ]?free\b|\b(?:when|how\s+long|kailan)\b.*\b(?:paid\s+off|pay(?:ing)?\s+(?:it\s+|them\s+|this\s+)?off|finish(?:ed)?\s+paying|clear(?:ed)?|gone|no\s+more\s+debt|matatapos|mababayaran)\b/i.test(text)) return of("free");
   if (/\b(?:now|today|early|earlier|early\s+or|right\s+away)\b.*\b(?:or|vs\.?|versus)\b.*\b(?:later|wait|due|january|february|payday|next)\b|\bbetter\b.*\bpay\b.*\b(?:now|early|earlier)\b|\b(?:should|must)\s+i\s+(?:already\s+)?pay\b.*\b(?:now|early|already|first)\b/i.test(text)) return of("when");
@@ -60,6 +63,8 @@ export interface DebtNowFacts {
   readonly othersBefore: (day: IsoDate) => readonly { readonly name: string; readonly amount: Centavos; readonly on: IsoDate }[];
   readonly usualDay: Centavos;
   readonly pay: RegularPay | null;
+  /** What the savings accounts earned in the last 90 days. */
+  readonly earned90?: Centavos | undefined;
 }
 
 const sum = (list: readonly { readonly amount: Centavos }[]): Centavos => list.reduce((s, l) => s + l.amount, 0);
@@ -157,6 +162,20 @@ export function debtNowAnswer(ask: DebtNowAsk, f: DebtNowFacts): string {
     ]
       .filter(Boolean)
       .join("\n\n");
+  }
+
+  if (ask.kind === "orSave") {
+    const [cost, earned] = [lines.reduce((s, l) => s + l.charged90, 0), f.earned90 ?? 0];
+    const part = Math.min(Math.max(0, f.wallets), owed);
+    const held = `${names(lines.map((l) => `${l.name} ${money(l.owed)}${l.due ? `, due ${formatMedium(l.due)}` : ""}`))}. Your wallets hold ${money(f.wallets)}${f.wallets >= owed ? `, so paying all of it leaves ${money(f.wallets - owed)}` : `, ${money(owed - f.wallets)} short of all of it`}.`;
+    if (cost > earned) {
+      return [
+        `**Pay it first.** ${lines.length === 1 ? who : "These debts"} added ${money(cost)} of charges in the last three months, and your savings earned ${money(earned)} in the same time: money that pays ${lines.length === 1 ? "it" : "them"} keeps more than money saved.`,
+        held,
+        part < owed ? "Pay what the other dues leave, then save once it is down. Keep a little in hand for what cannot wait." : "Save what is left after it.",
+      ].join("\n\n");
+    }
+    return [`**Paying by the due date is enough, so you can save until then.** ${lines.length === 1 ? who : "These debts"} added ${cost > 0 ? money(cost) : "no charges"} in the last three months${earned > 0 ? `, and your savings earned ${money(earned)}` : ""}.`, held, `Keep ${money(owed)} apart for it before putting anything in savings: a late payment can add a charge.`].join("\n\n");
   }
 
   // Now or later.

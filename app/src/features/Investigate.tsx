@@ -20,7 +20,7 @@
  */
 
 import { RefText } from "../components/EntryRefs";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { Button, Card, Money } from "../components/primitives";
 import { Rich } from "../components/Rich";
@@ -201,7 +201,7 @@ export function Investigate({
     </Button>
   );
 
-  const actionFor = (clue: Clue) => {
+  const actionFor = (clue: Clue): ReactNode => {
     const choices = result ? choicesForClue(clue, result.account, result.asOf, interestItem) : [];
     switch (clue.kind) {
       case "missing":
@@ -222,6 +222,7 @@ export function Investigate({
       case "not-on-statement":
         return rowActions(clue.row);
       case "wrong-account":
+      case "half":
       case "amount-differs":
       case "mistyped":
       case "backwards":
@@ -254,6 +255,9 @@ export function Investigate({
             {clue.rows.map(editButton)}
           </span>
         );
+      case "several":
+        // Each part is its own mistake, with its own way to put it right.
+        return <span className="fms-findrow-actions">{clue.parts.map((part, i) => <Fragment key={i}>{actionFor(part)}</Fragment>)}</span>;
       case "fee-inside":
       case "ahead":
         // The owner's entries: opened to edit, never changed from here.

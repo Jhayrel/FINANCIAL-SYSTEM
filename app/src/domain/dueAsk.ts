@@ -10,7 +10,7 @@
  */
 
 import { addDays, dayInWords, daysBetween, formatMedium, monthName } from "./dates";
-import { formatMoney, type Centavos } from "./money";
+import { figuresIn, formatMoney, type Centavos } from "./money";
 import { aheadIn } from "./periodIn";
 import type { RegularPay } from "./regularPay";
 import type { IsoDate } from "./types";
@@ -49,10 +49,12 @@ export function readDueAsk(note: string, asOf: IsoDate, named: readonly string[]
   if (/\b(?:bills?|payments?|subscriptions?|dues?)\b.*\b(?:miss(?:ed)?|overdue|late|forg[eo]t(?:ten)?|behind)\b|\b(?:miss(?:ed)?|overdue|late|forg[eo]t(?:ten)?|behind)\b.*\b(?:bills?|payments?|subscriptions?|dues?)\b/i.test(text) && /^(?:which|what|any|do|did|have|am|is|are|show|list|may)\b/i.test(text)) return { kind: "missed" };
   // One bill by its name is its own question (`billsAsk.ts`).
   if (named.some((n) => n.trim().length > 2 && new RegExp(`(?<![\\p{L}\\p{N}])${n.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "iu").test(text))) return null;
-  if (/^(?:what|which)\b.*\b(?:biggest|largest|highest|most\s+expensive)\s+(?:monthly\s+)?(?:bills?|subscriptions?)$/i.test(text)) return { kind: "biggest", only: /\bsubscriptions?\b/i.test(text) ? "subscriptions" : "bills" };
+  if (/^(?:what|which)\b.*\b(?:biggest|largest|highest|most\s+expensive)\s+(?:monthly\s+)?(?:bills?|subscriptions?)$|^(?:what|which)(?:\s+of\s+my)?\s+(?:bills?|subscriptions?)\s+(?:is|are)\s+(?:my\s+|the\s+)?(?:biggest|largest|highest|priciest|most\s+expensive)(?:\s+one)?$/i.test(text)) return { kind: "biggest", only: /\bsubscriptions?\b/i.test(text) ? "subscriptions" : "bills" };
   if (/^(?:what|which(?:\s+(?:one|bill|debt))?|who)\s+(?:should|do|must)\s+i\s+pay\s+(?:off\s+)?(?:first|now)\b/i.test(text)) return { kind: "first" };
   const can = /^(?:can|could|will)\s+i\s+(?:be\s+able\s+to\s+|still\s+)?(?:pay|cover|afford)\b.*\b(?:bills?|subscriptions?|dues?|everything)\b/i.test(text) && !/\bif\b/i.test(text);
   if (DONE.test(text) && !can) return null;
+  // "I need to pay 300 for a book tomorrow": one payment of theirs, with its amount, never a question about what is due.
+  if (/^(?:i|we)\s+(?:need|have|got|must)\b/i.test(text) && figuresIn(text.replace(/\b\d{1,2}(?:st|nd|rd|th)\b|\b\d{1,2}\s+(?:days?|weeks?|months?)\b|\b20\d{2}\b/gi, " ")).length > 0) return null;
   const only = /\bsubscriptions?\b|\bsubs\b/i.test(text) && !/\bbills?\b/i.test(text) ? ("subscriptions" as const) : BILLS.test(text) ? ("bills" as const) : DEBTS.test(text) ? ("debts" as const) : null;
   if (/\b(?:when|what|which|kailan|how\s+much)\b.*\bnext\s+(?:debt\s+|loan\s+|credit\s+|bill\s+)?(?:bill|payment|due|dues|subscription)\b/i.test(text)) return { kind: "next", only: only === "subscriptions" ? "bills" : (only ?? (/\bbill\b/i.test(text) ? "bills" : null)) };
   const coming = /\b(?:bills?|subscriptions?)\b.*\b(?:coming|ahead|in|for|this|next|before|until|by)\b/i.test(text) && /^(?:what|which|how\s+much|show|list|magkano|ano)\b/i.test(text);

@@ -60,6 +60,7 @@ import { formatMoney, type Centavos } from "./money";
 import type { IsoDate, Transaction } from "./types";
 import { feeInside } from "./withdrawal";
 import { walletDelta } from "./balances";
+import { addingUp, bareTransfers, feesTwice, halfTransfers, isKept, lineElsewhere, looseCopies, missingFees, oddPrices, rankLeads, seenPrices, type LeadContext } from "./differenceLeads";
 
 /** One line of an account's own history, as it moved that account. */
 export interface StatementLine {
@@ -69,7 +70,10 @@ export interface StatementLine {
   readonly description: string;
 }
 
-export type Clue =
+/** A clue, with the one sentence of the ledger that makes it likely, when there is one (`differenceLeads.ts`). */
+export type Clue = ClueKinds & { readonly because?: string | undefined };
+
+type ClueKinds =
   | { readonly kind: "missing"; readonly line: StatementLine; readonly explains: Centavos }
   | { readonly kind: "not-on-statement"; readonly row: Transaction; readonly explains: Centavos }
   | {
@@ -78,7 +82,8 @@ export type Clue =
       readonly line: StatementLine;
       readonly explains: Centavos;
     }
-  | { readonly kind: "duplicate"; readonly row: Transaction; readonly twin: Transaction; readonly explains: Centavos }
+  /** `loose`: the same figure a day apart at most, in other words. Two things as often as one, so it is only ever a lead. */
+  | { readonly kind: "duplicate"; readonly row: Transaction; readonly twin: Transaction; readonly explains: Centavos; readonly loose?: boolean | undefined }
   /** Entered again, though an older row already holds it with others, as the statement lists them. */
   | { readonly kind: "inside"; readonly row: Transaction; readonly whole: Transaction; readonly explains: Centavos }
   | { readonly kind: "together"; readonly rows: readonly Transaction[]; readonly explains: Centavos }
@@ -111,9 +116,24 @@ export type Clue =
    */
   | { readonly kind: "mistyped"; readonly row: Transaction; readonly amount: Centavos; readonly how: Slip; readonly explains: Centavos }
   /** One entry of exactly half the difference: saved as money in when it went out, or the other way round. */
-  | { readonly kind: "backwards"; readonly row: Transaction; readonly explains: Centavos }
+  | { readonly kind: "backwards"; readonly row: Transaction; readonly explains: Centavos; readonly line?: StatementLine | undefined }
   /** Transfers saved with no fee on a way that usually costs one, and the fees make the difference. */
-  | { readonly kind: "fee-missing"; readonly rows: readonly Transaction[]; readonly fee: Centavos; readonly explains: Centavos }
+  | {
+      readonly kind: "fee-missing";
+      readonly rows: readonly Transaction[];
+      readonly fee: Centavos;
+      readonly explains: Centavos;
+      /** That way nearly always costs one. */
+      readonly often?: boolean | undefined;
+      /** The history lists the fee by itself, beside this payment. */
+      readonly line?: StatementLine | undefined;
+      /** One of this many has no fee that should have one; the rows are the newest of them. */
+      readonly oneOf?: number | undefined;
+    }
+  /** A move between two accounts saved on one side: it left `other` with nowhere named, or arrived there from nowhere. */
+  | { readonly kind: "half"; readonly row: Transaction; readonly other: string; readonly explains: Centavos }
+  /** Two or three things odd in themselves that make the whole difference between them. */
+  | { readonly kind: "several"; readonly parts: readonly Clue[]; readonly explains: Centavos }
   /**
    * What this account usually pays, gets or moves, for exactly the
    * difference: a bill of every month with no entry this month, or a fare of
@@ -146,7 +166,9 @@ export interface Investigation {
   /**
    * Rows entered twice that pull the other way from the difference: a second
    * income row makes the ledger too high, so it cannot explain the ledger
-   * being too low. Said apart, never counted (20 October 2026).
+   * being too low. Said apart, never counted (20 October 2026). Nor are two
+   * that look alike when something else is the whole difference to the
+   * centavo: counted first, they hid it (1 January 2027).
    */
   readonly against?: readonly Clue[];
   /** The part of the gap the found clues account for. */
@@ -325,6 +347,8 @@ function twins(
     for (let j = i + 1; j < sorted.length; j += 1) {
       const b = sorted[j]!;
       if (daysBetween(a.date, b.date) > 1) break;
+      // Looked at in Needs review and kept: both are real.
+      if (isKept(a) || isKept(b)) continue;
       if (used.has(b.id) || movedOn(a, account) !== movedOn(b, account)) continue;
       const wa = ownWords(a);
       const wb = ownWords(b);
@@ -374,9 +398,6 @@ export interface InvestigateInput {
 
 const INTEREST_WORDS = /\binterest\b|\btubo\b/i;
 
-/** Leads that rest on something in the ledger, not on a coincidence of sums or on money nobody wrote down. */
-const RESTS_ON: ReadonlySet<Clue["kind"]> = new Set(["mistyped", "backwards", "fee-missing", "usual", "estimate", "fee-inside", "wrong-account"]);
-
 /**
  * "Off by 15" says how far and not which way. What the account then holds,
  * the way the ledger has a reason for, or null when neither or both have one
@@ -385,13 +406,15 @@ const RESTS_ON: ReadonlySet<Clue["kind"]> = new Set(["mistyped", "backwards", "f
 export function whichWay(input: Omit<InvestigateInput, "actual">, recorded: Centavos, by: Centavos): Centavos | null {
   const reason = (actual: Centavos): number => {
     const r = investigate({ ...input, actual });
-    if (r.found.length > 0 && r.unexplained === 0) return 3;
-    if (r.possible.some((c) => RESTS_ON.has(c.kind))) return 2;
-    return r.possible.some((c) => c.kind === "together" && c.rows.length === 1) ? 1 : 0;
+    if (r.found.length > 0 && r.unexplained === 0) return 1;
+    // A fee this account pays all the time is a reason by itself; a coincidence of sums is half of one.
+    const fee = r.possible.some((c) => c.kind === "unrecorded" && Boolean(c.because) && Math.abs(r.unexplained) >= 100) ? 0.6 : 0;
+    const best = rankLeads(r.possible, r.unexplained, { all: input.transactions, account: input.account, asOf: input.asOf })[0];
+    return Math.max(fee, best ? (best.clue.kind === "together" ? best.weight / 2 : best.weight) : 0);
   };
   const less = reason(recorded - by);
   const more = reason(recorded + by);
-  return less === more ? null : less > more ? recorded - by : recorded + by;
+  return Math.abs(less - more) < 0.1 ? null : less > more ? recorded - by : recorded + by;
 }
 
 export function investigate(input: InvestigateInput): Investigation {
@@ -404,8 +427,8 @@ export function investigate(input: InvestigateInput): Investigation {
   const recorded = onAccount.reduce((sum, t) => sum + movedOn(t, account), 0);
   const gap = recorded - actual;
 
+  const context: LeadContext = { all: transactions, account, asOf };
   let found: Clue[] = [];
-  const possible: Clue[] = [];
   let aside: Clue[] = [];
   const against: Clue[] = [];
   const statement = [...(input.statement ?? [])].filter((l) => l.amount !== 0 && l.date <= asOf);
@@ -550,6 +573,16 @@ export function investigate(input: InvestigateInput): Investigation {
       }
     }
 
+    // Money the history shows going out, saved as coming in that day, or the other way round: one entry turned, not one missing and one extra.
+    for (const { line, index } of lines) {
+      if (!unmatchedLines.has(index)) continue;
+      const turned = inWindow.find((t) => unmatchedRows.has(t.id) && t.type !== "Debt" && movedOn(t, account) === -line.amount && Math.abs(daysBetween(t.date, line.date)) <= 1);
+      if (!turned) continue;
+      unmatchedLines.delete(index);
+      unmatchedRows.delete(turned.id);
+      found.push({ kind: "backwards", row: turned, explains: -2 * line.amount, line, because: `The history shows it going ${line.amount < 0 ? "out" : "in"} on ${formatMedium(line.date)}.` });
+    }
+
     // What is left over on either side.
     const leftRows = inWindow.filter((t) => unmatchedRows.has(t.id) && inPeriod(t));
     const doubled = twins(inWindow, account, onAccount).filter((p) => unmatchedRows.has(p.row.id) && !unmatchedRows.has(p.twin.id));
@@ -566,8 +599,18 @@ export function investigate(input: InvestigateInput): Investigation {
       for (const l of interestLeft) unmatchedLines.delete(l.index);
       found.push({ kind: "missing", line: { date: days[days.length - 1]!, amount: sum, description: `${interestLeft.length} interest credits, ${formatMedium(days[0]!)} to ${formatMedium(days[days.length - 1]!)}` }, explains: -sum });
     }
+    /*
+     * A line with no row here can still have one in the ledger: filed on
+     * another account, saved as a move with nowhere named, or a fee listed by
+     * itself whose payment was saved with none. "Not in the ledger" was said
+     * of all three, with a button that added it a second time (1 January 2027).
+     */
+    const taken = new Set<string>();
     for (const { line, index } of lines) {
-      if (unmatchedLines.has(index)) found.push({ kind: "missing", line, explains: -line.amount });
+      if (!unmatchedLines.has(index)) continue;
+      const clue = lineElsewhere(line, [...rowOfLine.values()], context, taken);
+      if ("row" in clue) taken.add(clue.row.id);
+      found.push(clue);
     }
   } else {
     // Without a statement: rows entered twice are evidence enough on their own.
@@ -628,17 +671,7 @@ export function investigate(input: InvestigateInput): Investigation {
     }
   }
 
-  const explained = found.reduce((sum, c) => sum + c.explains, 0);
-  const unexplained = gap - explained;
   const isCash = /(^|[^a-z])cash([^a-z]|$)/i.test(account);
-
-  /*
-   * More found than there is to find. Every possibility below is worked out
-   * from the remainder, and a remainder larger than the difference itself is
-   * not a remainder: it means some of the findings are wrong, or the
-   * difference has more than one cause pulling both ways.
-   */
-  const overshoot = gap !== 0 && explained !== 0 && (Math.sign(explained) !== Math.sign(gap) || Math.abs(explained) > Math.abs(gap));
 
   /*
    * What is left, as possibilities: one recent row, or two, that add up to
@@ -652,11 +685,13 @@ export function investigate(input: InvestigateInput): Investigation {
    * it offered three different sets of three for ₱1,100.00, none of them the
    * answer.
    */
-  if (unexplained !== 0 && !overshoot) {
+  const leadsFor = (left: Centavos): Clue[] => {
+    if (left === 0) return [];
+    const possible: Clue[] = [];
     // Counted, though dated after today: if it has not happened yet, the account cannot show it.
     const ahead = later.reduce((sum, t) => sum + movedOn(t, account), 0);
     // Only when they fit inside it: PHP 1,133.00 dated ahead cannot be why the account is PHP 95.00 short.
-    const named = ahead !== 0 && Math.sign(ahead) === Math.sign(unexplained) && Math.abs(ahead) <= Math.abs(unexplained);
+    const named = ahead !== 0 && Math.sign(ahead) === Math.sign(left) && Math.abs(ahead) <= Math.abs(left);
     if (named) possible.push({ kind: "ahead", rows: later, explains: ahead });
     /** Rows already named as dated ahead are not offered again as "adds up to exactly". */
     const namedAhead = new Set(named ? later.map((t) => t.id) : []);
@@ -666,7 +701,7 @@ export function investigate(input: InvestigateInput): Investigation {
      * machine's fee inside their figure: each put that fee here too. Said
      * first, because it is in the ledger already and names its rows.
      */
-    if (unexplained > 0) {
+    if (left > 0) {
       const folded = onAccount
         .filter((t) => searched(t, input.lookBackDays ?? 60) && t.toWallet === account && feeInside(t, account) !== null)
         .sort((a, b) => a.date.localeCompare(b.date) || a.recordNumber - b.recordNumber);
@@ -682,24 +717,31 @@ export function investigate(input: InvestigateInput): Investigation {
      * more in hand, with a PHP 3,523.00 "Cash spending not written down at
      * the time" from 27 September). Newest first, two at most.
      */
-    if (unexplained < 0) {
+    if (left < 0) {
       const guesses = onAccount
-        .filter((t) => searched(t, input.lookBackDays ?? 60) && t.type === "Spending" && isEstimate(t) && -movedOn(t, account) >= -unexplained)
+        .filter((t) => searched(t, input.lookBackDays ?? 60) && t.type === "Spending" && isEstimate(t) && -movedOn(t, account) >= -left)
         .sort((a, b) => b.date.localeCompare(a.date) || b.recordNumber - a.recordNumber)
         .slice(0, 2);
-      for (const row of guesses) possible.push({ kind: "estimate", row, explains: unexplained });
+      for (const row of guesses) possible.push({ kind: "estimate", row, explains: left });
     }
 
     const pool = onAccount
       .filter((t) => searched(t, input.lookBackDays ?? 60) && (!covered || t.date < covered.from) && !namedAhead.has(t.id))
       .map((row) => ({ row, value: movedOn(row, account) }))
-      .filter((r) => Math.sign(r.value) === Math.sign(unexplained))
+      .filter((r) => Math.sign(r.value) === Math.sign(left))
       .sort((a, b) => b.row.date.localeCompare(a.row.date) || Math.abs(b.value) - Math.abs(a.value));
-    for (const rows of rowsAddingTo(pool, unexplained, 2, 2)) {
-      possible.push({ kind: "together", rows, explains: unexplained });
+    for (const rows of rowsAddingTo(pool, left, 2, 2)) {
+      possible.push({ kind: "together", rows, explains: left });
     }
 
-    for (const clue of slips(onAccount.filter((t) => searched(t, input.lookBackDays ?? 60) && (!covered || t.date < covered.from) && !namedAhead.has(t.id)), transactions, account, unexplained)) possible.push(clue);
+    const looked = onAccount.filter((t) => searched(t, input.lookBackDays ?? 60) && (!covered || t.date < covered.from) && !namedAhead.has(t.id));
+    possible.push(...slips(looked, account, left), ...missingFees(looked, context, left), ...feesTwice(looked, context, left), ...looseCopies(looked, context, left));
+    // Odd in themselves, whatever the difference is: one of them alone, or two or three that make it between them.
+    const odd = [...oddPrices(looked, context), ...bareTransfers(looked, context), ...(statement.length === 0 ? twins(looked, account, onAccount).map((p): Clue => ({ kind: "duplicate", row: p.row, twin: p.twin, explains: movedOn(p.row, account) })) : [])];
+    possible.push(...odd.filter((k) => k.kind === "mistyped" && k.explains === left), ...seenPrices(looked, context, left));
+    const together = addingUp(odd, left);
+    if (together) possible.push(together);
+    possible.push(...halfTransfers(context, left, since ? addDays(since, 1) : addDays(asOf, -(input.lookBackDays ?? 60))));
 
     /*
      * Cash keeps no statement. If there is less cash than recorded, the likely
@@ -707,14 +749,14 @@ export function investigate(input: InvestigateInput): Investigation {
      * of that it would take.
      */
     // The word on its own: Gcash is an e-wallet with a statement, not cash.
-    if (isCash && unexplained > 0) {
+    if (isCash && left > 0) {
       const monthAgo = addDays(asOf, -30);
       const spent = onAccount
         .filter((t) => t.date > monthAgo && t.type === "Spending")
         .reduce((sum, t) => sum - movedOn(t, account), 0);
       const perDay = Math.round(spent / 30);
       if (perDay > 0) {
-        possible.push({ kind: "cash", perDay, days: Math.max(1, Math.round(unexplained / perDay)), explains: unexplained });
+        possible.push({ kind: "cash", perDay, days: Math.max(1, Math.round(left / perDay)), explains: left });
       }
     }
 
@@ -733,22 +775,91 @@ export function investigate(input: InvestigateInput): Investigation {
       .sort((a, b) => b.date.localeCompare(a.date));
     let wrong = 0;
     for (const t of elsewhere) {
-      if (wrong >= 3) break;
+      if (wrong >= 12) break;
       for (const other of new Set([t.fromWallet, t.toWallet])) {
-        if (!other || other === account || movedOn(t, other) !== -unexplained) continue;
-        possible.push({ kind: "wrong-account", row: t, other, explains: unexplained });
+        if (!other || other === account || movedOn(t, other) !== -left) continue;
+        possible.push({ kind: "wrong-account", row: t, other, explains: left });
         wrong += 1;
         break;
       }
     }
 
-    for (const clue of usuals(onAccount.filter((t) => t.date <= asOf), account, unexplained, asOf)) possible.push(clue);
+    for (const clue of usuals(onAccount.filter((t) => t.date <= asOf), account, left, asOf)) possible.push(clue);
 
     // Money nobody wrote down, which is the answer whenever nothing recorded is.
-    if (!(isCash && unexplained > 0)) {
-      possible.push({ kind: "unrecorded", direction: unexplained < 0 ? "in" : "out", explains: unexplained, ...(isCash ? { cash: true } : {}) });
+    if (!(isCash && left > 0)) {
+      possible.push({ kind: "unrecorded", direction: left < 0 ? "in" : "out", explains: left, ...(isCash ? { cash: true } : {}) });
+    }
+
+    return rankLeads(possible, left, context).map((l) => l.clue);
+  };
+  /** How good the best of them is, by what the ledger says of it. */
+  const bestOf = (clues: readonly Clue[], left: Centavos): number => rankLeads(clues, left, context)[0]?.weight ?? 0;
+
+  /*
+   * With only the ledger to go by, two entries that look alike are a lead as
+   * the others are. They are counted as found when they come to the whole
+   * difference, or when nothing else does and the rest still fits. Counted
+   * first, whatever the difference was, one pair that had been two real
+   * purchases hid every fee left out and every entry on the wrong account
+   * (1 January 2027, `differenceLeads.ts`).
+   */
+  let leads: Clue[] | null = null;
+  if (statement.length === 0 && found.length > 0) {
+    const exact = smallestSum(found, gap);
+    const whole = exact ? [] : leadsFor(gap);
+    const rest = gap - found.reduce((sum, c) => sum + c.explains, 0);
+    const fits = Math.sign(rest) === Math.sign(gap);
+    const best = bestOf(whole, gap);
+    /*
+     * One pair can be two real purchases, so it gives way to a fair lead, and
+     * always when it is more than the difference. Several pairs are a day
+     * entered twice over: only a good lead stands before them.
+     */
+    const gives = found.length === 1 ? !fits || best >= 0.35 : best >= 0.5;
+    const keep = exact ?? (gives && best >= (fits ? bestOf(leadsFor(rest), rest) : 0) ? [] : found);
+    if (keep.length < found.length) {
+      against.push(...found.filter((c) => !keep.includes(c)));
+      found = [...keep];
+      leads = keep.length === 0 ? whole : null;
     }
   }
+  /*
+   * Two things wrong at once: one of the pairs that look alike is a copy, and
+   * what is left then has a good reason of its own. Only when nothing good
+   * is the whole of it.
+   */
+  const pairs = [...found, ...against].slice(0, 4);
+  if (statement.length === 0 && gap !== 0 && pairs.length > 0 && found.reduce((sum, c) => sum + c.explains, 0) !== gap && bestOf(leads ?? [], gap) < 0.55) {
+    const both = pairs
+      .flatMap((pair) => {
+        const rest = gap - pair.explains;
+        const ids = pair.kind === "duplicate" ? [pair.row.id, pair.twin.id] : [];
+        const others = rest === 0 ? [] : leadsFor(rest).filter((k) => !("row" in k && ids.includes(k.row.id)) && !("rows" in k && k.rows.some((t) => ids.includes(t.id))));
+        const next = rankLeads(others, rest, context)[0];
+        return next && next.weight >= 0.55 && next.clue.kind !== "several" && next.clue.kind !== "fee-inside" ? [{ pair, next }] : [];
+      })
+      .sort((a, b) => b.next.weight - a.next.weight)[0];
+    if (both) {
+      const whole = leads ?? leadsFor(gap);
+      const apart = [...found, ...against].filter((c) => c !== both.pair);
+      found = [];
+      against.splice(0, against.length, ...apart);
+      leads = [{ kind: "several", parts: [both.pair, both.next.clue], explains: gap }, ...whole.filter((c) => c.kind !== "several")];
+    }
+  }
+
+  const explained = found.reduce((sum, c) => sum + c.explains, 0);
+  const unexplained = gap - explained;
+
+  /*
+   * More found than there is to find. Every possibility below is worked out
+   * from the remainder, and a remainder larger than the difference itself is
+   * not a remainder: it means some of the findings are wrong, or the
+   * difference has more than one cause pulling both ways.
+   */
+  const overshoot = gap !== 0 && explained !== 0 && (Math.sign(explained) !== Math.sign(gap) || Math.abs(explained) > Math.abs(gap));
+  const possible: Clue[] = unexplained !== 0 && !overshoot ? (leads ?? leadsFor(unexplained)) : [];
 
   const movedSince = since
     ? onAccount
@@ -765,13 +876,29 @@ export function investigate(input: InvestigateInput): Investigation {
   return { account, asOf, recorded, actual, gap, found, possible, aside, ...(against.length > 0 ? { against } : {}), explained, unexplained, overshoot, covered, since, movedSince };
 }
 
+/** The fewest of these that come to the whole difference, or null. */
+function smallestSum(clues: readonly Clue[], gap: Centavos): Clue[] | null {
+  const list = clues.slice(0, 12);
+  let best: Clue[] | null = null;
+  for (let mask = 1; mask < 1 << list.length; mask += 1) {
+    const set = list.filter((_, i) => mask & (1 << i));
+    if (best && set.length >= best.length) continue;
+    if (set.reduce((sum, c) => sum + c.explains, 0) === gap) best = set;
+  }
+  return best;
+}
+
 /** The usual slips of the hand: a pair of neighbouring digits swapped, a zero more, a zero less, the point somewhere else. */
-export type Slip = "digits" | "zero-more" | "zero-less" | "point";
+export type Slip = "digits" | "zero-more" | "zero-less" | "point" | "fee-in" | "words" | "price" | "seen";
 const SLIP_WORDS: Readonly<Record<Slip, string>> = {
   digits: "with two digits typed the wrong way round",
   "zero-more": "with a zero too many",
   "zero-less": "with a zero missing",
   point: "with the decimal point in the wrong place",
+  "fee-in": "with the fee typed into the amount as well",
+  words: "the figure in its own description",
+  price: "what it takes every other time",
+  seen: "a price it has had before",
 };
 
 /** The figures one amount becomes by each of them. */
@@ -801,17 +928,18 @@ function slipsOf(amount: Centavos): { amount: Centavos; how: Slip }[] {
  * The slips a bookkeeper looks for first, with only the ledger to go by.
  *
  * Each is the whole difference to the centavo and rests on one entry, or on
- * the fee that way of moving money usually costs. Two of a kind at most, the
- * newest first: with more than that to pick from it is coincidence, not a
- * lead. The owner, 22 December 2026: "the findings the difference improve it
- * make it more advanced".
+ * the fee that way of moving money usually costs (`missingFees`). Which of
+ * them is the likeliest is weighed afterwards (`differenceLeads.ts`): the
+ * newest two were taken, and the one that fitted was often the third. The
+ * owner, 22 December 2026: "the findings the difference improve it make it
+ * more advanced".
  */
-function slips(rows: readonly Transaction[], all: readonly Transaction[], account: string, gap: Centavos): Clue[] {
+function slips(rows: readonly Transaction[], account: string, gap: Centavos): Clue[] {
   const newest = [...rows].sort((a, b) => b.date.localeCompare(a.date) || b.recordNumber - a.recordNumber);
   const out: Clue[] = [];
 
   // Half the difference, on the side that is too heavy: turning it round takes it away twice.
-  const back = newest.filter((t) => movedOn(t, account) * 2 === gap && t.type !== "Debt" && !(t.fromWallet === account && t.toWallet === account)).slice(0, 2);
+  const back = newest.filter((t) => movedOn(t, account) * 2 === gap && t.type !== "Debt" && !(t.fromWallet === account && t.toWallet === account)).slice(0, 8);
   for (const row of back) out.push({ kind: "backwards", row, explains: gap });
 
   const typed: Clue[] = [];
@@ -824,23 +952,9 @@ function slips(rows: readonly Transaction[], all: readonly Transaction[], accoun
       typed.push({ kind: "mistyped", row, amount: slip.amount, how: slip.how, explains: gap });
       break;
     }
-    if (typed.length === 2) break;
+    if (typed.length === 24) break;
   }
   out.push(...typed);
-
-  // More recorded than there is by a fee, or a few of them: the ways this account's money moves that cost one.
-  if (gap > 0 && gap <= 20_000) {
-    const ways = new Map<string, Transaction[]>();
-    for (const t of newest) if (t.type === "Transfer" && t.fromWallet === account && t.toWallet && t.fee === 0) ways.set(t.toWallet, [...(ways.get(t.toWallet) ?? []), t]);
-    for (const [to, bare] of ways) {
-      const costs = all.filter((t) => t.type === "Transfer" && t.fromWallet === account && t.toWallet === to && t.fee > 0).map((t) => t.fee);
-      const usual = [...new Set(costs)].map((fee) => ({ fee, times: costs.filter((c) => c === fee).length })).sort((a, b) => b.times - a.times)[0];
-      if (!usual || usual.times < 2 || gap % usual.fee !== 0) continue;
-      const n = gap / usual.fee;
-      // Exactly that many with none, or the latest one: which of several it was is not something to guess.
-      if (n === bare.length || (n === 1 && bare.length <= 3)) out.push({ kind: "fee-missing", rows: n === 1 ? bare.slice(0, 1) : bare, fee: usual.fee, explains: gap });
-    }
-  }
   return out;
 }
 
@@ -905,8 +1019,20 @@ function bestParts<T>(items: readonly T[], value: Centavos, amountOf: (item: T) 
 const row = (t: Transaction): string =>
   `#${String(t.recordNumber).padStart(4, "0")} ${t.item || t.description || t.type} on ${formatMedium(t.date)}`;
 
+/** One of several, each a part of the difference and none of it the whole. */
+function partWords(clue: Clue): string {
+  if (clue.kind === "mistyped") return `${row(clue.row)} is ${formatMoney(clue.row.amount)}, and ${formatMoney(clue.amount)} is ${SLIP_WORDS[clue.how]}.`;
+  if (clue.kind === "fee-missing") return `${row(clue.rows[0]!)} has no fee, and that way usually costs ${formatMoney(clue.fee)}.`;
+  return clueWords(clue).replace(/that is the (?:whole )?difference/gi, "that is part of it");
+}
+
 /** One clue, said the way the owner would say it. */
 export function clueWords(clue: Clue): string {
+  const said = clueSaid(clue);
+  return clue.because ? `${said} ${clue.because}` : said;
+}
+
+function clueSaid(clue: Clue): string {
   switch (clue.kind) {
     case "missing":
       return clue.line.amount < 0
@@ -921,6 +1047,9 @@ export function clueWords(clue: Clue): string {
         Math.abs(clue.line.amount),
       )}.`;
     case "duplicate":
+      if (clue.loose) {
+        return `${row(clue.row)} and ${row(clue.twin)} are both ${formatMoney(clue.row.total)}, ${clue.row.date === clue.twin.date ? "on one day" : "a day apart"}. If they are one payment entered twice, that is the whole difference.`;
+      }
       return `${row(clue.row)} looks like ${row(clue.twin)} entered a second time, ${formatMoney(Math.abs(clue.explains))}.`;
     case "inside":
       return `${row(clue.row)}, ${formatMoney(Math.abs(clue.explains))}, is already part of ${row(clue.whole)}, ${formatMoney(
@@ -938,17 +1067,31 @@ export function clueWords(clue: Clue): string {
       return `${row(clue.row)} is filed on ${clue.other}, for exactly ${formatMoney(Math.abs(clue.explains))}. If it really ${
         clue.explains > 0 ? "came out of" : "went into"
       } this account, that is the difference.`;
+    case "half":
+      return clue.explains < 0
+        ? `${row(clue.row)} took ${formatMoney(clue.row.amount)} out of ${clue.other} with no account it went to. If it came into this one, that is the whole difference.`
+        : `${row(clue.row)} brought ${formatMoney(clue.row.amount)} into ${clue.other} as income. If it came from this account, it was a transfer, and that is the whole difference.`;
+    case "several":
+      return `${clue.parts.length === 2 ? "Two things" : "Three things"} that are odd already make exactly ${formatMoney(Math.abs(clue.explains))} between them. ${clue.parts.map((part, i) => `${i + 1}) ${partWords(part)}`).join(" ")}`;
     case "mistyped":
+      if (clue.how === "fee-in") {
+        return `${row(clue.row)} is ${formatMoney(clue.row.amount)} and a ${formatMoney(clue.row.fee)} fee. If ${formatMoney(clue.amount)} was moved and the fee was typed into the amount as well, that is the whole difference.`;
+      }
       return `${row(clue.row)} is ${formatMoney(clue.row.amount)}. If it was ${formatMoney(clue.amount)}, ${
         SLIP_WORDS[clue.how]
       }, that is the whole difference.`;
     case "backwards":
       return clue.row.type === "Transfer"
         ? `${row(clue.row)} moved ${formatMoney(clue.row.amount)} from ${clue.row.fromWallet} to ${clue.row.toWallet}. If it went the other way, that is the whole difference.`
-        : `${row(clue.row)}, ${formatMoney(clue.row.amount)}, is saved as money ${clue.explains > 0 ? "in" : "out"}. If it really ${clue.explains > 0 ? "went out" : "came in"}, that is the whole difference: it counts twice.`;
+        : `${row(clue.row)}, ${formatMoney(clue.row.amount)}, is saved as money ${clue.explains > 0 ? "in" : "out"}. If it really ${clue.explains > 0 ? "went out" : "came in"}, ${clue.line ? `it counts twice: ${formatMoney(Math.abs(clue.explains))}` : "that is the whole difference: it counts twice"}.`;
     case "fee-missing": {
       const n = clue.rows.length;
-      return `${n === 1 ? `${row(clue.rows[0]!)} has` : `${n} transfers to ${clue.rows[0]!.toWallet} have`} no fee, and ${n === 1 ? `a transfer to ${clue.rows[0]!.toWallet}` : "each"} usually costs ${formatMoney(clue.fee)}. ${
+      const to = clue.rows[0]!.toWallet || "someone else";
+      if (clue.line) return `${row(clue.rows[0]!)} is saved with no fee, and the history shows ${formatMoney(clue.fee)} charged on ${formatMedium(clue.line.date)}.`;
+      if (clue.oneOf) {
+        return `A transfer to ${to} usually costs ${formatMoney(clue.fee)}, and ${clue.oneOf} have no fee. One that did cost it is the whole difference: ${clue.rows.map((t) => `${row(t)}, ${formatMoney(t.amount)}`).join("; ")}${clue.oneOf > n ? `, and ${clue.oneOf - n} older` : ""}.`;
+      }
+      return `${n === 1 ? `${row(clue.rows[0]!)} has` : `${n} transfers to ${to} have`} no fee, and ${n === 1 ? `a transfer to ${to}` : "each"} usually costs ${formatMoney(clue.fee)}. ${
         n === 1 ? "That fee is" : "Those fees are"
       } the whole difference.`;
     }
@@ -1030,7 +1173,9 @@ export function investigationWords(result: Investigation): {
         ? `${found.length} ${found.length === 1 ? "row is" : "rows are"} worth looking at, ${formatMoney(Math.abs(explained))} between them, which is more than the difference. Put right the ones that are wrong and the difference is worked out again:`
         : unexplained === 0
           ? `Found all ${formatMoney(Math.abs(gap))}, in ${found.length} ${found.length === 1 ? "place" : "places"}:`
-          : `Found ${formatMoney(Math.abs(explained))} of it, in ${found.length} ${found.length === 1 ? "place" : "places"}:`,
+          : !covered && found.length === 1
+            ? `${formatMoney(Math.abs(explained))} of it could be one entry saved twice:`
+            : `Found ${formatMoney(Math.abs(explained))} of it, in ${found.length} ${found.length === 1 ? "place" : "places"}:`,
     );
     /*
      * The same line read twice, same day, amount and words, is said once
@@ -1059,16 +1204,24 @@ export function investigationWords(result: Investigation): {
     );
     lines.push(...aside.map((c) => ("row" in c ? `${row(c.row)}, ${formatMoney(Math.abs(c.explains))} ${c.explains > 0 ? "in" : "out"}.` : clueWords(c))));
   }
+  const separately: string[] = [];
   for (const c of against) {
     if (c.kind !== "duplicate") continue;
+    if (Math.sign(c.explains) === Math.sign(gap)) {
+      separately.push(
+        `Separately, ${row(c.row)} looks like ${row(c.twin)} (${formatMoney(Math.abs(c.explains))} ${c.explains > 0 ? "in" : "out"}), and the difference does not need it. If it is a copy, bin it; if both are real, leave them.`,
+      );
+      continue;
+    }
     // 19 October 2026: a doubled ₱0.23 income was blamed for the ledger being ₱1.23 short.
-    lines.push(
+    separately.push(
       `Separately, ${row(c.row)} looks like ${row(c.twin)} entered a second time (${formatMoney(Math.abs(c.explains))} ${c.explains > 0 ? "in" : "out"}). That makes the ledger ${c.explains > 0 ? "too high" : "too low"}, not ${gap > 0 ? "too high" : "too low"}, so it is not the difference: if it is a copy, bin it, and the difference becomes ${formatMoney(Math.abs(gap) + Math.abs(c.explains))}.`,
     );
   }
   if (unexplained !== 0 && !overshoot) {
     if (possible.length > 0) {
-      rest = `${found.length > 0 ? "The other" : "The whole"} ${formatMoney(Math.abs(unexplained))} could be:`;
+      const several = possible.filter((c) => c.kind !== "unrecorded" && c.kind !== "cash").length > 1;
+      rest = `${found.length > 0 ? "The other" : "The whole"} ${formatMoney(Math.abs(unexplained))} could be${several ? ", the likeliest first" : ""}:`;
       lines.push(rest);
       lines.push(...possible.map(clueWords));
     } else {
@@ -1078,6 +1231,8 @@ export function investigationWords(result: Investigation): {
       lines.push(rest);
     }
   }
+  // After what the difference could be, which is what was asked.
+  lines.push(...separately);
   return { headline, lines, rest, since: searched };
 }
 
@@ -1173,16 +1328,21 @@ export function fixForClue(clue: Clue, account: string): ClueFix | null {
   }
   if (clue.kind === "mistyped") {
     const t = clue.row;
-    return { before: t, after: edited(t, { amount: clue.amount }), why: `Typed ${SLIP_WORDS[clue.how].replace("typed ", "")}.`, label: `Change it to ${formatMoney(clue.amount)}` };
+    return { before: t, after: edited(t, { amount: clue.amount }), why: clue.because ?? `${clue.how === "words" || clue.how === "price" || clue.how === "seen" ? `${formatMoney(clue.amount)} is` : "Typed"} ${SLIP_WORDS[clue.how].replace("typed ", "")}.`, label: `Change it to ${formatMoney(clue.amount)}` };
   }
   // A transfer turned round is one edit. Income that was spending needs its category too, which only the form can ask.
   if (clue.kind === "backwards" && clue.row.type === "Transfer" && clue.row.fee === 0 && clue.row.fromWallet && clue.row.toWallet) {
     const t = clue.row;
     return { before: t, after: edited(t, { fromWallet: t.toWallet, toWallet: t.fromWallet }), why: `It went from ${t.toWallet} to ${t.fromWallet}.`, label: "Turn it round" };
   }
+  // Both sides of a move, in one edit. Income that was a move needs more changed than that: the form asks.
+  if (clue.kind === "half" && clue.row.type === "Transfer" && clue.row.fromWallet !== account) {
+    const t = clue.row;
+    return { before: t, after: edited(t, { toWallet: account }), why: `It left ${clue.other} with no account it went to.`, label: `Set To as ${account}` };
+  }
   if (clue.kind === "fee-missing" && clue.rows.length === 1) {
     const t = clue.rows[0]!;
-    return { before: t, after: edited(t, { fee: clue.fee }), why: `A transfer to ${t.toWallet} usually costs ${formatMoney(clue.fee)}.`, label: `Add the ${formatMoney(clue.fee)} fee` };
+    return { before: t, after: edited(t, { fee: clue.fee }), why: clue.line ? `The history shows ${formatMoney(clue.fee)} charged on ${formatMedium(clue.line.date)}.` : `A transfer to ${t.toWallet || "someone else"} usually costs ${formatMoney(clue.fee)}.`, label: `Add the ${formatMoney(clue.fee)} fee` };
   }
   if (clue.kind === "wrong-account") {
     const t = clue.row;

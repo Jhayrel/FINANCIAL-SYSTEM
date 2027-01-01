@@ -14,6 +14,7 @@
  */
 
 import { addDays } from "./dates";
+import { plainBalance } from "./balanceSaid";
 import { shortNameOf } from "./readEntry";
 import type { Centavos } from "./money";
 import type { IsoDate } from "./types";
@@ -236,7 +237,7 @@ export function readInvestigateAsk(
    */
   inContext?: string,
 ): InvestigateAsk | null {
-  const text = said;
+  const text = plainBalance(said, accounts, recorded);
   // "My mom left 2000 cash with me" is her money, handed over: nobody counted a wallet (23 December 2026).
   if (/\b(?:left|entrusted)\b[^.?]{0,60}\b(?:with|to)\s+me\b/i.test(said)) return null;
   const matchedOn = asOf ? matchedOnIn(said, asOf) : null;
@@ -317,13 +318,18 @@ export function readInvestigateAsk(
    * December 2026): an account said to hold a figure, with no word for a
    * balance, went to the model, which said Cash matched the ledger.
    */
-  const held = /\b(?:my|the|ang)\s+([a-z][a-z ()]{1,30}?)\s+(?:is|are|has|holds?|=)\s+(?:now\s+|only\s+|just\s+|really\s+|actually\s+)?(?:₱|php\s*)?\d/i.exec(text);
+  // "My gcash limit is 50000": a figure of the account's, and not what it holds.
+  const held = /\b(?:limit|goal|target|maximum|minimum)\b/i.test(text) ? null : /\b(?:my|the|ang)\s+([a-z][a-z ()]{1,30}?)\s+(?:is|are|has|holds?|=)\s+(?:now\s+|only\s+|just\s+|really\s+|actually\s+)?(?:₱|php\s*)?\d/i.exec(text);
   // And it is the account that holds it: "my salary is 14500 in wallet b" is pay, not a balance (23 December 2026).
   const heldSaid = held !== null && (accountIn(held[1]!, accounts) !== "" || /\b(?:wallet|account|bank|balance|money|pera|savings?|ipon)\b/i.test(held[1]!));
   const claimed = account !== "" && figures.length === 1 && (BALANCE_SAID.test(text) || heldSaid || onlyTells(text, account, figures[0]!));
 
   // "my wallet is 1500 only": a balance told for an account not named; which one is asked next.
-  const unnamed = account === "" && figures.length === 1 && /\b(?:my|the|ang)\s+(?:wallet|e-?wallet|account|bank|pera)\b/i.test(text) && BALANCE_SAID.test(text);
+  const unnamed =
+    account === "" &&
+    figures.length === 1 &&
+    /\b(?:my|the|ang)\s+(?:wallet|e-?wallet|account|bank|pera)\b/i.test(text) &&
+    (BALANCE_SAID.test(text) || /^\s*(?:my|the|ang)\s+(?:wallet|e-?wallet|account|bank|pera)\s+(?:only\s+)?(?:has|have|holds?|is)\s+(?:only\s+|just\s+)?(?:₱|php\s*)?\d[\d,.]*\s*[.!]*$/i.test(text));
   if (unnamed) return { account: "", actual: figures[0]!.value, gap: null, ...(matchedOn ? { matchedOn } : {}) };
   if (!mismatch && !counted && !contrasted && !claimed) return null;
   // "where did I spend the most" names no account and no figure: not this.

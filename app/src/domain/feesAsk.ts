@@ -15,6 +15,7 @@ import { readChoice, type ChoiceLists } from "./customAsk";
 import { customContext, customName, customReader, customRows, type CustomPick } from "./customStatement";
 import { formatMedium, MONTH_NAMES } from "./dates";
 import { figuresIn, formatMoney, withoutYears, type Centavos } from "./money";
+import { cashWallet, feeInside } from "./withdrawal";
 import type { MonthSpan } from "./statementPeriod";
 import type { IsoDate, Transaction } from "./types";
 
@@ -94,7 +95,9 @@ export function feesAnswer(ask: FeesAsk, lists: ChoiceLists): FeesAnswer {
   const rows = counted(ask.from, ask.to);
   const total = rows.reduce((v, r) => v + r.value, 0);
   const what = ask.pick.what.length === 1 ? DID[ask.pick.what[0] ?? ""] ?? "" : `of ${customName({ ...ask.pick, accounts: [], debts: [] }, ctx).toLowerCase()}`;
-  const where = ask.pick.accounts.length > 0 ? ` with ${ask.pick.accounts.join(", ")}` : ask.pick.debts.length > 0 ? ` on ${ask.pick.debts.map((id) => lists.debts.find((d) => d.id === id)?.name ?? id).join(", ")}` : "";
+  // "Cash" in "how much cash did I withdraw" is the thing taken out, never the account it was done with.
+  const ofCash = ask.pick.what.length === 1 && ask.pick.what[0] === "withdrawals" && ask.pick.accounts.length === 1 && /\bcash\b/i.test(ask.pick.accounts[0]!);
+  const where = ofCash ? "" : ask.pick.accounts.length > 0 ? ` with ${ask.pick.accounts.join(", ")}` : ask.pick.debts.length > 0 ? ` on ${ask.pick.debts.map((id) => lists.debts.find((d) => d.id === id)?.name ?? id).join(", ")}` : "";
   const when = ask.name ? (/^\d{4}$|^[A-Z][a-z]+ \d{4}/.test(ask.name) ? `in ${ask.name}` : ask.name) : `since your first entry on ${formatMedium(ask.from)}`;
   if (rows.length === 0) {
     // What the lender put on the balance is interest too, only not paid yet: said, or "nothing" reads as free.
@@ -116,7 +119,13 @@ export function feesAnswer(ask: FeesAsk, lists: ChoiceLists): FeesAnswer {
   };
   const ofDebt = ask.pick.what.some((k) => k === "charges" || k === "interest-out");
   const by = group((t) => (ofDebt ? lists.debts.find((d) => d.id === t.debtId)?.name ?? "" : ask.pick.what[0] === "interest-in" ? t.toWallet : t.fromWallet));
-  if (by.length > 1) lines.push(["By " + (ofDebt ? "debt:" : "account:"), ...by.slice(0, 5).map(([name, v]) => `- ${name}: ${formatMoney(v)}`)].join("\n"));
+  if (by.length > 1) lines.push(["By " + (ofDebt ? "debt:" : "account:"), ...by.slice(0, by.length > 6 ? 5 : 6).map(([name, v]) => `- ${name}: ${formatMoney(v)}`), ...(by.length > 6 ? [`- ${by.length - 5} more: ${formatMoney(by.slice(5).reduce((s, [, v]) => s + v, 0))}`] : [])].join("\n"));
+  // A machine's fee saved inside the cash: the statement takes it out of "Cash withdrawn", so the two figures are told apart.
+  if (ask.pick.what.length === 1 && ask.pick.what[0] === "withdrawals") {
+    const inside = rows.flatMap((r) => { const f = feeInside(r.t, cashWallet(lists.reference.wallets)); return f ? [f.fee] : []; });
+    const fees = inside.reduce((s, f) => s + f, 0);
+    if (fees > 0) lines.push(`${formatMoney(fees)} of it looks like the machine's fee, saved inside ${many(inside.length, "withdrawal")} with no fee of ${inside.length === 1 ? "its" : "their"} own, so the cash itself was ${formatMoney(total - fees)}: the figure on your statement.`);
+  }
   const months = group((t) => monthOf(t.date));
   if (months.length > 2) lines.push(`The most was in ${months[0]![0]}, ${formatMoney(months[0]![1])}.`);
   const last = rows.reduce((a, b) => (b.t.date > a.t.date || (b.t.date === a.t.date && b.t.recordNumber > a.t.recordNumber) ? b : a));

@@ -19,7 +19,11 @@ export const asksBiggestDay = (text: string): boolean =>
 
 /** "most expensive purchase", "biggest thing I bought", "largest transaction". */
 export const asksDearest = (text: string): boolean =>
-  /\b(?:most\s+expensive|priciest|biggest|largest|highest|costliest)\s+(?:single\s+)?(?:purchase|buy|thing|item\s+i\s+bought|entry|transaction|expense\s+entry|spend)\b|\bbiggest\s+thing\s+i\s+(?:bought|paid)\b/i.test(text);
+  /\b(?:most\s+expensive|priciest|biggest|largest|highest|costliest)\s+(?:single\s+)?(?:purchase|buy|thing|item\s+i\s+bought|entry|transaction|expense\s+entry|spend)\b|\b(?:biggest|largest|priciest|most\s+expensive)\s+(?:single\s+|one\s+)?(?:thing|item|purchase|stuff)\s+(?:that\s+)?(?:i|we)(?:'ve|\s+have)?\s+(?:ever\s+)?(?:bought|paid|purchased|got)\b/i.test(text);
+
+/** "Cheapest purchase last month", "smallest thing I bought". */
+export const asksLeast = (text: string): boolean =>
+  /\b(?:cheapest|smallest|lowest|least\s+expensive)\s+(?:single\s+|one\s+)?(?:purchase|buy|thing|item|entry|transaction|expense)\b(?!\s+(?:limit|budget))/i.test(text);
 
 /** Two of the owner's own kinds set against each other: "more on food or treats", "food vs treat". */
 export function eitherAsked(text: string, kinds: readonly string[]): [string, string] | null {
@@ -57,7 +61,7 @@ export function eitherWords(pair: readonly [string, string], rows: readonly Tran
 export const inPeriod = (name: string): string => (/^(?:today|yesterday|last\b|this\b|on\b|since\b|the\s+last\b)/i.test(name) ? name : `in ${name}`);
 
 /** The largest entries in a window, three at most, each as the owner saved it. */
-export function dearestWords(rows: readonly Transaction[], w: { readonly from: IsoDate; readonly to: IsoDate; readonly name: string }): string {
+export function dearestWords(rows: readonly Transaction[], w: { readonly from: IsoDate; readonly to: IsoDate; readonly name: string }, least = false): string {
   const entries = new Map<string, { cost: number; t: Transaction }>();
   for (const t of rows) {
     if (t.date < w.from || t.date > w.to || (t as Transaction & { deletedAt?: string }).deletedAt || t.type !== "Spending") continue;
@@ -65,9 +69,9 @@ export function dearestWords(rows: readonly Transaction[], w: { readonly from: I
     const was = entries.get(key);
     entries.set(key, { cost: (was?.cost ?? 0) + Math.max(0, costOf(t)), t: was?.t ?? t });
   }
-  const top = [...entries.values()].filter((e) => e.cost > 0).sort((a, b) => b.cost - a.cost).slice(0, 3);
+  const top = [...entries.values()].filter((e) => e.cost > 0).sort((a, b) => (least ? a.cost - b.cost : b.cost - a.cost) || b.t.date.localeCompare(a.t.date)).slice(0, 3);
   if (top.length === 0) return `Nothing is entered as spent ${inPeriod(w.name)}.`;
   const say = (e: (typeof top)[number]): string => `#${String(e.t.recordNumber).padStart(4, "0")} ${e.t.item || e.t.category}${e.t.description ? `, ${e.t.description}` : ""}: ${formatMoney(e.cost)} on ${formatMedium(e.t.date)}`;
   const [first, ...rest] = top;
-  return [`**The most expensive ${inPeriod(w.name)}: ${say(first!)}.**`, ...(rest.length > 0 ? [`Then ${rest.map(say).join("; ")}.`] : [])].join(" ");
+  return [`**The ${least ? "cheapest" : "most expensive"} ${inPeriod(w.name)}: ${say(first!)}.**`, ...(rest.length > 0 ? [`Then ${rest.map(say).join("; ")}.`] : [])].join(" ");
 }

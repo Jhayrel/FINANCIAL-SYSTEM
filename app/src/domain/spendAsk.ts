@@ -423,7 +423,7 @@ function wordAnswer(ask: SpendAsk & { readonly word: string }, transactions: rea
     const last = [...rows].sort((a, b) => b.date.localeCompare(a.date) || b.recordNumber - a.recordNumber)[0];
     return last ? ` The latest was ${money(costOf(last))}, #${String(last.recordNumber).padStart(4, "0")} on ${formatMedium(last.date)}${last.description.trim() ? ` (${last.description.trim().slice(0, 50)})` : ""}.` : "";
   };
-  const period = /\b(?:to|from)\b/.test(ask.name) ? `from ${ask.name}` : `in ${ask.name}`;
+  const period = /^since\b/.test(ask.name) ? ask.name : /\b(?:to|from)\b/.test(ask.name) ? `from ${ask.name}` : `in ${ask.name}`;
   if (inside.length > 0) {
     return `You spent **${money(sum(inside))}** on entries that say "${ask.word}" ${period}, over ${inside.length} ${inside.length === 1 ? "entry" : "entries"}.${kinds(inside)}${latest(inside)}`;
   }

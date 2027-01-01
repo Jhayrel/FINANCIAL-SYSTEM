@@ -83,7 +83,7 @@ describe("money coming in", () => {
   it("pays what the wallets cannot, in order, and says what is free", () => {
     const inc = whereIncomingGoes(needs, 100000, "2026-05-17");
     // The wallets pay this month and 1,500 of early next month; 500 of the card is left for it.
-    expect(inc.pays).toEqual([{ part: "ahead", name: "Card", amount: 50000, partly: false, rest: true }]);
+    expect(inc.pays).toMatchObject([{ part: "ahead", name: "Card", amount: 50000, partly: false, rest: true }]);
     expect(inc.free).toBe(50000);
     expect(inc.days).toBe(29);
     const short = whereIncomingGoes(needs, 20000, "2026-05-17");

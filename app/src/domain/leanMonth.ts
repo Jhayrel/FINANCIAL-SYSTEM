@@ -13,6 +13,7 @@
  * what is planned. What is left is the most that month can spend, kind by
  * kind, with the wants giving way before the needs.
  */
+import { asksRunway } from "./runwayAsk";
 import { adviceMonthIn, asksBudgetAdvice, budgetAdvice, BUDGET_STEP, expectedIncomeIn, median, type AdviceInput, type BudgetAdvice } from "./budgetAdvice";
 import { daysInMonth, MONTH_NAMES } from "./dates";
 import { readIncomePlan } from "./incomeBudget";
@@ -46,7 +47,8 @@ const WORKS_OUT =
  * my income" after it goes by it too.
  */
 export function readLeanAsk(text: string, asOf: IsoDate, sources: readonly string[], standing: NotComing | null = null, just: LeanAsk | null = null): LeanAsk | null {
-  if (/^\s*\/\//.test(text)) return null;
+  // "How many days can I survive with no income" asks for the days (`runwayAsk.ts`), and not for a budget.
+  if (/^\s*\/\//.test(text) || asksRunway(text)) return null;
   // "My allowance will be 5000", "what if it is 8000", right under the answer: the same month with that figure.
   if (just && notComingIn(text, asOf) === null && text.trim().split(/\s+/).length <= 16) {
     const said = text.trim().replace(/^(?:(?:and|but|ok(?:ay)?|so|then|also|paano|pano)[\s,]+)*(?:what\s+)?(?:if|kung|about\s+if)\s+/i, "");

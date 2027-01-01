@@ -14,6 +14,7 @@
  * is a week back. "last week monday" is the Monday of the week before this
  * one, the week starting on Monday as the charts count it.
  */
+import { formatMedium } from "./dates";
 import type { IsoDate } from "./types";
 
 const shift = (asOf: IsoDate, days: number): IsoDate => {
@@ -107,7 +108,35 @@ export function dayFromWords(text: string, asOf: IsoDate): IsoDate | null {
   const dated = dayOfMonthIn(text, asOf);
   if (dated) return dated;
   if (PART_OF_TODAY.test(text)) return asOf;
-  return null;
+  const feast = withFeastsDated(text, asOf);
+  return feast === text ? null : monthDayIn(feast, asOf);
+}
+
+/** Days everyone names instead of dating: month and day. */
+const FEASTS: readonly (readonly [RegExp, string])[] = [
+  [/\b(?:christmas|xmas)\s+eve\b|\bnoche\s+buena\b/i, "12-24"],
+  [/\b(?:christmas|xmas|pasko)\b/i, "12-25"],
+  [/\bnew\s+year'?s?\s+eve\b/i, "12-31"],
+  [/\bnew\s+year'?s?\s+day\b/i, "01-01"],
+  [/\bvalentine'?s?(?:\s+day)?\b/i, "02-14"],
+  [/\bhalloween\b/i, "10-31"],
+];
+
+/**
+ * "What did I buy on christmas", "on new year's eve": the day written out,
+ * the last time it came round. Only where the sentence puts something on the
+ * day, and looks back: a gift for christmas is no date, and a day still to
+ * come is a plan's.
+ */
+export function withFeastsDated(text: string, asOf: IsoDate): string {
+  if (/\b(?:will|going\s+to|next|plan|by|before|until)\b/i.test(text)) return text;
+  return text.replace(/\b(on|last|this\s+past|during|noong|nung)\s+(?:the\s+)?(?:last\s+)?((?:christmas|xmas|noche\s+buena|pasko|new\s+year'?s?|valentine'?s?|halloween)(?:\s+(?:day|eve))?)\b(?!\s+(?:gifts?|presents?|part(?:y|ies)|money|bonus|shopping|tree|season|lights?|vacation|break|decor))/gi, (whole, lead: string, said: string) => {
+    const feast = FEASTS.find(([word]) => word.test(said));
+    if (!feast) return whole;
+    const y = Number(asOf.slice(0, 4));
+    const day = `${y}-${feast[1]}` <= asOf ? `${y}-${feast[1]}` : `${y - 1}-${feast[1]}`;
+    return `${/^(?:noong|nung)$/i.test(lead) ? lead : "on"} ${formatMedium(day)}`;
+  });
 }
 
 /**

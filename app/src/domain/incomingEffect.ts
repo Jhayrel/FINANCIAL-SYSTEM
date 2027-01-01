@@ -12,7 +12,7 @@ import type { Centavos } from "./money";
 import { formatMoney } from "./money";
 import type { IsoDate } from "./types";
 import { formatMedium } from "./dates";
-import type { Incoming } from "./monthNeeds";
+import { earlyWords, type Incoming } from "./monthNeeds";
 import type { MonthMoney } from "./monthMoney";
 
 export interface EffectFacts {
@@ -50,7 +50,8 @@ export function incomingEffectWords(inc: Incoming, f: EffectFacts, month: MonthM
         ? `**All ${php(amount)} is already needed.** Your wallets are ${php(-f.free)} short of what falls due by ${until}, so ${what} brings that down to ${php(-freeThen)} and leaves nothing free to spend yet.`
         : `**${php(-f.free)} of the ${php(amount)} is already needed, and ${php(freeThen)} is free to use.** Your wallets are ${php(-f.free)} short of what falls due by ${until}, so that is covered first.`,
   );
-  if (inc.pays.length > 0) out.push([`**Where it goes first**, nearest due first:`, ...inc.pays.map((p) => `- ${p.name}: ${php(p.amount)}${p.partly ? " (part of it)" : p.rest ? " (the rest of it)" : ""}`)].join("\n"));
+  if (inc.pays.length > 0) out.push([`**Where it goes first**, nearest due first:`, ...inc.pays.map((p) => `- ${p.name}: ${php(p.amount)}${p.partly ? " (part of it)" : p.rest ? " (the rest of it)" : ""}${p.due ? `, due ${formatMedium(p.due).replace(/, \d{4}$/, "")}` : ""}`)].join("\n"));
+  if (inc.early.length > 0) out.push(earlyWords(inc, php, (d) => formatMedium(d).replace(/, \d{4}$/, "")));
   out.push(
     [
       "**What changes in the app**",

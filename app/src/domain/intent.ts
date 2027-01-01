@@ -512,9 +512,20 @@ export function isQuestion(text: string): boolean {
     ASKING_ANYWHERE.test(trimmed) ||
     HOW_OR_IF.test(trimmed) ||
     ASKED_ELSEWHERE.test(trimmed) ||
-    isPlan(trimmed)
+    isPlan(trimmed) ||
+    namesTheMost(trimmed)
   );
 }
+
+/**
+ * "Biggest single thing I bought in 2026", "cheapest purchase last month":
+ * one entry looked for by its size, with no asking word and no amount. "I
+ * bought" in it read as a payment made, and it was asked how much it was (1
+ * January 2027).
+ */
+const namesTheMost = (t: string): boolean =>
+  /^(?:(?:so|and|ok(?:ay)?|my|the|our)\s+)*(?:(?:single|one|top)\s+)?(?:biggest|largest|priciest|costliest|highest|cheapest|smallest|lowest|(?:most|least)\s+expensive)\s+(?:(?:single|one|ever)\s+)?(?:thing|item|purchase|buy|expense|entry|transaction|payment|spending|income|transfer|day|week|month|bill)s?\b/i.test(t) &&
+  !/\d/.test(t.replace(/\b20\d{2}\b/g, ""));
 
 /**
  * A question, then a sentence of what it is about, with no money in either.

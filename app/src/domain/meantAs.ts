@@ -100,6 +100,19 @@ export function meantAs(note: string, kinds: readonly string[], asOf = "", accou
   if (/^(?:am\s+i\s+sav(?:ing|ed)|did\s+i\s+save|have\s+i\s+saved)\s+enough(?:\s+this\s+month)?$/i.test(text)) return "is what i saved this month good";
   if (/^(?:what|which)\s+day\s+(?:do|does)\s+(?:i|my)\b.*\bspend(?:ing)?\b.*\bmost\b/i.test(text)) return "which day of the week do i spend the most";
 
+  // "What was my worst week last year": the one that took the most.
+  const worst = /^(?:what|which)\s+(?:was|were|is)\s+(?:my|the)\s+(?:worst|heaviest|most\s+expensive|costliest)\s+(day|week|month|year)(?:\s+(?:for\s+spending|of\s+spending))?(?:\s+((?:in|of|this|last|so\s+far)\b.*|ever))?$/i.exec(text);
+  if (worst) return `which ${worst[1]!.toLowerCase()} did i spend the most${worst[2] ? ` ${worst[2].replace(/^of\s+(?=\d)/i, "in ")}` : ""}`;
+  // "Where can I save money": what can be cut, and never what is free to set aside.
+  if (/^(?:where|what|how\s+and\s+where)\s+(?:can|could|should|do)\s+i\s+save(?:\s+(?:more\s+)?(?:money|more))?(?:\s+on)?$/i.test(text) && !/^what.*save$/i.test(text)) return "where can i cut my spending";
+  // "Show what I bought last friday": the same as asking it.
+  const shown = /^(?:show|list|tell)\s+(?:me\s+)?what\s+i\s+(bought|spent|paid\s+for)\s+(.+)$/i.exec(text);
+  if (shown) return `what did i ${/^b/i.test(shown[1]!) ? "buy" : /^s/i.test(shown[1]!) ? "spend" : "pay for"} ${shown[2]}`;
+
+  // "How much did my old car cost me so far": all that went on it, since the first entry.
+  const costed = /^how\s+much\s+(?:did|has|have)\s+(?:my|the|our)\s+([a-z][a-z' -]{2,24}?)\s+costs?(?:ed)?\s+(?:me|us)(?:\s+(?:so\s+far|in\s+(?:total|all)|altogether|overall|to\s+date|until\s+now|since\s+.+))?$/i.exec(text)?.[1];
+  if (costed && !/\b(?:debts?|loans?|credit|borrow\w*|bank|cards?|fees?)\b/i.test(costed)) return `how much have i spent on ${costed} since the beginning`;
+
   // What is in the savings now.
   if (/^(?:how\s+much|magkano)\s+(?:money\s+)?(?:(?:is|are|do\s+i\s+have|have\s+i\s+got|do\s+i\s+hold)\s+)?(?:left\s+)?(?:(?:in|on|sa)\s+)?(?:my\s+|the\s+)?savings?(?:\s+accounts?)?(?:\s+(?:do\s+i\s+have|have\s+i\s+got|right\s+now|now|today))*$/i.test(text) || /^(?:what(?:'s| is)?\s+)?(?:in\s+)?my\s+savings?\s+(?:balance|total|amount)(?:\s+(?:now|today))?$/i.test(text)) return "what are my savings";
 
