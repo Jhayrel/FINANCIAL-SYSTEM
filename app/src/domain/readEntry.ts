@@ -26,6 +26,7 @@
  * borrowing as spending.
  */
 
+import { saidApart } from "./saidApart";
 import { movesApart } from "./betweenAccounts";
 import { kindInstead, saidUnder } from "./saidUnder";
 import { walletBalance } from "./balances";
@@ -87,6 +88,8 @@ export interface ReadEntry {
    * rather than assuming a rate.
    */
   readonly interestUnstated?: boolean | undefined;
+  /** The interest said is part of the payment's amount (`withInterestInside`). */
+  readonly interestInside?: boolean | undefined;
   /** Money passing through for someone else, when the sentence says so. */
   readonly passThrough?: "held" | "fronted" | null | undefined;
   /**
@@ -617,7 +620,7 @@ function dateIn(said: string, asOf: IsoDate): { date: IsoDate; said: boolean } {
  * Longest name first, so "Maya Bank (Personal savings)" is not beaten by
  * "Maya". Word-boundary anchored, so "Cash" does not match "cashier".
  */
-function walletIn(said: string, accounts: readonly string[]): string {
+export function walletIn(said: string, accounts: readonly string[]): string {
   /*
    * "maya cash back" is money into Maya, not into Cash (27 September 2026:
    * the card said "Cash rather than Maya: that is the account your message
@@ -1211,6 +1214,7 @@ function readWhole(
       settled: [],
       readsAsDebt,
       interestUnstated: debtSaid?.interestUnstated ?? false,
+      interestInside: debtSaid?.interestInside ?? false,
       passThrough: passing,
       ...(boughtWith ? { boughtWith } : {}),
     };
@@ -1976,7 +1980,7 @@ export function splitEntries(said: string, lists?: SplitLists): string[] {
   const named = (words: string): string => (accounts.length > 0 ? walletIn(words, accounts) : "");
   // A day or an account over a list, one to a line, is said for every line under it (`entryShared.ts`).
   // "And spent it all on groceries": said again with its figure (`spentIt.ts`).
-  const text = underHeadings(spentAfter(sharesApart(cashbackApart(feeBeside(amountsWritten(said)), named)), named, cashWallet(lists?.wallets ?? [])), named);
+  const text = underHeadings(spentAfter(sharesApart(saidApart(cashbackApart(feeBeside(amountsWritten(said)), named), named)), named, cashWallet(lists?.wallets ?? [])), named);
   const wayOf = (part: string): string => {
     const flow = flowOf(everydayVerbs(part, accounts));
     if (flow) return flow;
@@ -2115,7 +2119,7 @@ function splitWorked(text: string, named?: (words: string) => string): string[] 
   const hasOwn = (part: string): boolean => {
     const left = part
       .replace(/(?:₱|php\s*)?\d[\d,.]*k?\b/gi, " ")
-      .replace(/\b(?:pesos?|php|from|in|into|using|via|with|sa|ng|the|my|a|an|for|on|only|lang|each|more|too|also|again|today|yesterday|kahapon|kanina|earlier|paid|po)\b|[^a-z' ]/gi, " ")
+      .replace(/\b(?:pesos?|php|from|in|into|using|via|with|sa|ng|the|my|a|an|for|on|only|lang|each|more|too|also|again|today|yesterday|kahapon|kanina|earlier|paid|po|all|both|everything|lahat|(?:mon|tues|wednes|thurs|fri|satur|sun)day|last|next)\b|[^a-z' ]/gi, " ")
       .replace(/\s+/g, " ")
       .trim();
     if (!named || !/[a-z]{3,}/i.test(left)) return false;

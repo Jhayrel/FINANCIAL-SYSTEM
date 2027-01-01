@@ -175,7 +175,7 @@ import {
 import { buildBudgetChart, asksForecast, foldOf, BUDGET_PURPOSE, buildAllocationChart, buildMeasureChart, forecastEmptyWords, chartHelps, chartReading, chartsWorked, incomeWithDebt, inWords, localHint, measureOf, mergeHint, type ChartHint } from "../domain/chartAsk";
 import { questionMeant } from "../domain/drawBack";
 import { asksUpcoming, buildUpcomingChart, upcomingOf, upcomingWords } from "../domain/upcoming";
-import { billNamed } from "../domain/billsAsk";
+import { billNamed, skipsBill } from "../domain/billsAsk";
 import { asKinds, asksBoth, buildNecessityChart, kindsNote, necessityAsked, necessitySplit, necessityWords } from "../domain/wantsAsk";
 import { asksRunway, recentPace, runwayWords } from "../domain/runwayAsk";
 import { asksOneDay, asksWeekday, buildWeekdayChart, dearestDay, saysWindow, weekdaySplit, weekdayWords } from "../domain/weekdayAsk";
@@ -183,7 +183,7 @@ import { inPeriod, asksBiggestDay, asksDearest, asksLeast, dearestWords, eitherA
 import { balanceThenWords, readBalanceThen } from "../domain/balanceThen";
 import { feesAnswer, feesSpan, readFeesAsk } from "../domain/feesAsk";
 import { oweReply, readOweSaid } from "../domain/oweSaid";
-import { factAsked, figureAnswer, readFigureAsk } from "../domain/figureAsk";
+import { amountOver, factAsked, figureAnswer, isEverything, readFigureAsk, thingWords } from "../domain/figureAsk";
 import { periodLast } from "../domain/periodPhrase";
 import { carryOn, type Carried } from "../domain/carryOn";
 import { chartTalk, withPeriodSpoken, type ChartTalk } from "../domain/chartTalk";
@@ -256,7 +256,12 @@ import { asksToRenameName, asksToSignOut, asksToStopBill, readGoAsk, settingsPla
 import { creditRoomAnswer, debtDetailChange, readDebtDetailAsk } from "../domain/debtDetailAsk";
 import { numbersInWords, readReviewRowAsk, reviewRowAnswer } from "../domain/reviewAsk";
 import { asksToShowHere, rowsNamedIn } from "../domain/shownHere";
-import { activityAnswer, asksUndoLast, changesAsked, namesTheTrail, nextTrail, readActivityAsk, trailBrief, trailFileWords, trailFilterOf, trailInTalk, wantsTrailRead, type ActivityAsk } from "../domain/activityAsk";
+import { readPercentAsk, percentWords } from "../domain/percentAsk";
+import { readCardShare, shareSaid } from "../domain/cardShare";
+import { readPayLine } from "../domain/payLine";
+import { picksDue } from "../domain/tablePick";
+import { SPLIT_NOTE, splitNote, splitsCard } from "../domain/cardSplit";
+import { activityAnswer, asksUndoLast, undoesTheLot, changesAsked, namesTheTrail, nextTrail, readActivityAsk, trailBrief, trailFileWords, trailFilterOf, trailInTalk, wantsTrailRead, type ActivityAsk } from "../domain/activityAsk";
 import { localDay as clockDay } from "../domain/activityFilter";
 import { fixedDays, pickTrail, trailTally, trailWords } from "../domain/trailFilter";
 import { TrailExport } from "./TrailExport";
@@ -442,7 +447,7 @@ import { spreadCovered } from "../domain/covers";
 import { rowSavedFor } from "../domain/formSaved";
 import type { Draft } from "../domain/entry";
 import type { Proposal } from "../domain/proposal";
-import { choicesFor, effectsFor, feeWasOwed, interestOnTop, netWorth, outstandingOf, owedChange, asAmountAndFees, owedParts, parentOf, positionsOf, withFeeCounted, withFeesPaid, feeReadTwice, type Debt, type DebtEffect, debtDue } from "../domain/debt";
+import { choicesFor, effectsFor, feeWasOwed, interestOnTop, netWorth, outstandingOf, owedChange, asAmountAndFees, owedParts, parentOf, positionsOf, withInterestInside, withFeeCounted, withFeesPaid, feeReadTwice, type Debt, type DebtEffect, debtDue } from "../domain/debt";
 import { planDebtLines } from "../domain/planDebt";
 import { BEHALF_EFFECTS, BEHALF_SIDE_LABEL, ON_BEHALF, behalfAfter, behalfBrief, effectInline, effectLabel, lineLabel, type BehalfSide } from "../domain/debtWords";
 import { coveredBy, debtCardIntro, letOff, paidAndOwed } from "../domain/debtSentence";
@@ -519,7 +524,7 @@ import { monthsAhead, readMonthsAhead, splitAhead, type AheadAsk, type AheadName
 import { aheadChart, aheadNext, aheadWords, aheadWorked, keepsItsLine } from "../domain/monthsAheadSaid";
 import { buttonMeant, goesAhead, NOTHING_WAITS } from "../domain/buttonMeant";
 import { asksWhatIsLeft, leftAfter } from "../domain/cardsAfter";
-import { readWorthWhy, worthWhyAnswer } from "../domain/worthWhy";
+import { balancesApart, readWorthWhy, worthWhyAnswer } from "../domain/worthWhy";
 import { asksGoalTold, goalToldWords } from "../domain/goalTold";
 import { byMonthQuestion, haveWords, listQuestion, placesAsNames, readHaveAsk } from "../domain/haveAsk";
 import { giveWords, readGiveAsk, readSavingIf, savingIfWords } from "../domain/monthlyRoom";
@@ -534,7 +539,7 @@ import { leanMonth, leanWords, readLeanAsk, type LeanAsk, sourceUsual } from "..
 import { comesAfterAll, notComingSaid } from "../domain/notComing";
 import { readNotPaid } from "../domain/billNotPaid";
 import { hardUpWords, readHardUp } from "../domain/hardUp";
-import { readReview, reviewWords } from "../domain/ledgerReview";
+import { paidBackAgain, readReview, reviewWords } from "../domain/ledgerReview";
 import { planReachWords, readPlanReach } from "../domain/planReach";
 import { readSavedFor, savedForWords } from "../domain/savedFor";
 import { emptiedSince, worthOn } from "../domain/worthThen";
@@ -7289,7 +7294,8 @@ export function AskPanel({
     }
     const words = lines.join("\n");
     if (words) {
-      say({ kind: "assistant", text: words, from: "this device" });
+      // About the cards, so the next short reply is still about them: "all cash", then "the lunch was 90", made a fourth card (1 January 2027 sweep).
+      say({ kind: "assistant", text: words, from: "this device", ephemeral: saved.length === 0 });
       log(aiEvent("answered", "add", { text: words, model: "this device" }));
     }
     if (changed.length > 0) {
@@ -7441,6 +7447,13 @@ export function AskPanel({
     // "What is in it" under a usual month is about that month, not the chart beside it.
     const laidOut = files.length === 0 && !as && free && !onCard && !parts && pending === null && asksUsualMonth(typed ?? draft, onTheTable(saidSoFar), reference, asOf);
     const chartSaid = files.length === 0 && !as && free && !payTalk && !laidOut && !ahead && !onCard && !parts && !about && pending === null ? chartTalkNow(typed ?? draft) : null;
+    // Nor is it one right after what an account held: what moved it between the two days said (1 January 2027 sweep).
+    const changedSince = files.length === 0 && !as && free && !onCard && !parts && !about && !chartSaid && pending === null && /^(?:(?:so|and|ok|then)\s+)?what\s+changed(?:\s+(?:then|between\s+(?:them|those)))?[?!.\s]*$/i.test(typed ?? draft) ? balancesApart(saidSoFar.map((t) => readAs.current.get(t) ?? t), [...reference.wallets, ...reference.savings], asOf) : null;
+    if (changedSince) {
+      const words = (typed ?? draft).trim();
+      readAs.current.set(words, changedSince);
+      return sendFollowUp(words, { text: changedSince });
+    }
     const trail = files.length === 0 && !as && free && !onCard && !parts && !about && !chartSaid ? trailAsked(typed ?? draft) : null;
     /*
      * The question as its readers know it: a category's old name as its new
@@ -7767,6 +7780,29 @@ export function AskPanel({
   const workedNow = (note: string, asTyped = note): (() => Promise<void>) | null => {
     if (!note || /^\s*\/\//.test(note)) return null;
     const kinds = [...reference.spendingTypes.map((k) => k.name), ...reference.bills, ...reference.subscriptions];
+    // "Pay the first one", right after what is due was listed: that bill by its name (`tablePick.ts`).
+    const before = pending === null ? [...turns].reverse().find((t): t is Said => isSaid(t) && t.kind === "assistant" && !t.ephemeral) : undefined;
+    const ofDue = before && turns.indexOf(before) > turns.map((t) => t.kind).lastIndexOf("proposal") ? picksDue(note, before.text) : null;
+    if (ofDue && "say" in ofDue) return () => sendFollowUp(asTyped, { say: ofDue.say });
+    // "Pay my credit card", with no sum: what is due on it, on the usual payment card (`payLine.ts`).
+    const payable = pending === null ? readPayLine(ofDue?.text ?? note, debts, [...reference.wallets, ...reference.savings]) : null;
+    const position = payable ? positionsOf([payable.debt], transactions, asOf)[0] : undefined;
+    if (payable && position && position.outstanding > 0) {
+      const due = debtDue(position, transactions, asOf);
+      const now = due.amountDue > 0 ? due.amountDue : position.outstanding;
+      if (payable.how === "minimum") {
+        const text = `No minimum payment is kept for ${payable.debt.name}, because the lender sets it. ${formatMoney(now)} is due${due.nextDue ? ` on ${formatMedium(due.nextDue)}` : ""}. Say "pay ${payable.debt.name} 500" with the minimum its app shows, and the card is made with that.`;
+        return () => sendFollowUp(asTyped, { say: text });
+      }
+      const named = `paid ${payable.debt.name} ${formatAmount(payable.how === "all" ? position.outstanding : now)}${payable.from}`;
+      readAs.current.set(asTyped, named);
+      return () => sendFollowUp(asTyped, { text: named });
+    }
+    if (ofDue) {
+      readAs.current.set(asTyped, ofDue.text);
+      return workedNow(ofDue.text, asTyped) ?? (() => sendFollowUp(asTyped, { text: ofDue.text }));
+    }
+
     const tell = async (words: string, go: GoPlace | undefined, where: AiWhere, rules: string): Promise<void> => {
       setDraftState((now) => (now.trim() === asTyped ? "" : now));
       say({ kind: "you", text: asTyped });
@@ -7783,6 +7819,30 @@ export function AskPanel({
         settledHere.current = false;
       }
     };
+    // "How much is 15% of my December spending": the part, worked out (`percentAsk.ts`).
+    const percent = readPercentAsk(note, { reference, asOf });
+    if (percent) {
+      const { of } = percent;
+      if (of.kind === "sum") return () => sendFollowUp(asTyped, { say: percentWords(percent.pct, of.sum, "") });
+      const whole = amountOver(of.of, transactions, of.when.from, of.when.to, of.income);
+      const did = of.income ? `came in ${of.when.from === of.when.to ? "on" : "in"} ${of.when.name}` : `${isEverything(of.of) ? "was spent" : `went on ${thingWords(of.of)}`} ${of.when.from === of.when.to ? "on" : "in"} ${of.when.name}`;
+      return () => tell(percentWords(percent.pct, whole, did), { screen: "insights", label: "Insights" }, "insights", "The part is worked out: give it first, then what it is a part of.");
+    }
+    // "How much of it is paid", after what was borrowed: over the same days.
+    const mine = turns.filter((t): t is Said => isSaid(t) && t.kind === "you");
+    const earlier = mine[mine.length - 1]?.text ?? null;
+    const paidBack = pending === null ? paidBackAgain(note, earlier !== null ? (readAs.current.get(earlier) ?? earlier) : null, asOf) : null;
+    if (paidBack) {
+      readAs.current.set(asTyped, paidBack);
+      return workedNow(paidBack, asTyped);
+    }
+    // "Skip Netflix": a bill comes every month, so there is nothing to record and one thing to press when it is over for good.
+    const skipped = pending === null ? skipsBill(note, [...reference.bills, ...reference.subscriptions]) : null;
+    if (skipped) {
+      const planned = (settings.plans ?? []).some((p) => p.status === "open" && p.title.trim().toLowerCase() === skipped.name.trim().toLowerCase());
+      const words = `Nothing has to be saved to skip ${skipped.name}${skipped.when && !/^(?:this (?:one|time)|for now|muna)$/.test(skipped.when) ? ` ${skipped.when}` : ""}: no money leaves until you add the payment. It is still counted in what is due, because it comes every month. If you are done with it for good, press **Stop** beside it in Settings, under Categories, and it is no longer set aside for.`;
+      if (!planned) return () => tell(words, { screen: "settings", tab: "categories", label: "Settings, Categories" }, "settings", "They want to skip one bill or subscription. Nothing was added, changed or stopped: say so, and never say a payment was made.");
+    }
 
     // "The salary is coming after all": what was said not to be coming is counted on again, and it says so.
     const wasGone = pending === null && comesAfterAll(note) && onlySaysComing(note, asOf) === null && splitEntries(note, reference).length <= 1 && !/\d{3,}/.test(note.replace(/\b20\d{2}\b/g, " ")) ? goneNow() : null;
@@ -9194,6 +9254,35 @@ export function AskPanel({
     }
     // "Add 20", "double it", "the other way around", "not Wallet B, Cash": only ever a change to the entry card (`cardFix.ts`).
     const spots = [...reference.wallets, ...reference.savings];
+    // "Split it half Cash half Wallet B": one card for each part, and the same sum in all (`cardSplit.ts`).
+    const toSplit = last && isOffer(card) ? (card.live ?? card.proposal.draft) : null;
+    const parts = toSplit && !toSplit.debtId && (toSplit.flow === "Spending" || toSplit.flow === "Revenue") ? splitsCard(note, toSplit.amount, (w) => walletInside(w, spots)) : null;
+    if (parts && toSplit && isOffer(card)) {
+      return async () => {
+        cleared();
+        log(aiEvent("asked", "add", { text: typed }));
+        const what = splitNote(toSplit.amount ?? 0);
+        const made = parts.map((p, i): Offered => {
+          const draft: Draft = { ...toSplit, amount: p.amount, fee: i === 0 ? toSplit.fee : 0, ...(p.account ? (toSplit.flow === "Revenue" ? { toWallet: p.account } : { fromWallet: p.account }) : {}) };
+          // What was said of the account before it was split is not true of a part out of another one.
+          const kept = p.account && p.account !== (toSplit.fromWallet || toSplit.toWallet) ? card.proposal.adjustments.filter((a) => !/^(?:Paid from|From|Into) /.test(a)) : card.proposal.adjustments;
+          return { kind: "proposal", proposal: { ...card.proposal, draft, adjustments: [...kept.filter((a) => a !== what), what] }, state: "open", cardId: i === 0 ? card.cardId : newCardId() };
+        });
+        for (const m of made) recordCard(m);
+        setTurns((prev) => [...prev.filter((_, i) => i !== at), { kind: "you", text: typed }, ...made]);
+      };
+    }
+    // "One was for Ana, she'll pay me back": their own part is spending and hers is owed, as two cards (`cardShare.ts`).
+    const eachOf = isOffer(card) ? /\b\d+ at (\S+?)[.,]?(?:\s|$)/.exec(card.proposal.adjustments.find((a) => /\b\d+ at \S+/.test(a)) ?? "")?.[1] : undefined;
+    const shared = toSplit && !toSplit.debtId && toSplit.flow === "Spending" && toSplit.amount !== null ? readCardShare(note, toSplit.amount, eachOf ? parseAmount(eachOf.replace(/[^\d.]/g, "").replace(/\.$/, "")) : null) : null;
+    if (shared && toSplit && toSplit.amount !== null && isOffer(card)) {
+      const text = shareSaid(toSplit.description ?? toSplit.item ?? "", toSplit.amount, toSplit.fromWallet, shared);
+      return async () => {
+        recordCard({ ...card, state: "discarded" });
+        setTurns((prev) => prev.filter((_, i) => i !== at));
+        await (workedNow(text, typed) ?? ((): Promise<void> => sendFollowUp(typed, { text })))();
+      };
+    }
     /** The entry card under what was said, changed by it; what it says when nothing changes; null when it is about something else. */
     const amendsCard = (): (() => Promise<void>) | null => {
       const denied = accountDenied(note, spots);
@@ -9778,7 +9867,7 @@ export function AskPanel({
    * them as a file when one was wanted, or the model's reading of them when
    * the question needs one ("anything odd in it?").
    */
-  const sendTrail = async (note: string, ask: ActivityAsk, bin: string | null = null): Promise<void> => {
+  const sendTrail = async (note: string, ask: ActivityAsk, bin: string | null = null, before = ""): Promise<void> => {
     const began = generation.current;
     const now = new Date();
     // A file already offered for it gives way to this one, so there is only ever one to press.
@@ -9826,7 +9915,7 @@ export function AskPanel({
       return;
     }
     // "I want pdf", after the changes were listed: the file and how many are in it, never the list twice.
-    const words = offer && ask.file !== null ? trailFileWords(ask, events, format) : list;
+    const words = `${before}${before ? "\n\n" : ""}${offer && ask.file !== null ? trailFileWords(ask, events, format) : list}`;
     say({ kind: "assistant", text: words, from: "this device", go: fromBin ? { screen: "bin", label: "the Bin" } : { screen: "activity", label: "Activity" } });
     log(aiEvent("answered", "dashboard", { text: words, model: "this device" }));
     card();
@@ -10562,6 +10651,25 @@ export function AskPanel({
      * after it as the year's account statement (owner, 22 December 2026).
      */
     // "Bring back everything I deleted last week" is an order, not a question about what was done.
+    // "Undo everything I did today": what was done, and that each is put back by itself.
+    const lot = !as && files.length === 0 && free ? undoesTheLot(ruled) : null;
+    const lotAsked = lot ? trailAsked(lot) : null;
+    if (lotAsked) {
+      setDraft("");
+      emptyBox();
+      // Cards still waiting are the first thing "undo everything" can mean, and none of them has been saved.
+      const open = turns.map(current).filter((t) => isOffer(t) && t.state === "open").length;
+      if (open > 0) {
+        say({ kind: "you", text: note });
+        log(aiEvent("asked", "add", { text: note }));
+        const words = `${open === 1 ? "The card above is" : `The ${open} cards above are`} still waiting, and nothing from ${open === 1 ? "it" : "them"} is saved. Say "discard all" to put ${open === 1 ? "it" : "them"} away. For changes already saved, say "what did I change today".`;
+        say({ kind: "assistant", text: words, from: "this device", ephemeral: true });
+        log(aiEvent("answered", "add", { text: words, model: "this device" }));
+        return;
+      }
+      await sendTrail(note, lotAsked, null, 'Changes are put back one at a time, so nothing is undone by accident. Say "undo" for the last one done in this chat, or "undo #" with a record number for that entry.');
+      return;
+    }
     const trailNow = !as && files.length === 0 && free && !wantsBack(ruled) ? trailAsked(ruled) : null;
     const binNow = !as && files.length === 0 && free ? binAsked(ruled, trailNow) : null;
     if (binNow) {
@@ -13031,7 +13139,10 @@ export function AskPanel({
       const least = !either && !day && asksLeast(ruled) && !asksDearest(ruled);
       const dearest = !either && !day && (least || asksDearest(ruled));
       if (either || day || dearest) {
-        const w = windowOf(ruled, asOf);
+        const saidWindow = windowOf(ruled, asOf);
+        // "Which is more, Water or Food", with no month said and nothing paid on either yet this month: the last one that is over.
+        const early = either !== null && !namesWindow(ruled) && !reportRows.some((t) => t.date >= saidWindow.from && t.date <= saidWindow.to && either.includes(t.item) && costOf(t) > 0);
+        const w = early ? windowOf("last month", asOf) : saidWindow;
         setDraft("");
         say({ kind: "you", text: note });
         log(aiEvent("asked", "insights", { text: note }));
@@ -19740,7 +19851,8 @@ export function AskPanel({
            * the rest of the row is already filled in.
            */
           // A payment of what the line owes, filled in as what was borrowed plus its interest and fees.
-          const made = debtCard(asAmountAndFees(local.draft, transactions), note);
+          const read = debtCard(asAmountAndFees(local.draft, transactions), note);
+          const made = { ...read, turn: { ...read.turn, draft: withInterestInside(read.turn.draft, local.interestInside ?? false, transactions) } };
           /*
            * Someone else paid: no wallet of theirs moved, so the two cards go
            * through one account and leave it where it was. Cash, when none
@@ -20226,6 +20338,16 @@ export function AskPanel({
       const at = indexes[later];
       const twin = drafts[earlier];
       const twinIndex = indexes[earlier];
+      /*
+       * "1200 on shoes, half from cash half from Wallet B": two parts of one
+       * sentence, each out of its own account, are two payments. The second
+       * was folded away as the first one again (1 January 2027 sweep).
+       */
+      const part = (i: number | undefined): string => (i === undefined ? "" : (/^part \d+/.exec((turns[i] as Offered).proposal.sourceRef ?? "")?.[0] ?? ""));
+      const account = (d: Draft | undefined): string => (d ? `${d.fromWallet}>${d.toWallet}` : "");
+      if (part(at) && part(twinIndex) && part(at) !== part(twinIndex) && account(drafts[later]) !== account(twin)) continue;
+      // And two halves of a card they split are never one card twice.
+      if (drafts[later] && twin && (turns[at ?? -1] as Offered | undefined)?.proposal.adjustments.some((a) => SPLIT_NOTE.test(a)) && (turns[twinIndex ?? -1] as Offered | undefined)?.proposal.adjustments.some((a) => SPLIT_NOTE.test(a))) continue;
       if (at !== undefined && twin) byTurn.set(at, twin);
       if (at !== undefined && twinIndex !== undefined) twinAt.set(at, twinIndex);
     }
@@ -20300,6 +20422,8 @@ export function AskPanel({
         !(first && first.fromWallet !== d.fromWallet) &&
         !t.proposal.adjustments.some((a) => a.startsWith(`${d.fromWallet}, as you said`) || /^From .* instead/.test(a)) &&
         !namesOwn(own, context).wallet &&
+        // "Split it half Cash half Wallet B": each part's account was said, with no "from" before it.
+        !(t.proposal.adjustments.some((a) => SPLIT_NOTE.test(a)) && accountsIn(asked, context.accounts).includes(d.fromWallet)) &&
         !words.some((w) => saysPaidFrom(w, d.fromWallet));
       return [{ cardId: t.cardId, draft: d, guessed }];
     });

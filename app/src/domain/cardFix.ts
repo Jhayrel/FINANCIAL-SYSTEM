@@ -33,7 +33,7 @@ const NOT_HERE =
 export const COUNTS = /(?<![\d.,])\d+\s*(?:of\s+(?:them|those|these|it)|pcs?|pieces?|people|persons?|pax|items?|orders?|cups?|sets?|packs?)\b/i;
 const SWAP = new RegExp(String.raw`${LEAD}(?:the\s+)?(?:other\s+way(?:\s+(?:a?round))?|opposite|(?:reverse|swap|switch|flip)(?:ped|d|ed)?(?:\s+(?:it|that|them|both|the\s+(?:two|accounts|wallets)))?|vice\s+versa|baligtad(?:in\s+mo)?)\s*(?:please|pls|po)?\s*[.!]*$`, "i");
 const FEE = new RegExp(String.raw`(?:[,+]\s*|\b(?:with|plus|and|add|has|had)\s+)*(?:an?\s+|the\s+)?(?:(${N})\s*(?:(?:transaction|transfer|service)\s+)?(?:fees?|charges?)|(?:(?:transaction|transfer|service)\s+)?(?:fees?|charges?)\s*(?:of|is|was|to|:|=)?\s*(${N})|\b(?:no|without|zero)\s+(?:a\s+)?(?:(?:transaction|transfer|service)\s+)?(?:fees?|charges?))\b`, "i");
-const FILLER = /\b(?:no|ok(?:ay)?|wait|actually|sorry|oops|please|pls|po|also|and|then|but|it|it's|its|that|that's|this|is|was|be|been|should|make|makes|change|changed|set|put|i|mean|meant|to|the|a|an|my|on|at|as|of|lang|only|just|instead|rather|paid|pay|amount|price|cost|costs|total|date|dated|day|account|wallet|category|kind|item|under|for)\b/gi;
+const FILLER = /\b(?:no|ok(?:ay)?|wait|actually|sorry|oops|please|pls|po|also|and|then|but|it|it's|its|that|that's|this|is|was|be|been|should|make|makes|change|changed|set|put|i|mean|meant|to|the|a|an|my|on|at|as|of|lang|pala|nga|only|just|instead|rather|paid|pay|amount|price|cost|costs|total|date|dated|day|account|wallet|category|kind|item|under|for)\b/gi;
 
 /**
  * Words that can only be a change to the entry card on screen, never a new
@@ -45,10 +45,11 @@ const FILLER = /\b(?:no|ok(?:ay)?|wait|actually|sorry|oops|please|pls|po|also|an
 export function onlyAChange(said: string, accounts: readonly string[]): boolean {
   const t = said.trim().replace(/[\u2018\u2019`]/g, "'").replace(/\s+/g, " ");
   if (!t || t.length > 90 || NOT_HERE.test(t.replace(/\b(?:both|them)\b/gi, " ")) || COUNTS.test(t)) return false;
-  if (SWAP.test(t) || new RegExp(String.raw`${LEAD}(?:${FEE.source})[\s.!]*$`, "i").test(t)) return true;
+  if (SWAP.test(t) || new RegExp(String.raw`${LEAD}(?:${FEE.source})(?:\s+(?:pala|na|po|lang|nga|only|please|pls))*[\s.!]*$`, "i").test(t)) return true;
   const more = "(?:\\s+(?:to|on|from)\\s+(?:it|that))?(?:\\s+(?:more|extra|pa|only|lang|please|pls))*";
   if (new RegExp(String.raw`${LEAD}(?:(?:add|plus|minus|less|subtract|deduct|dagdagan(?:\s+(?:mo|ng))*|bawasan(?:\s+(?:mo|ng))*)\s+(?:an?\s+)?(?:extra\s+|another\s+)?|[+\u2212-]\s*)${N}${more}[\s.!]*$`, "i").test(t)) return true;
   if (new RegExp(String.raw`${LEAD}(?:double|halve|half|twice|x\s?2|2\s?x|kalahati)(?:\s+(?:of\s+)?(?:it|that|the\s+amount))?(?:\s+(?:only|lang|please|pls))*[\s.!]*$`, "i").test(t)) return true;
+  if (CALLED.test(t)) return true;
   const account = accountPattern(accounts);
   if (!account) return false;
   const one = String.raw`(?:(?:from|in|into|to|using|with|on)\s+)?(?:my\s+|the\s+)?(?:${account})(?:\s+(?:account|wallet))?`;
@@ -58,6 +59,9 @@ export function onlyAChange(said: string, accounts: readonly string[]): boolean 
     new RegExp(String.raw`^\s*(?:(?:no|ok(?:ay)?|wait|actually|sorry|oops)\b[\s,]*)*(?:it'?s|it\s+was|that\s+was|make\s+it|should\s+be)\s+(?:actually\s+)?(?:an?\s+)?(?:transfer(?:red)?|moved?|sent|deposit(?:ed)?)\s+(?:to|into|in)\s+(?:my\s+|the\s+)?(?:${account})(?:\s+from\s+(?:my\s+)?(?:${account}))?[\s.!]*$`, "i").test(t)
   );
 }
+
+/** "Wrong, it was tea", "no, it was for my brother's shoes": what the card was for. A day, an account or a kind said this way is read before it. */
+export const CALLED = /^\s*(?:(?:no|nope|wrong|mali|oops|sorry|wait|actually)\b[\s,.!]*)+(?:it|that)(?:'?s|\s+(?:was|is|should\s+(?:be|have\s+been)))\s+(?:actually\s+|just\s+|for\s+)?(?:an?\s+|the\s+|my\s+|some\s+)?(?!(?:wrong|right|correct|fine|ok|okay|good|mine|not|for|from|in|on|with|already|paid|done|the\s+same|ben|me|him|her|them)\b)([a-z][a-z' -]{1,30}?)[\s.!]*$/i;
 
 /** The account a reply says it was not: "cash" in "not cash, wallet b". */
 export function accountDenied(said: string, accounts: readonly string[]): string {

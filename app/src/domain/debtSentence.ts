@@ -62,6 +62,8 @@ export interface DebtSentence {
   readonly amount: Centavos | null;
   /** The interest inside the payment, as a figure the sentence gave. */
   readonly interest: Centavos | null;
+  /** The interest is part of the amount here: said as "of it", "including", or added into it already. */
+  readonly interestInside?: boolean | undefined;
   /** It says the payment included interest and gives no figure for it. */
   readonly interestUnstated: boolean;
   /**
@@ -87,6 +89,9 @@ const FIGURE_THEN_INTEREST = new RegExp(
   String.raw`${MONEY}\s*(?:of\s+(?:it|that|which|this)\s+)?(?:is\s+|was\s+|are\s+|were\s+|went\s+to\s+|for\s+|as\s+|in\s+)?(?:the\s+)?${INTEREST}\b`,
   "i",
 );
+
+/** Said to be part of the payment: "50 of it was interest", "including 50 interest". */
+const PART_OF_IT = /\bof\s+(?:it|that|which|this)\b|\b(?:includ(?:ing|es|ed)|inclusive|inside|kasama)\b/i;
 
 /** "interest 120", "interest is 120", "interest of 120", "interest: 120". */
 const INTEREST_THEN_FIGURE = new RegExp(
@@ -382,6 +387,7 @@ export function readDebtSentence(
     amount,
     charges: null,
     interest,
+    interestInside: interest !== null && (onTop !== null || principal !== null || PART_OF_IT.test(text)),
     interestUnstated: interest === null && INTEREST_SAID.test(text),
   };
 }
@@ -519,6 +525,8 @@ export function readBehalf(said: string): { side: "owed" | "held"; effect: DebtE
   if (/\b(?:sent|send|gave|transferred|deposited|padala)\s+(?:me|sa\s+akin)\b|\b(?:received|recieved|got|natanggap)\b/i.test(text) && /\bi\s+(?:will|have\s+to|need\s+to|should|must|am\s+going\s+to)\s+(?:return|give|send|pay)\s+(?:it|them|that|the\s+money)(?:\s+back)?\b|\b(?:by|on)\s+(?:mistake|accident)\b|\bibabalik\s+ko\b/i.test(text)) return { side: "held", effect: "draw" };
   // "Ben owes me 250, I paid his lunch": paid for them, and they owe it. It was read as a payment on the owner's credit line (28 December 2026).
   if (paidAndOwed(text)) return { side: "owed", effect: "lend" };
+  // "I lent 300 to Ben and he will pay on Friday" is a loan, as "lent Ben 300" alone is: only money paid for them is on their behalf.
+  if (LEND_VERB.test(text) && !/\b(?:paid|bought|covered|shouldered|binayaran)\b/i.test(text)) return null;
   if (FRONTED.test(text) || THEY_WILL_PAY.test(text) || NAME_WILL_PAY.test(text)) return { side: "owed", effect: "lend" };
   if (RELEASE.test(text)) return { side: "held", effect: "repay" };
   // "Bought office supplies 3200 for the office" is paid for them; "received 5000 for the client" is theirs.

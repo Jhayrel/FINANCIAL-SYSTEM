@@ -30,6 +30,10 @@ function whole(digits: string, zeros: number): string {
 
 export function amountsWritten(said: string): string {
   const short = said
+    // "Add 3 entries: jeep 20, lunch 80": how many are coming, and no part of the first ("entries jeep", 1 January 2027 sweep).
+    .replace(/^\s*(?:(?:please|pls|can\s+you|hi|hey|ok(?:ay)?)[\s,]+)*(?:add|log|record|save|enter|put\s+in|here(?:'s|\s+are)|i\s+have)?\s*(?:my\s+|these\s+|the\s+|all\s+)*(?:\d{1,2}\s+|two\s+|three\s+|four\s+|five\s+|six\s+)?(?:new\s+)?(?:entries|expenses|transactions|purchases|gastos)(?:\s+(?:today|for\s+today))?\s*[:\u2192-]\s*(?=\S)/i, (all: string) => (/\btoday\b/i.test(all) ? "today " : ""))
+    // "My electric bill went from 800 to 1200": what it is now, never the price it was (1 January 2027 sweep).
+    .replace(/\b(?:(?:has\s+|have\s+)?(?:went|gone|rose|risen|increased|jumped|dropped|fell|changed|tumaas|bumaba)(?:\s+(?:up|down))?)\s+(?:from|mula(?:\s+sa)?)\s+(?:₱|php\s*)?\d[\d,]*(?:\.\d{1,2})?\s*(?:pesos?\s*)?(?:to|sa|hanggang)\s+(?=(?:₱|php\s*)?\d)/gi, (all: string, at: number, from: string) => (/\b(?:why|how|did|what|balance|limit|budget|savings?)\b|\?\s*$/i.test(from) || from.slice(at + all.length).search(/^\S*\s*%/) === 0 ? all : ""))
     // "The fee is .75": seventy five centavos. It was read as PHP 75.00, and the note under it said so (30 December 2026).
     .replace(/(^|[\s(₱])\.(\d{1,2})(?=$|[\s,;)!?]|\.(?!\d))/g, "$10.$2")
     .replace(/(?<![\w.,#])(₱\s*|php\s*)?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(million|mil(?=\s*(?:pesos?|php)\b)|thousand|thou|libo)\b/gi, (_all, peso: string | undefined, n: string, word: string) =>
@@ -62,14 +66,40 @@ const ADDED_UP = /(\d[\d,]*(?:\.\d{1,2})?)([^\d\n;]{0,70}?)\+ (\d[\d,]*(?:\.\d{1
  * with no kind (30 December 2026). Said the way every reader knows it: "buy
  * load 50 + 0.75 fee". A school fee or a parking fee is a price, not this.
  */
-export function feeBeside(text: string): string {
+export function feeBeside(asSaid: string): string {
+  // "Yesterday's dinner 180" is dinner, said of yesterday: the letter left behind made it "s dinner".
+  const text = asSaid
+    // "Withdrew 500 cash": what was drawn is the cash, and the account it came out of is what is not said. It asked where it went (1 January 2027 sweep).
+    .replace(/\b(withdr[ae]w|withdrawn|took\s+out|pulled\s+out|cashed\s+out|nag-?withdraw(?:\s+(?:ako|ko))?)((?:\s+ng)?\s+(?:₱|php\s*)?\d[\d,]*(?:\.\d{1,2})?(?:\s*(?:pesos?|php))?)\s+(?:in\s+|na\s+|of\s+)?cash\b(?!\s*(?:and|,)?\s*(?:for|to|into|on|wallet)\b)/gi, (all: string, did: string, sum: string) => (/\b(?:from|out\s+of)\s+(?:my\s+)?cash\b/i.test(asSaid) ? all : `${did}${sum} to cash`))
+    // "Gave 300 to my sister cash": out of their cash, never hers.
+    .replace(/\b((?:gave|lent|handed|pinahiram|binigyan|nagbigay)\b[^\n,;]*?\b(?:to|kay|sa)\s+(?:my\s+)?[a-z]+(?:'s)?(?:\s+(?!from|in|on|using|with|via|by|to|for)[a-z]+)?)\s+cash(?=\s*$|\s*[,;.]|\s+(?:and|yesterday|today|kahapon|kanina)\b)/gi, "$1 from cash")
+    .replace(/\b(yesterday|today|tonight|last\s+night|kahapon|kagabi|kanina|(?:mon|tues|wednes|thurs|fri|satur|sun)day)['\u2019]s(?=\s+[a-z])/gi, "$1");
   if (/#\s*\d|^\s*(?:change|edit|make|set|update|fix|correct)\b/i.test(text)) return text;
   const said = text.replace(FEE_AFTER, (all: string, before: string, joined: string, a: string | undefined, b: string | undefined) =>
     // "The entrance fee is 50" and "parking fee 50" name what was paid for: the fee has to follow the amount, or be said apart from it.
     !/[a-z,.]/i.test(joined) && /[a-z]\s*$/i.test(before) && b === undefined ? all : `${before.replace(/\s+(?:and|with|plus|but|tapos)$/i, "")} + ${a ?? b} fee`);
+  // "Load 100 but it was 103 with the fee": the fee is what the two differ by. It was booked as 100 with no fee (1 January 2027 sweep).
+  const withTotal = said.replace(FEE_IN_TOTAL, (all: string, amount: string, between: string, total: string) => {
+    const [a, b] = [parseAmount(amount) ?? 0, parseAmount(total) ?? 0];
+    const fee = b - a;
+    return a > 0 && fee > 0 && fee < a ? `${amount}${between.replace(/[\s,]+$/, "")} + ${Math.floor(fee / 100)}${fee % 100 === 0 ? "" : `.${String(fee % 100).padStart(2, "0")}`} fee` : all;
+  });
+  if (withTotal !== said) return withTotal;
+  /*
+   * "Withdrew 2000 from Wallet A, the atm charged 18": cut at the comma, the
+   * 18 was a purchase of its own that asked what it was for, and the
+   * withdrawal had no fee (1 January 2027 sweep).
+   */
+  const charged = chargedOnTheMove(said);
+  if (charged) {
+    const at = said.indexOf(charged.clause);
+    return `${said.slice(0, at).replace(/[\s,;]+$/, "")} + ${charged.figure} fee ${said.slice(at + charged.clause.length).replace(/^\s+(?=[,;])/, "").trim()}`.trim();
+  }
   // "... so the total is 50.75" only adds the two up: said when it does, and left for the reader of totals when it does not.
   return said.replace(ADDED_UP, (all: string, amount: string, between: string, fee: string, total: string) => ((parseAmount(amount) ?? 0) + (parseAmount(fee) ?? 0) === parseAmount(total) ? `${amount}${between}+ ${fee} fee` : all));
 }
+
+const FEE_IN_TOTAL = /(?<![\w.,#])(\d[\d,]*(?:\.\d{1,2})?)(?!\s*(?:x|pcs|pieces)\b)([^\d\n;+]{0,50}?)[\s,]+(?:(?:but|and|so|kaya)\s+)?(?:it\s+(?:was|is|became|came\s+(?:out\s+)?to|cost(?:\s+me)?)|i\s+paid|(?:the\s+|my\s+)?total(?:\s+(?:was|is|of))?|(?:for\s+|making\s+)?a\s+total\s+of|naging)\s+(?:₱\s*|php\s*)?(\d[\d,]*(?:\.\d{1,2})?)\s*(?:pesos?\s+)?(?:with|including|because\s+of|counting|kasama(?:\s+ang)?)\s+(?:the\s+|a\s+|its\s+)?(?:service\s+|transfer\s+|convenience\s+|processing\s+)?(?:fees?|charges?)\b/gi;
 
 const CHARGED = String.raw`(?:[\s,;]*(?:and|but|plus|with)\s+)?(?:(?:the|my|your)\s+)?(?:(?:bank|atm|machine|app|they|it|he|she|teller|[a-z][\w-]*)\s+)?(?:has\s+|have\s+|had\s+)?(?:also\s+)?charged\s+(?:me\s+|us\s+)?(?:an?\s+(?:extra|additional)\s+|another\s+|extra\s+|only\s+)?(?:₱|php\s*)?(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)\s*(?:pesos?\b)?(?:\s+(?:extra|more))?(?:\s+(?:for|on|to)\s+(?:(?:the|that|this|my|each)\s+)?(?:withdraw(?:al|ing)?|transfer(?:ring)?|send(?:ing)?|transaction|cash[\s-]?(?:out|in)|it|that|this)\b(?:\s+it\b)?)?`;
 const MOVED = /\b(?:withdr[ae]w\w*|transferr?\w*|cash(?:ed)?[\s-]?(?:out|in)|sent|moved|deposited)\b/i;
@@ -83,6 +113,8 @@ const MOVED = /\b(?:withdr[ae]w\w*|transferr?\w*|cash(?:ed)?[\s-]?(?:out|in)|sen
  */
 export function chargedOnTheMove(text: string): { readonly figure: string; readonly clause: string } | null {
   const m = new RegExp(CHARGED, "i").exec(text);
-  if (!m?.[1] || !MOVED.test(text.replace(m[0], " "))) return null;
+  // With no other sum there is no movement here to put it on: "I was charged 15 by Wallet A for the transfer".
+  const rest = m ? text.replace(m[0], " ") : "";
+  if (!m?.[1] || !MOVED.test(rest) || !/\d/.test(rest)) return null;
   return { figure: m[1], clause: m[0] };
 }

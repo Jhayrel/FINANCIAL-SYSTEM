@@ -23,7 +23,7 @@ export type ReviewAsk =
   | { readonly kind: "year"; readonly year: number }
   | { readonly kind: "years"; readonly late: number; readonly early: number }
   | { readonly kind: "parts"; readonly now: Stretch; readonly before: Stretch; readonly item: string | null }
-  | { readonly kind: "without"; readonly item: string; readonly share: number }
+  | { readonly kind: "without"; readonly item: string; readonly share: number; readonly also?: readonly string[] }
   | { readonly kind: "itemYears"; readonly items: readonly string[]; readonly late: number; readonly early: number }
   | { readonly kind: "since"; readonly month: Stretch }
   | { readonly kind: "worthThen"; readonly day: IsoDate; readonly name: string }
@@ -33,7 +33,7 @@ export type ReviewAsk =
   | { readonly kind: "quiet"; readonly when: Stretch }
   | { readonly kind: "keptIn"; readonly over: boolean; readonly when: Stretch; /** One month is asked for: "which month did I save the most". */ readonly most?: true | undefined; /** No period was said. */ readonly unsaid?: true | undefined }
   | { readonly kind: "cut" }
-  | { readonly kind: "borrowed"; readonly when: Stretch }
+  | { readonly kind: "borrowed"; readonly when: Stretch; /** What was paid back is what was asked. */ readonly paid?: true }
   | { readonly kind: "given"; readonly when: Stretch; readonly who: string | null }
   | { readonly kind: "aYear"; readonly of: "Bills" | "Subscriptions" | null };
 
@@ -90,7 +90,9 @@ function readWithout(t: string, lists: ReviewLists): ReviewAsk | null {
   }
   // "If I stop spending, how much would I save" names no kind: how much can be put away has its own answer.
   const item = all ? kindDone(all[1] ?? "", lists.kinds) : null;
-  return item ? { kind: "without", item, share: 100 } : null;
+  // "If I stop Netflix and Disney": both, never only the first one read (1 January 2027 sweep).
+  const each = all && item ? [...new Set((all[1] ?? "").split(/\s+(?:and|&|plus|at)\s+/i).map((p) => kindDone(p, lists.kinds)))].filter((k): k is string => k !== null) : [];
+  return item ? { kind: "without", item: each[0] ?? item, share: 100, ...(each.length > 1 ? { also: each.slice(1) } : {}) } : null;
 }
 
 const PART_NAMES: Readonly<Record<string, number>> = { first: 1, "1st": 1, second: 2, "2nd": 2, third: 3, "3rd": 3, fourth: 4, "4th": 4, last: 4, final: 4 };
@@ -229,6 +231,12 @@ export function readReview(text: string, asOf: IsoDate, lists: ReviewLists): Rev
 
   // What could be cut the most.
   if (/\b(?:which|what|where)\b[^?]*\b(?:(?:can|could|should|do)\s+i|i\s+(?:can|could|should|need\s+to|must))\s+(?:cut|reduce|lower|lessen|trim|save)\b[^?]*\b(?:most|more|down|back|spending|expenses?|on)?\b/i.test(t) && /\b(?:cut|reduce|lower|lessen|trim)\b/i.test(t) && !/\d/.test(t.replace(/\b\d{1,2}\s+(?:biggest\s+|main\s+|top\s+)?(?:things?|kinds?|categor(?:y|ies)|items?)\b/gi, " ")) && !itemNamed(t, lists.kinds)) return { kind: "cut" };
+
+  // "How much did I pay back on my debts in December": it looked for a kind of spending called debts (1 January 2027 sweep).
+  if (/^(?:how\s+much|magkano)\b[^?]*\b(?:did|have)\s+i\s+(?:already\s+)?(?:pa(?:y|id)|repa(?:y|id))\b[^?]*\b(?:back|(?:for|on|towards?|off|of)\s+(?:my\s+|the\s+|all\s+)*(?:debts?|loans?|utang|credit))\b/i.test(t) && !/\b(?:should|can|left|more|plan|interest|fees?|to|for)\s*(?!my\b|the\b)[a-z]*\?*$|\bme\b/i.test(t) && !itemNamed(t, lists.kinds)) {
+    const y = yearIn(t, asOf);
+    return { kind: "borrowed", paid: true, when: y !== null ? wholeYear(y) : (stretchIn(t, asOf) ?? wholeYear(yearOf(asOf))) };
+  }
 
   // Borrowed, and what it cost.
   if (/\bhow\s+much\b[^?]*\b(?:borrow(?:ed|ing)?|loans?|nautang|inutang)\b/i.test(t) && /\b(?:cost|this\s+year|last\s+year|20\d{2}|this\s+month|last\s+month|in\s+total|altogether|so\s+far|in\s+[a-z]+)\b/i.test(t) && !/\b(?:can|could|left|limit|should|more)\b/i.test(t)) {
@@ -381,12 +389,13 @@ const moveTable = (list: readonly { readonly name: string; readonly now: Centavo
 const sameDays = (now: Stretch, was: Stretch, asOf: IsoDate): Stretch => (now.to <= asOf ? was : { ...was, to: [addDays(was.from, daysBetween(now.from, asOf)), was.to].sort()[0]! });
 
 /** What one kind takes in a usual month, so what is left without it. Only whole months count: the one running is not over. */
-function withoutWords(item: string, share: number, d: ReviewData, money: Money): string {
+function withoutWords(items: readonly string[], share: number, d: ReviewData, money: Money): string {
+  const item = items.length === 1 ? items[0]! : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
   const { rows, asOf } = d;
   const first = rows.reduce((x, t) => (t.date < x ? t.date : x), "9999-12-31");
   const at = yearOf(asOf) * 12 + monthOf(asOf) - 1;
   const months = Array.from({ length: 6 }, (_, i) => at - 6 + i).map((n) => wholeMonth(Math.floor(n / 12), (n % 12) + 1)).filter((m) => m.from >= first);
-  const each = months.map((m) => ({ name: m.name, out: sum(within(rows, m, asOf).filter((t) => nameOf(t) === item), costOf) }));
+  const each = months.map((m) => ({ name: m.name, out: sum(within(rows, m, asOf).filter((t) => items.includes(nameOf(t))), costOf) }));
   const total = each.reduce((s, m) => s + m.out, 0);
   if (each.length === 0) return `**There is no full month on record yet, so a usual month of ${item} cannot be read.**`;
   const span = each.length === 1 ? each[0]!.name : `${each[0]!.name} to ${each[each.length - 1]!.name}`;
@@ -395,11 +404,13 @@ function withoutWords(item: string, share: number, d: ReviewData, money: Money):
   const saved = Math.round((average * share) / 100);
   const low = [...each].sort((a, b) => a.out - b.out)[0]!;
   const high = [...each].sort((a, b) => b.out - a.out)[0]!;
-  const now = sum(within(rows, wholeMonth(yearOf(asOf), monthOf(asOf)), asOf).filter((t) => nameOf(t) === item), costOf);
+  const now = sum(within(rows, wholeMonth(yearOf(asOf), monthOf(asOf)), asOf).filter((t) => items.includes(nameOf(t))), costOf);
+  const apart = items.length > 1 ? items.map((i) => `${i} ${money(Math.round(months.reduce((s, m) => s + sum(within(rows, m, asOf).filter((t) => nameOf(t) === i), costOf), 0) / each.length))} a month`).join(", ") : "";
   return [
     `**${share === 100 ? `Stopping ${item}` : share === 50 ? `Halving ${item}` : `Cutting ${item} by ${share}%`} would leave about ${money(saved)} a month, ${money(saved * 12)} a year.** ${item} took ${money(average)} a month on average over the last ${plural(each.length, "full month")} (${span}), ${money(total)} in all.`,
     each.length > 1 && high.out !== low.out ? `The least was ${money(low.out)} in ${low.name}, the most ${money(high.out)} in ${high.name}.` : "",
-    share === 100 ? `Halving it instead leaves about ${money(Math.round(average / 2))} a month.` : "",
+    apart ? `Of that: ${apart}.` : "",
+    share === 100 && items.length === 1 ? `Halving it instead leaves about ${money(Math.round(average / 2))} a month.` : "",
     now > 0 ? `${money(now)} has gone to it this month already, so this month saves less.` : "",
     "It counts as saved only when it is left unspent or moved to savings.",
   ].filter(Boolean).join("\n\n");
@@ -442,7 +453,7 @@ export function reviewWords(ask: ReviewAsk, d: ReviewData, money: Money): string
   const { rows, asOf } = d;
   if (ask.kind === "year") return yearWords(ask.year, d, money);
 
-  if (ask.kind === "without") return withoutWords(ask.item, ask.share, d, money);
+  if (ask.kind === "without") return withoutWords(ask.also ? [ask.item, ...ask.also] : [ask.item], ask.share, d, money);
   if (ask.kind === "parts") return partsWords(ask, d, money);
   if (ask.kind === "itemYears") {
     const now = wholeYear(ask.late);
@@ -620,6 +631,10 @@ export function reviewWords(ask: ReviewAsk, d: ReviewData, money: Money): string
   if (ask.kind === "borrowed") {
     const b = borrowedIn(within(rows, ask.when, asOf), d);
     const name = ask.when.name;
+    if (ask.paid) {
+      const heading = b.paid + b.interest === 0 ? `**Nothing was paid back on what you owe in ${name}${ask.when.to > asOf ? " so far" : ""}.**` : `**You paid back ${money(b.paid)} in ${name}${ask.when.to > asOf ? " so far" : ""}${b.interest > 0 ? `, and ${money(b.interest)} more of interest and fees` : ""}.**`;
+      return [heading, b.drawn + b.cost + b.paid === 0 ? "" : table(["Part", "Amount"], [["Borrowed", money(b.drawn)], ["Paid back", money(b.paid)], ["Charges the lender added", money(b.charges)], ["Interest and fees paid", money(b.interest)]])].filter(Boolean).join("\n\n");
+    }
     if (b.drawn === 0 && b.cost === 0) return `**Nothing was borrowed in ${name}${ask.when.to > asOf ? " so far" : ""}, and borrowing cost nothing.**`;
     return [
       `**You borrowed ${money(b.drawn)} in ${name}${ask.when.to > asOf ? " so far" : ""}, ${b.times === 1 ? "once" : `${b.times} times`}, and it cost ${money(b.cost)}.**${b.drawn > 0 && b.cost > 0 ? ` That is ${money(Math.round((b.cost * 10_000) / b.drawn))} for every ${money(10_000)} borrowed.` : ""}`,
@@ -653,4 +668,12 @@ export function reviewWords(ask: ReviewAsk, d: ReviewData, money: Money): string
     table(["Name", "A month", "A year"], list.map((r) => [r.name, money(r.amount), money(r.amount * 12)])),
     "Each is what it took the last time it was paid, twelve times.",
   ].join("\n\n");
+}
+
+/** "How much did I pay back", "how much of it is paid", after what was borrowed over some days: the same days. */
+export function paidBackAgain(said: string, before: string | null, asOf: IsoDate): string | null {
+  const t = said.trim().replace(/[?!.\s]+$/, "");
+  if (!before || !/\bhow\s+much\b[^?]*\bborrow/i.test(before) || !/^(?:(?:and|so|ok|but)\s+)*how\s+much\s+(?:(?:of\s+(?:it|that)\s+)?(?:is|was|has\s+been|have\s+i|did\s+i)\s+(?:already\s+)?(?:paid|pay|repaid|repay)(?:\s+(?:back|off|of\s+(?:it|that)))*)$/i.test(t)) return null;
+  const w = stretchIn(before, asOf);
+  return `how much did i pay back on my debts ${w ? (/^(?:this|last|since)\b/i.test(w.name) ? w.name : `in ${w.name}`) : "this year"}`;
 }

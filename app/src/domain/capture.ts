@@ -23,7 +23,7 @@
  * The model reads pictures and sentences. Filling in one blank is not that.
  */
 
-import { COUNTS, readCardFix } from "./cardFix";
+import { CALLED, COUNTS, readCardFix } from "./cardFix";
 import { formatMedium } from "./dates";
 import { dayFromWords, dayOfMonth, monthDayIn, withoutDate } from "./dayWords";
 import { walletBalance } from "./balances";
@@ -600,6 +600,9 @@ export function amend(
    * it had changed something (21 December 2026). Still read as about the
    * card, so it goes nowhere else, but said as it is.
    */
+  // "Wrong, it was tea", when tea is no kind, day or account of theirs: what it was for.
+  const called = out === null && draft.flow === "Spending" ? CALLED.exec(text)?.[1]?.trim() : "";
+  if (called && called.split(/\s+/).length <= 5) return { draft: { ...draft, description: called }, what: `Description set to "${called}".` };
   // Only a line that claims a change; one that says why nothing changed is kept as it is.
   if (out && JSON.stringify(out.draft) === JSON.stringify(draft) && /\binstead\.$|^Dated |^Description: /.test(out.what)) {
     return { draft, what: "The card already says that, so nothing changed." };
@@ -1232,7 +1235,7 @@ const DESCRIBED =
 function feeNamed(text: string): number | null {
   const patterns = [
     /(?:₱|php\s*)?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d{1,2})?)\s*(?:pesos?\s*)?(?:fee|charge)\b/i,
-    /\b(?:fee|charge)\s*(?:of|is|:)?\s*(?:₱|php\s*)?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d{1,2})?)/i,
+    /\b(?:fee|charge)\s*(?:of|is|was|should\s+be|:|=)?\s*(?:₱|php\s*)?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d{1,2})?)/i,
   ];
   for (const pattern of patterns) {
     const match = pattern.exec(text);

@@ -9,6 +9,7 @@
  * 3000 on a trip next month, what budget should I set?" stay the questions
  * they are (`plannedSpend.ts`). Each change is a card to press.
  */
+import { plansBeside } from "./twoPlans";
 import { addDays, dayOfWeek, formatMedium, lastOfMonth, MONTH_NAMES } from "./dates";
 import { formatMoney, parseAmount, withoutYears, type Centavos } from "./money";
 import { protectModels, withoutModelNumbers } from "./modelNumbers";
@@ -640,7 +641,8 @@ export function readPlannerAsk(
       .replace(/^(?:(?:for|by|on|the|my|a|an|of|pay|in)\s+)+/i, "")
       .replace(/(?:\s+(?:for|by|on|the|my|a|an|of|in|and|to))+$/i, "")
       .trim()).replace(/\s+/g, " ").trim();
-    if (amount === null || !title) return null;
+    // Two in one sentence are read as two (`readPlanIntent`).
+    if (amount === null || !title || plansBeside(t)) return null;
     if (monthly) return { kind: "recurring", title: capitalised(title), amount };
     const kinds = planKinds(reference).options;
     const name = capitalised(title);

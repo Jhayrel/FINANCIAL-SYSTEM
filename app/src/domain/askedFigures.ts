@@ -206,7 +206,10 @@ export function kindChangeWords(item: string, rows: readonly Transaction[], pair
   const [each, eachWas] = [Math.round(a / now.length), Math.round(b / was.length)];
   // The change split in two: how many times at the old price, and the price at the new count. The two add up to it.
   const byCount = (now.length - was.length) * eachWas;
-  const byPrice = a - b - byCount;
+  // A centavo lost to rounding the two averages is no change in price: the whole difference is how often.
+  const samePrice = Math.abs(each - eachWas) <= 1 && now.length !== was.length;
+  const byPrice = samePrice ? 0 : a - b - byCount;
+  const byTimes = samePrice ? a - b : byCount;
   const biggest = (list: readonly Transaction[]): string =>
     [...list]
       .sort((x, y) => costOf(y) - costOf(x))
@@ -217,8 +220,8 @@ export function kindChangeWords(item: string, rows: readonly Transaction[], pair
   return [
     head,
     [
-      `- How often: ${times(now.length)}, against ${times(was.length)}${byCount === 0 ? "" : `. That alone is ${formatMoney(Math.abs(byCount))} ${byCount > 0 ? "more" : "less"}`}`,
-      `- Each time: ${formatMoney(each)} on average, against ${formatMoney(eachWas)}${byPrice === 0 ? "" : `. That is ${formatMoney(Math.abs(byPrice))} ${byPrice > 0 ? "more" : "less"}`}`,
+      `- How often: ${times(now.length)}, against ${times(was.length)}${byTimes === 0 ? "" : samePrice ? `. That is all of the ${formatMoney(Math.abs(byTimes))}` : `. That alone is ${formatMoney(Math.abs(byTimes))} ${byTimes > 0 ? "more" : "less"}`}`,
+      `- Each time: ${formatMoney(each)} on average, ${samePrice ? "the same as before" : `against ${formatMoney(eachWas)}`}${byPrice === 0 ? "" : `. That is ${formatMoney(Math.abs(byPrice))} ${byPrice > 0 ? "more" : "less"}`}`,
       `- The largest now: ${biggest(now)}`,
       `- The largest then: ${biggest(was)}`,
     ].join("\n"),

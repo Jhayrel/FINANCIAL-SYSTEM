@@ -29,6 +29,8 @@
  * Nothing here saves anything. Today's answer is the afford answer with the
  * day's figures; a later one is a Planner card to press.
  */
+import { plansBeside } from "./twoPlans";
+import { AND_WALLET } from "./chatChanges";
 import { readIncomePlan } from "./incomeBudget";
 import { addDays, formatMedium, lastOfMonth, MONTH_NAMES } from "./dates";
 import { formatMoney, withoutYears, type Centavos } from "./money";
@@ -406,10 +408,13 @@ function stillOpen(ctx: PlanContext): readonly string[] | null {
 }
 
 export function readPlanIntent(text: string, ctx: PlanContext): PlanIntent | null {
-  const t = text.trim();
+  // "Plan to buy shoes 2000 on Feb 14" is said of themselves, as "I plan to buy" is.
+  const t = text.trim().replace(/^(?=(?:plan|planning)\s+to\s+(?:buy|get|order|book)\b)/i, "I ").replace(/^I planning/i, "I'm planning");
   if (!t || t.split(/\s+/).length > 45) return null;
   // "Base my budget next month on my income, save 10%" is the budget: the 10% is what it keeps, not a plan (28 December 2026).
   if (readIncomePlan(t)) return null;
+  // "Move all gas in december to repairs and set the wallet to Wallet A" changes saved entries: it asked how much to move there (1 January 2027 sweep).
+  if (sumIn(t) === null && AND_WALLET.test(t) && !/\b(?:money|cash|balance)\b/i.test(t.slice(0, AND_WALLET.exec(t)?.index ?? 0))) return null;
   // Money to save or move into one of their own accounts or goals (P11), before anything reads it as spending.
   const saved = readSaveIntent(t, ctx);
   if (saved) return saved;
@@ -481,6 +486,16 @@ export function readPlanIntent(text: string, ctx: PlanContext): PlanIntent | nul
   const ahead = aheadMonthIn(t, ctx.asOf);
   const dueKind: DueKind = when ? when.kind : ahead ? "month" : "none";
   const payBy = due ?? (ahead ? dueFor("month", `${ahead.year}-${String(ahead.month).padStart(2, "0")}-01`) : NO_DATE);
+  // "Buy shoes 2000 on Feb 14 and a bag 1500 in March": two plans, each with its own day. The bag was dropped (1 January 2027 sweep).
+  const beside = asked ? null : plansBeside(t);
+  if (beside) {
+    const [one, two] = [readPlanIntent(beside[0], ctx), readPlanIntent(beside[1], ctx)];
+    if (one?.kind === "later" && two?.kind === "later" && one.plans.length === 1 && two.plans.length === 1 && one.amountSaid && two.amountSaid) {
+      // A day said once, at the end, is for both.
+      const first = one.dueSaid || !two.dueSaid ? one.plans[0]! : { ...one.plans[0]!, due: two.plans[0]!.due, dueKind: two.plans[0]!.dueKind };
+      return { ...one, plans: [first, two.plans[0]!], dueSaid: one.dueSaid || two.dueSaid };
+    }
+  }
   const sums = plannedSpendIn(t);
   if (sums.length > 1) {
     return {

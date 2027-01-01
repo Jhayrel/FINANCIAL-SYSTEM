@@ -36,6 +36,8 @@ export function readReviewRowAsk(text: string): ReviewRowAsk | null {
   if (!Number.isInteger(n) || n <= 0) return null;
   // Changing a figure is an edit, read by the edit finder: "change #3831 to 200".
   if (/\b(?:change|edit|set|make|move|delete|bin|remove|restore)\b/i.test(t) && !/\bkeep\b/i.test(t)) return null;
+  // "#0045 is wrong, it should be 900": what is right is in it, so it is the change and not a question.
+  if (/\b(?:should|must)\s+(?:be|have\s+been)\b|\bsupposed\s+to\s+be\b|\bit\s+(?:was|is)\s+(?:actually\s+|really\s+|only\s+)?(?:₱|php\s*)?\d/i.test(t) && !/\?\s*$|^\s*(?:why|what|how|should|is)\b/i.test(t)) return null;
   // "Is #0045 right?" asks for the check; "#0045 is right" says to keep it.
   const asks = /^\s*(?:is|are|does|do)\b/i.test(t) && /\b(?:right|correct|ok(?:ay)?|fine|good|tama)\b/i.test(t);
   const keep =

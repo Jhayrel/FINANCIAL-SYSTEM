@@ -20,6 +20,8 @@
  * message goes on to be read the way it always was. Nothing is triggered by
  * a word being there.
  */
+import { walletIn } from "./readEntry";
+import { saidApart } from "./saidApart";
 import { accountPattern } from "./betweenAccounts";
 import { amend } from "./capture";
 import { addDays, formatMedium } from "./dates";
@@ -381,6 +383,8 @@ export function tellsCards(message: string, ctx: TellContext): readonly Told[] |
  */
 export function liftTold(message: string, ctx: TellContext): { readonly rest: string; readonly told: readonly Told[] } | null {
   if (message.length > 1500 || message.trim().startsWith("//")) return null;
+  // "Got my salary 15000, 5000 to savings, rest in Wallet B": where each part of it went, never said of the entries before it.
+  if (saidApart(message, (w) => walletIn(w, ctx.accounts)) !== message) return null;
   const kept: string[] = [];
   const told: Told[] = [];
   const take = (piece: string): boolean => {

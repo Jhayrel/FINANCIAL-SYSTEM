@@ -10,6 +10,7 @@
  * the chat. Only whole questions are read: one word never decides it.
  */
 
+import { askedInFilipino } from "./filipinoAsk";
 import { figuresAt } from "./entryRuns";
 import { workedEntry } from "./entrySums";
 import { withoutLeftOver } from "./saidNow";
@@ -42,6 +43,23 @@ function toldAs(text: string, accounts: readonly string[]): string | null {
   if (day) return `i will receive ${day[1]!.trim()}${day[2] ? ` ${day[2]}` : ""}`;
   const comes = new RegExp(String.raw`^(?:(?:my|the)\s+)([a-z][a-z ]{1,24}?)\s+(?:of\s+)?${FIG}\s+(?:will\s+(?:arrive|come(?:\s+in)?|be\s+(?:here|in|sent|released|given))|is\s+(?:coming|arriving|due\s+to\s+arrive)|comes(?:\s+in)?|arrives|darating)\s+(${COMING_DAY})$`, "i").exec(text);
   if (comes && !NOT_AN_ENTRY.test(comes[1]!)) return `i will receive my ${comes[1]!.trim()} ${comes[2]!.trim()} ${comes[3]}`;
+
+  // "Had lunch with Ana 400, she paid half": bought, as "bought lunch with Ana 400, she paid half" is read.
+  const ate = /^(?:(?:i|we)\s+)?(?:just\s+)?had\s+((?:an?\s+|some\s+|our\s+)?[a-z][^?]*\d[^?]*?\b[a-z]+\s+(?:paid|covered)\s+(?:for\s+)?half\b.*)$/i.exec(text);
+  if (ate && !/\bhad\s+(?:to|no|been)\b/i.test(text)) return `bought ${ate[1]!.trim()}`;
+
+  // "I was charged 15 by Wallet A for the transfer": a fee that left Wallet A. It made a plan to move PHP 15.00 (1 January 2027 sweep).
+  const by = new RegExp(String.raw`^(?:i\s+(?:was|got)\s+|was\s+|got\s+|na-?)charged\s+(?:an?\s+(?:extra\s+)?)?${FIG}(\s+(?:twice|again))?\s+(?:by|from|sa|ng)\s+(?:my\s+)?(.+?)\s+(?:for|sa|as)\s+(?:the\s+|a\s+|my\s+)?(?:bank\s+|money\s+)?(transfer|withdrawal|withdraw|cash[\s-]?(?:in|out)|sending|transaction)(?:\s+fee)?((?:\s+(?:yesterday|today|on\s+.+))?)$`, "i").exec(text);
+  const charger = by ? accounts.find((a) => a.trim().toLowerCase() === by[3]!.trim().toLowerCase()) : undefined;
+  if (by && charger) return `paid ${by[1]!.trim()}${by[2] && /twice/i.test(by[2]) ? " twice" : ""} ${/withdraw/i.test(by[4]!) ? "withdrawal" : "transfer"} fee from ${charger}${by[5] ?? ""}`;
+
+  // "I used my Pay Later to buy medicine 450": bought with it. It opened a debt card asking what the 450 did.
+  const used = /^(?:i\s+)?(?:just\s+)?used\s+(my\s+)?([a-z][a-z ]{0,24}?\s*(?:credit(?:\s+(?:card|line))?|card|loan|paylater|pay\s+later))\s+(?:to\s+(?:buy|pay\s+for|pay|get|order)|for|on|in\s+buying|in\s+paying)\s+(?:the\s+|my\s+|some\s+)?(.*\d.*)$/i.exec(text) ?? /^(?:i\s+)?(?:just\s+)?used\s+(my\s+)(credit)\s+(?:to\s+(?:buy|pay\s+for|pay|get|order)|for|on)\s+(?:the\s+|my\s+|some\s+)?(.*\d.*)$/i.exec(text);
+  if (used && !/\b(?:debts?|loan|credit|utang)\b/i.test(used[3]!)) return `bought ${used[3]!.trim()} using ${used[1] ? "my " : ""}${used[2]!.trim()}`;
+
+  // "Returned the shoes and got 1200 back in Wallet B": a refund, called by what was returned.
+  const back0 = new RegExp(String.raw`^(?:i\s+)?(?:returned|sent\s+back|refunded|cancelled|canceled)\s+(?:the\s+|my\s+|a\s+)?([a-z][a-z ]{1,30}?)\s*,?\s+(?:and\s+|then\s+|so\s+(?:i\s+)?)?(?:i\s+)?(?:got|received|was\s+(?:refunded|given)|they\s+(?:gave|refunded|sent|returned)(?:\s+me)?)\s+(?:back\s+)?${FIG}\s*(?:back|refund(?:ed)?)?\b\s*(.*)$`, "i").exec(text);
+  if (back0 && !/\d/.test(back0[3] ?? "")) return `got ${back0[2]!.trim()} refund for ${back0[1]!.trim()}${back0[3]?.trim() ? ` ${back0[3].trim()}` : ""}`;
 
   // Part of what is owed, given back: "Dan gave me 400 of the 1000 he owes me", "I gave Dan 400 of the 1000 I owe him".
   const theirs = new RegExp(String.raw`^((?:my\s+)?[a-z][a-z'-]*(?:\s+[a-z][a-z'-]*)?)\s+(?:just\s+|already\s+)?(?:gave|paid|sent|handed|returned|gcashed)\s+(?:me\s+)?(?:back\s+)?${FIG}\s+(?:out\s+)?(?:of|from)\s+(?:the|his|her|their|my)\s+${FIG}\s+(?:that\s+)?(?:(?:he|she|they)\s+(?:still\s+)?(?:owes?|owed|borrowed)(?:\s+(?:to\s+|from\s+)?me)?|(?:debt|utang|loan))(\s+.*)?$`, "i").exec(text);
@@ -85,6 +103,14 @@ function toldAs(text: string, accounts: readonly string[]): string | null {
 export function meantAs(note: string, kinds: readonly string[], asOf = "", accounts: readonly string[] = []): string | null {
   const text = note.trim().replace(/\u2019/g, "'").replace(/\s+/g, " ").replace(/[?.!\s]+$/, "").replace(/^(?:so|and|ok(?:ay)?|hey|please|pls)\s*,?\s+/i, "");
   if (!text || text.length > 110) return null;
+  // "Magkano nagastos ko sa pagkain nung december": the same question in English (`filipinoAsk.ts`).
+  const filipino = askedInFilipino(text, kinds);
+  if (filipino) return filipino;
+  // "How many times did I eat out": the times food was bought, when they have a kind for it.
+  const ateOut = /^(how\s+(?:many\s+times|often))\s+(did|do|have)\s+i\s+(?:eat|eaten|ate|dine|dined)\s+(?:out|outside)\b(.*)$/i.exec(text);
+  const food = ateOut ? kinds.find((k) => /^food\b/i.test(k.trim())) : undefined;
+  if (ateOut && food) return `${ateOut[1]} ${ateOut[2]} i buy ${food.toLowerCase()}${ateOut[3]}`;
+
   const told = /\?\s*$/.test(note) ? null : toldAs(text, accounts);
   if (told) return told;
 
@@ -105,6 +131,18 @@ export function meantAs(note: string, kinds: readonly string[], asOf = "", accou
   if (worst) return `which ${worst[1]!.toLowerCase()} did i spend the most${worst[2] ? ` ${worst[2].replace(/^of\s+(?=\d)/i, "in ")}` : ""}`;
   // "Where can I save money": what can be cut, and never what is free to set aside.
   if (/^(?:where|what|how\s+and\s+where)\s+(?:can|could|should|do)\s+i\s+save(?:\s+(?:more\s+)?(?:money|more))?(?:\s+on)?$/i.test(text) && !/^what.*save$/i.test(text)) return "where can i cut my spending";
+  // "Who did I give money to in December": what went to other people.
+  const gave = /^(?:who(?:m)?|how\s+much|what)\s+(?:money\s+|cash\s+)?(?:did|have)\s+i\s+(?:give[n]?|send|sent|hand(?:ed)?)(?:\s+(?:any\s+)?(?:money|cash))?(?:\s+to)?(?:\s+(?:people|others?|other\s+people|anyone|someone|family))?((?:\s+(?:in|this|last|since|on|from|during|for|today|yesterday)\b.*)?)$/i.exec(text);
+  if (gave && !/\bfrom\b.*\bto\b/i.test(gave[1] ?? "") && /\b(?:who|people|others?|anyone|someone|family)\b/i.test(text)) return `how much did i send to other people${gave[1] ?? ""}`;
+  // "How much cash did I use in December": what was spent from that wallet.
+  const useOf = /^(?:how\s+much|magkano)\s+(.{2,40}?)\s+(?:did|have)\s+i\s+(?:use[d]?|spen[dt])((?:\s+(?:in|this|last|since|on|from|during|for|today|yesterday)\b.*)?)$/i.exec(text);
+  const usedOf = useOf ? accounts.find((a) => a.trim().toLowerCase() === useOf[1]!.trim().toLowerCase()) : undefined;
+  if (useOf && usedOf) return `how much did i spend from ${usedOf}${useOf[2] ?? ""}`;
+  // "Am I on track this month", "how is my month going": the month against its budget.
+  if (/^(?:am\s+i\s+(?:still\s+)?(?:on\s+track|doing\s+(?:ok(?:ay)?|good|well|fine))|how(?:'s|\s+is)\s+(?:my|the|this)\s+month(?:\s+(?:going|looking|so\s+far|doing))?|how\s+am\s+i\s+doing)(?:\s+(?:for\s+|with\s+(?:my\s+)?(?:budget|spending|money)\s*)?(?:this\s+month|so\s+far)?)*$/i.test(text)) return "am i over budget this month";
+  // "Which is cheaper per month, my wifi or my food": which takes more.
+  const cheaper = /^which\s+(?:one\s+)?(?:is|was|costs?)\s+(?:the\s+)?(?:cheaper|less|more\s+expensive|dearer|bigger|higher|lower|smaller|more)(?:\s+(?:per|a|each|every)\s+month)?\s*[,:]?\s+(?:my\s+|the\s+)?([a-z][^,?]*?)\s+or\s+(?:my\s+|the\s+)?([a-z][^,?]*?)(\s+(?:in|this|last|since)\b.*)?$/i.exec(text);
+  if (cheaper) return `did i spend more on ${cheaper[1]} or ${cheaper[2]}${cheaper[3] ?? ""}`;
   // "Show what I bought last friday": the same as asking it.
   const shown = /^(?:show|list|tell)\s+(?:me\s+)?what\s+i\s+(bought|spent|paid\s+for)\s+(.+)$/i.exec(text);
   if (shown) return `what did i ${/^b/i.test(shown[1]!) ? "buy" : /^s/i.test(shown[1]!) ? "spend" : "pay for"} ${shown[2]}`;

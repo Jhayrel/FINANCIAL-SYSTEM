@@ -47,6 +47,14 @@ const SPLIT_WITH = new RegExp(String.raw`\b(?:split|hati(?:an)?|naghati(?:an)?)\
 const HALF_THEIRS = /[\s,;]*(?:(?:but|and|then|tapos)\s+)?\b(?!i\b|we\b|you\b|they\b|it\b|have\b|only\b|just\b)([a-z][a-z'-]+)\s+(?:paid|covered|shouldered|split)\s+(?:for\s+)?(?:the\s+other\s+)?half(?:\s+of\s+(?:it|that|the\s+bill))?\b(?!\s+(?:of\s+)?(?:the\s+)?\d)/i;
 const SPENT = /\b(?:paid|pay|bought|buy|spent|spend|ordered|purchased|split|bumili|binili|nagbayad|binayaran|gumastos)\b/i;
 
+/** "... who paid me back 60", "ben gave me 60 back", "got 60 back": part of a price returned in the same breath, and no account named for it. */
+const CAME_BACK = new RegExp(
+  String.raw`[\s,;]*(?:\b(?:and|but|then|tapos)\s+)?(?:\b(he|she|they|who|[a-z][a-z'-]+)\s+(?:already\s+|just\s+)?(?:paid|gave|sent|handed|returned)\s+(?:to\s+)?me\s+(?:back\s+${FIG}|${FIG}\s+back)|\b(?:i\s+)?(?:got|received)\s+(?:back\s+)?${FIG}\s+back)(?=\s*(?:$|,\s*(?:cash|today|yesterday)\b|\s+(?:today|yesterday)\b))`,
+  "i",
+);
+/** "... paid 500 down and the rest next month", "500 dp, balance later". */
+const DOWN = new RegExp(String.raw`[\s,;]+(?:(?:and|but)\s+)?(?:i\s+)?(?:only\s+|just\s+)?(?:(?:paid|gave|put)\s+)?(?:a\s+)?${FIG}\s+(?:as\s+(?:an?\s+)?)?(?:down(?:\s*payment)?|dp|deposit|first|for\s+now|muna)\b((?:[\s,;]+(?:(?:and|then)\s+)?(?:the\s+)?(?:rest|balance|remaining|other\s+half)\b.*)?)$`, "i");
+
 const c = (raw: string | undefined): number => readMoney(raw ?? "") ?? 0;
 /** Written so the reader takes it back exactly: no commas, centavos only when there are any. */
 const written = (v: number): string => (v % 100 === 0 ? String(v / 100) : `${Math.floor(v / 100)}.${String(v % 100).padStart(2, "0")}`);
@@ -56,6 +64,8 @@ const LETTER_O = /(?<![\w.,])(\d[\d,]*)[oO]+(?![\w])/g;
 const HALF_OF = new RegExp(String.raw`\b(?:half|kalahati)\s+(?:of|ng)\s+(?:the\s+|my\s+|his\s+|her\s+|their\s+|that\s+|ang\s+)?${FIG}`, "i");
 const TWICE = new RegExp(String.raw`(?<![\d.,/])${FIG}\s*(?:,\s*)?(?:(twice)|(?:(\d{1,2})|two|three|four|five)\s+times)\b(?!\s+(?:a|an|per|every|each)\b)`, "i");
 
+/** "... each but returned one": how many went back. */
+const RETURNED = /^[\s,]*(?:(?:but|and|then)\s+)?(?:i\s+)?(?:returned|gave\s+back|refunded|sinauli|binalik)\s+(?:the\s+other\s+)?(one|isa|two|three|four|dalawa|tatlo|\d{1,2})\b(?:\s+(?:of\s+(?:them|it)|piece|pc))?/i;
 /** "13 + 13 + 25": added up, never when the last one is a fee charged on top. */
 const ADDED = new RegExp(String.raw`(?<![\d.,/])${FIG}(?:\s*\+\s*${FIG.replace("(\\d{1,3}", "(?:\\d{1,3}")})+(?!\s*(?:pesos?\s*)?(?:[a-z]+\s+)?(?:fees?|charges?|tip|shipping|delivery|interest|tax|service)\b)`, "i");
 /** "100 cash x3", "85 x3 days": the count after the price and a word or two. */
@@ -98,7 +108,43 @@ function sumIn(message: string): SaidSum {
   // A thousand said as k is written out first, so a sum over one is not read a thousand times too small.
   if (/\d\s*%|\beach\b|\bapiece\b|\bper\s+\w+|\bisa\b|\d\s*[x×*]\s*\d|\bplus\b|\+|\bless\b|\bminus\b|\boff\b|discount|voucher|coupon|\bchange\b|\bsukli\b|\bsplit\b|\bhatian?\b|\bnaghati|\bshare\b|\bpart\b|\bhati\b|\bhalf\b|\bbut\s+(?:i|we)\b|\bx\s?\d|\bkalahati\b|\btwice\b|\btimes\b|\btip\b|\bshipping\b|\bdelivery\b|\bservice charge\b/i.test(text)) {
     text = text.replace(/(\d+(?:\.\d+)?)k\b/gi, (_, n: string) => written(Math.round(Number(n) * 100_000)));
-  } else return { text: message, notes };
+  } else if (!DOWN.test(text) && !CAME_BACK.test(text)) return { text: message, notes };
+
+  /*
+   * "Lunch 120 split with a friend who paid me back 60": ₱60.00 is what it
+   * cost. It was a debt of ₱120.00 collected from somebody called Friend (1
+   * January 2027 sweep). Only when the money came back the way it went: an
+   * account named for it is a second movement.
+   */
+  const returned = CAME_BACK.exec(text);
+  if (returned && !/\b(?:owe[sd]?|lent|loan|borrow\w*|debt|refund\w*)\b/i.test(text)) {
+    const head = text.slice(0, returned.index);
+    const paid = figures(head);
+    const back = c(returned[2] ?? returned[3] ?? returned[4]);
+    if (paid.length === 1 && paid[0] && back > 0 && back < paid[0].value && (SPENT.test(head) || /\bsplit\b/i.test(head) || /^\s*[a-z]/i.test(head)) && !/\b(?:sent|send|gave|transfer\w*|moved?|withdr[ae]w\w*|received|got)\b/i.test(head)) {
+      const w = paid[0];
+      const who = (returned[1] ?? "").trim();
+      const them = who && !/^(?:he|she|they|who|it|friend)$/i.test(who) ? `${who.charAt(0).toUpperCase()}${who.slice(1)} gave back` : "that came back to you";
+      const thing = head.replace(/\b(?:split|shared)\s+(?:it\s+)?with\s+(?:an?\s+|my\s+)?[a-z]+\s*$/i, "");
+      notes.push(`${formatMoney(w.value - back)}: ${formatMoney(w.value)} paid, less ${formatMoney(back)} ${them}.`);
+      return { text: `${thing.slice(0, w.at)}${written(w.value - back)}${thing.slice(w.at + w.len).replace(/[\s,]+$/, "")}${text.slice(returned.index + returned[0].length)}`, notes };
+    }
+  }
+
+  // "Bought a fan 1500, paid 500 down and the rest next month": what left is the 500. It was two purchases, ₱2,000.00 between them.
+  const down = DOWN.exec(text);
+  if (down) {
+    const head = text.slice(0, down.index);
+    const whole = figures(head);
+    const now = c(down[1]);
+    if (whole.length === 1 && whole[0] && now > 0 && now < whole[0].value && SPENT.test(head)) {
+      const w = whole[0];
+      const thing = `${head.slice(0, w.at)} ${head.slice(w.at + w.len)}`.replace(SPENT, " ").replace(/\b(?:i|we|for|an?|the|my|worth|at|new)\b/gi, " ").replace(/[^a-z' -]/gi, " ").replace(/\s+/g, " ").trim();
+      const when = /\b(next\s+(?:week|month)|tomorrow|on\s+[a-z]+(?:\s+\d{1,2})?)\b/i.exec(text.slice(down.index + down[0].length - (down[2] ?? "").length))?.[1] ?? "next month";
+      notes.push(`${formatMoney(now)} is what you paid now. The other ${formatMoney(w.value - now)} of ${formatMoney(w.value)} is still to pay: say "plan to pay ${written(w.value - now)} for ${thing || "it"} ${when}" to keep it in the Planner.`);
+      return { text: `${head.slice(0, w.at)}${written(now)}${head.slice(w.at + w.len).replace(/[\s,]+$/, "")} down payment`, notes };
+    }
+  }
 
   /*
    * "split dinner 600 with 3 friends": what was paid is the entry, and 600
@@ -133,12 +179,14 @@ function sumIn(message: string): SaidSum {
   }
 
   const theirs = HALF_THEIRS.exec(text);
-  if (theirs?.[1] && SPENT.test(text)) {
+  if (theirs?.[1] && (SPENT.test(text) || /\b(?:had|ate|watched|rode|kumain|took|lunch|dinner|breakfast|merienda|snacks?)\b/i.test(text))) {
     const w = figures(text);
     if (w.length === 1 && w[0] && w[0].at < theirs.index && w[0].value % 2 === 0 && w[0].value > 0) {
       const mine = w[0].value / 2;
       const head = text.slice(0, theirs.index);
-      const who = `${theirs[1].charAt(0).toUpperCase()}${theirs[1].slice(1)}`;
+      // "Lunch with ana 400, she paid half": the name said before it, never "She" as one.
+      const named = /^(?:she|he|they|siya|sya|sila)$/i.test(theirs[1]) ? (/\b(?:with|kasama\s+si|and)\s+(?:my\s+)?([a-z][a-z'-]+)/i.exec(head)?.[1] ?? "") : theirs[1];
+      const who = named ? `${named.charAt(0).toUpperCase()}${named.slice(1)}` : "the other person";
       notes.push(`${formatMoney(mine)} is your half of ${formatMoney(w[0].value)}: ${who} paid the other half. If ${who} still owes you it, say "I paid ${written(mine)} for ${who}" as well.`);
       return { text: `${head.slice(0, w[0].at)}${written(mine)}${head.slice(w[0].at + w[0].len)}${text.slice(theirs.index + theirs[0].length)}`, notes };
     }
@@ -193,7 +241,15 @@ function sumIn(message: string): SaidSum {
   if (each) {
     const n = COUNTS[(each[1] ?? "").toLowerCase()] ?? Number(each[1]);
     const price = c(each[3]);
-    if (n > 1 && price > 0) {
+    // "2 shirts at 350 each but returned one": what was kept is what it cost (1 January 2027 sweep).
+    const back = RETURNED.exec(text.slice(each.index + each[0].length));
+    const gone = back ? (COUNTS[(back[1] ?? "").toLowerCase()] ?? (/^(?:one|isa)$/i.test(back[1] ?? "") ? 1 : Number(back[1]))) : 0;
+    if (back && n > 1 && gone > 0 && gone < n && price > 0) {
+      const from = each.index + each[0].length;
+      text = `${text.slice(0, from)}${text.slice(from).replace(back[0], "")}`;
+      working.push(`${n} at ${formatMoney(price)}, less ${gone} given back`);
+      put(each.index, each[0].length, (n - gone) * price, (each[2] ?? "").replace(/\b(?:at|for|worth)\s+$/i, ""));
+    } else if (n > 1 && price > 0) {
       working.push(`${n} at ${formatMoney(price)}`);
       put(each.index, each[0].length, n * price, (each[2] ?? "").replace(/\b(?:at|for|worth)\s+$/i, ""));
     }

@@ -15,6 +15,7 @@
  * it. Nothing is ever saved by a reply (`press`): that stays the owner's
  * button.
  */
+import { readMoney } from "./proposal";
 import { takeFee } from "./cardFix";
 import { dayFromWords, monthDayIn, withoutDate } from "./dayWords";
 import { addDays, formatMedium } from "./dates";
@@ -125,6 +126,8 @@ export function readCardReply(said: string, act: string, names: readonly string[
 export interface CardNamed {
   readonly words: string;
   readonly amount: Centavos | null;
+  /** The account or accounts on it. */
+  readonly wallets?: string;
 }
 
 export type CardPick =
@@ -217,6 +220,11 @@ export function fixesOne(said: string, cards: readonly CardNamed[]): { readonly 
       const on = new Set(c.words.toLowerCase().split(/[^a-z0-9ñ]+/));
       return words.length > 0 && words.every((w) => on.has(w)) ? [i] : [];
     });
+  }
+  // "The Wallet B one was 50", "the 45 one": by its account or its sum, when only one card has it.
+  if (at.length === 0 && /\b(?:one|card)\s*$/i.test((m?.[3] ?? n?.[2] ?? "").trim())) {
+    const sum = readMoney(phrase);
+    at = cards.flatMap((c, i) => ((sum !== null && sum > 0 ? c.amount === sum : c.wallets?.trim().toLowerCase() === phrase) ? [i] : []));
   }
   const one = at.length === 1 ? at[0] : undefined;
   if (one === undefined || one < 0 || one >= cards.length) return null;

@@ -624,6 +624,20 @@ export function trailBrief(events: readonly ActivityEvent[], ask: ActivityAsk, l
     .join("\n");
 }
 
+/**
+ * "Undo everything I did today", "take back all my changes this week": more
+ * than one change at once, as the question that lists them, or null. It was
+ * looked up as an entry and answered "No entry matches that" (1 January 2027
+ * sweep). Nothing is put back by the lot: each change is its own.
+ */
+export function undoesTheLot(text: string): string | null {
+  const m = /^\s*(?:(?:please|pls|ok(?:ay)?|sige|can you|could you)[\s,]+)*(?:undo|revert|reverse|take\s+back|ibalik)\s+(?:all\s+of\s+(?:it|them)|everything|all|every\s+change|the\s+changes)\b(.*?)[\s.!?]*$/i.exec(text);
+  const rest = (m?.[1] ?? "").trim().toLowerCase();
+  if (!m || !/^(?:(?:that|which|what)\s+)?(?:(?:of\s+)?(?:my|the|these|those)\s+)?(?:changes?|edits?|things?)?\s*(?:(?:that\s+)?(?:i|we|you)(?:'ve|\s+have)?\s+(?:just\s+)?(?:did|done|do|made|changed|added|edited))?\s*(?:(?:from|in|on|for)\s+)?(?:today|yesterday|this\s+(?:week|month|morning|afternoon)|last\s+week|here|now)?$/.test(rest)) return null;
+  const when = /\b(?:yesterday|this\s+(?:week|month)|last\s+week)\b/.exec(rest)?.[0] ?? "today";
+  return `what did I change ${when}`;
+}
+
 /** "Undo", "undo that", "undo the last change", "revert what you did": the last thing done from this chat. */
 export function asksUndoLast(text: string): boolean {
   return /^\s*(?:(?:please|pls|ok(?:ay)?|sige|can you|could you)[\s,]+)*(?:undo|revert|reverse|cancel|take back|ibalik)(?:\s+(?:it|that|this|the last(?: one| change| thing| entry| edit)?|what (?:you|i) (?:just )?(?:did|added|changed|deleted|made)|my last(?: change| entry| edit)?|the change|the last thing (?:you|i) did|that change|that entry))?(?:\s+(?:please|pls|now|po))*\s*[.!?]*\s*$/i.test(

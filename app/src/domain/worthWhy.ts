@@ -204,3 +204,27 @@ export function worthWhyAnswer(ask: WorthWhy, f: WorthFacts): FigureAnswer {
   const went = top.length > 0 ? `The most was spent on ${inARow(top.map(([k, v]) => `${k} (${formatMoney(v)})`))}.` : "";
   return { words: [lead, ...lines, went].filter(Boolean).join("\n") };
 }
+
+/**
+ * "What changed", after "what was my balance on Dec 25" and "and on Dec 31":
+ * what moved it between the two days. It answered from the activity trail
+ * (1 January 2027 sweep). Each said what it held at the end of its day, so
+ * it is counted from the day after the first. `said` is oldest first.
+ */
+export function balancesApart(said: readonly string[], accounts: readonly string[], asOf: IsoDate): string | null {
+  const held = (t: string): boolean => /\b(?:balance|money\s+did\s+i\s+have|did\s+i\s+have|wallets?\s+h[eo]ld|did\s+i\s+hold)\b/i.test(t) && !/\b(?:why|change[ds]?|limit|budget|owe|debt)\b/i.test(t);
+  const dayOf = (t: string): IsoDate | null => {
+    const s = stretchIn(t, asOf);
+    return s && s.from > "0001-01-01" && s.to <= asOf ? s.to : null;
+  };
+  const last = said[said.length - 1]?.trim() ?? "";
+  const short = /^(?:(?:and|what\s+about|how\s+about)\s+)*(?:on|in|at)?\s*(?:the\s+end\s+of\s+)?\S+(?:\s+\S+){0,3}[?.!]*$/i;
+  const before = said[said.length - 2]?.trim() ?? "";
+  const first = held(last) ? last : held(before) && short.test(last) && dayOf(last) ? before : null;
+  if (!first) return null;
+  const account = accounts.find((a) => first.toLowerCase().includes(a.trim().toLowerCase()));
+  const days = [...new Set([held(before) || first === before ? dayOf(before) : null, dayOf(last)])].filter((d): d is IsoDate => d !== null).sort();
+  if (days.length === 0 || (days.length === 1 && days[0]! >= asOf)) return null;
+  const what = account ? `did my ${account} balance` : "did my balance";
+  return days.length === 2 ? `why ${what} change from ${formatMedium(addDays(days[0]!, 1))} to ${formatMedium(days[1]!)}` : `why ${what} change since ${formatMedium(addDays(days[0]!, 1))}`;
+}

@@ -665,7 +665,9 @@ function step(said: string, chart: Chart, focus: Focus, lists: ChartTalkLists, o
  * answered on, oldest first. Null when the message is not about the chart,
  * or when the talk has moved on from it.
  */
-export function chartTalk(said: string, chart: Chart, before: readonly string[], lists: ChartTalkLists): ChartTalk | null {
+export function chartTalk(asSaid: string, chart: Chart, before: readonly string[], lists: ChartTalkLists): ChartTalk | null {
+  // "Which week was the worst": the most, of spending, and the least, of income (1 January 2027 sweep).
+  const said = asSaid.replace(/\b(?:the\s+)?worst\b/i, () => `the ${/\b(?:income|came\s+in|received|earned)\b/i.test(chart.title) ? "lowest" : "highest"}`);
   let focus = (before[0] !== undefined ? step(before[0], chart, NOWHERE, lists, true)?.focus : undefined) ?? NOWHERE;
   for (const m of before.slice(1)) {
     const at = step(m, chart, focus, lists);
@@ -704,6 +706,15 @@ export function withPeriodSpoken(said: string, answer: string, asOf: IsoDate): s
       const day = `${number(d[1]!)}-${d[2]!.padStart(2, "0")}`;
       const year = d[3] ?? (`${asOf.slice(0, 4)}-${day}` > asOf ? getYear(asOf) - 1 : getYear(asOf));
       name = formatMedium(`${year}-${day}`);
+    }
+  } else if (unit === "week") {
+    // "The week of Dec 14 is the highest": its seven days (1 January 2027 sweep).
+    const d = new RegExp(String.raw`\bweek\s+of\s+${SHORT}\.?\s+(\d{1,2})(?:,?\s+(20\d{2}))?\b`, "i").exec(opening);
+    if (d) {
+      const day = `${number(d[1]!)}-${d[2]!.padStart(2, "0")}`;
+      const from = `${d[3] ?? (`${asOf.slice(0, 4)}-${day}` > asOf ? getYear(asOf) - 1 : getYear(asOf))}-${day}`;
+      const last = addDays(from, 6);
+      return cap(`${said.slice(0, at.index)}from ${formatMedium(from)} to ${formatMedium(last > asOf ? asOf : last)}${said.slice(at.index + at[0].length)}`.replace(/\s+/g, " ").trim());
     }
   } else if (unit === "year") {
     name = /\b20\d{2}\b/.exec(opening)?.[0] ?? "";

@@ -61,6 +61,13 @@ export function interestFromBalance(
    */
   if (/\b(?:borrow(?:ed|ing)?|lent|loan(?:ed|s)?|principal|repa(?:id|y)|(?:paid|pay|gave|give|returned)\s+(?:it\s+|them\s+|him\s+|her\s+)?back|what\s+i\s+(?:still\s+)?owe|utang)\b/i.test(text)) return null;
   /*
+   * "Paid my Pay Later 1000 from Wallet A, 50 is interest" is a payment: it
+   * was answered as Wallet A holding more than ₱1,000.00, "so there is no
+   * interest to add", and the payment was never made into a card (1 January
+   * 2027). Paid to them ("the bank paid me 3 interest") is still a gain.
+   */
+  if (/(?:^\s*(?:then\s+|today\s+|yesterday\s+)?|\b(?:i|we|ako)\s+)(?:just\s+|already\s+|also\s+)?(?:paid|pay|payed|settled|nagbayad|binayaran)\b(?!\s+me\b)/i.test(text)) return null;
+  /*
    * "Earned" alone is income, not interest, unless a balance is told and no
    * money is said to move. "I earned 12000 from framelink on the 2nd, half
    * went to maya and half to gcash" was answered as Gcash really holding

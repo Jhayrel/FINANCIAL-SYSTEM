@@ -77,7 +77,10 @@ export function withWhoBefore(parts: readonly string[]): string[] {
   });
 }
 
-export const withoutLeftOver = (told: string): string => STILL_HAVE.exec(told)?.[1] ?? told;
+/** "Got my salary 15000, 5000 to savings, rest in Wallet B" says where the rest of it went, not what is over: taken off, the 5,000 was a second salary (1 January 2027 sweep). */
+const REST_PUT = /\d[^.?!]*\b(?:to|in|into|sa)\b[^.?!]*[\s,]+(?:and\s+)?(?:the\s+)?(?:rest|remaining|remainder|natira)\s+(?:\w+\s+){0,3}(?:in|to|into|sa)\s+[a-z]/i;
+
+export const withoutLeftOver = (told: string): string => (REST_PUT.test(told) ? told : (STILL_HAVE.exec(told)?.[1] ?? told));
 
 export function asHappened(asTold: string): string {
   if (!/\d/.test(asTold) || /\?\s*$/.test(asTold)) return asTold;

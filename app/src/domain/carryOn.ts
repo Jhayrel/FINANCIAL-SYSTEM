@@ -609,6 +609,7 @@ const AHEAD = /\b(today|tonight|tomorrow|this\s+week|next\s+week|this\s+weekend|
 
 /* ── The replies that change nothing but ask something of the answer ────── */
 
+const MOSTLY = /^(?:(?:and|so|ok|but)\s+)?(?:(?:mostly\s+)?on\s+what(?:\s+(?:mostly|mainly))?|(?:mostly|mainly)\s+(?:on\s+)?(?:what|where)|(?:what|where)\s+(?:mostly|mainly)|(?:where|what)\s+did\s+(?:most\s+of\s+)?(?:it|that)\s+(?:all\s+|mostly\s+|mainly\s+)?go(?:\s+(?:to|on))?|sa\s+ano(?:\s+(?:mostly|pinaka(?:malaki|marami)))?|saan\s+(?:napunta|karamihan|mostly))$/i;
 const HIGHER = /^(?:(?:and|so|ok|but)\s+)?(?:which|what|alin)\s+(?:one\s+|month\s+|day\s+|of\s+(?:them|the\s+two)\s+)?(?:was|is|has|had|had\s+the|ang)?\s*(?:the\s+)?(?:higher|bigger|more|most|greater|larger|biggest|highest|mas\s+malaki|mas\s+mataas)(?:\s+one)?\b/i;
 const LOWER = /^(?:(?:and|so|ok|but)\s+)?(?:which|what|alin)\s+(?:one\s+|month\s+|day\s+|of\s+(?:them|the\s+two)\s+)?(?:was|is|has|had|ang)?\s*(?:the\s+)?(?:lower|smaller|less|least|cheaper|lowest|mas\s+maliit|mas\s+mababa)(?:\s+one)?\b/i;
 const GAP = /^(?:(?:and|so|ok)\s+)?(?:what(?:'?s|\s+is|\s+was)?\s+(?:the\s+)?(?:difference|gap)|by\s+how\s+much|how\s+much\s+(?:more|less|higher|lower|is\s+the\s+difference)|(?:the\s+)?difference|magkano\s+(?:ang\s+)?(?:difference|diperensya|pagkakaiba))(?:\s+(?:between\s+)?(?:them|the\s+two|both|it|in\s+all|was\s+it|is\s+it))?$/i;
@@ -911,6 +912,10 @@ function resolve(said: string, state: State, lists: CarryLists): Carried | null 
     const ranked = state.topic.debtTalk?.kind === "ranked" ? firstRanked(state.topic.debtTalk, lists.debts, lists.transactions, lists.asOf) : null;
     const again = debtTalkAgain(said, { person: state.topic.person ?? ranked, toMe: state.topic.toMe ?? false }, lists.debts, lists.asOf);
     if (again && again.toLowerCase() !== said.trim().toLowerCase()) return { text: again };
+  }
+  // "On what mostly?", "where did most of it go", after what a stretch came to (1 January 2027 sweep).
+  if (state.topic?.when && !state.topic.of.item && !state.topic.of.word && (state.topic.shape === "figure" || state.topic.shape === "spend") && MOSTLY.test(said.trim().replace(/[?!.\s]+$/, ""))) {
+    return { text: compose({ ...state.topic, shape: "biggest" }, lists) };
   }
   if (state.topic?.over && GAP.test(said.trim().replace(/[?!.\s]+$/, ""))) return { text: "how much am I over on anything" };
   // "Is that good", after what was saved.

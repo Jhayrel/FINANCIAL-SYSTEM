@@ -235,6 +235,8 @@ export function messageParts(said: string, { accounts = [], open = false, kinds:
 
     // Inside a question, only an order said as one starts something new: "can I afford 500 for food and 200 for gas?".
     if (before?.kind === "question" && !a.opens && kind === "entry" && !ADDS.test(bare)) kind = null;
+    // "Plan to buy shoes 2000 in February and a bag 1500 in March": the bag is planned too, never bought (1 January 2027 sweep).
+    if (before?.kind === "plan" && !a.opens && kind === "entry" && !explicit && /^(?:an?|the|my|some|new)\s/i.test(bare)) kind = "plan";
     // "Described as lunch 120 and snacks 50": the words are the description's until something is plainly ordered.
     if (before?.describes && !a.opens && kind === "entry" && !explicit) kind = null;
     // "I spent 1500 already": how much so far, for the order beside it, not a payment made now.

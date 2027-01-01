@@ -7012,6 +7012,41 @@ figure.
 Tests: `differenceLeads.test.ts`, `newYearAsks.test.ts`. Not tried: the live
 site and the real model, which the sandbox cannot reach.
 
+### 1 January 2027: several things in one breath, and the message after
+
+A long round of made-up conversations, on the owner's newest copy with no
+model answering. What was wrong, and where it is put right:
+
+| Said | It did | Now |
+|---|---|---|
+| "withdrew 500 cash" | Asked where it went | Into Cash; the account it left is asked (`feeBeside`) |
+| "salary 15000, 5000 to savings, rest in Wallet B" | One entry | One card for each movement (`saidApart.ts`) |
+| "sent 1000 to Wallet B by mistake, sent it back" | One transfer | Two, there and back, when both accounts are said |
+| "split it half Cash half Wallet B", on a card | All of it moved to Wallet B | Two cards adding up to the centavo (`cardSplit.ts`) |
+| "one was for Ana, she'll pay me back", on a card | Talked about money coming in | Their own part is spending, Ana's is On behalf (`cardShare.ts`) |
+| "2 shirts at 350 each but returned one" | Asked which account only, for both | PHP 350.00 |
+| "my electric bill went from 800 to 1200" | Booked 800 | Books 1,200, what it is now |
+| "shoes 2000 on Feb 14 and a bag 1500 in March" | One plan, the bag lost | Two plans, each with its day (`twoPlans.ts`) |
+| "pay my Pay Later", no sum | No answer without the model | The payment card, with what is due (`payLine.ts`) |
+| "pay the first one", after what is due | No answer | That bill (`tablePick.ts`) |
+| "how much is 15% of my July spending" | The whole month | The part, and the rest (`percentAsk.ts`) |
+| "if I stop Netflix and Disney" | Netflix only | Both, and each |
+| "change the gas one", after a list | An entry of another day | One of those listed, or asks which |
+| "what changed", after two balances | The activity trail | What moved it between the two days |
+| Questions in Filipino | Went to the model | Asked as in English (`filipinoAsk.ts`) |
+
+**A minimum payment is never worked out.** The lender sets it and no line here
+holds one, so it is asked for.
+
+**A bill unpaid for more than three months** was late since three months ago.
+It now counts from the first one unpaid, up to two years back (`debtDue`).
+
+`sendFollowUp` with a `text` goes to `sendNow`, which skips `workedNow`. A
+rewording that only `workedNow` can answer has to be given to `workedNow`
+itself.
+
+Tests: `saidTogether.test.ts`, `askedAgain.test.ts`.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

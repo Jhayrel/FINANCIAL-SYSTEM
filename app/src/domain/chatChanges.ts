@@ -310,7 +310,22 @@ export function futureDateAsked(said: string, asOf: IsoDate): boolean {
   return `${at[3]}-${String(month).padStart(2, "0")}-${String(at[2] ?? "01").padStart(2, "0")}` > asOf;
 }
 
+/** "... and the wallet to Wallet A", "... and set their wallet to Wallet A", "... and move them to Wallet A": a second change on the same rows. */
+export const AND_WALLET =
+  /[\s,;]+(?:and\s+then|and|then|also)\s+(?:also\s+)?(?:(?:(?:set|change|put|make|switch|move)\s+)?(?:the\s+|their\s+|its\s+)?(?:wallet|account)s?\s+(?:to|as|into|from|on)|(?:set|put|switch|move)\s+(?:them|it|those|these|all(?:\s+of\s+them)?)\s+(?:to|into|on|in))\s+(?:my\s+|the\s+)?([a-z][a-z ()]{1,40}?)\s*[.!]*\s*$/i;
+
 export function readEditAsk(said: string, reference: ReferenceLists, asOf: IsoDate): EditAsk | null {
+  /*
+   * "Change all gas in december to repairs and the wallet to Wallet A" changed
+   * the kind and dropped the wallet without a word, and "move all gas ... and
+   * set the wallet to ..." asked how much to transfer (1 January 2027 sweep).
+   */
+  const second = AND_WALLET.exec(said);
+  const secondTo = second?.[1] ? nameIn(second[1], [...reference.wallets, ...reference.savings]) : "";
+  if (second && secondTo) {
+    const first = readEditAsk(said.slice(0, second.index), reference, asOf);
+    if (first && !first.change.wallet && first.change.transferTo === undefined) return { ...first, change: { ...first.change, wallet: { to: secondTo } } };
+  }
   const text = asMoved(asPlainEdit(said, reference), reference);
   const accounts = [...reference.wallets, ...reference.savings];
   const bared = NO_WORDS.exec(text)?.[1];
@@ -440,7 +455,7 @@ export function readEditAsk(said: string, reference: ReferenceLists, asOf: IsoDa
 
   // A date: "the date ... to aug 27", "to yesterday".
   // What stands between names the entry: "the date of my last food entry to august 12" lost it, and asked "Which entry?".
-  const dateTo = /\b(?:date\b(?:.*?)\bto|\bto)\s+((?:20\d{2}-\d{2}-\d{2})|(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2})|yesterday|today)\b/i.exec(rest);
+  const dateTo = /\b(?:date\b(?:.*?)\bto|date(?:\s+(?:is|was|as|should\s+be|:|=))?|\bto)\s+((?:20\d{2}-\d{2}-\d{2})|(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2})|yesterday|today)\b/i.exec(rest);
   // "Move the water bill to aug 5": a kind of theirs moved to a day gone is a saved entry's date. A day ahead is a plan's.
   const movesKind = /\b(?:move|ilipat)\b/i.test(text) && !/\bplans?\b/i.test(text) && !/\d\s+(?:from|to)\b/i.test(text) && dateTo !== null && nameIn(rest.slice(0, dateTo.index), items) !== "";
   if (dateTo?.[1] && (/\bdate\b/i.test(text) || movesKind)) {
@@ -521,7 +536,11 @@ export function readEditAsk(said: string, reference: ReferenceLists, asOf: IsoDa
    * searched the ledger for nothing and answered "No saved entry matches
    * that" (21 December 2026 sweep). The chat resolves "that", or asks which.
    */
-  const all = /\b(all|every|each)\b/i.test(text);
+  // "Gas entries in december" are all of them: one was changed, the newest. "The last 3 entries" and "the gas entry" keep their count.
+  // "#0045 is wrong and the date ...": the number says which one, and the words around it are no part of its name.
+  const numbered = [...new Set([...text.matchAll(/#\s*(\d{1,6})\b/g)].map((m) => m[1]!))];
+  if (numbered.length === 1 && target.replace(/#\s*\d+/g, " ").replace(/\b(?:is|was|wrong|mali|incorrect|and|also|but|then|it|its|be|should|,)\b|[^a-z0-9]+/gi, "") === "") return { target: `#${numbered[0]}`, all: false, change };
+  const all = /\b(all|every|each)\b/i.test(text) || (change.item !== undefined && /\b(?:entries|records|transactions)\b/i.test(text) && !/\b(?:last|latest|newest|recent|first|one|two|three|\d+)\s+(?:\w+\s+)?(?:entries|records|transactions)\b|\b(?:one|any)\s+of\b|#\s*\d/i.test(text));
   if (!target && !all) return { target: "that", all, change };
   return { target, all, change };
 }

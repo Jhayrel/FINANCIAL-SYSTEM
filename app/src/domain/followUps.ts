@@ -63,6 +63,7 @@ const no = (n: number): string => `#${String(n).padStart(4, "0")}`;
 const escaped = (n: string): string => n.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const joined = (list: readonly string[]): string => (list.length < 2 ? (list[0] ?? "") : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`);
 
+const tidyWords = (w: string): string => w.replace(/\s+/g, " ").trim();
 const LEAD = String.raw`(?:(?:ok(?:ay)?|so|and|now|then|please|pls|can\s+you|could\s+you|also)\b[\s,]*)*`;
 const BIN = "delete|remove|bin|trash|erase";
 const VERB = String.raw`(?:${BIN}|edit|change|make|move|switch|set|rename|update|fix|show(?:\s+me)?|open|view|see|duplicate|copy|repeat|restore|bring\s+back|put|mark|same\s+as|what\s+(?:is|was)|what'?s|why\s+(?:is|was))`;
@@ -124,7 +125,9 @@ function narrowed(t: string, whole: readonly Transaction[], shown: JustShown): F
   const phrase = not?.[1] ?? said?.[1];
   if (!phrase || phrase.split(/\s+/).length > 9) return null;
   // "Only wallet b": its name alone is that account's entries.
-  const account = [...reference.wallets, ...reference.savings].find((a) => a.trim().toLowerCase() === phrase.trim().toLowerCase());
+  // "Only the cash ones" as well: the word "ones" hid the name, and it went to the model (1 January 2027 sweep).
+  const bareName = phrase.replace(/\s+(?:ones?|entries)$/i, "").replace(/^(?:the|my)\s+/i, "").trim().toLowerCase();
+  const account = [...reference.wallets, ...reference.savings].find((a) => a.trim().toLowerCase() === bareName);
   const set = readLedgerSet(account ? `from ${account}` : phrase.replace(/\b(?:ones?|too|instead)\b/gi, " "), reference, asOf);
   if (!set || Object.values(set).every((v) => v === undefined)) return null;
   const keep = new Set(rowsIn(set, whole).map((r) => r.id));
@@ -226,7 +229,7 @@ export function readFollowUp(said: string, shown: JustShown): FollowUp | null {
   const bare = rows.length === 0 && !card && !shown.chart ? /^(?:(?:please|pls|now|then|and|ok(?:ay)?)\s+)*(delete|remove|bin|trash|edit|change|open|show|duplicate|copy)\s+(?:me\s+)?(?:the\s+)?(?:first|1st|second|2nd|third|3rd|fourth|4th|fifth|5th)(?:\s+one)?\s*[.!]*$/i.exec(t) : null;
   if (bare?.[1]) {
     const does = bare[1].toLowerCase();
-    return { say: `Which one? Nothing is listed here to pick from. Say its number, such as "${does} #0045", or what it was, such as "${does} my last food entry". "Show my food entries" lists them first.` };
+    return { say: `Which one? Nothing is listed here to pick from. Say its record number, or what it was, such as "${does} my last food entry". "Show my food entries" lists them first.` };
   }
 
   /*
@@ -289,6 +292,8 @@ export function readFollowUp(said: string, shown: JustShown): FollowUp | null {
     const of = kind ? `${kind} entry` : "entry";
     if (!next) return { say: `${no(it.recordNumber)} is the ${earlier ? "first" : "latest"} ${of}, so there is none ${earlier ? "before" : "after"} it.` };
     if (new RegExp(String.raw`^${LEAD}(?:${BIN}|edit|change|make|move|switch|set|rename|update|fix|duplicate|copy|repeat|explain)\b`, "i").test(t)) return { text: t.replace(side[0], no(next.recordNumber)) };
+    // "No, the one before that" under a card that bins one: the card is for the other one (1 January 2027 sweep).
+    if (card?.kind === "bin" && card.records.length === 1 && card.records[0] === it.recordNumber && !/\b(?:show|see|open|what|which)\b|\?\s*$/i.test(t)) return { text: `delete ${no(next.recordNumber)}`, replaces: true };
     return { say: `**The ${of} ${earlier ? "before" : "after"} ${no(it.recordNumber)}:**\n${entryLine(next)}` };
   }
 
@@ -302,12 +307,31 @@ export function readFollowUp(said: string, shown: JustShown): FollowUp | null {
   }
 
   if (rows.length === 0) return null;
+  /*
+   * "Delete the burger one", "change the gas one to 200", of the entries just
+   * listed: the one of them it says. It searched the whole ledger, and five
+   * entries of other months were put up beside the two of that day (1
+   * January 2027 sweep).
+   */
+  const byWord = rows.length > 1 && (shown.fresh || !shown.subjectNow) ? new RegExp(String.raw`^(${LEAD}(?:${BIN}|edit|change|make|move|switch|set|fix|show(?:\s+me)?|open|duplicate|copy)\s+)(?:the|that|yung|ung|ang)\s+((?!${PLACES}|other|same|big|small|old|new|cheap|high|low|wrong|right)[a-z][a-z' -]{1,24}?)\s+ones?\b(.*)$`, "i").exec(t) : null;
+  // "And the gas one", after the card that bins another: that one too.
+  const andThat = !byWord && rows.length > 1 && card?.kind === "bin" ? new RegExp(String.raw`^(?:and|also|plus|pati)\s+(?:also\s+)?(?:the|that|yung|ung|ang)\s+((?!${PLACES}|other|same|rest)[a-z][a-z' -]{1,24}?)\s+ones?(?:\s+(?:too|also|as\s+well|din|rin))?\s*[?.!]*$`, "i").exec(t) : null;
+  const named = byWord ? { act: byWord[1]!, word: byWord[2]!, rest: byWord[3]! } : andThat ? { act: "delete ", word: andThat[1]!, rest: "" } : null;
+  if (named) {
+    const word = new RegExp(String.raw`(?<![a-z0-9])${escaped(named.word.toLowerCase().replace(/^(?:one\s+)?(?:from|for|at|in|on)\s+/, ""))}`, "i");
+    const of = whole.filter((r) => word.test(`${r.item} ${r.description} ${r.notes ?? ""} ${r.fromWallet} ${r.toWallet}`));
+    const bins = new RegExp(String.raw`^${LEAD}(?:${BIN})\b`, "i").test(named.act);
+    if (of.length === 1 || (of.length > 1 && of.length <= 5 && (bins || /ones\b/i.test(t)))) return { text: tidyWords(`${named.act}${joined(of.map((r) => no(r.recordNumber)))}${named.rest}`) };
+    if (of.length > 1) return { say: `${of.length} of the ${whole.length} listed fit that. Say which by its number, or press it here:\n${of.slice(0, 8).map(entryLine).join("\n")}` };
+    // None of them: said, and never an entry called "make the food one".
+    if (of.length === 0 && shown.fresh && !/\b(?:limit|budget|plan|card)\b/i.test(t)) return { say: `None of the ${whole.length} listed says "${named.word}". Say its record number, or say "show my ${named.word} entries" to pick from those.` };
+  }
   // A kind, a number or an amount of its own says which entries it means.
   const own = shown.names.some((n) => n.trim().length > 1 && new RegExp(String.raw`^${LEAD}${VERB}\s+(?:all\s+|the\s+|my\s+|\w+\s+)?${escaped(n)}\b`, "i").test(t));
   if (own || /#\s*\d/.test(t)) return null;
 
   if (rows.length > 1 && shown.fresh) {
-    if (new RegExp(String.raw`^${LEAD}(?:(?:how\s+much|what|magkano)(?:'s|\s+(?:is|are|was|were|do|did|does))?\s+)?(?:(?:that|those|these|they|it|all\s+of\s+(?:them|those)|the|lahat)\s+)*(?:(?:come|add\s*up|amount)s?\s+to|(?:in|the)\s+(?:all|total)|altogether|all\s+together|total(?:\s+of\s+(?:them|those|these))?|sum|lahat)(?:\s+in\s+(?:all|total))?\s*[?.!]*$`, "i").test(t) || /^(?:(?:total|sum)\s+(?:them|those|these)(?:\s+(?:all|up|together))*|add\s+(?:them|those|these)(?:\s+all)?\s+(?:up|together))\s*[?.!]*$/i.test(t)) {
+    if (new RegExp(String.raw`^${LEAD}(?:(?:how\s+much|what|magkano)(?:'s|\s+(?:is|are|was|were|do|did|does))?\s+)?(?:(?:that|those|these|they|it|all\s+of\s+(?:them|those)|the|lahat)\s+)*(?:(?:all|lahat|altogether)(?=\s*[?.!]*$)|(?:come|add\s*up|amount)s?\s+to|(?:in|the)\s+(?:all|total)|altogether|all\s+together|total(?:\s+of\s+(?:them|those|these))?|sum|lahat)(?:\s+in\s+(?:all|total))?\s*[?.!]*$`, "i").test(t) || /^(?:(?:total|sum)\s+(?:them|those|these)(?:\s+(?:all|up|together))*|add\s+(?:them|those|these)(?:\s+all)?\s+(?:up|together))\s*[?.!]*$/i.test(t)) {
       const sums = sumsOf(whole);
       const oneType = new Set(whole.map((x) => x.type)).size === 1;
       return { say: `The ${whole.length} entries listed${sums ? `: ${sums}` : ""}.${oneType ? ` That is ${formatMoney(Math.round(whole.reduce((s, x) => s + x.total, 0) / whole.length))} each on average.` : ""}` };

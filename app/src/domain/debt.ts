@@ -668,6 +668,21 @@ export function withFeesPaid(draft: Draft, transactions: readonly Transaction[])
 }
 
 /**
+ * "Paid 1000, 50 of it was interest" on a line whose interest and fees are
+ * already in what is owed: ₱950.00 and ₱50.00. Beside a full ₱1,000.00 the
+ * card made it one payment of ₱1,050.00, more than ever left the wallet (1
+ * January 2027). `inside` is what the sentence said; on any other line the
+ * interest is inside the amount already (`splitRepayment`).
+ */
+export function withInterestInside(draft: Draft, inside: boolean, transactions: readonly Transaction[]): Draft {
+  const stated = draft.interest ?? 0;
+  const amount = draft.amount ?? 0;
+  if (!inside || draft.flow !== "Debt" || draft.debtEffect !== "repay" || !draft.debtId || stated <= 0 || amount <= stated) return draft;
+  const unpaid = unpaidCharges(transactions, draft.debtId, draft.date || undefined);
+  return unpaid > 0 && stated <= unpaid ? { ...draft, amount: amount - stated } : draft;
+}
+
+/**
  * A payment of what a line owes, shown the owner's way before it is saved:
  * what was borrowed as the amount and the interest and fees as interest
  * (PHP 4,000.00 + PHP 302.06 for PHP 4,302.06). Only a payment of the whole
@@ -1370,12 +1385,14 @@ export function debtDue(
      * never due or late (19 October 2026 audit).
      */
     /*
-     * The oldest bill still unpaid, up to three back, so a late one stays
-     * late. One not due yet counts too: with a long time to pay (45 days
+     * The oldest bill still unpaid, up to two years back, so a late one stays
+     * late: with three, a bill five months late read as two months late (1
+     * January 2027 sweep, on days ahead). One not due yet counts too: with a long time to pay (45 days
      * after it closes) it is still open when the next bill closes, and
      * folding it into that bill moved its date a month on.
      */
-    for (let back = 3; back >= 1; back -= 1) {
+    const oldest = since === undefined ? 3 : Math.min(24, Math.max(3, Math.ceil(daysBetween(since, lastBill) / 30)));
+    for (let back = oldest; back >= 1; back -= 1) {
       const closed = addMonths(lastBill, -back);
       const prevBill = onDay(getYear(closed), getMonth(closed), billing);
       const prevDue = dueAfterBill(debt, prevBill);

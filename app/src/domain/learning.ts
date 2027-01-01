@@ -156,6 +156,8 @@ export function describedAs(asSaid: string, reference: ReferenceLists): string {
     .join(" ")
     // "8000 cash as allowance": the "as" belonged to the figure in front of it.
     .replace(/^as\s+(?=\S)|\s+as$/g, "")
+    // "I paid the gym today but it was 95": the "but" belongs to what came after it ("gym but", 1 January 2027 sweep).
+    .replace(/^(?:(?:but|because|although|though|however|and|or|so|then)\s+)+(?=\S)|(?:\s+(?:but|because|although|though|however|and|or|so|then|kasi|pero))+$/g, "")
     // "From my Wallet A account": the word that went with the account, left alone.
     .replace(/^(?:account|wallet)s?$/, "");
   // The 7 of 7-Eleven is its name, not a figure.

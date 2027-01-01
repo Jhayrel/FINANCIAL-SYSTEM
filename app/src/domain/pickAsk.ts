@@ -35,7 +35,12 @@ export function eitherAsked(text: string, kinds: readonly string[]): [string, st
     .filter((k) => k.trim().length >= 3)
     .map((k) => {
       const word = k.trim().toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      return { k, at: lower.search(new RegExp(`(?<![a-z0-9])${word}(?:s|es)?(?![a-z0-9])`)) };
+      const at = lower.search(new RegExp(`(?<![a-z0-9])${word}(?:s|es)?(?![a-z0-9])`));
+      if (at >= 0) return { k, at };
+      // "My wifi or food": a word of the name no other kind has says it (1 January 2027 sweep).
+      const own = k.trim().toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !/^(?:home|bill|bills|other|online|with|from|plan|card|fees?|money)$/.test(w) && kinds.filter((o) => new RegExp(`(?<![a-z0-9])${w}(?![a-z0-9])`, "i").test(o)).length === 1);
+      const spots = own.map((w) => lower.search(new RegExp(`(?<![a-z0-9])${w}(?![a-z0-9])`))).filter((n) => n >= 0);
+      return { k, at: spots.length > 0 ? Math.min(...spots) : -1 };
     })
     .filter((x) => x.at >= 0)
     .sort((a, b) => a.at - b.at)

@@ -52,6 +52,17 @@ export function billNamed(text: string, names: readonly string[]): string | null
   );
 }
 
+/**
+ * "Skip Netflix", "skip the water bill this month": the bill, and the stretch
+ * they said. It read as a payment and put up a card for the very money they
+ * meant to keep (1 January 2027 sweep).
+ */
+export function skipsBill(text: string, names: readonly string[]): { readonly name: string; readonly when: string } | null {
+  const m = /^\s*(?:(?:ok(?:ay)?|please|pls|can\s+(?:i|we|you)|could\s+(?:i|we|you)|i'?ll|i\s+(?:will|want\s+to|wanna)|let'?s|just|so)[\s,]+)*(?:skip|i-?skip)\s+(?:paying\s+(?:for\s+)?|(?:the\s+|my\s+)?payment\s+(?:of|for)\s+)?(?:my\s+|the\s+|ang\s+|yung\s+)?([a-z][\w &'.-]*?)(?:\s+(?:bill|payment|subscription|sub))?((?:\s+(?:for\s+)?(?:this|next)\s+(?:month|week|time|one)|\s+in\s+[a-z]+|\s+for\s+now|\s+muna|\s+today)?)\s*[?.!]*$/i.exec(text);
+  const name = m ? billNamed(m[1]!, names) : null;
+  return m && name ? { name, when: (m[2] ?? "").trim().toLowerCase() } : null;
+}
+
 export function readBillsAsk(text: string, names: readonly string[]): BillsAsk | null {
   const t = text.trim();
   if (!t || /\d/.test(t.replace(/\b20\d{2}\b/g, ""))) return null;
