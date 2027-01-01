@@ -159,7 +159,10 @@ export function describedAs(asSaid: string, reference: ReferenceLists): string {
     // "I paid the gym today but it was 95": the "but" belongs to what came after it ("gym but", 1 January 2027 sweep).
     .replace(/^(?:(?:but|because|although|though|however|and|or|so|then)\s+)+(?=\S)|(?:\s+(?:but|because|although|though|however|and|or|so|then|kasi|pero))+$/g, "")
     // "From my Wallet A account": the word that went with the account, left alone.
-    .replace(/^(?:account|wallet)s?$/, "");
+    .replace(/^(?:account|wallet)s?$/, "")
+    // "12 pcs eggs" is eggs, and "no fee" left a "no" behind.
+    .replace(/^(?:pcs?|pieces?)\s+(?:of\s+)?(?=\S)/, "")
+    .replace(/(?:^|\s+)no$/, "");
   // The 7 of 7-Eleven is its name, not a figure.
   return withSmallWords(key, said.replace(/\b7[\s-]*(?=eleven\b)/gi, ""), reference).replace(/\beleven\b/i, /\b7[\s-]*eleven\b/i.test(said) ? "7-Eleven" : "$&");
 }

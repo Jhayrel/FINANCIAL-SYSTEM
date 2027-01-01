@@ -10,7 +10,8 @@
  * there are, whether a name is on one and which account holds the most are
  * worked out here.
  */
-import { formatMedium } from "./dates";
+import { addDays, formatMedium } from "./dates";
+import { stretchIn, withoutStretch } from "./figureAsk";
 import { formatMoney, type Centavos } from "./money";
 import type { IsoDate, ReferenceLists, Transaction } from "./types";
 
@@ -124,7 +125,7 @@ export type HaveAsk =
   | { readonly kind: "count"; readonly of: Exclude<ListOf, "debts" | "goals"> }
   | { readonly kind: "named"; readonly name: string; readonly of: ListOf | null }
   | { readonly kind: "top"; readonly of: "wallets" | "savings" | "accounts"; readonly least: boolean }
-  | { readonly kind: "used"; readonly of: "wallets" | "accounts"; readonly least: boolean };
+  | { readonly kind: "used"; readonly of: "wallets" | "accounts"; readonly least: boolean; readonly when?: { readonly from: IsoDate; readonly to: IsoDate; readonly name: string } | undefined };
 
 const HIGH = String.raw`most|highest|biggest|largest|fullest|richest`;
 const LOW = String.raw`least|lowest|smallest|emptiest|poorest|fewest`;
@@ -138,9 +139,14 @@ const USES = String.raw`(?:use|used|using|pay\s+(?:with|from)|paid\s+(?:with|fro
 const USED = new RegExp(String.raw`${LEAD}(?:which|what|alin(?:g)?)(?:'s|\s+is)?\s+(?:of\s+)?(?:my\s+)?(wallets?|accounts?|banks?)\s+(?:(?:do|did|have|am)\s+)?(?:i|ko)?\s*(?:(?:really|actually)\s+)*(?:${USES}\s+(?:the\s+)?(?:(most|more|least|less)(?:\s+(?:often|of\s+all))?|(?:usually|often))|(?:usually|mostly|always|often)\s+${USES})${TAIL}`, "i");
 const MOST_USED = new RegExp(String.raw`${LEAD}(?:what|which)?(?:'s|\s+is)?\s*(?:my\s+|the\s+)?(most|least)[\s-]+(?:often\s+)?used\s+(wallet|account|bank)${TAIL}`, "i");
 
-export function readHaveAsk(said: string, lists: ReferenceLists): HaveAsk | null {
+export function readHaveAsk(said: string, lists: ReferenceLists, asOf?: IsoDate): HaveAsk | null {
   const t = flat(said);
   if (!t || t.length > 90 || /\n/.test(said)) return null;
+  // "Which account did I use the most in december": that one question over the days it names (1 January 2027: no answer).
+  const when = asOf ? stretchIn(t, asOf) : null;
+  const bareUse = when ? flat(withoutStretch(t)) : "";
+  const whole = when && (USED.test(bareUse) || MOST_USED.test(bareUse)) ? readHaveAsk(bareUse, lists) : null;
+  if (when && whole?.kind === "used") return { ...whole, when };
   if (MOST_OF_IT.test(t)) return { kind: "top", of: "accounts", least: false };
   const used = USED.exec(t);
   if (used) return { kind: "used", of: /^wallet/i.test(used[1]!) ? "wallets" : "accounts", least: /^l/i.test(used[2] ?? "") };
@@ -271,7 +277,16 @@ function topWords(ask: Extract<HaveAsk, { kind: "top" }>, { lists, holds }: Have
 /** How often each account is used: the entries that moved money in or out of it, and what was paid from it, since the first of this year. */
 function usedWords(ask: Extract<HaveAsk, { kind: "used" }>, { lists, transactions, asOf }: HaveInput): string {
   const year = asOf.slice(0, 4);
-  const since = transactions.filter((t) => t.date.startsWith(year) && t.date <= asOf);
+  /*
+   * In the first weeks of a year there is nothing in it to go by: "No entry
+   * of 2027" answered a question about a habit on the 2nd of January. The
+   * last ninety days are the habit then.
+   */
+  const early = !ask.when && asOf < `${year}-03-01`;
+  const from = ask.when?.from ?? (early ? addDays(asOf, -89) : `${year}-01-01`);
+  const until = ask.when && ask.when.to < asOf ? ask.when.to : asOf;
+  const span = ask.when ? (/^since\b/i.test(ask.when.name) ? ask.when.name : ask.when.from === ask.when.to ? `on ${ask.when.name}` : `in ${ask.when.name}`) : early ? "over the last 90 days" : `so far in ${year}`;
+  const since = transactions.filter((t) => t.date >= from && t.date <= until);
   const own = ask.of === "wallets" ? lists.wallets : [...lists.wallets, ...lists.savings];
   const seen = own
     .map((name) => ({
@@ -281,10 +296,10 @@ function usedWords(ask: Extract<HaveAsk, { kind: "used" }>, { lists, transaction
     }))
     .sort((a, b) => b.n - a.n || b.paid - a.paid || a.name.localeCompare(b.name));
   const used = seen.filter((a) => a.n > 0);
-  if (used.length === 0) return `No entry of ${year} moved money in or out of ${own.length === 1 ? own[0]! : `any of your ${ask.of}`} yet.`;
+  if (used.length === 0) return `No entry ${span.replace(/^so far /, "")} moved money in or out of ${own.length === 1 ? own[0]! : `any of your ${ask.of}`} yet.`;
   const one = ask.least ? seen[seen.length - 1]! : seen[0]!;
   const most = [...used].sort((a, b) => b.paid - a.paid)[0]!;
-  const lead = `**You use ${one.name} the ${ask.least ? "least" : "most"}: ${one.n === 0 ? "no entry" : one.n === 1 ? "1 entry" : `${one.n} entries`} so far in ${year}.**`;
+  const lead = `**You use ${one.name} the ${ask.least ? "least" : "most"}: ${one.n === 0 ? "no entry" : one.n === 1 ? "1 entry" : `${one.n} entries`} ${span}.**`;
   const also = !ask.least && most.name !== one.name && most.paid > 0 ? ` By amount it is ${most.name}: ${formatMoney(most.paid)} was paid from it.` : "";
   return `${lead}${also}\n\n| Account | Entries | Paid from it |\n|---|---:|---:|\n${seen.map((a) => `| ${a.name} | ${a.n} | ${formatMoney(a.paid)} |`).join("\n")}`;
 }

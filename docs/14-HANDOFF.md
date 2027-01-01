@@ -7047,6 +7047,60 @@ itself.
 
 Tests: `saidTogether.test.ts`, `askedAgain.test.ts`.
 
+### 1 January 2027: questions that weigh two things, and entries that never wait
+
+The owner's newest copy, every past message of theirs asked again on the
+device alone, and about a hundred and fifty new questions and entries.
+
+**A typed entry waited as long as a photo may.** One line of text shared the
+rule written for pictures: hold for the strongest reader, up to 35 seconds. A
+short typed line with no picture is now sent with `quick`, and the server
+holds 6 seconds for the strongest and 14 at most. Most never go at all:
+`entryCertain.ts` reads a fee said as one, a shop's number, a day, a wallet's
+own message, a move between two named accounts, and words that only describe
+it. What may be a person, a share, a plan or a second figure still goes to
+the model.
+
+**Questions that weigh two things have their own readers** (`weighedAsk.ts`
+tries them in order; `weighedSums.ts`, `whatIfSums.ts` and `lookBackAsk.ts`
+hold them; `weighedWords.ts` is what they share). Each was answered about half
+of itself, or by the nearest word:
+
+| Asked | It did | Now |
+|---|---|---|
+| "what if my allowance is late on the 15th" | Read PHP 1.00 | What falls due before it, and what is short |
+| "was December a good month" | No answer without the model | Money kept, the budget, a usual month: a verdict of each |
+| "what's unusual in my December" | No answer | What is far from the three months before |
+| "if my salary is 12000 and my bills are 1500 how much is left" | A chart of twelve months | The sum, from their own figures only |
+| "when will I be debt free if I pay 500 a month" | Whether 500 is safe to spend | The month it ends, and what could make it longer |
+| "how much cash did I withdraw and how much of it did I spend" | The spending alone | Both, side by side |
+| "how much did I spend on the day I earned the most" | The day alone | What was spent on it |
+| "if I stop A and B", "if I pay A and B" | A alone | Both, added up |
+| "how much interest if I don't pay until February" | No answer | No rate is on record, so none is made up; what it cost so far |
+| "give me 3 reasons I'm broke" | No answer | Three, with figures, in order of size |
+
+**The message after one of them** ("what about November", "and for 2000", "when
+was the last", "how do I fix the second one") asks the same question again
+with that one thing changed (`weighedAgain.ts`).
+
+**Amounts an entry holds in words**: "12 eggs 108" was PHP 12.00, "3pcs at 10
+each" PHP 10.00, "less 5%" took five pesos off, "300 on gas and food, 200 was
+gas" counted the 200 twice, "split a 600 bill with 2 friends, paid my share"
+booked the whole bill, and "120, paid 200, change 80" made three entries.
+"Paid Ana 200 I owed her" was filed against the only credit line: a person
+named is never that line (`personIn`).
+
+A lender's own name can hold a word a reader looks for: "how many times did I
+pay Bank Loan" counted borrowings, because of "loan". Take the name out first
+(`withoutName`).
+
+**To try a question quickly**, call `weighedAnswer` on a ledger in a test, not
+in the browser: it answers in milliseconds. Then ask it every past message, to
+see what it takes that it should not.
+
+Tests: `weighedAnswers.test.ts`, `quickReading.test.ts`, `namedDays.test.ts`,
+`extract.test.ts`. Not tried: the live site and the real model.
+
 ## 6. What the owner has to do
 
 1. **Publish the rules whenever `firestore.rules` changes.** The owner

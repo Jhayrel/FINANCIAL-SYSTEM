@@ -420,7 +420,7 @@ function overTimeTop(chart: Chart, lists: ChartTalkLists, low: boolean, rank = 1
     const kinds = new Map<string, Centavos>();
     for (const t of lists.transactions) if (t.date >= spot.from && t.date <= spot.to && t.date <= lists.asOf && valueOf(t) > 0) kinds.set(nameOf(t), (kinds.get(nameOf(t)) ?? 0) + valueOf(t));
     const total = [...kinds.values()].reduce((s, v) => s + v, 0);
-    const most = [...kinds].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 2);
+    const most = [...kinds].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 2).filter(([, v], i) => i === 0 || v * 5 >= total);
     if (total === at.value && most.length > 0) out.push(kinds.size === 1 ? `All of it was ${most[0]![0]}.` : `Most of it was ${most.map(([k, v]) => `${k} (${formatMoney(v)})`).join(" and ")}.`);
   }
   return say(out.join(" "), { row: null, spot, listed: false, by: "size" });

@@ -614,6 +614,10 @@ export async function suggestCategory(
  * receipt that was going to work.
  */
 const EXTRACT_TIMEOUT_MS = 45_000;
+/** A typed sentence: past the server's own fourteen seconds for one (`ai.ts`), and no further. */
+const QUICK_TIMEOUT_MS = 17_000;
+/** The longest note that is one sentence or two, rather than a day written out. */
+const QUICK_NOTE = 240;
 
 /**
  * How much attached text can travel. The endpoint's own ceiling is 24 KB and
@@ -1389,6 +1393,7 @@ async function extractOnce(options: ExtractOptions): Promise<ExtractResult> {
 async function extractSingle(options: ExtractOptions): Promise<ExtractResult> {
   const doFetch = options.fetcher ?? fetch;
   const attempt = options.attempt ?? 0;
+  const began = Date.now();
   const empty = (reason: string): ExtractResult => ({
     proposals: [],
     refused: [],
@@ -1407,6 +1412,9 @@ async function extractSingle(options: ExtractOptions): Promise<ExtractResult> {
    * "Stopped. Nothing was saved." (backup of 7 October 2026).
    */
   if (options.signal?.aborted) return empty("Stopped.");
+
+  // One sentence typed and nothing with it: read in seconds or on the device, never waited on as a picture is.
+  const quick = options.attachments.length === 0 && options.note.trim().length <= QUICK_NOTE && !options.note.trim().includes("\n");
 
   const auth = await (options.token ?? idToken)();
   if (!auth) {
@@ -1432,11 +1440,12 @@ async function extractSingle(options: ExtractOptions): Promise<ExtractResult> {
           context: extractContext(options),
           images,
           ...(options.seeWell && images.length > 0 ? { seeWell: true } : {}),
+          ...(quick ? { quick: true } : {}),
         }),
       });
       const contentType = response.headers.get("content-type") ?? "";
       return { response, payload: contentType.includes("application/json") ? ((await response.json()) as Payload) : null };
-    }, options.timeoutMs ?? EXTRACT_TIMEOUT_MS, options.signal);
+    }, options.timeoutMs ?? (quick ? QUICK_TIMEOUT_MS : EXTRACT_TIMEOUT_MS), options.signal);
 
     if (!answered) {
       return empty(
@@ -1454,7 +1463,7 @@ async function extractSingle(options: ExtractOptions): Promise<ExtractResult> {
        * slowest, the one with the fewest free models that can do it, and the
        * one where giving up means the owner types the whole receipt by hand.
        */
-      if (attempt + 1 < TRIES && !options.seeWell && worthRetrying(response.status, message)) {
+      if (attempt + 1 < (quick ? 2 : TRIES) && !options.seeWell && worthRetrying(response.status, message) && !(quick && Date.now() - began > 5_000)) {
         await wait(PAUSE_MS[attempt + 1] ?? 2000);
         return extractSingle({ ...options, attempt: attempt + 1 });
       }
@@ -1493,7 +1502,7 @@ async function extractSingle(options: ExtractOptions): Promise<ExtractResult> {
      */
     const lower = message.toLowerCase();
     if (lower.includes("abort")) {
-      return empty("Reading that took too long. A smaller or clearer picture usually works.");
+      return empty(images.length > 0 ? "Reading that took too long. A smaller or clearer picture usually works." : "Reading that took too long.");
     }
     if (/failed to fetch|networkerror|load failed/.test(lower)) {
       return empty("Could not reach the AI endpoint. You may be offline.");

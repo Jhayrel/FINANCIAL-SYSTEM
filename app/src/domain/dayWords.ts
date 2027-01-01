@@ -129,6 +129,22 @@ const FEASTS: readonly (readonly [RegExp, string])[] = [
  * come is a plan's.
  */
 export function withFeastsDated(text: string, asOf: IsoDate): string {
+  /*
+   * "Between christmas and new year": from the last one to the one that
+   * follows it. New Year was read as the whole of the year just begun
+   * (1 January 2027).
+   */
+  const F = String.raw`((?:christmas|xmas|noche\s+buena|pasko|new\s+year'?s?|valentine'?s?|halloween)(?:\s+(?:day|eve))?)`;
+  const between = new RegExp(String.raw`\b(?:between|from)\s+(?:the\s+)?(?:last\s+)?${F}\s+(?:and|to|until|till|hanggang)\s+(?:the\s+)?${F}(?![a-z'])`, "i");
+  const dayOfFeast = (said: string): string | undefined => (/^new\s+year'?s?$/i.test(said.trim()) ? "01-01" : FEASTS.find(([word]) => word.test(said))?.[1]);
+  const run = /\b(?:will|going\s+to|next|plan)\b/i.test(text) ? null : between.exec(text);
+  const [first, second] = [run ? dayOfFeast(run[1]!) : undefined, run ? dayOfFeast(run[2]!) : undefined];
+  if (run && first && second && first !== second) {
+    const year = Number(asOf.slice(0, 4));
+    const start = `${year}-${first}` <= asOf ? `${year}-${first}` : `${year - 1}-${first}`;
+    const end = `${start.slice(0, 4)}-${second}` > start ? `${start.slice(0, 4)}-${second}` : `${Number(start.slice(0, 4)) + 1}-${second}`;
+    return text.replace(run[0], `from ${formatMedium(start)} to ${formatMedium(end > asOf ? asOf : end)}`);
+  }
   if (/\b(?:will|going\s+to|next|plan|by|before|until)\b/i.test(text)) return text;
   return text.replace(/\b(on|last|this\s+past|during|noong|nung)\s+(?:the\s+)?(?:last\s+)?((?:christmas|xmas|noche\s+buena|pasko|new\s+year'?s?|valentine'?s?|halloween)(?:\s+(?:day|eve))?)\b(?!\s+(?:gifts?|presents?|part(?:y|ies)|money|bonus|shopping|tree|season|lights?|vacation|break|decor))/gi, (whole, lead: string, said: string) => {
     const feast = FEASTS.find(([word]) => word.test(said));

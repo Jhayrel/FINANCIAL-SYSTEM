@@ -294,7 +294,9 @@ export function readFigureAsk(said: string, lists: FigureLists): FigureAsk | nul
   const averaged = AVERAGE.test(q);
   const habit = /\bhow\s+much\s+(?:do|does|am)\s+(?:i|we)\b[^?]*\b(?:spend|spending|pay|earn|make|receive)\b|\bmagkano\b[^?]*\bgastos\b|^how\s+much\s+(?:is|are|does)\b/i.test(q);
   // "How much do I usually pay for load?", with no month or week in it, is the last few times (`lastTimeAsk.ts`).
-  if ((averaged && !(!per && /\busual/i.test(q))) || (habit && per)) {
+  // "How much did I spend on food per day in december": a rate over days that are named. It gave the total and no rate.
+  const rated = per !== null && /^(?:day|week|month|daily|weekly|monthly|araw|linggo|buwan)$/i.test(per[1] ?? per[2] ?? "") && /\b(?:per|a|each|every|kada|bawat|daily|weekly|monthly)\b/i.test(per[0]) && /^(?:how\s+much\s+(?:did|was|were|have)|magkano)\b/i.test(q) && /\b(?:spen[dt]|spending|pay|paid|earn(?:ed)?|went|gastos|cost)\b/i.test(q) && stretchIn(q.replace(per[0], " "), asOf) !== null;
+  if ((averaged && !(!per && /\busual/i.test(q))) || (habit && per) || rated) {
     const unit = per ? PER_WORD[(per[1] ?? per[2] ?? "month").toLowerCase()] ?? "month" : null;
     // "This month" is the period and "a month" the measure: only the measure's words go.
     const apart = per ? q.replace(per[0], " ") : q;
@@ -753,7 +755,14 @@ function shareAnswer(ask: Extract<FigureAsk, { kind: "share" }>, live: readonly 
   const part = sum(list);
   const what = thingWords(ask.of);
   const Label = cap(what);
-  if (all === 0) return { words: `Nothing was spent ${inWhen(w)}, so there is no share to give.` };
+  if (all === 0) {
+    // A year or a month just begun has nothing in it yet: the one before answers what was meant.
+    const [y, m] = [Number(w.from.slice(0, 4)), Number(w.from.slice(5, 7))];
+    const wholeYear = w.from === `${y}-01-01` && /\b(?:20\d{2}|year)\b/i.test(w.name) && !/[a-z]{3,}\s+20\d{2}/i.test(w.name.replace(/so\s+far|this\s+year/gi, ""));
+    const was: Stretch | null = to !== asOf || !w.from.endsWith("-01") ? null : wholeYear ? { from: `${y - 1}-01-01`, to: `${y - 1}-12-31`, name: String(y - 1) } : w.from.slice(0, 7) === asOf.slice(0, 7) ? { from: m === 1 ? `${y - 1}-12-01` : `${y}-${String(m - 1).padStart(2, "0")}-01`, to: addDays(w.from, -1), name: `${MONTH_NAMES[(m + 10) % 12]!} ${m === 1 ? y - 1 : y}` } : null;
+    const before = was && rowsOf(NOTHING, live, was.from, was.to).length > 0 ? shareAnswer({ ...ask, when: was }, live, asOf) : null;
+    return { words: `Nothing was spent ${inWhen(w)}${before ? " yet" : ", so there is no share to give"}.${before ? ` The one before: ${before.words}` : ""}` };
+  }
   if (part === 0) return { words: `**None of it.** ${noEntry(ask.of)} is on record ${inWhen(w)}, out of ${formatMoney(all)} spent.` };
   const pct = (v: Centavos): string => {
     const x = (v * 100) / all;
@@ -840,7 +849,8 @@ function peakAnswer(ask: Extract<FigureAsk, { kind: "peak" }>, live: readonly Tr
   if (!ask.income && (isEverything(ask.of) || ask.of.wallet) && !ask.of.item && !ask.of.word && !ask.least && tied.length === 0) {
     const kinds = new Map<string, Centavos>();
     for (const x of list) if (key(x.t.date) === top![0]) kinds.set(x.t.item.trim() || x.t.category, (kinds.get(x.t.item.trim() || x.t.category) ?? 0) + x.value);
-    const biggest = [...kinds].sort((a, b) => b[1] - a[1]).slice(0, 2);
+    // The second only when it is a real part of it: a 30 peso fee was named beside 1,500 pesos as "most of it".
+    const biggest = [...kinds].sort((a, b) => b[1] - a[1]).slice(0, 2).filter(([, v], i) => i === 0 || v * 5 >= top![1]);
     if (biggest.length > 0) out.push(`Most of it was ${biggest.map(([k, v]) => `${k} (${formatMoney(v)})`).join(" and ")}.`);
   }
   if (!ask.when && first.slice(0, 7) !== asOf.slice(0, 7)) out.push(`Going by your entries since ${formatMedium(first)}.`);

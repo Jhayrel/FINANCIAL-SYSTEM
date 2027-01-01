@@ -103,6 +103,13 @@ export function personIn(text: string, accounts: readonly string[]): string | nu
   const byLent = fits(lentTo?.[1]);
   if (byLent) return byLent;
 
+  // "Paid Ana 200 I owed her", "gave Ben 300 for the money I borrowed": who was paid, straight after the word. It went to the only credit line (1 January 2027 sweep).
+  if (/\b(?:owed?|borrow(?:ed)?|utang|hiniram)\b/i.test(text)) {
+    const paid = /\b(?:paid|payed|pay|gave|give|sent|send|returned|binayaran\s+ko|nagbayad\s+ako)\s+(?:back\s+)?(?:si\s+|kay\s+)?(?:(ate|kuya|tita|tito)\s+)?([a-z][a-z'-]*)\s+(?:back\s+)?(?:(?:\u20b1|php)\s*)?\d/i.exec(text);
+    const byPaid = fits(paid?.[2]);
+    if (byPaid) return paid![1] ? `${cap(paid![1])} ${byPaid}` : byPaid;
+  }
+
   for (const m of text.matchAll(/\b(?:to|from|kay|ni|for)\s+(?:my\s+)?(?:(ate|kuya|tita|tito)\s+)?([a-z][a-z'-]*)/gi)) {
     const found = fits(m[2]);
     // "kuya", "ate", "tita" are how a person is named here, and are kept as the name.
@@ -335,10 +342,10 @@ export function fillDebt(
       };
     } else if (
       person &&
-      (other || next.behalf || lender.who !== null || next.debtEffect === undefined || RECEIVABLE_EFFECTS.includes(next.debtEffect) || /\b(borrow|borrowed|utang|owe)\b/i.test(text) || PAID_FOR_ME.test(text))
+      (other || next.behalf || lender.who !== null || next.debtEffect === undefined || RECEIVABLE_EFFECTS.includes(next.debtEffect) || /\b(borrow|borrowed|utang|owed?)\b/i.test(text) || PAID_FOR_ME.test(text))
     ) {
       newPerson = person;
-    } else if (!next.behalf && !lender.said) {
+    } else if (!next.behalf && !lender.said && !/\bowed?\s+(?:to\s+)?(?:her|him|them)\b|\bfrom\s+(?:her|him|them)\b/i.test(text)) {
       const receivable = next.debtEffect !== undefined && RECEIVABLE_EFFECTS.includes(next.debtEffect);
       const pool = live.filter((d) => (receivable ? d.kind === "receivable" : d.kind === "payable") && d.form !== "pass-through");
       const saysCredit = /\b(credit|card)\b/i.test(text);

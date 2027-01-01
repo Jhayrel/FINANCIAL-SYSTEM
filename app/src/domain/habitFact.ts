@@ -60,7 +60,7 @@ export type HabitFact =
   | { readonly kind: "paidBack" }
   | { readonly kind: "lastFew"; readonly n: number }
   | { readonly kind: "bill"; readonly item: string }
-  | { readonly kind: "payday" } | { readonly kind: "weekends"; readonly what: boolean; readonly when?: { readonly from: IsoDate; readonly to: IsoDate; readonly name: string } | undefined; readonly sum?: boolean | undefined } | { readonly kind: "account"; readonly name: string };
+  | { readonly kind: "payday" } | { readonly kind: "weekends"; readonly what: boolean; readonly when?: { readonly from: IsoDate; readonly to: IsoDate; readonly name: string } | undefined; readonly sum?: boolean | undefined; /** Weekends or weekdays: which of the two. */ readonly which?: boolean | undefined } | { readonly kind: "account"; readonly name: string };
 
 /** A day, or a week, in the words of the question. A month has readers of its own. */
 function shortSpan(t: string, asOf: IsoDate): { readonly from: IsoDate; readonly to: IsoDate; readonly name: string } | null {
@@ -96,7 +96,7 @@ export function readHabitFact(said: string, lists: Pick<ReferenceLists, "wallets
     // "On weekends in December": those days, and how much it was first. It was answered over the last ninety (1 January 2027).
     const w = asOf && namesWindow(t.replace(/\bweekends?\b/gi, " ")) ? windowOf(t.replace(/\b(?:on|during|over|every|the)\s+weekends?\b|\bweekends?\b/gi, " "), asOf) : null;
     const when = asOf && w && w.from <= asOf ? { from: w.from, to: w.to > asOf ? asOf : w.to, name: w.name } : undefined;
-    return { kind: "weekends", what: /^(?:(?:so|and|but|ok(?:ay)?)\s+)*what\b/i.test(t), ...(when ? { when } : {}), ...(/^(?:(?:so|and|but|ok(?:ay)?)\s+)*how\s+much\b/i.test(t) ? { sum: true } : {}) };
+    return { kind: "weekends", what: /^(?:(?:so|and|but|ok(?:ay)?)\s+)*what\b/i.test(t), ...(when ? { when } : {}), ...(/^(?:(?:so|and|but|ok(?:ay)?)\s+)*how\s+much\b/i.test(t) ? { sum: true } : {}), ...(/\bweekdays?\b/i.test(t) && /\bor\b/i.test(t) ? { which: true } : {}) };
   }
   const account = named(t, [...lists.wallets, ...lists.savings]);
   if (account && /^(?:(?:so|and|but|ok(?:ay)?)\s+)*(?:do|did|have)\s+i\s+(?:(?:still|even|ever|really|actually)\s+)*(?:use|used)\b/i.test(t) && !/\bfor\b/i.test(t)) return { kind: "account", name: account };
@@ -143,6 +143,11 @@ function weekendWords(fact: Extract<HabitFact, { kind: "weekends" }>, rows: read
   const near = Math.abs(each - other) * 10 <= Math.max(each, other);
   const beside = `**${formatMoney(each)} a day on weekends, against ${formatMoney(other)} on weekdays**, ${fact.when ? `in ${fact.when.name}` : `over the last ${span} days`}.`;
   const added = `**${formatMoney(sum(on))} on weekends ${fact.when ? `in ${fact.when.name}` : `over the last ${span} days`}**, over ${off} weekend days: ${formatMoney(each)} a day, against ${formatMoney(other)} on weekdays.`;
+  // "On weekends or weekdays": more days are weekdays, so the sum and the rate can point two ways. Both are said.
+  const onWeekdays = sum(own) - sum(on);
+  const more = sum(on) > onWeekdays ? "weekends" : "weekdays";
+  const faster = each > other ? "weekends" : "weekdays";
+  const which = `**${more === "weekends" ? "Weekends" : "Weekdays"}: ${formatMoney(Math.max(sum(on), onWeekdays))}, against ${formatMoney(Math.min(sum(on), onWeekdays))} on ${more === "weekends" ? "weekdays" : "weekends"}**, ${fact.when ? `in ${fact.when.name}` : `over the last ${span} days`}. ${near ? `A day comes to about the same: ${formatMoney(each)} on a weekend day and ${formatMoney(other)} on a weekday.` : faster === more ? `A day comes to more then as well: ${formatMoney(Math.max(each, other))}, against ${formatMoney(Math.min(each, other))}.` : `There are ${span - off} weekdays and only ${off} weekend days, though: a ${faster === "weekends" ? "weekend day" : "weekday"} costs more, ${formatMoney(Math.max(each, other))} against ${formatMoney(Math.min(each, other))}.`}`;
   const by = new Map<string, Centavos>();
   for (const t of on) by.set(t.item || "No category", (by.get(t.item || "No category") ?? 0) + costOf(t));
   const top = [...by].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 5);
@@ -150,7 +155,9 @@ function weekendWords(fact: Extract<HabitFact, { kind: "weekends" }>, rows: read
   const skew = biggest && costOf(biggest) * 3 > sum(on) ? ` One entry is a large part of it: ${formatMoney(costOf(biggest))} on ${biggest.item} on ${dayName(biggest.date)} (${record(biggest)}).` : "";
   const lead = what
     ? `On weekends it goes mostly to **${list(top.slice(0, 3).map(([k]) => k))}**. ${beside}`
-    : fact.sum
+    : fact.which
+      ? which
+      : fact.sum
       ? added
       : `${near ? "About the same:" : each > other ? "Yes:" : "No:"} ${beside}`;
   const table = top.length > 0 ? `\n\n| On weekends | Spent | Share |\n|---|---:|---:|\n${top.map(([k, c]) => `| ${k} | ${formatMoney(c)} | ${Math.round((c * 100) / sum(on))}% |`).join("\n")}` : "";

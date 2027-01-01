@@ -17,7 +17,7 @@ import type { MonthNeeds, NeedKey } from "./monthNeeds";
 import type { IsoDate } from "./types";
 
 type Money = (c: Centavos) => string;
-interface Due {
+export interface Due {
   readonly part: NeedKey;
   readonly name: string;
   readonly amount: Centavos;

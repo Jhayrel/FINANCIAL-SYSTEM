@@ -1510,6 +1510,52 @@ export function comparedPeriods(question: string, asOf: IsoDate): ComparedPeriod
 }
 
 /**
+ * Two ranges of days set against each other: "my first week of December with
+ * the last week", "December 1 to 7 with December 25 to 31", "the first half
+ * of 2026 against the second". Each was answered with this week or this month
+ * against the one before (1 January 2027). The second may leave out what the
+ * first named: "the last week" is that month's.
+ */
+export function twoRanges(question: string, asOf: IsoDate): ComparedPeriods | null {
+  const q = question.trim().replace(/\s+/g, " ").replace(/[?.!]+$/, "");
+  if (!COMPARES.test(q.toLowerCase()) || !/\b(?:week|half|quarter)\b|\d\s*(?:to|until|through|hanggang|-)\s*(?:[a-z]+\s+)?\d/i.test(q)) return null;
+  const M = `(?:${MONTHS.join("|")}|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)`;
+  const DAYS = new RegExp(String.raw`\b(${M})\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(20\d{2}))?\s*(?:to|until|till|through|thru|hanggang|-)\s*(?:(${M})\.?\s+)?(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(20\d{2}))?\b`, "i");
+  const OF = new RegExp(String.raw`\b(?:of|in)\s+((?:(?:this|last|the)\s+)?(?:month|year)|${M}(?:\s+20\d{2})?|20\d{2})\b`, "i");
+  const PART = /\b(?:first|second|third|fourth|last|1st|2nd|3rd|4th)\s+(?:week|half|quarter)\b/i;
+  const pad = (n: number): string => String(n).padStart(2, "0");
+  const numberOf = (m: string): number => MONTHS.findIndex((x) => x.toLowerCase().startsWith(m.toLowerCase().slice(0, 3))) + 1;
+  const side = (words: string, other: string): { from: IsoDate; to: IsoDate; name: string } | null => {
+    const d = DAYS.exec(words);
+    if (d) {
+      const [a, b] = [numberOf(d[1]!), d[4] ? numberOf(d[4]) : numberOf(d[1]!)];
+      const thisYear = Number(asOf.slice(0, 4));
+      const year = d[6] ? Number(d[6]) : d[3] ? Number(d[3]) : `${thisYear}-${pad(a)}-${pad(Number(d[2]))}` > asOf ? thisYear - 1 : thisYear;
+      const from = `${year}-${pad(a)}-${pad(Number(d[2]))}`;
+      const to = `${b < a && !d[6] ? year + 1 : year}-${pad(b)}-${pad(Number(d[5]))}`;
+      const real = (x: string): boolean => new Date(`${x}T00:00:00Z`).toISOString().slice(0, 10) === x;
+      if (Number(d[2]) > 31 || Number(d[5]) > 31 || !real(from) || !real(to) || to < from) return null;
+      const short = (x: IsoDate): string => `${MONTHS[Number(x.slice(5, 7)) - 1]?.slice(0, 3) ?? ""} ${Number(x.slice(8, 10))}`;
+      return { from, to, name: `${short(from)} to ${short(to)} ${to.slice(0, 4)}` };
+    }
+    if (!PART.test(words)) return null;
+    // "Last week" by itself is the week before this one, unless it is set beside a month's first.
+    if (!OF.test(words) && !/\bthe\s+last\b/i.test(words) && /\blast\s+(?:week|quarter)\b/i.test(words) && !/\bfirst\b/i.test(other)) return null;
+    return partIn(OF.test(words) ? words : `${words} of ${OF.exec(other)?.[1] ?? "this month"}`, asOf);
+  };
+  for (const at of q.matchAll(/\s+(?:compared\s+(?:to|with)|with|against|vs\.?|versus|than|and|to)\s+/gi)) {
+    const left = q.slice(0, at.index);
+    const right = q.slice(at.index + at[0].length);
+    if (!left || !right) continue;
+    const a = side(left, right);
+    const b = side(right, left);
+    if (!a || !b || a.from === b.from || (a.from <= b.to && b.from <= a.to)) continue;
+    return a.from > b.from ? { now: a, before: b } : { now: b, before: a };
+  }
+  return null;
+}
+
+/**
  * Two periods side by side, said in relative words.
  *
  * 3 October 2026, the owner: "Show me my spending this month compared to
@@ -1525,6 +1571,8 @@ export function comparedPeriods(question: string, asOf: IsoDate): ComparedPeriod
  */
 export function bothPeriods(question: string, asOf: IsoDate): ComparedPeriods | null {
   if (monthsListed(question, asOf)) return null;
+  const ranges = twoRanges(question, asOf);
+  if (ranges) return ranges;
   const q = withThisMonthNamed(question.toLowerCase(), asOf);
   const yearAgo = sameMonthLastYear(question, asOf);
   if (yearAgo) return yearAgo;

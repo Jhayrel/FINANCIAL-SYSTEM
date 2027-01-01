@@ -257,6 +257,8 @@ import { creditRoomAnswer, debtDetailChange, readDebtDetailAsk } from "../domain
 import { numbersInWords, readReviewRowAsk, reviewRowAnswer } from "../domain/reviewAsk";
 import { asksToShowHere, rowsNamedIn } from "../domain/shownHere";
 import { readPercentAsk, percentWords } from "../domain/percentAsk";
+import { weighedAnswer, type WeighedFacts } from "../domain/weighedAsk";
+import { askedAgainWith, fixesReason } from "../domain/weighedAgain";
 import { readCardShare, shareSaid } from "../domain/cardShare";
 import { readPayLine } from "../domain/payLine";
 import { picksDue } from "../domain/tablePick";
@@ -7828,9 +7830,33 @@ export function AskPanel({
       const did = of.income ? `came in ${of.when.from === of.when.to ? "on" : "in"} ${of.when.name}` : `${isEverything(of.of) ? "was spent" : `went on ${thingWords(of.of)}`} ${of.when.from === of.when.to ? "on" : "in"} ${of.when.name}`;
       return () => tell(percentWords(percent.pct, whole, did), { screen: "insights", label: "Insights" }, "insights", "The part is worked out: give it first, then what it is a part of.");
     }
+    // How long the money lasts at so much a day, late income, savings against a debt, a month against its budget (`weighedAsk.ts`).
+    const facts: WeighedFacts = {
+          transactions, reportRows, reference, budgets, debts, asOf,
+          holds: (name) => walletBalance(transactions, name),
+          needs: () => monthNeeds(monthBrief({ transactions: reportRows, reference, budgets, debts, year: Number(asOf.slice(0, 4)), month: Number(asOf.slice(5, 7)), asOf })),
+          usual: () => {
+            const u = budgetAdvice({ transactions: reportRows, year: Number(asOf.slice(0, 4)), month: Number(asOf.slice(5, 7)), asOf, stopped: settings.stopped ?? [], debts, spendingTypes: reference.spendingTypes });
+            const want = new Set(u.wants ?? []);
+            return { bills: u.bills, subscriptions: u.subscriptions, everyday: u.items.filter((l) => !want.has(l.name)).reduce((s, l) => s + l.amount, 0) };
+          },
+    };
+    const weighed = pending === null && files.length === 0 ? weighedAnswer(note, facts) : null;
+    if (weighed) return () => tell(weighed.words, { screen: weighed.screen, label: weighed.label, ...(weighed.screen === "settings" ? { tab: "categories" as const } : {}) }, weighed.screen === "debt" ? "debt" : weighed.screen === "settings" ? "settings" : weighed.screen === "budget" ? "budget" : "insights", weighed.rules);
     // "How much of it is paid", after what was borrowed: over the same days.
     const mine = turns.filter((t): t is Said => isSaid(t) && t.kind === "you");
     const earlier = mine[mine.length - 1]?.text ?? null;
+    // "What about november", "and for 2000", "how do I fix the second one", after one of those: asked again with that in it (`weighedAgain.ts`).
+    const asked = pending === null && files.length === 0 && earlier !== null ? (readAs.current.get(earlier) ?? earlier) : null;
+    if (asked && before) {
+      const fix = fixesReason(note, before.text);
+      if (fix && "say" in fix) return () => sendFollowUp(asTyped, { say: fix.say });
+      const again = fix ? fix.ask : weighedAnswer(asked, facts) ? askedAgainWith(note, asked, [...kinds, ...reference.wallets, ...reference.savings, ...debts.map((d) => d.name)]) : null;
+      if (again && again !== asked && (fix || weighedAnswer(again, facts))) {
+        readAs.current.set(asTyped, again);
+        return workedNow(again, asTyped) ?? (() => sendFollowUp(asTyped, { text: again }));
+      }
+    }
     const paidBack = pending === null ? paidBackAgain(note, earlier !== null ? (readAs.current.get(earlier) ?? earlier) : null, asOf) : null;
     if (paidBack) {
       readAs.current.set(asTyped, paidBack);
@@ -11055,7 +11081,7 @@ export function AskPanel({
         };
       }
       if ((decisionFor(note)?.talk.since.length ?? 0) > 0) return null;
-      const have = readHaveAsk(ruled, reference);
+      const have = readHaveAsk(ruled, reference, asOf);
       if (have) {
         const kinds = have.kind === "top" || have.kind === "used" || (have.kind === "count" ? have.of === "wallets" || have.of === "savings" || have.of === "accounts" : [...reference.wallets, ...reference.savings].some((a) => a.toLowerCase() === have.name.toLowerCase()) || have.of === "wallets" || have.of === "accounts" || have.of === "savings");
         return {

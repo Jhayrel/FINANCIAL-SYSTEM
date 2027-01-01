@@ -80,6 +80,10 @@ export interface Inferred {
  * what this is looking for and must never end up here.
  */
 const NOISE = new Set([
+  // Says it is one of something, never what: "some other expense" was filed under a subscription with Other in its name (1 January 2027 replay).
+  "other", "others", "another", "thing", "things", "stuff", "something", "one", "ones", "expense", "expenses", "details", "detail",
+  // Says money came in, never what for: pay for lessons was filed as bank interest on the word "earned" (1 January 2027 sweep).
+  "earned", "earn", "earning", "earnings", "income", "money",
   "i", "spent", "spend", "paid", "pay", "bought", "buy", "buying", "purchased",
   "got", "received", "sent", "send", "gave", "used", "using", "use", "today",
   "yesterday", "the", "a", "an", "my", "me", "for", "with", "from", "to", "in",

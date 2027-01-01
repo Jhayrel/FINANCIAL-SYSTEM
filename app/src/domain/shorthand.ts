@@ -28,8 +28,32 @@ function whole(digits: string, zeros: number): string {
   return rest ? `${figure}.${rest.slice(0, 2)}` : figure;
 }
 
+/**
+ * "12 eggs 108 cash": twelve of them, and never PHP 12.00. Written with the
+ * unit every reader already knows as a count. Only a plural, with one larger
+ * figure straight after it and nothing bought after that, so "15 fries 60
+ * burger" stays two things (1 January 2027 sweep).
+ */
+const COUNTED_THING = /(^\s*|[,;+]\s*|\band\s+|\b(?:bought|buy|got|ordered|ate|bumili(?:\s+ako)?(?:\s+ng)?|binili|paid\s+for|for)\s+)(\d{1,2})\s+(?!(?:pesos|days|weeks|months|years|hours|hrs|mins|minutes|times|fees|charges|kilos|kgs|grams|liters|litres|pcs|pieces|packs|points|others|friends|people|persons|entries|bills|items|things|percent|plus|less)\b)((?:[a-z]+\s+)?[a-z]{2,}s)\s+((?:(?:for|at|worth|total(?:\s+of)?)\s+)?(?:\u20b1|php\s*)?)(\d[\d,]*(?:\.\d{1,2})?)(?=\s*(?:$|[,;.!)]|(?:pesos?|php|cash|gcash|maya|card|from|using|via|thru|through|with|in|on|at|sa|gamit|yesterday|today|kanina|kahapon|last|this|and|plus|total|paid|fee)\b))(?!\s*(?:pesos?\s+)?(?:each|apiece|a\s+piece|per)\b)/gi;
+function countsMarked(text: string): string {
+  return text.replace(COUNTED_THING, (all: string, lead: string, n: string, thing: string, gap: string, figure: string) => (Number(n) > 1 && Number(n) < Number(figure.replace(/,/g, "")) ? `${lead}${n} pcs ${thing} ${gap}${figure}` : all));
+}
+
 export function amountsWritten(said: string): string {
   const short = said
+    // Slips in the two words that carry no figure: "8 peosos", "200 cash unknon" (1 January 2027).
+    .replace(/\b(?:peosos?|pesoss|pessos?|pesoos?|pesps|pesis|peaos|psesos?|pes0s?|psos)\b/gi, "pesos")
+    .replace(/\b(?:unkno[nm]|unkow?n|unknow|uknown|unknwon|unkonwn|unkonw|unknonw|inknown)\b/gi, "unknown")
+    // Slips in the word for what was done. Each has one meaning, and with it unread the chat asked for an account that was named.
+    .replace(/\b(?:gve|giv|gav|gaev)\b/gi, "gave")
+    .replace(/^(\s*(?:i\s+)?)pd\b(?=\s+(?:for\s+|my\s+)?[\d\u20b1a-z])/i, "$1paid")
+    .replace(/\b(?:bougt|bougth|bouht|bouhgt|boght|buoght|bougjt|boguht)\b/gi, "bought")
+    .replace(/\b(?:spnt|spetn|sepnt|spennt)\b/gi, "spent")
+    .replace(/\b(?:recieved|recived|receved|recieve|receieved|recevied)\b/gi, "received")
+    .replace(/\b(?:tranfer|trasnfer|transfr|tranfser|transfered|trasfer|tansfer|transferd)\b/gi, "transfer")
+    .replace(/\b(?:witdrew|widrew|withrew|withdrawed|withdrawn|witdraw|widraw|withdaw|withdrew)\b/gi, "withdrew")
+    .replace(/\b(?:borowed|borrwed|borroed|borrowd|borrowerd)\b/gi, "borrowed")
+    .replace(/\b(?:yesteday|yestrday|ystrday|yesterdy|yeterday|yesturday|yesterdat)\b/gi, "yesterday")
     // "Add 3 entries: jeep 20, lunch 80": how many are coming, and no part of the first ("entries jeep", 1 January 2027 sweep).
     .replace(/^\s*(?:(?:please|pls|can\s+you|hi|hey|ok(?:ay)?)[\s,]+)*(?:add|log|record|save|enter|put\s+in|here(?:'s|\s+are)|i\s+have)?\s*(?:my\s+|these\s+|the\s+|all\s+)*(?:\d{1,2}\s+|two\s+|three\s+|four\s+|five\s+|six\s+)?(?:new\s+)?(?:entries|expenses|transactions|purchases|gastos)(?:\s+(?:today|for\s+today))?\s*[:\u2192-]\s*(?=\S)/i, (all: string) => (/\btoday\b/i.test(all) ? "today " : ""))
     // "My electric bill went from 800 to 1200": what it is now, never the price it was (1 January 2027 sweep).
@@ -49,7 +73,7 @@ export function amountsWritten(said: string): string {
       return `${peso ?? ""}${whole(n, k ? 3 : 6)}`;
     });
   // And the ones written out: "a hundred and twenty pesos" (`numberWords.ts`).
-  return moneyInFigures(short);
+  return countsMarked(moneyInFigures(short));
 }
 
 const OWN_FEE = String.raw`(?:(?:service|transaction|transfer|transferring|convenience|sending|withdrawal|bank|processing)\s+)?(?:fee|charge)`;
@@ -71,6 +95,8 @@ export function feeBeside(asSaid: string): string {
   const text = asSaid
     // "Withdrew 500 cash": what was drawn is the cash, and the account it came out of is what is not said. It asked where it went (1 January 2027 sweep).
     .replace(/\b(withdr[ae]w|withdrawn|took\s+out|pulled\s+out|cashed\s+out|nag-?withdraw(?:\s+(?:ako|ko))?)((?:\s+ng)?\s+(?:₱|php\s*)?\d[\d,]*(?:\.\d{1,2})?(?:\s*(?:pesos?|php))?)\s+(?:in\s+|na\s+|of\s+)?cash\b(?!\s*(?:and|,)?\s*(?:for|to|into|on|wallet)\b)/gi, (all: string, did: string, sum: string) => (/\b(?:from|out\s+of)\s+(?:my\s+)?cash\b/i.test(asSaid) ? all : `${did}${sum} to cash`))
+    // "Load 30 pesos and 2 pesos fee": the fee of the 30, written with its own currency. It was cut at "and" into two entries (1 January 2027 replay).
+    .replace(/(\d(?:\s*(?:pesos?|php|piso))?)\s+(?:and|plus|with|tapos|at)\s+(?:an?\s+)?((?:₱|php\s*)?\d[\d,]*(?:\.\d{1,2})?)\s*(?:pesos?|php|piso)?\s+((?:transaction|transfer|sending|service|load(?:ing)?)\s+)?(?:fee|charge)\b(?!\s+(?:for|at|sa|para)\b)/gi, "$1 + $2 fee")
     // "Gave 300 to my sister cash": out of their cash, never hers.
     .replace(/\b((?:gave|lent|handed|pinahiram|binigyan|nagbigay)\b[^\n,;]*?\b(?:to|kay|sa)\s+(?:my\s+)?[a-z]+(?:'s)?(?:\s+(?!from|in|on|using|with|via|by|to|for)[a-z]+)?)\s+cash(?=\s*$|\s*[,;.]|\s+(?:and|yesterday|today|kahapon|kanina)\b)/gi, "$1 from cash")
     .replace(/\b(yesterday|today|tonight|last\s+night|kahapon|kagabi|kanina|(?:mon|tues|wednes|thurs|fri|satur|sun)day)['\u2019]s(?=\s+[a-z])/gi, "$1");

@@ -178,6 +178,8 @@ interface AskBody {
    * models that were too slow or blind to read them (26 September 2026).
    */
   readonly seeWell?: unknown;
+  /** A short typed entry with nothing attached: waited for as a sentence, never as a photograph (`WAIT`). */
+  readonly quick?: unknown;
 }
 
 /**
@@ -2184,16 +2186,17 @@ export const onRequestPost = async (ctx: {
    * provider (a picture for Gemini alone, `seeWell`) asks its first alone
    * for a while, so three of its few free answers are not spent on one.
    */
-  const width = images.length > 0 || task === "chat" ? 3 : 2;
+  const typedEntry = task === "extract" && images.length === 0 && body.quick === true;
+  const width = images.length > 0 || task === "chat" || typedEntry ? 3 : 2;
   const ordered = spreadProviders(chain, width);
   const oneProvider = new Set(chain.map((c) => c.provider)).size === 1;
   const winner = await bestInOrder(
     ordered,
     width,
     attempt,
-    started + (deep ? DEPTH_HOLD_MS : (HOLD_MS[task] ?? DEFAULT_HOLD_MS)),
+    started + (deep ? DEPTH_HOLD_MS : typedEntry ? TYPED_ENTRY_HOLD_MS : (HOLD_MS[task] ?? DEFAULT_HOLD_MS)),
     oneProvider ? 6_000 : 0,
-    task === "chat" ? started + (deep ? THINK_DEADLINE_MS : CHAT_DEADLINE_MS) : 0,
+    task === "chat" ? started + (deep ? THINK_DEADLINE_MS : CHAT_DEADLINE_MS) : typedEntry ? started + TYPED_ENTRY_DEADLINE_MS : 0,
   );
   if (winner) return winner;
   if (nothingFound) return nothingFound;
@@ -2628,6 +2631,16 @@ const HOLD_MS: Record<string, number> = {
   route: 1_200,
 };
 const DEFAULT_HOLD_MS = 8_000;
+/**
+ * A typed entry is one sentence, and was held as long as a photograph: a
+ * model that had read it in two seconds waited up to thirty five for a
+ * stronger one. A typed line of one payment and its fee took half a minute on 31
+ * December 2026, and half a minute was usual for the plainest of them. Six
+ * for the strongest, and none at all after fourteen: the app reads the
+ * sentence on the device by then, and says so on the card.
+ */
+const TYPED_ENTRY_HOLD_MS = 6_000;
+const TYPED_ENTRY_DEADLINE_MS = 14_000;
 
 /**
  * Ask `items` in order, `width` at a time, and answer with the strongest

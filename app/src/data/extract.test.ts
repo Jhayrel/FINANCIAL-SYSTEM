@@ -66,6 +66,19 @@ describe("extractProposals: what goes out", () => {
     expect(context).toContain("this is from BPI");
   });
 
+  // 1 January 2027: a typed line waited as long as a photo may, up to 35 seconds.
+  it("marks a short typed entry as quick, and never a photo or a long note", async () => {
+    const asked = async (note: string, attachments: readonly Attachment[]): Promise<unknown> => {
+      const fetcher = vi.fn(async () => jsonResponse({ data: [], model: "groq:x" }));
+      await extractProposals({ note, attachments: [...attachments], reference, asOf: ASOF, fetcher: fetcher as unknown as typeof fetch, token });
+      return sent(fetcher)["quick"];
+    };
+    expect(await asked("sent 50 to someone + 10 fee", [])).toBe(true);
+    expect(await asked("sent 50 to someone + 10 fee", [photo])).toBeUndefined();
+    expect(await asked("food 100\ngas 200", [])).toBeUndefined();
+    expect(await asked("food ".repeat(80), [])).toBeUndefined();
+  });
+
   it("sends a text file's contents rather than the file", async () => {
     const fetcher = vi.fn(async () => jsonResponse({ data: [] }));
 

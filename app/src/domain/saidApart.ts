@@ -106,6 +106,24 @@ function sameOnDays(line: string): string | null {
   return parts.map((p) => `paid ${p[1]!.trim()} for ${tidy(what)} ${p[2]!.trim()}${how ? ` from ${how.trim()}` : ""}`).join("\n");
 }
 
+/** "Spent 300 on gas and food, 200 was gas": the total of two things and how much one of them was. The other is the rest. */
+function totalOfTwo(line: string): string | null {
+  const m = new RegExp(String.raw`^(?:i\s+)?(spent|paid|used|gumastos|nagastos)\s+(?:a\s+total\s+of\s+|in\s+total\s+)?(${FIG})\s+(?:in\s+total\s+)?(?:on|for|sa)\s+(?:both\s+)?([a-z][a-z' -]*?)\s*(?:,|&|\band\b|\bat\b)\s*([a-z][a-z' -]*?)[\s,;.]+(?:(?:and|where|with|of\s+(?:which|that|it))\s+)*(?:(${FIG})\s+(?:of\s+(?:it|that|which)\s+)?(?:was|were|is|went\s+to|for|on|sa)\s+(?:for\s+|on\s+|the\s+)?([a-z][a-z' -]*?)|(?:the\s+)?([a-z][a-z' -]*?)\s+(?:was|is|cost)\s+(${FIG}))((?:\s*,\s*|\s+(?:all\s+|both\s+)?(?:from|using|via|in|by|with|sa)\s+|\s+)[a-z][a-z ]*)?$`, "i").exec(line);
+  if (!m) return null;
+  const [all, part] = [only(m[2]!), only(m[5] ?? m[8] ?? "")];
+  const which = (m[6] ?? m[7] ?? "").toLowerCase().trim();
+  if (!all || !part || part.value >= all.value || !which) return null;
+  const of = (m[4] ?? "").trim();
+  // The account may be said after the second thing, or at the very end.
+  const same = (a: string): boolean => a.toLowerCase().startsWith(which) || which.startsWith(a.toLowerCase());
+  const [first, second] = [m[3]!.trim(), of];
+  if (same(first) === same(second)) return null;
+  const how = tidy((m[9] ?? "").replace(/^\s*(?:all|both)\s+/i, " "));
+  const tail = how ? (/^(?:from|using|via|in|by|with|sa)\b/i.test(how) ? ` ${how}` : ` from ${how}`) : "";
+  const [one, two] = same(first) ? [first, second] : [second, first];
+  return `spent ${plain(part.value)} on ${one}${tail}\nspent ${plain(all.value - part.value)} on ${two}${tail}`;
+}
+
 /** "Sent 1000 to Wallet A from Wallet B by mistake, sent it back": there and back again, two movements. */
 function sentBack(line: string, named: Named): string | null {
   const m = new RegExp(String.raw`^(?:i\s+)?(?:accidentally\s+)?(?:sent|transferred|moved)\s+(${FIG})\s+(.+?)[\s,;]+(?:(?:and|but|then|so)\s+)*(?:i\s+)?(?:(?:sent|moved|transferred|put)\s+(?:it|them|that)(?:\s+(?:all|right))?\s+back|returned\s+it|reversed\s+it)(?:\s+(?:after|again|na|already))?$`, "i").exec(line);
@@ -120,5 +138,5 @@ function sentBack(line: string, named: Named): string | null {
 export function saidApart(text: string, named: Named): string {
   const line = text.trim().replace(/[’]/g, "'").replace(/[.!\s]+$/, "");
   if (/[\n?#]/.test(line) || line.length > 240 || figuresAt(line).length === 0) return text;
-  return sameOnDays(line) ?? sentBack(line, named) ?? partPutAway(line, named) ?? halfEach(line, named) ?? restFrom(line, named) ?? partCameFrom(line, named) ?? text;
+  return totalOfTwo(line) ?? sameOnDays(line) ?? sentBack(line, named) ?? partPutAway(line, named) ?? halfEach(line, named) ?? restFrom(line, named) ?? partCameFrom(line, named) ?? text;
 }

@@ -32,13 +32,13 @@ const COUNTS: Readonly<Record<string, number>> = {
 };
 const PART = String.raw`(tip|shipping|delivery|service charge)`;
 
-const EACH = new RegExp(String.raw`\b${COUNT}\s+((?:[a-z][a-z'-]*\s+){0,4})(?:at|for|@|worth)?\s*${FIG}\s*(?:each|apiece|per\s+(?:piece|pc|order|cup|kilo|pack|box|bottle|head|person|one)|(?:ang\s+|ka)?isa)\b`, "i");
+const EACH = new RegExp(String.raw`\b${COUNT}(?:\s?(?:pcs?|pieces?|packs?|box(?:es)?|cups?|bottles?|cans?|sets?|pairs?|kilos?|kgs?)\b\.?(?:\s+of\b)?)?\s+((?:[a-z][a-z'-]*\s+){0,4})(?:at|for|@|worth)?\s*${FIG}\s*(?:each|apiece|per\s+(?:piece|pc|order|cup|kilo|pack|box|bottle|head|person|one)|(?:ang\s+|ka)?isa)\b`, "i");
 const TIMES = new RegExp(String.raw`(?<![\d.,/])${FIG}\s*[x×*]\s*${FIG}`, "i");
 const PLUS = new RegExp(String.raw`\s*(?:,\s*)?(?:plus|\+|and|with|&)\s+(?:an?\s+)?${FIG}\s+(?:for\s+(?:the\s+)?)?${PART}\b(?!\s*fee)`, "i");
 /** "shoes 500 shipping 50": the part named first, its figure after. */
 const PART_AFTER = new RegExp(String.raw`\s*(?:,\s*)?(?:(?:plus|\+|and|with|&)\s+)?(?:the\s+)?\b${PART}\s+(?:of\s+|was\s+)?${FIG}(?!\s*(?:for|to|from)\b)`, "i");
-const PERCENT = /[\s,]*(?:\(?(?:with|less|minus|at|after|and)\s+)?(?:an?\s+)?(\d{1,2})\s*%\s*(?:off|discount(?:ed)?|less)\)?/i;
-const LESS = new RegExp(String.raw`[\s,]*(?:(?:less|minus)\s+(?:an?\s+)?${FIG}(?:\s*(?:off|discount|voucher|coupon))?|(?:with|using)\s+(?:an?\s+)?${FIG}\s*(?:off|discount|voucher|coupon))\b`, "i");
+const PERCENT = /[\s,]*(?:\(?(?:with|less|minus|at|after|and)\s+)?(?:an?\s+)?(\d{1,2})\s*%\s*(?:off|discount(?:ed)?|less)\)?|[\s,]*\(?(?:less|minus|bawas)\s+(?:an?\s+|ng\s+)?(\d{1,2})\s*%\)?/i;
+const LESS = new RegExp(String.raw`[\s,]*(?:(?:less|minus)\s+(?:an?\s+)?${FIG}(?!\s*%)(?:\s*(?:off|discount|voucher|coupon))?|(?:with|using)\s+(?:an?\s+)?${FIG}\s*(?:off|discount|voucher|coupon))\b`, "i");
 const CHANGE = new RegExp(String.raw`[\s,]*(?:(?:and|with|then|but|tapos)\s+)?(?:i\s+)?(?:(?:got|received|had|gave\s+me|they\s+gave\s+me)\s+)?(?:back\s+)?(?:${FIG}\s*(?:back\s+)?(?:(?:in|as|of|na)\s+)?(?:change|sukli)|(?:the\s+)?(?:change|sukli)\s*(?:of|was|is|ay|ko)?\s*${FIG})(?:\s+back)?\b`, "i");
 const SHARE = new RegExp(String.raw`[\s,;]*(?:(?:and|but|so)\s+)?(?:my|akin(?:g)?)\s+(?:own\s+)?(?:share|part|half|portion|hati)\s*(?:of\s+it\s+)?(?:is|was|came\s+to|ay|=|:)?\s*(?:only\s+)?${FIG}`, "i");
 /** "split dinner 600 with 3 friends", "split the 900 bill 3 ways", "split lunch 300 with ana". */
@@ -159,6 +159,14 @@ function sumIn(message: string): SaidSum {
     const ways = between[1] ? (between[2] || /\b(?:with|kasama)\b/i.test(between[0]) ? count + (/\bof\s+us\b|\bways?\b|\bkami\b/i.test(between[0]) ? 0 : 1) : count) : 2;
     if (whole.length === 1 && whole[0] && ways > 1 && ways <= 30) {
       const mine = Math.round(whole[0].value / ways);
+      // "Split a 600 bill with 2 friends, paid my share": only that left.
+      const onlyMine = /[\s,;]*(?:(?:and|but|so)\s+)?(?:i\s+)?(?:only\s+|just\s+)?(?:paid|binayaran\s+ko)\s+(?:only\s+|just\s+)?(?:my|ang)\s+(?:own\s+)?(?:share|part|hati(?:\s+ko)?)\b/i.exec(text);
+      if (onlyMine) {
+        const w = whole[0];
+        const cut = `${text.slice(0, w.at)}${written(mine)}${text.slice(w.at + w.len)}`.replace(onlyMine[0], " ").replace(/\bsplit\s+(?:an?\s+|the\s+)?/i, "paid ");
+        notes.push(`${formatMoney(mine)}: your share of ${formatMoney(w.value)} between ${ways}${mine * ways === w.value ? "" : ", to the nearest centavo"}.`);
+        return { text: cut.replace(/[ \t]+/g, " ").trim(), notes };
+      }
       notes.push(`${formatMoney(whole[0].value)} is read as what you paid. If that was the whole bill for ${ways}, your share is ${mine * ways === whole[0].value ? "" : "about "}${formatMoney(mine)}: say "make it ${written(mine)}".`);
       return { text: message, notes };
     }
@@ -189,6 +197,25 @@ function sumIn(message: string): SaidSum {
       const who = named ? `${named.charAt(0).toUpperCase()}${named.slice(1)}` : "the other person";
       notes.push(`${formatMoney(mine)} is your half of ${formatMoney(w[0].value)}: ${who} paid the other half. If ${who} still owes you it, say "I paid ${written(mine)} for ${who}" as well.`);
       return { text: `${head.slice(0, w[0].at)}${written(mine)}${head.slice(w[0].at + w[0].len)}${text.slice(theirs.index + theirs[0].length)}`, notes };
+    }
+  }
+
+  // "5% discount on 200 pesos meal": the rate said first is the same as said after.
+  const ahead = /\b(\d{1,2})\s*%\s*(?:off|discount)\s+(?:on|of|from|sa)\s+(?:an?\s+|the\s+|my\s+)?/i.exec(text);
+  if (ahead && figures(text.slice(ahead.index + ahead[0].length)).length === 1) {
+    const f = figures(text.slice(ahead.index + ahead[0].length))[0]!;
+    const at = ahead.index + ahead[0].length + f.at + f.len;
+    text = `${text.slice(0, ahead.index)}${text.slice(ahead.index + ahead[0].length, at)} less ${ahead[1]}%${text.slice(at)}`;
+  }
+
+  // "Eggs 120, paid 200, change 80": what was handed over and what came back are how it was paid, and no entries of their own.
+  const handed = new RegExp(String.raw`[\s,;]+(?:(?:and|i|then)\s+)*(?:paid|gave|handed(?:\s+over)?|binigay(?:\s+ko)?)\s+(?:with\s+(?:an?\s+)?)?${FIG}[\s,;]+(?:(?:and|i|then|got|received|my|the)\s+)*(?:(?:change|sukli)\s*(?:was|is|of|ko|:|=)?\s*${FIG}|${FIG}\s*(?:change|sukli))`, "i").exec(text);
+  if (handed) {
+    const [given, back] = [c(handed[1]), c(handed[2] ?? handed[3])];
+    const price = figures(text.slice(0, handed.index)).find((f) => f.value === given - back);
+    if (price && back > 0) {
+      notes.push(`${formatMoney(price.value)}: ${formatMoney(given)} handed over, less ${formatMoney(back)} of change.`);
+      return { text: `${text.slice(0, handed.index)}${text.slice(handed.index + handed[0].length)}`, notes };
     }
   }
 
@@ -306,7 +333,7 @@ function sumIn(message: string): SaidSum {
   if (off) {
     const price = priceBefore(off.index, off[0].length);
     if (price) {
-      const rate = percent ? Number(percent[1]) : 0;
+      const rate = percent ? Number(percent[1] ?? percent[2]) : 0;
       const taken = percent ? Math.round((price.value * rate) / 100) : c(less?.[1] ?? less?.[2]);
       if (taken > 0 && taken < price.value) {
         if (working.length === 0) working.push(formatMoney(price.value));

@@ -100,6 +100,83 @@ function toldAs(text: string, accounts: readonly string[]): string | null {
   return null;
 }
 
+const MONTH_SAID = String.raw`(?:(?:in\s+|last\s+|this\s+)?(?:january|february|march|april|may|june|july|august|september|october|november|december|month|year)(?:\s+20\d{2})?)`;
+
+/**
+ * Wordings whose plain form already has an answer (1 January 2027): each was
+ * left to the model, or read as something else. "How much more did I spend in
+ * November than December" added the two up, and "10% of my income" in "if I
+ * had saved 10% of my income" was taken as 10 pesos coming in.
+ */
+function askedPlainly(text: string, kinds: readonly string[], asOf: string): string | null {
+  // "If I had saved 10% of my income in 2026 how much would I have": that part of it.
+  const saved = /\bif\s+i\s+(?:had\s+|have\s+)?(?:saved|kept|put\s+away|set\s+aside|invested|save|keep)\s+(\d{1,3}(?:\.\d+)?)\s*(?:%|percent|porsyento)\s+of\s+(?:all\s+)?(?:my\s+|the\s+)?(income|salary|earnings|money\s+in|allowance|pay)((?:\s+(?:in|last|this|since|during|for|every|each)\s+[a-z0-9 ]+?)?)(?:\s*,|\s+how\s+much|\s+what|$)/i.exec(text);
+  const over = saved ? (saved[3]?.trim() || /\b(?:in\s+20\d{2}|last\s+(?:year|month)|this\s+(?:year|month))\b/i.exec(text)?.[0] || "") : "";
+  if (saved && /\b(?:how\s+much|what)\b/i.test(text) && !/\b(?:every|each)\b/i.test(over)) return `how much is ${saved[1]}% of my income ${over || "this year"}`;
+
+  // "Did I spend more this december than last december": that month of two years.
+  const MONTHS = "january february march april may june july august september october november december".split(" ");
+  const twice = new RegExp(String.raw`\b(?:this\s+|in\s+)?(${MONTHS.join("|")})\s+(?:this\s+year\s+)?(?:than|vs\.?|versus|against|compared\s+(?:to|with)|and|with|or)\s+(?:in\s+)?(?:last\s+\1|\1\s+(?:of\s+)?last\s+year|last\s+year(?:'s)?(?:\s+\1)?)\b`, "i").exec(text);
+  if (twice && asOf && !/\b20\d{2}\b/.test(text) && /\b(?:spen[dt]\w*|expenses?|earn\w*|income|compare|better|gastos|more|less)\b/i.test(text)) {
+    const at = MONTHS.indexOf(twice[1]!.toLowerCase()) + 1;
+    const year = at > Number(asOf.slice(5, 7)) ? Number(asOf.slice(0, 4)) - 1 : Number(asOf.slice(0, 4));
+    return `compare my ${/\b(?:earn\w*|income)\b/i.test(text) ? "income" : "spending"} in ${twice[1]!.toLowerCase()} ${year} with ${twice[1]!.toLowerCase()} ${year - 1}`;
+  }
+
+  // "How much more did I spend in november than december (and why)": the two beside each other.
+  const than = new RegExp(String.raw`^(?:how\s+much\s+(?:more|less)|did|why|by\s+how\s+much)\b.*?\b(?:i\s+)?(?:spen[dt]|spending)(?:\s+(?:more|less))?(?:\s+on\s+([a-z][a-z ]*?))?\s+(${MONTH_SAID})\s+(?:than|compared\s+(?:to|with)|vs\.?|versus|against)\s+(?:i\s+did\s+|it\s+was\s+)?(${MONTH_SAID})(?:\s+and\s+why|\s*,\s*why)?$`, "i").exec(text);
+  const bare = (w: string): string => w.replace(/^in\s+/i, "").trim();
+  if (than) {
+    const kind = than[1] ? kinds.find((k) => k.trim().toLowerCase() === than[1]!.trim().toLowerCase()) : undefined;
+    // One kind this month and last is already asked in a plainer form further down.
+    if (!than[1] || (kind && !/^(?:this|last)\s/i.test(bare(than[2]!)))) return `compare my ${kind ? `${kind} ` : ""}spending in ${bare(than[2]!)} with ${bare(than[3]!)}`;
+  }
+
+  // "How much did I lose to interest in 2026": what borrowing cost, never the interest savings earned.
+  const lost = /^(?:how\s+much|magkano)\s+(?:money\s+)?(?:(?:did|have|has)\s+i\s+(?:los[et]|wast(?:e|ed)|burn(?:ed)?|throw\s+away)\s+(?:to|on|in|from|because\s+of)|(?:did|has|have)\s+(?:my\s+)?(?:debts?|loans?|credit|borrowing)\s+cost(?:ed)?\s+me\s+in)\s+(?:all\s+)?(?:the\s+|my\s+)?(?:debt\s+|loan\s+|credit\s+)?interest\b(.*)$/i.exec(text);
+  if (lost) return `how much did borrowing cost me${lost[1]?.trim() ? ` ${lost[1].trim()}` : " this year"}`;
+
+  // "Can I pay everything if Acme pays me 12000": what that sum would cover.
+  const paidBy = /^(?:can|could|will|would)\s+i\s+(?:be\s+able\s+to\s+)?(?:pay|cover|afford|settle)\s+(?:for\s+)?(?:everything|it\s+all|all(?:\s+(?:of\s+)?(?:my|the)\s+(?:bills|dues|debts?))?|my\s+(?:bills|dues)|what'?s?\s+(?:is\s+)?due)\s+if\s+(?:i\s+(?:get|receive|earn)|.{2,40}?\s+(?:pays?|gives?|sends?|paid|gave|sent)(?:\s+me)?)\s+((?:\u20b1|php\s*)?\d[\d,]*(?:\.\d{1,2})?\s*k?)(?:\s+pesos?)?$/i.exec(text);
+  if (paidBy) return `what if i get ${paidBy[1]!.trim()} more this month`;
+
+  // "What's my biggest mistake in 2026": what hurt the most, never a word to look for.
+  const mistake = /^(?:what(?:'s|\s+is|\s+was|\s+were|\s+are)?|show)\s+(?:me\s+)?(?:my|the)\s+(?:biggest|worst|largest|top)\s+(?:money\s+|financial\s+)?(?:mistakes?|regrets?|blunders?)(?:\s+i\s+(?:made|did))?((?:\s+(?:in|this|last|since)\b.*)?)$/i.exec(text);
+  if (mistake) return `what did i do wrong${mistake[1]?.trim() ? ` ${mistake[1].trim()}` : " this year"}`;
+
+  // "Did my income cover my spending in december".
+  const covered = /^(?:did|does|has)\s+(?:my|the)\s+(?:income|salary|earnings|pay|allowance|money\s+in)\s+(?:cover(?:ed)?|pay\s+for|reach|keep\s+up\s+with)\s+(?:all\s+)?(?:of\s+)?(?:my|the)\s+(?:spending|expenses?|costs?|gastos)\b(.*)$/i.exec(text);
+  if (covered) return `did i spend more than i earned${covered[1]?.trim() ? ` ${covered[1].trim()}` : " this month"}`;
+
+  // "What did food cost (me) in december": what went on it.
+  const cost = /^(?:what|how\s+much)\s+(?:did|has|have|does)\s+(?:my\s+|the\s+)?(.+?)\s+cost(?:ed|s)?(?:\s+(?:me|us))?((?:\s+(?:per|a|each|every)\s+(?:day|week|month))?)\s+((?:in|last|this|on|from|during|since)\b.+)$/i.exec(text);
+  const costKind = cost ? kinds.find((k) => k.trim().toLowerCase() === cost[1]!.trim().toLowerCase()) : undefined;
+  if (cost && costKind) return `how much did i spend on ${costKind}${cost[2] ?? ""} ${cost[3]!}`;
+
+  // "The average price of my gas fill up": each entry of it, on average.
+  const price = /^(?:what(?:'s|\s+is|\s+was)?|how\s+much(?:\s+is|\s+was)?)\s+(?:the\s+|my\s+)?(?:average|usual|typical|normal)\s+(?:price|cost|amount|size|total)\s+(?:of|for)\s+(?:a\s+|an\s+|one\s+|my\s+|each\s+)?(.+?)(?:\s+(?:fill[\s-]?ups?|refills?|rides?|trips?|meals?|purchases?|orders?|entry|entries|buys?|visits?))?((?:\s+(?:in|last|this|since|during)\b.+)?)$/i.exec(text);
+  const priced = price ? [...kinds].sort((a, b) => b.length - a.length).find((k) => k.trim().toLowerCase() === price[1]!.trim().toLowerCase()) : undefined;
+  if (price && priced) return `average ${priced} entry${price[2] ?? ""}`;
+
+  // "Am I richer than last year": net worth, now against then.
+  const richer = /^(?:am\s+i|have\s+i\s+(?:become|gotten|got))\s+(?:now\s+)?(?:any\s+|actually\s+|really\s+)?(?:richer|poorer|wealthier|better\s+off|worse\s+off|financially\s+(?:better|worse))(?:\s+off)?(?:\s+(?:now|today))?\s+(?:than|compared\s+(?:to|with))\s+(?:i\s+was\s+)?(?:(last|a)\s+(year|month)(?:\s+ago)?)$/i.exec(text);
+  if (richer && asOf) {
+    const [y, m, d] = [Number(asOf.slice(0, 4)), Number(asOf.slice(5, 7)), Number(asOf.slice(8))];
+    const then = richer[2]!.toLowerCase() === "year" ? [y - 1, m] : m === 1 ? [y - 1, 12] : [y, m - 1];
+    const last = new Date(Date.UTC(then[0]!, then[1]!, 0)).getUTCDate();
+    const named = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"][then[1]! - 1]!;
+    return `what happened to my net worth since ${named} ${Math.min(d, last)} ${then[0]}`;
+  }
+
+  // "What if I get a part time job that pays 300 a day for 20 days": what it comes to, on top of what already comes in.
+  const job = /^(?:what\s+(?:if|happens\s+if|would\s+happen\s+if)|if)\s+i\s+(?:get|got|take|took|find|found|had|have|do|did|start|started|work|worked)\b(?!.*\b(?:spend|spent|pay\s+for|save)\b).*?(?:\u20b1|php\s*)?(\d[\d,]*)\s*(?:pesos?\s+)?(?:a|per|each|every|\/)\s*(day|hour|week|shift)\b.*?\bfor\s+(\d{1,3})\s+(days?|hours?|weeks?|shifts?)\b/i.exec(text);
+  if (job && job[4]!.toLowerCase().startsWith(job[2]!.toLowerCase())) {
+    const all = Number(job[1]!.replace(/,/g, "")) * Number(job[3]);
+    if (Number.isSafeInteger(all) && all > 0) return `what if i get ${all} more this month`;
+  }
+  return null;
+}
+
 export function meantAs(note: string, kinds: readonly string[], asOf = "", accounts: readonly string[] = []): string | null {
   const text = note.trim().replace(/\u2019/g, "'").replace(/\s+/g, " ").replace(/[?.!\s]+$/, "").replace(/^(?:so|and|ok(?:ay)?|hey|please|pls)\s*,?\s+/i, "");
   if (!text || text.length > 110) return null;
@@ -113,6 +190,8 @@ export function meantAs(note: string, kinds: readonly string[], asOf = "", accou
 
   const told = /\?\s*$/.test(note) ? null : toldAs(text, accounts);
   if (told) return told;
+  const plainer = askedPlainly(text, kinds, asOf);
+  if (plainer) return plainer;
 
   /*
    * "How much did I spend this weekend", asked on a weekday: the one that

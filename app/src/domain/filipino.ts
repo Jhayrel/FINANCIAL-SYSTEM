@@ -74,7 +74,7 @@ const THINGS: readonly (readonly [RegExp, string])[] = [
    * above knew "almusal" and not "breakfast". Resolved against the owner's
    * list like the rest, so a word here never becomes an item they lack.
    */
-  [/\b(breakfast|lunch|dinner|brunch|meals?|snacks?|merienda|coffees?|kape|milk ?tea|burgers?|pizza|fries|chicken|rice|bread|drinks?|softdrinks?)\b/i, "food"],
+  [/\b(breakfast|lunch|dinner|brunch|meals?|snacks?|merienda|coffees?|kape|milk ?tea|burgers?|pizzas?|fries|chicken|rice|bread|drinks?|softdrinks?)\b/i, "food"],
   [/\b(fare|commute|commuting|ride|jeep fare|bus fare|taxi fare)\b/i, "travel"],
   [/\b(fuel|petrol|gas station|refuel)\b/i, "gas"],
   [/\b(school supplies|supplies|books?|tuition fee|printing|photocopy|xerox)\b/i, "school"],
@@ -225,6 +225,28 @@ export function kindForHint(hint: string, kinds: readonly Pick<SpendingType, "na
 /** The owner's kind an everyday word in the sentence means, from either list of words, or empty. */
 export const kindMeant = (text: string, kinds: readonly Pick<SpendingType, "name" | "remark">[]): string =>
   kindForHint(itemHintIn(text), kinds, text) || kindForHint(weakHintIn(text), kinds, text);
+
+/** What money in was for, and the names a list of income may keep it under. */
+const INCOME: readonly (readonly [RegExp, readonly string[]])[] = [
+  [/\b(?:salary|sahod|sweldo|wages?|payday)\b/i, ["salary", "income", "pay", "wages", "work", "job"]],
+  [/\b(?:allowance|baon)\b/i, ["allowance", "baon"]],
+  [/\b(?:tutor(?:ing|ial)?|freelanc\w*|sideline|side\s+(?:line|job|work|hustle)|raket|commissions?|gig|part[\s-]?time|odd\s+jobs?)\b/i, ["side income", "side work", "freelance", "work", "job", "other income", "random", "other", "others", "misc", "miscellaneous"]],
+  [/\b(?:sold|sale\s+of|nagbenta|naibenta|binenta)\b/i, ["sales", "sold", "selling", "other income", "random", "other", "others", "misc", "miscellaneous"]],
+  [/\b(?:cash\s?back|rewards?|rebate)\b/i, ["cashback", "rewards", "random", "other", "others", "misc", "miscellaneous"]],
+  [/\b(?:gifts?|aguinaldo|pamasko|regalo|found|napulot|unknown|prize|raffle|napanalunan|won)\b/i, ["gift", "gifts", "random", "other", "others", "misc", "miscellaneous", "other income"]],
+];
+
+/** The owner's kind of income an everyday word means, by a name they keep, or empty. */
+export function incomeKindMeant(text: string, kinds: readonly string[]): string {
+  for (const [said, names] of INCOME) {
+    if (!said.test(text)) continue;
+    for (const name of names) {
+      const found = kinds.find((k) => k.trim().toLowerCase() === name);
+      if (found) return found;
+    }
+  }
+  return "";
+}
 
 /**
  * When it happened, in Filipino.

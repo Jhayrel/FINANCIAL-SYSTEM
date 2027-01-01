@@ -309,5 +309,7 @@ export function withoutDays(text: string): string {
   return text
     .replace(new RegExp(`\\b(?:${MONTHS_NOT_MAY})\\.?\\s+${day}\\b(?:,?\\s+(?:19|20)\\d{2}\\b)?`, "gi"), " ")
     .replace(new RegExp(`\\b${day}\\s+(?:of\\s+)?(?:${MONTHS_NOT_MAY}|may)\\b\\.?(?:,?\\s+(?:19|20)\\d{2}\\b)?`, "gi"), " ")
+    // "On may 7", "from may 7": a day, with the word before it to say so. "May 30 pa ako" has none.
+    .replace(new RegExp(`\\b(?:on|from|since|until|till|before|after|last|dated|noong|nung)\\s+may\\s+${day}\\b(?:,?\\s+(?:19|20)\\d{2}\\b)?(?!\\s+(?:pa|na|ako|akong|pesos?|php|cash)\\b)`, "gi"), " ")
     .replace(new RegExp(`\\bmay\\s+(?:[12]\\d|3[01]|0?[1-9])(?:(?:st|nd|rd|th)\\b|,?\\s+(?:19|20)\\d{2}\\b)`, "gi"), " ");
 }

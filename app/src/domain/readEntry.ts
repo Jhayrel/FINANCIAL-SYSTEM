@@ -38,7 +38,7 @@ import { cashAndFee, cashWallet } from "./withdrawal";
 import { paidTwoWays, splitRun } from "./entryRuns";
 import { accountAtEnd, isJustName, oneAccount, oneDay, underHeadings, withoutOpeningDay } from "./entryShared";
 import { everydayVerbs, NOT_A_NAME, paidBackSomeone } from "./everydayVerbs";
-import { daysBackIn, itemHintIn, kindForHint, kindMeant, waterToDrink, weakHintIn } from "./filipino";
+import { daysBackIn, incomeKindMeant, itemHintIn, kindForHint, kindMeant, waterToDrink, weakHintIn } from "./filipino";
 import { emptyDraft, itemsFor, withDebtEffect, type Draft, type Flow } from "./entry";
 import { WAIVE, actsAsDebt, payBackClauseAt, readBehalf, readDebtSentence, readPassThrough } from "./debtSentence";
 import type { Blank } from "./capture";
@@ -360,7 +360,7 @@ const SHOP_BARE = /(?<![\d,.])\b(?:711|247)\b(?![.,]\d)/g;
  * it is the price ("gas yesterday 247 cash"). `whole` is the sentence a
  * clause came from, so a clause is judged by everything said with it.
  */
-function withoutShopNumbers(text: string, whole: string = text): string {
+export function withoutShopNumbers(text: string, whole: string = text): string {
   const t = text.replace(SHOP_NUMBERS, " ");
   const besides = whole.replace(SHOP_NUMBERS, " ").replace(SHOP_BARE, " ");
   return /\d{2,}/.test(besides) ? t.replace(SHOP_BARE, " ") : t;
@@ -1465,7 +1465,7 @@ function readWhole(
         )
       : "";
   // Where it was bought is not what was bought: "snacks near school" is food (23 December 2026 sweep).
-  const bought = flow === "Spending" ? withoutPlaces(text, itemsHere, (left) => kindsNamed(left, itemsHere).length > 0 || kindForHint(itemHintIn(left), reference.spendingTypes, left) !== "") : text;
+  const bought = flow === "Spending" ? withoutPlaces(mealAtSchool(text), itemsHere, (left) => kindsNamed(left, itemsHere).length > 0 || kindForHint(itemHintIn(left), reference.spendingTypes, left) !== "") : text;
   const kindsHere = recurringNamed ? [] : kindsNamed(bought, itemsHere);
   /*
    * Set here only when the history below would not find it: a name in
@@ -1482,9 +1482,8 @@ function readWhole(
     hint && flow === "Spending"
       ? kindForHint(hint, reference.spendingTypes, bought)
       : hint && flow === "Revenue"
-        ? (itemsFor(flow, "Revenue", reference).find((name) => name.toLowerCase() === hint) ??
-          reference.spendingTypes.find((t) => t.remark.toLowerCase().includes(hint))?.name ??
-          "")
+        // Money in is one of their kinds of income. A gift of money was given a kind of spending (1 January 2027).
+        ? (itemsFor(flow, "Revenue", reference).find((name) => name.toLowerCase() === hint) ?? "")
         : "";
 
   /*
@@ -1591,7 +1590,7 @@ function readWhole(
    * word: "laundry 150", "fixed my bike 200" (`weakHintIn`). Last, so what
    * they did with the word before always comes first, and said on the card.
    */
-  const nearest = flow === "Spending" && !fromRows.draft.item.trim() ? kindForHint(weakHintIn(text), reference.spendingTypes, text) : "";
+  const nearest = fromRows.draft.item.trim() ? "" : flow === "Spending" ? kindForHint(weakHintIn(text), reference.spendingTypes, text) : flow === "Revenue" ? incomeKindMeant(text, reference.revenueCategories) : "";
   const guessed = nearest ? { ...fromRows.draft, item: nearest } : fromRows.draft;
   const guessedWhy = nearest ? [...fromRows.because, `Booked as ${nearest}, the nearest of your kinds. Check it.`] : fromRows.because;
   /*
@@ -2503,6 +2502,10 @@ export function kindAt(text: string, name: string): { readonly at: number; reado
   }
   return null;
 }
+
+/** "School lunch", "office snacks": what was bought is the meal, and the first word is where it was had. */
+const mealAtSchool = (text: string): string =>
+  text.replace(/\b(?:school|office|work|campus|trabaho|eskwela)\s+(?=(?:breakfast|lunch|dinner|snacks?|meryenda|merienda|meals?|food|coffee|drinks?)\b)/gi, "");
 
 /**
  * The sentence without the places in it that carry a kind's name: "near
